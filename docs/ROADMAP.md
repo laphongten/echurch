@@ -4,7 +4,7 @@ Khung kế hoạch: Product Discovery → Business Analysis → Requirements Spe
 
 | Task | Nội dung | Trạng thái |
 |---|---|---|
-| SETUP-01 | Khởi tạo bộ tài liệu nguồn | IN_PROGRESS |
+| SETUP-01 | Khởi tạo bộ tài liệu nguồn | COMPLETED |
 | BA-01 | Cơ cấu tổ chức Hội Thánh | IN_PROGRESS |
 | BA-02 | Quản lý tín hữu | NOT_STARTED |
 | BA-03 | Quản lý Chi Phái | NOT_STARTED |
