@@ -38,6 +38,7 @@ jobs:
       DJANGO_DB_PASSWORD: ci_test_only
       DJANGO_DB_HOST: 127.0.0.1
       DJANGO_DB_PORT: "5432"
+      DJANGO_STATIC_ROOT: /tmp/echurch-ci-static
 
     steps:
       - name: Checkout source
