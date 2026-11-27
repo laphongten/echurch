@@ -1,0 +1,40 @@
+# Secrets
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+*.pgpass
+id_ed25519*
+id_rsa*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+*.egg-info/
+
+# Database and private data
+*.sqlite3
+*.db
+*.dump
+*.backup
+*.sql.gz
+backups/
+media/
+logs/
+*.log
+local_settings.py
+
+# Build and development
+staticfiles/
+node_modules/
+dist/
+build/
+.DS_Store
+.idea/
+.vscode/
