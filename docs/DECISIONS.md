@@ -11,4 +11,6 @@
 | D-007 | Bộ 9 tài liệu gốc + báo cáo theo task lớn trong GitHub; AGENTS đọc đầu tiên, WORKFLOW đọc thứ hai; kiểm soát phạm vi và điều kiện đóng task | APPROVED — chủ dự án yêu cầu tạo |
 | D-008 | Quy trình theo giai đoạn, không tự sáng tạo nghiệp vụ, ưu tiên đơn giản; chi tiết kỹ thuật nhỏ được tự quyết trong phạm vi | APPROVED trong khung quản trị |
 
+| D-009 | Phê duyệt AGENTS.md tối ưu: Auto-Approval theo mức rủi ro, quyền Git mặc định trong phạm vi, Execution First, thực thi/kiểm thử/sửa lỗi/tái kiểm liên tục, chủ động tìm phương án thay thế, tự quyết kỹ thuật thông thường, thực thi nhóm task đã giao, kiểm định theo bằng chứng; chỉnh sửa trực tiếp file nguồn duy nhất, cấm phiên bản song song, chỉ backup ngoài tập nguồn hoạt động | APPROVED — chủ dự án duyệt ngày 30/11/2026; xem AGENTS.md, commit e2762821d92f7851ddf0c0eb1b5f8ff135330550 |
+
 Các đề xuất chưa duyệt (mô hình DB, giao diện, chức danh chi tiết, quy trình tài chính, sáp nhập/tách Ban) không được tự coi là quyết định chính thức. Những nội dung nghiệp vụ chưa đầy đủ tiếp tục xử lý trong BA tương ứng.
