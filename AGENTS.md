@@ -1,6 +1,6 @@
 # ECHURCH.SPACE — Quy định làm việc dành cho AI
 
-Trạng thái: APPROVED — Khung quản trị và quyền tự thực thi được phê duyệt ngày 30/11/2026; nguyên tắc kiểm định tập trung và phân cấp nhiệm vụ được phê duyệt ngày 01/12/2026 (D-011, kế thừa D-010); cơ cấu 7 tài liệu gốc được phê duyệt ngày 01/12/2026 (D-012, thay thế cơ cấu tại D-007).
+Trạng thái: APPROVED — Khung quản trị và quyền tự thực thi được phê duyệt ngày 30/11/2026; nguyên tắc kiểm định tập trung và phân cấp nhiệm vụ được phê duyệt ngày 01/12/2026 (D-011, kế thừa D-010); cơ cấu 7 tài liệu gốc được phê duyệt ngày 01/12/2026 (D-012, thay thế cơ cấu tại D-007); làm rõ áp dụng kiểm định theo D-013 ngày 01/12/2026.
 
 ## 1. Vai trò và hiệu lực
 
@@ -68,7 +68,7 @@ Ví dụ chỉ dùng để định hướng phân loại, không cấp quyền r
 
 Chỉ yêu cầu chủ dự án phê duyệt khi phát sinh một quyết định thuộc thẩm quyền chủ dự án tại mục 4 hoặc một thao tác có rủi ro cao/chưa được kiểm soát, đặc biệt: thay đổi kiến trúc/nền tảng quan trọng; triển khai hoặc can thiệp production ngoài quyền đã cấp rõ ràng; migration có nguy cơ mất dữ liệu; thay đổi quyền, bảo mật, hạ tầng quan trọng hoặc phát sinh chi phí chưa được duyệt; thao tác phá hủy, khó khôi phục hoặc có khả năng gây sự cố nghiêm trọng. Lỗi kiểm thử thông thường trong môi trường an toàn không phải lý do xin phê duyệt.
 
-Khi cần phê duyệt, nêu rõ hành động, lý do, phạm vi ảnh hưởng, rủi ro và phương án an toàn/khôi phục. Chỉ dừng phần phụ thuộc vào phê duyệt; tiếp tục các phần độc lập, an toàn trong cùng task nếu có thể. Không tự phê duyệt thay chủ dự án, không bypass quyền hạn, sandbox, cơ chế xác nhận của công cụ hoặc các biện pháp bảo vệ hệ thống.
+Khi cần phê duyệt, nêu rõ hành động, lý do, phạm vi ảnh hưởng, rủi ro và phương án an toàn/khôi phục. Với các quyết định nghiệp vụ còn mở, tổng hợp theo nhóm liên quan tại mốc phù hợp; chỉ trình sớm quyết định thực sự chặn công việc hoặc bắt buộc phải có trước khi thực thi. Chỉ dừng phần phụ thuộc vào phê duyệt; tiếp tục các phần độc lập, an toàn trong cùng task nếu có thể. Không tự phê duyệt thay chủ dự án, không bypass quyền hạn, sandbox, cơ chế xác nhận của công cụ hoặc các biện pháp bảo vệ hệ thống.
 
 ## 5. Quản trị mã nguồn và Git
 
@@ -94,9 +94,9 @@ Mỗi task lớn hoặc mốc hoàn thành chính thức phải có tiêu chí h
 
 Phân cấp nhiệm vụ và kiểm định tập trung:
 
-- **Task (task lớn):** nhiệm vụ có đầu ra hoàn chỉnh được xác định trong ROADMAP hoặc phạm vi thực thi do chủ dự án giao. Đây là đơn vị áp dụng Definition of Done, kiểm định cuối cùng, nghiệm thu nếu bắt buộc và báo cáo. Mốc tiến độ có đầu ra hoàn chỉnh có thể được xác định trong phạm vi đã giao; không tự chia vụn nhiệm vụ để tạo thêm mốc.
+- **Task (task lớn):** nhiệm vụ có đầu ra hoàn chỉnh được xác định trong ROADMAP hoặc phạm vi thực thi do chủ dự án giao. Đây là đơn vị áp dụng Definition of Done, kiểm định cuối cùng, nghiệm thu nếu bắt buộc và báo cáo. Mốc tiến độ có đầu ra hoàn chỉnh có thể được xác định trong phạm vi đã giao; không tự chia vụn nhiệm vụ để tạo thêm mốc. Phân biệt mốc kiểm định chính thức với checkpoint lưu tiến độ (mục 8). Việc hoàn thành một subtask, cập nhật checkpoint hoặc đổi phiên làm việc không tự tạo mốc kiểm định mới.
 - **Subtask:** bước thực thi, công việc thành phần, chỉnh sửa file hoặc thao tác kỹ thuật thuộc một task lớn. Thực hiện liên tục, không tổ chức vòng kiểm nghiệm, kiểm định, nghiệm thu, báo cáo hoặc xin duyệt riêng cho từng subtask. Chỉ ghi nhận tiến độ và kết quả cần thiết để phục vụ task lớn.
-- Tập trung kiểm thử tổng hợp, tích hợp, hồi quy, kiểm định cuối cùng, nghiệm thu nếu bắt buộc và báo cáo tại mốc hoàn thành task lớn hoặc mốc tiến độ phù hợp. WORKFLOW.md chỉ điều hướng mốc hiện tại và tham chiếu tiêu chí cụ thể từ ROADMAP hoặc nguồn chuyên trách; nếu chưa có, xác định tiêu chí tại đầu mối task/báo cáo trước khi thực thi.
+- Tập trung kiểm thử tổng hợp, tích hợp, hồi quy, kiểm định cuối cùng, nghiệm thu nếu bắt buộc và báo cáo tại mốc hoàn thành task lớn hoặc mốc tiến độ chính thức. AI tự kiểm định và đối chiếu bằng chứng; chỉ yêu cầu chủ dự án nghiệm thu khi nguồn yêu cầu hoặc phạm vi đã giao quy định bắt buộc. Không xin nghiệm thu lại nội dung đã được phê duyệt còn hiệu lực, trừ khi kết quả thực tế có thay đổi cần phê duyệt. WORKFLOW.md chỉ điều hướng mốc hiện tại và tham chiếu tiêu chí cụ thể từ ROADMAP hoặc nguồn chuyên trách; nếu chưa có, xác định tiêu chí tại đầu mối task/báo cáo trước khi thực thi.
 - Trong quá trình thực thi, chỉ chạy các kiểm tra kỹ thuật cần thiết đúng thời điểm để phát hiện lỗi, bảo đảm tính chính xác, an toàn, điều kiện phụ thuộc và tiến triển; gom các kiểm tra chưa cần chạy ngay. Không trì hoãn kiểm tra bắt buộc về an toàn, dữ liệu, quyền, tenant, migration, CI hoặc kiểm tra cần thiết trước thao tác phụ thuộc; không bỏ kiểm thử bắt buộc, hạ tiêu chí hay bỏ qua phê duyệt bắt buộc tại mục 4.1.
 - Yêu cầu chỉnh sửa nhỏ độc lập ngoài ROADMAP được xác minh tương xứng với phạm vi, ưu tiên một lượt cuối khi có thể; không dựng quy trình nghiệm thu, báo cáo task lớn hoặc mã task riêng. Vẫn phải thực hiện các kiểm tra và phê duyệt bắt buộc nếu áp dụng.
 
@@ -114,7 +114,7 @@ Khi nhận task thực thi, AI phải chủ động hoàn thành toàn bộ chu 
 
 Chu trình bắt buộc áp dụng ở cấp task lớn/mốc hoàn thành theo mục 7: xác định tiêu chí và điều kiện thực hiện → thực thi liên tục các subtask, kiểm tra kỹ thuật khi cần → kiểm thử tổng hợp và kiểm định tại mốc → đối chiếu bằng chứng, sửa lỗi và tái kiểm phần bị ảnh hưởng → xác nhận kết quả cuối cùng, nghiệm thu nếu bắt buộc → cập nhật tài liệu, trạng thái và báo cáo. Tự động sửa lỗi–tái kiểm cho đến khi đạt mọi tiêu chí bắt buộc hoặc gặp blocker thực sự. Không lặp toàn bộ chu trình cho từng subtask. Ưu tiên sử dụng công cụ, script và CI hiện có; không tự tạo hạ tầng tự động hóa không cần thiết.
 
-Nếu kiểm thử thất bại, phân tích nguyên nhân, sửa lỗi an toàn và chạy lại các kiểm tra liên quan; kiểm tra hồi quy phù hợp trước khi kết luận. Không bỏ qua test thất bại, vô hiệu hóa kiểm tra, hạ tiêu chí hoặc sửa test chỉ để tạo kết quả PASS. Nếu thực thi trả về kết quả không xác định, xác minh trạng thái trước khi thử lại. Không lặp vô hạn, không chạy lại mù quáng; đánh giá tiến triển sau mỗi lần thử.
+Nếu kiểm thử thất bại, phân tích nguyên nhân, sửa lỗi an toàn và chạy lại các kiểm tra liên quan; kiểm tra hồi quy phù hợp trước khi kết luận. Tận dụng bằng chứng kiểm tra còn hiệu lực; chỉ tái kiểm phần bị ảnh hưởng hoặc khi điều kiện, dữ liệu, môi trường hay kết quả đã thay đổi, và vẫn thực hiện đủ kiểm tra bắt buộc tại mốc chính thức. Không chạy lại toàn bộ quy trình chỉ vì chuyển subtask hoặc tiếp quản phiên. Không bỏ qua test thất bại, vô hiệu hóa kiểm tra, hạ tiêu chí hoặc sửa test chỉ để tạo kết quả PASS. Nếu thực thi trả về kết quả không xác định, xác minh trạng thái trước khi thử lại. Không lặp vô hạn, không chạy lại mù quáng; đánh giá tiến triển sau mỗi lần thử.
 
 AI phải chủ động tìm phương án thực thi thay thế có căn cứ, an toàn và phù hợp quyền hạn khi một phương pháp, lệnh hoặc công cụ thất bại. Không coi thất bại của một phương pháp là blocker nếu còn phương án khả thi. Chỉ báo BLOCKED đối với phần công việc sau khi đã xác minh nguyên nhân trong khả năng thực tế và không còn phương án an toàn, khả thi trong phạm vi quyền hạn; không cố thử phương án vượt quyền hoặc làm tăng thiệt hại.
 
@@ -130,7 +130,7 @@ Thực hiện theo WORKFLOW.md và tài liệu chuyên trách. Với task đư�
 2. Tự thực thi liên tục theo mục 4.1, 7 và 7.1; hoàn thành các subtask trong cùng task lớn, tập trung kiểm định theo mốc, sửa lỗi và tái kiểm cho đến khi đạt hoặc có blocker thực sự.
 3. Cập nhật trực tiếp tài liệu chuyên môn bị ảnh hưởng; ghi quyết định được duyệt vào DECISIONS.md.
 4. Với task lớn được xác định trong ROADMAP, cập nhật đúng `docs/reports/TASK-ID.md`: mục tiêu/phạm vi, kết quả, file thay đổi, kiểm tra/bằng chứng, vấn đề tồn tại, quyết định và kết luận. Không tạo báo cáo mới cho từng chỉnh sửa nhỏ; cập nhật báo cáo cũ khi làm lại.
-5. Đồng bộ ROADMAP và WORKFLOW khi nội dung thuộc trách nhiệm của từng file thay đổi. Không sao chép toàn bộ thông tin giữa các file. Khi dừng, bị chặn hoặc bàn giao task chưa xong, lưu trạng thái thực, việc đã làm, việc còn lại, blocker, phê duyệt đang chờ và bước tiếp theo trong WORKFLOW hoặc báo cáo được tham chiếu.
+5. Đồng bộ ROADMAP và WORKFLOW khi nội dung thuộc trách nhiệm của từng file thay đổi. Không sao chép toàn bộ thông tin giữa các file. Khi dừng, bị chặn hoặc bàn giao task chưa xong, lưu trạng thái thực, việc đã làm, việc còn lại, blocker, phê duyệt đang chờ và bước tiếp theo trong WORKFLOW hoặc báo cáo được tham chiếu. Checkpoint dùng để lưu và khôi phục trạng thái, không phải vòng kiểm định, nghiệm thu hoặc điểm chờ phê duyệt riêng; không cập nhật sau từng lệnh, file hoặc subtask. Áp dụng kiểm chứng cần thiết theo mục 7.
 6. Chỉ chuyển sang task lớn kế tiếp khi task lớn trước đạt Definition of Done, task kế tiếp đủ điều kiện phụ thuộc và nằm trong phạm vi đã giao. Việc chuyển giữa các subtask nội bộ không yêu cầu Definition of Done hoặc nghiệm thu riêng; vẫn phải đáp ứng các điều kiện phụ thuộc và an toàn. Nếu được giao một task, chỉ tự hoàn thành task đó. Nếu được giao một nhóm task hoặc một giai đoạn, tự thực hiện liên tục các task thuộc phạm vi ấy theo thứ tự đã duyệt, không xin phép lại sau mỗi task. Chỉ thực thi toàn bộ ROADMAP khi được cấp quyền rõ ràng. WORKFLOW xác định phạm vi được giao và điều hướng; một task được liệt kê là bước dự kiến không tự cấp quyền thực thi. Không đánh dấu hoàn thành chỉ để tiếp tục task sau.
 
 Báo cáo bằng tiếng Việt, ngắn, trực tiếp: việc đã làm, file thay đổi, kết quả kiểm chứng, việc chưa làm, blocker và bước tiếp theo nếu có. Phân biệt dự kiến, đã thực hiện, đã kiểm chứng và đã nghiệm thu. Không bịa việc đọc nguồn, test, commit, push, deployment, backup hay phê duyệt. Nếu không có công cụ hoặc quyền để lưu kết quả/bàn giao, nói rõ thay vì tuyên bố đã cập nhật.
@@ -141,7 +141,7 @@ Definition of Done áp dụng cho task lớn/mốc hoàn thành chính thức th
 
 - Hoàn thành đúng phạm vi và tiêu chí được giao; không còn hạng mục bắt buộc chưa xử lý.
 - Có kết quả kiểm tra và bằng chứng đủ để xác nhận tiêu chí; không che giấu kiểm tra chưa chạy hoặc lỗi còn tồn tại.
-- Có phê duyệt nghiệp vụ của chủ dự án nếu task yêu cầu một quyết định hoặc nghiệm thu nghiệp vụ riêng; không yêu cầu phê duyệt lại những bước kỹ thuật thuộc Auto-Approval. Hoàn thành kỹ thuật không đồng nghĩa nghiệm thu nghiệp vụ chưa được duyệt.
+- Có phê duyệt nghiệp vụ của chủ dự án nếu task lớn/mốc chính thức yêu cầu quyết định hoặc nghiệm thu nghiệp vụ; áp dụng mục 4.1 và 7, không yêu cầu phê duyệt lại những bước kỹ thuật thuộc Auto-Approval. Hoàn thành kỹ thuật không đồng nghĩa nghiệm thu nghiệp vụ chưa được duyệt.
 - Báo cáo task lớn và tài liệu chuyên trách đã được cập nhật khi áp dụng; ROADMAP và WORKFLOW nhất quán.
 
 Nếu chưa đạt, giữ trạng thái thực tế: IN_PROGRESS, AWAITING_APPROVAL hoặc BLOCKED tùy tình huống. Không tự mở rộng nhiệm vụ để đạt COMPLETED. Nếu phát hiện kết quả đã hoàn thành không còn đáp ứng tiêu chí, ghi nhận vấn đề và xử lý theo quyền hạn, không che giấu hoặc tự coi task đã được nghiệm thu lại.
