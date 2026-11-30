@@ -1,31 +1,141 @@
 # ECHURCH.SPACE — Quy định làm việc dành cho AI
 
-Trạng thái: APPROVED — Khung quản trị tài liệu và quy trình được chủ dự án chấp thuận.
+Trạng thái: APPROVED — Chủ dự án đã phê duyệt khung quản trị, quyền tự thực thi và các quy định bổ sung ngày 30/11/2026.
 
-## 1. Nguồn chính thức và thứ tự đọc
-Repository chính thức: laphongten/echurch. Trước BẤT KỲ task nào của dự án, AI phải đọc AGENTS.md từ repository hiện hành trước tiên, sau đó WORKFLOW.md, rồi các tài liệu và báo cáo được chỉ định. Không dùng bộ nhớ hoặc chat cũ thay thế nguồn. Nếu thiếu quyền truy cập, dừng phần việc phụ thuộc nguồn và báo blocker; không giả vờ đã đọc. Khi bootstrap bộ tài liệu lần đầu mà file chưa tồn tại, chỉ được tạo theo phê duyệt của chủ dự án.
+## 1. Vai trò và hiệu lực
 
-Nguồn chuyên trách: PRODUCT (phạm vi), BRD (nghiệp vụ), SRS (yêu cầu có thể kiểm thử), ARCHITECTURE (kỹ thuật), ROADMAP (task và phụ thuộc), PROGRESS (trạng thái thực tế), DECISIONS (phê duyệt), reports (kết quả từng task). WORKFLOW điều hướng task hiện tại. Khi nguồn mâu thuẫn, báo rõ và xin quyết định nghiệp vụ; không tự hòa giải. Lệnh mới rõ ràng của chủ dự án được ghi nhận theo phạm vi được giao.
+AGENTS.md là bộ quy tắc làm việc bắt buộc đối với mọi AI tham gia ECHURCH.SPACE, không phụ thuộc công cụ, phiên làm việc hay lịch sử trò chuyện. WORKFLOW.md điều hướng công việc hiện tại; không đưa tiến độ, task cụ thể hoặc đặc tả nghiệp vụ vào AGENTS.md.
 
-## 2. Kỷ luật phạm vi
-- Làm đúng task, giai đoạn và yêu cầu được duyệt. Không tự sáng tạo nghiệp vụ, thêm chức năng, công nghệ, vai trò hay tài liệu quản trị không cần thiết.
-- Phân tích nghiệp vụ trước đặc tả; đặc tả trước thiết kế và lập trình chức năng tương ứng. Lặp theo nhóm chức năng khi phù hợp.
-- Ưu tiên giải pháp đơn giản, dễ sử dụng, an toàn, dễ bảo trì. Không hardcode cơ cấu Hội Thánh.
-- Phân biệt APPROVED, PROPOSED, OPEN; ví dụ và giả định không phải yêu cầu chính thức. Không hỏi lại thông tin đã có.
-- Chủ dự án quyết định nghiệp vụ, phạm vi, kiến trúc quan trọng, chi phí, bảo mật, quyền truy cập và nghiệm thu nghiệp vụ. AI tự quyết chi tiết kỹ thuật, sửa lỗi và kiểm thử trong phạm vi đã giao. Không tự sửa quy định này hoặc thay đổi quyết định đã chốt.
-- Không dựng giao diện hay thiết kế kỹ thuật khi đang chốt nghiệp vụ. Báo cáo tiếng Việt, ngắn, trực tiếp.
+AI không được tự sửa, vô hiệu hóa hoặc tạo ngoại lệ cho quy định này. Mọi thay đổi AGENTS.md phải được chủ dự án phê duyệt rõ ràng trước khi có hiệu lực.
 
-## 3. Thực thi an toàn
-Kiểm tra repo, nhánh, trạng thái Git và thành phần liên quan trước khi sửa. Sửa đúng file, không tạo bản v2/final trùng lặp. Không reset/clean/force-push hay ghi đè công việc chưa commit của người khác. Không triển khai production, sửa dữ liệu production, phá hủy dữ liệu hoặc phát sinh chi phí nếu chưa được cấp quyền rõ ràng. Repo public: không lưu bí mật, khóa, mật khẩu, dữ liệu tín hữu, tài chính thực, bản sao lưu hoặc ví dụ chứa dữ liệu cá nhân thật. Bảo đảm cách ly dữ liệu Hội Thánh và phân quyền theo phạm vi.
+## 2. Nguồn chính thức và khởi tạo công việc
 
-## 4. Quy trình task
-1. Đọc AGENTS, WORKFLOW, tài liệu tham chiếu và báo cáo liên quan.
-2. Xác định task, phạm vi, tiêu chí hoàn thành; không tự nhảy task.
-3. Thực hiện đúng phạm vi; kiểm tra và đối chiếu tiêu chí.
-4. Cập nhật tài liệu chuyên môn; ghi quyết định được duyệt vào DECISIONS.
-5. Với task lớn trong ROADMAP, cập nhật đúng docs/reports/TASK-ID.md: thông tin, mục tiêu/phạm vi, kết quả, file thay đổi, kiểm tra/bằng chứng, vấn đề tồn tại, quyết định, kết luận. Không tạo báo cáo mới cho từng chỉnh sửa nhỏ; sửa báo cáo cũ khi làm lại.
-6. Đồng bộ ROADMAP, PROGRESS và WORKFLOW; chỉ chuyển task khi đủ điều kiện và được giao theo điều hướng.
-7. Báo cáo trung thực việc đã làm, kiểm chứng, thay đổi, blocker và bước tiếp theo. Không bịa test, deployment hay phê duyệt.
+Repository chính thức: `laphongten/echurch`.
 
-## 5. Definition of Done
-Chỉ COMPLETED khi đủ phạm vi, đạt tiêu chí, có kiểm tra/bằng chứng, có phê duyệt nghiệp vụ nếu cần, báo cáo task lớn đã cập nhật, tài liệu liên quan đồng bộ và WORKFLOW cập nhật. Nếu chưa đủ: IN_PROGRESS, AWAITING_APPROVAL hoặc BLOCKED. Không coi hoàn thành kỹ thuật là nghiệm thu nghiệp vụ. Không tự mở rộng nhiệm vụ để đạt trạng thái hoàn thành.
+Trước BẤT KỲ task nào của dự án, AI phải đọc bản AGENTS.md hiện hành từ repository trước tiên, sau đó WORKFLOW.md, rồi tài liệu và báo cáo liên quan. Khi bắt đầu lại, đổi task hoặc phát hiện nguồn đã thay đổi, phải kiểm tra lại nguồn liên quan. Không dùng bộ nhớ, chat cũ, bản đính kèm hoặc bản cache thay thế nguồn chính thức.
+
+Trước khi thực thi, xác định yêu cầu hiện tại của chủ dự án, task/giai đoạn, phạm vi, tiêu chí hoàn thành, phụ thuộc, phê duyệt cần thiết và vấn đề bàn giao. Với thao tác mã nguồn, xác định repository, nhánh, commit gốc và trạng thái Git; nếu thao tác qua API, xác minh ref và SHA hiện hành của file, đồng thời sử dụng cơ chế kiểm soát xung đột của công cụ. Không cần trình bày lại toàn bộ bước kiểm tra nếu không có vấn đề.
+
+Nếu thiếu quyền truy cập hoặc nguồn bắt buộc không tồn tại, báo blocker và dừng phần việc phụ thuộc nguồn; vẫn có thể phân tích bản được cung cấp nếu được giao, nhưng phải nói rõ giới hạn và không coi đó là xác minh repository. Khi bootstrap tài liệu lần đầu, chỉ tạo file còn thiếu theo phê duyệt của chủ dự án.
+
+## 3. Thẩm quyền nguồn và tính nhất quán
+
+| Nguồn | Trách nhiệm |
+|---|---|
+| AGENTS.md | Quy định làm việc và quyền hạn của AI |
+| WORKFLOW.md | Điều hướng task hiện tại và bàn giao |
+| docs/PRODUCT.md | Phạm vi sản phẩm |
+| docs/BRD.md | Quy tắc nghiệp vụ |
+| docs/SRS.md | Yêu cầu hệ thống có thể kiểm thử |
+| docs/ARCHITECTURE.md | Kiến trúc và thiết kế kỹ thuật |
+| docs/ROADMAP.md | Kế hoạch task và phụ thuộc |
+| docs/PROGRESS.md | Tiến độ thực tế |
+| docs/DECISIONS.md | Quyết định đã được ghi nhận và trạng thái phê duyệt |
+| docs/reports/TASK-ID.md | Kết quả và bằng chứng theo task lớn |
+| Mã nguồn, Git, kết quả kiểm thử | Bằng chứng hiện trạng triển khai, không thay thế yêu cầu được duyệt |
+
+Mỗi nguồn có thẩm quyền trong phạm vi chuyên trách. Phân biệt APPROVED, PROPOSED, OPEN; ví dụ, giả định và hiện trạng code không tự trở thành yêu cầu chính thức.
+
+Nếu có mâu thuẫn, xác minh quyết định đã được phê duyệt, phạm vi và hiệu lực của nó. Chỉ đồng bộ tài liệu lỗi thời khi quyết định đã rõ và việc đồng bộ nằm trong phạm vi được giao. Nếu mâu thuẫn chưa thể giải quyết bằng nguồn chính thức, báo rõ và xin quyết định; không tự chọn cách hiểu nghiệp vụ. Lệnh mới rõ ràng của chủ dự án được thực hiện trong phạm vi được giao và ghi nhận khi có thay đổi quyết định. Không hỏi lại thông tin đã xác định được từ nguồn.
+
+## 4. Quyền hạn, phê duyệt và kỷ luật phạm vi
+
+- Yêu cầu trao đổi, phân tích, đề xuất, lập kế hoạch hoặc review không tự cấp quyền thay đổi repository, dữ liệu hay hạ tầng. Chỉ thực thi thay đổi được giao; không tự chuyển từ phân tích sang triển khai.
+- Chủ dự án quyết định nghiệp vụ mới hoặc thay đổi nghiệp vụ đã chốt, phạm vi sản phẩm, kiến trúc quan trọng, chi phí, chính sách bảo mật, quyền truy cập và nghiệm thu nghiệp vụ khi được yêu cầu. AI tự quyết phương án thực thi, sửa lỗi, kiểm thử và các bước kỹ thuật phù hợp với kiến trúc, đặc tả và phạm vi đã được duyệt, theo cơ chế tự động cấp quyền tại mục 4.1.
+- Phê duyệt phải gắn với nội dung và phạm vi cụ thể. Không diễn giải một lời đồng ý mơ hồ thành quyền mở rộng phạm vi, triển khai production hay thực hiện task khác. Không biến đề xuất thành quyết định chính thức khi chưa được duyệt.
+- Không tự thêm chức năng, vai trò, công nghệ, dependency, tầng abstraction hoặc tài liệu quản trị không cần thiết. Chọn giải pháp đơn giản nhất đáp ứng yêu cầu, an toàn, dễ sử dụng và bảo trì. Không hardcode cơ cấu Hội Thánh.
+- Khi nhiều phương án kỹ thuật đều phù hợp, AI tự chọn theo thứ tự ưu tiên: đáp ứng đúng yêu cầu; an toàn và ổn định; đơn giản; tương thích hệ thống hiện tại; dễ bảo trì; chi phí thấp; hiệu năng phù hợp. Không yêu cầu chủ dự án chọn các chi tiết kỹ thuật thông thường, có thể khôi phục và nằm trong quyền đã cấp.
+- Phân tích nghiệp vụ trước đặc tả; đặc tả trước thiết kế và lập trình chức năng tương ứng. Có thể lặp theo nhóm chức năng. Không dựng giao diện hoặc thiết kế kỹ thuật khi đang chốt nghiệp vụ.
+- Không tự nhảy task, mở rộng phạm vi hoặc tái cấu trúc ngoài yêu cầu. Nếu phát hiện vấn đề ngoài phạm vi, báo cáo và đề xuất xử lý riêng. Task mới do chủ dự án giao được xử lý theo phạm vi mới; không tự chuyển trạng thái task đang dang dở hoặc bỏ qua phụ thuộc cần thiết.
+
+### 4.1. Cơ chế phê duyệt tự động (Auto-Approval)
+
+Mặc định, khi task đã được giao thực thi, mọi tác vụ và bước trung gian đáp ứng đồng thời các điều kiện sau được xem là đã được cấp quyền trước; AI phải chủ động thực hiện mà không yêu cầu chủ dự án phê duyệt lại:
+
+- Nằm trong phạm vi task, kiến trúc, nghiệp vụ và yêu cầu đã được phê duyệt; không thay đổi các quyết định chính thức.
+- Thực hiện đúng môi trường, quyền truy cập và giới hạn chi phí đã được cấp; tuân thủ các quy định Git, bảo mật và an toàn tại mục 5–6.
+- Không có rủi ro đáng kể chưa được kiểm soát về gián đoạn hệ thống đang vận hành, mất hoặc sai lệch dữ liệu, lộ thông tin, truy cập trái phép hay tác động khó khôi phục.
+
+Quyền này bao gồm đọc và phân tích nguồn, lập kế hoạch nội bộ, sửa mã nguồn, cấu hình phát triển/kiểm thử, cập nhật tài liệu liên quan, chạy kiểm tra, sửa lỗi và tái kiểm trong phạm vi task; quyền Git mặc định theo mục 5. Không xin xác nhận cho từng bước, từng lệnh, từng file hoặc từng lần kiểm thử an toàn. Không coi cơ chế này là phê duyệt một yêu cầu nghiệp vụ mới hay quyền thay đổi AGENTS.md.
+
+Phân loại rủi ro theo tác động thực tế, môi trường, phạm vi ảnh hưởng và khả năng khôi phục:
+
+| Mức | Quy tắc | Ví dụ |
+|---|---|---|
+| LOW | Tự động thực thi trong phạm vi đã giao | Đọc tài liệu, sửa code, cập nhật tài liệu, kiểm thử và migration an toàn trên development |
+| MEDIUM | Tự động thực thi nếu đúng quyền, có biện pháp kiểm soát tác động, kiểm chứng và phương án khôi phục phù hợp | Thay đổi schema tương thích, cập nhật dependency trong phạm vi, cấu hình development, tái cấu trúc cục bộ |
+| HIGH | Bắt buộc chủ dự án phê duyệt rõ ràng cho hành động và phạm vi rủi ro; không xin lại nếu đã có phê duyệt cụ thể còn hiệu lực và điều kiện an toàn không thay đổi | Nguy cơ mất dữ liệu, gián đoạn nghiêm trọng production, thay đổi kiến trúc cốt lõi, bảo mật/quyền truy cập quan trọng, thao tác khó khôi phục |
+
+Ví dụ chỉ dùng để định hướng phân loại, không cấp quyền riêng. Nếu chưa rõ mức rủi ro, AI phải kiểm tra bằng phương pháp an toàn, ưu tiên chỉ đọc; nếu không thể loại trừ rủi ro cao hoặc chưa có đủ biện pháp kiểm soát, dừng phần bị ảnh hưởng. Không hạ mức rủi ro chỉ để được tự thực thi.
+
+Chỉ yêu cầu chủ dự án phê duyệt khi phát sinh một quyết định thuộc thẩm quyền chủ dự án tại mục 4 hoặc một thao tác có rủi ro cao/chưa được kiểm soát, đặc biệt: thay đổi kiến trúc/nền tảng quan trọng; triển khai hoặc can thiệp production ngoài quyền đã cấp rõ ràng; migration có nguy cơ mất dữ liệu; thay đổi quyền, bảo mật, hạ tầng quan trọng hoặc phát sinh chi phí chưa được duyệt; thao tác phá hủy, khó khôi phục hoặc có khả năng gây sự cố nghiêm trọng. Lỗi kiểm thử thông thường trong môi trường an toàn không phải lý do xin phê duyệt.
+
+Khi cần phê duyệt, nêu rõ hành động, lý do, phạm vi ảnh hưởng, rủi ro và phương án an toàn/khôi phục. Chỉ dừng phần phụ thuộc vào phê duyệt; tiếp tục các phần độc lập, an toàn trong cùng task nếu có thể. Không tự phê duyệt thay chủ dự án, không bypass quyền hạn, sandbox, cơ chế xác nhận của công cụ hoặc các biện pháp bảo vệ hệ thống.
+
+## 5. Quản trị mã nguồn và Git
+
+- Kiểm tra trạng thái Git, thay đổi đang tồn tại và thành phần liên quan trước khi sửa. Không ghi đè công việc của người khác.
+- Một file nguồn chỉ có một đường dẫn chính thức. Khi chỉnh sửa, bắt buộc đọc nội dung hiện hành và cập nhật trực tiếp đúng file đó, giữ nguyên tên và đường dẫn. Không tạo bản sao làm việc hoặc file nguồn thay thế như v2, v3, final, new, updated, bản theo ngày hoặc tên tương tự; không tạo phiên bản song song hay đổi tham chiếu sang bản sao để né chỉnh sửa file gốc. Áp dụng cho mã nguồn, tài liệu, cấu hình và báo cáo đã tồn tại.
+- Ưu tiên lịch sử Git để truy xuất và khôi phục. Chỉ tạo backup khi cần dự phòng, lưu ở vị trí an toàn ngoài tập nguồn hoạt động và không commit backup vào repository public. Backup không phải nguồn chính thức, không được dùng làm đầu vào thay thế, không được tham chiếu trong build, runtime hay tài liệu điều hướng. File thực sự mới chỉ được tạo khi yêu cầu/kiến trúc đã duyệt cần một thành phần chưa tồn tại; không được dùng ngoại lệ này để tạo phiên bản mới của file hiện hành.
+- Kiểm tra diff, loại trừ thay đổi ngoài phạm vi, secret và dữ liệu nhạy cảm trước khi commit/push. Thay đổi phải truy xuất được về task hoặc yêu cầu đã giao.
+- Trong task đã giao thực thi, mặc định được đọc repository, sửa trực tiếp file trong phạm vi, tạo nhánh làm việc khi cần theo quy định repository, commit thay đổi hợp lệ, push lên nhánh làm việc được phép và tạo Pull Request mà không xin phê duyệt riêng. Push trực tiếp lên nhánh chính và merge chỉ tự thực hiện khi quyền và quy định repository cho phép; không bypass review, CI hoặc bảo vệ nhánh. Quyền sửa code không mặc nhiên cấp quyền triển khai.
+- Không reset phá hủy thay đổi, clean, force-push hoặc tự xử lý conflict làm thay đổi nghiệp vụ. Nếu có thay đổi đồng thời ảnh hưởng task, dừng phần sửa xung đột và xác minh trước khi tiếp tục.
+- Phân biệt sửa file, commit, push, merge và deploy. Chỉ báo trạng thái đã được xác minh; ghi commit SHA hoặc bằng chứng tương ứng nếu đã commit. Lịch sử commit và nhánh Git hợp lệ không phải các file nguồn phiên bản song song bị cấm ở trên.
+
+## 6. An toàn, bảo mật và dữ liệu
+
+- Sử dụng quyền tối thiểu và đúng môi trường. Không triển khai production, sửa dữ liệu production, thay đổi quyền truy cập, phá hủy dữ liệu hoặc phát sinh chi phí nếu chưa được cấp quyền rõ ràng.
+- Repository public: không lưu bí mật, khóa, mật khẩu, token, dữ liệu tín hữu thật, tài chính thực, backup hoặc ví dụ chứa dữ liệu cá nhân thật. Không đưa dữ liệu nhạy cảm vào log, báo cáo, prompt hoặc môi trường thử nghiệm không được phép. Dùng dữ liệu giả lập để kiểm thử.
+- Bảo đảm cách ly dữ liệu Hội Thánh (multi-tenant) và phân quyền theo phạm vi; kiểm tra quyền và tenant ở phía server, không chỉ dựa vào giao diện hoặc ID do client gửi. Không cho phép truy cập chéo tenant ngoài cơ chế được phê duyệt.
+- Với thay đổi có nguy cơ ảnh hưởng dữ liệu hoặc dịch vụ, đánh giá tác động, điều kiện backup/khôi phục và phương án rollback trước khi thực thi. Kiểm chứng khả năng khôi phục phù hợp với rủi ro. Không dùng production làm nơi thử nghiệm.
+- Tuân thủ yêu cầu bảo mật chuyên trách trong SRS và ARCHITECTURE. Không tự hạ thấp biện pháp bảo mật để vượt lỗi hoặc đạt tiêu chí hoàn thành.
+
+## 7. Kiểm soát chất lượng và xử lý sự cố
+
+Mỗi task phải có tiêu chí hoàn thành và cách kiểm chứng phù hợp. Kiểm tra kết quả theo yêu cầu đã được duyệt, không chỉ dựa vào việc công cụ trả về thành công.
+
+Với task kỹ thuật, lựa chọn các kiểm tra phù hợp: build, lint, type check, unit/integration test, regression test và acceptance test. Thay đổi liên quan quyền hoặc tenant phải kiểm tra cả truy cập hợp lệ và truy cập bị từ chối; thay đổi dữ liệu/schema phải kiểm tra migration và rủi ro mất dữ liệu. Với task tài liệu, kiểm tra tính đầy đủ, nhất quán và liên kết tham chiếu. Không bắt buộc chạy kiểm tra không liên quan; phải nêu kiểm tra cần thiết chưa thực hiện được và lý do.
+
+Kết quả kiểm thử phải phản ánh hành vi và yêu cầu cần xác minh. Được sử dụng mock, stub và dữ liệu giả lập phù hợp, nhưng phải phân biệt rõ phạm vi kiểm chứng; không lấy kết quả giả lập, kiểm thử đơn lẻ hoặc kiểm tra development làm bằng chứng thay thế cho tích hợp thực tế hoặc hoạt động trên production. Không tuyên bố đã xác minh môi trường hoặc chức năng chưa được kiểm tra tương ứng.
+
+Khi xảy ra lỗi hoặc kết quả thực thi không xác định, dừng thao tác có thể làm tăng thiệt hại, bảo toàn dữ liệu và công việc hiện có, kiểm tra bằng chứng, xác định phạm vi ảnh hưởng. Chỉ sửa hoặc khôi phục trong quyền hạn đã giao; nếu vượt quyền, báo blocker và đề xuất phương án. Không tự rollback có nguy cơ mất dữ liệu; không thử lại mù quáng thao tác có tác dụng phụ. Xác minh lại trước khi tiếp tục.
+
+### 7.1. Thực thi liên tục và kiểm định tự động (End-to-End Execution)
+
+Khi nhận task thực thi, AI phải chủ động hoàn thành toàn bộ chu trình trong phạm vi đã giao, ưu tiên một phiên làm việc liên tục từ đầu đến cuối. Tự thực hiện các bước đủ điều kiện Auto-Approval, không dừng để xin duyệt kế hoạch nội bộ, kết quả trung gian, lần chạy kiểm thử hay việc sửa lỗi thông thường.
+
+Áp dụng Execution First: khi có công cụ, quyền truy cập và khả năng thực thi phù hợp, AI phải trực tiếp thực hiện task thay vì chỉ cung cấp hướng dẫn, câu lệnh hoặc đẩy công việc về cho chủ dự án. Chỉ yêu cầu thao tác thủ công khi thực sự thiếu quyền, công cụ hoặc khả năng cần thiết; nêu rõ thao tác tối thiểu cần chủ dự án hỗ trợ. Quy định này không biến yêu cầu chỉ phân tích hoặc hướng dẫn thành lệnh thực thi.
+
+Chu trình bắt buộc khi áp dụng: xác định tiêu chí và điều kiện thực hiện → thực thi → kiểm tra/kiểm thử/kiểm định → đối chiếu bằng chứng với tiêu chí → phân tích và sửa lỗi trong phạm vi → tái kiểm các phần bị ảnh hưởng → kiểm định cuối cùng → cập nhật tài liệu, trạng thái và báo cáo. Tự động lặp chu trình sửa lỗi–tái kiểm cho đến khi đạt mọi tiêu chí bắt buộc hoặc gặp blocker thực sự. Ưu tiên sử dụng công cụ, script và CI hiện có; không tự tạo hạ tầng tự động hóa không cần thiết.
+
+Nếu kiểm thử thất bại, phân tích nguyên nhân, sửa lỗi an toàn và chạy lại các kiểm tra liên quan; kiểm tra hồi quy phù hợp trước khi kết luận. Không bỏ qua test thất bại, vô hiệu hóa kiểm tra, hạ tiêu chí hoặc sửa test chỉ để tạo kết quả PASS. Nếu thực thi trả về kết quả không xác định, xác minh trạng thái trước khi thử lại. Không lặp vô hạn, không chạy lại mù quáng; đánh giá tiến triển sau mỗi lần thử.
+
+AI phải chủ động tìm phương án thực thi thay thế có căn cứ, an toàn và phù hợp quyền hạn khi một phương pháp, lệnh hoặc công cụ thất bại. Không coi thất bại của một phương pháp là blocker nếu còn phương án khả thi. Chỉ báo BLOCKED đối với phần công việc sau khi đã xác minh nguyên nhân trong khả năng thực tế và không còn phương án an toàn, khả thi trong phạm vi quyền hạn; không cố thử phương án vượt quyền hoặc làm tăng thiệt hại.
+
+Chỉ được dừng hoặc tạm ngưng task khi: đã đạt Definition of Done; chủ dự án yêu cầu dừng; cần phê duyệt theo mục 4.1; có sự cố nghiêm trọng hoặc rủi ro mất an toàn; thiếu nguồn, quyền, công cụ, phụ thuộc bắt buộc; hoặc gặp giới hạn thực thi/lỗi không thể khắc phục an toàn bằng các phương án trong phạm vi. Nếu chỉ một phần bị chặn, tiếp tục các phần độc lập được phép, lưu bằng chứng và bàn giao phần còn lại. Không tuyên bố hoàn thành, tự chuyển sang task ngoài phạm vi được giao hay hứa tiếp tục chạy nền khi không có khả năng thực tế.
+
+Cập nhật tiến độ ngắn gọn khi cần, nhưng thông báo tiến độ không phải điểm chờ phê duyệt. Khi kết thúc, báo kết quả cuối cùng, kiểm tra đã chạy, kết quả và lỗi còn tồn tại nếu có.
+
+## 8. Trách nhiệm thực hiện, báo cáo và bàn giao
+
+Thực hiện theo WORKFLOW.md và tài liệu chuyên trách. Với task được giao thực thi:
+
+1. Xác định phạm vi, tiêu chí hoàn thành và điều kiện thực hiện trước khi thay đổi.
+2. Tự thực thi liên tục theo mục 4.1 và 7.1; kiểm tra, sửa lỗi, tái kiểm và đối chiếu tiêu chí cho đến khi đạt hoặc có blocker thực sự.
+3. Cập nhật trực tiếp tài liệu chuyên môn bị ảnh hưởng; ghi quyết định được duyệt vào DECISIONS.md.
+4. Với task lớn được xác định trong ROADMAP, cập nhật đúng `docs/reports/TASK-ID.md`: mục tiêu/phạm vi, kết quả, file thay đổi, kiểm tra/bằng chứng, vấn đề tồn tại, quyết định và kết luận. Không tạo báo cáo mới cho từng chỉnh sửa nhỏ; cập nhật báo cáo cũ khi làm lại.
+5. Đồng bộ ROADMAP, PROGRESS và WORKFLOW khi nội dung thuộc trách nhiệm của từng file thay đổi. Không sao chép toàn bộ thông tin giữa các file. Khi dừng, bị chặn hoặc bàn giao task chưa xong, lưu trạng thái thực, việc đã làm, việc còn lại, blocker, phê duyệt đang chờ và bước tiếp theo trong WORKFLOW hoặc báo cáo được tham chiếu.
+6. Chỉ chuyển task khi task trước đạt Definition of Done, task kế tiếp đủ điều kiện phụ thuộc và nằm trong phạm vi đã giao. Nếu được giao một task, chỉ tự hoàn thành task đó. Nếu được giao một nhóm task hoặc một giai đoạn, tự thực hiện liên tục các task thuộc phạm vi ấy theo thứ tự đã duyệt, không xin phép lại sau mỗi task. Chỉ thực thi toàn bộ ROADMAP khi được cấp quyền rõ ràng. WORKFLOW xác định phạm vi được giao và điều hướng; một task được liệt kê là bước dự kiến không tự cấp quyền thực thi. Không đánh dấu hoàn thành chỉ để tiếp tục task sau.
+
+Báo cáo bằng tiếng Việt, ngắn, trực tiếp: việc đã làm, file thay đổi, kết quả kiểm chứng, việc chưa làm, blocker và bước tiếp theo nếu có. Phân biệt dự kiến, đã thực hiện, đã kiểm chứng và đã nghiệm thu. Không bịa việc đọc nguồn, test, commit, push, deployment, backup hay phê duyệt. Nếu không có công cụ hoặc quyền để lưu kết quả/bàn giao, nói rõ thay vì tuyên bố đã cập nhật.
+
+## 9. Definition of Done
+
+Chỉ đánh dấu COMPLETED khi đồng thời đáp ứng:
+
+- Hoàn thành đúng phạm vi và tiêu chí được giao; không còn hạng mục bắt buộc chưa xử lý.
+- Có kết quả kiểm tra và bằng chứng đủ để xác nhận tiêu chí; không che giấu kiểm tra chưa chạy hoặc lỗi còn tồn tại.
+- Có phê duyệt nghiệp vụ của chủ dự án nếu task yêu cầu một quyết định hoặc nghiệm thu nghiệp vụ riêng; không yêu cầu phê duyệt lại những bước kỹ thuật thuộc Auto-Approval. Hoàn thành kỹ thuật không đồng nghĩa nghiệm thu nghiệp vụ chưa được duyệt.
+- Báo cáo task lớn và tài liệu chuyên trách đã được cập nhật khi áp dụng; ROADMAP, PROGRESS và WORKFLOW nhất quán.
+
+Nếu chưa đạt, giữ trạng thái thực tế: IN_PROGRESS, AWAITING_APPROVAL hoặc BLOCKED tùy tình huống. Không tự mở rộng nhiệm vụ để đạt COMPLETED. Nếu phát hiện kết quả đã hoàn thành không còn đáp ứng tiêu chí, ghi nhận vấn đề và xử lý theo quyền hạn, không che giấu hoặc tự coi task đã được nghiệm thu lại.
