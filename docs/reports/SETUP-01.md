@@ -1,5 +1,7 @@
 # SETUP-01 — Khởi tạo bộ tài liệu nguồn
 
+Ghi chú lịch sử: báo cáo này phản ánh cơ cấu 9 tài liệu tại commit khởi tạo. Cơ cấu nguồn hiện hành là 7 tài liệu theo [D-012](../DECISIONS.md); các tên file cũ bên dưới chỉ là bằng chứng lịch sử, không phải tham chiếu nguồn hiện hành.
+
 ## Mục tiêu và phạm vi
 Tạo 9 tài liệu gốc và thư mục báo cáo trong GitHub theo yêu cầu được chủ dự án phê duyệt. Không sửa mã chức năng hoặc triển khai VPS.
 
