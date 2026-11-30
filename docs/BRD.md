@@ -11,7 +11,7 @@ ECHURCH.SPACE là website quản lý Hội Thánh Tin Lành, phục vụ nhiều
 | Phạm vi | Nghiệp vụ |
 |---|---|
 | MVP — trọng tâm | Tín Hữu: hồ sơ, nhân khẩu, sinh hoạt, quan hệ Chi Phái/Ban Ngành (BA-02); Chi Phái: cơ cấu, danh sách Tín Hữu, Ban Điều Hành, tài chính độc lập (BA-03); Ban Ngành: cơ cấu linh hoạt, Ban viên, Ban Điều Hành, phân bổ theo tuổi và Tiễn–Đón, quản trị và tài chính độc lập (BA-04); tài chính Hội Thánh/Chi Phái/Ban Ngành: thu, chi, số dư, báo cáo cơ bản theo từng đơn vị (BA-07). |
-| MVP — nền tảng/hỗ trợ | Quản lý Hội Thánh, cơ cấu tổ chức (BA-01), điều hành (BA-06), người dùng, xác thực, phân quyền và cách ly dữ liệu (BA-09), thống kê và báo cáo cơ bản (BA-10); chỉ ở mức cần thiết phục vụ nghiệp vụ trọng tâm. |
+| MVP — nền tảng/hỗ trợ | Quản lý Hội Thánh, cơ cấu tổ chức (BA-01), điều hành cấp Hội Thánh — Ban Chấp Sự/Ban Trị Sự (BA-06, D-003/D-016), người dùng, xác thực, phân quyền và cách ly dữ liệu (BA-09), thống kê và báo cáo cơ bản (BA-10); chỉ ở mức cần thiết phục vụ nghiệp vụ trọng tâm. |
 | Sau MVP — tạm hoãn | Ban Chuyên Trách (BA-05), tài chính Ban Chuyên Trách (phần BA-07), Cơ Đốc Giáo Dục gồm Trường Chúa Nhật, Thánh Kinh Hè, Chứng Đạo (BA-08), thống kê và báo cáo nâng cao (phần BA-10). |
 
 Tạm hoãn không hủy bỏ các yêu cầu và quyết định trước đây; bảo lưu nội dung tại các mục nghiệp vụ tương ứng. Không tiếp tục đặc tả hoặc thiết kế chi tiết phần tạm hoãn khi chưa có yêu cầu riêng. Không coi phần tạm hoãn là điều kiện nghiệm thu MVP. Không xác nhận triển khai hay nghiệm thu chỉ vì phạm vi đã được duyệt. Lộ trình và phụ thuộc xem [ROADMAP](ROADMAP.md).
@@ -52,10 +52,10 @@ Quy ước trạng thái nghiệp vụ: APPROVED — yêu cầu/ quyết định
 - RECORDED: đơn vị thực hiện nhiệm vụ chuyên môn, ví dụ Ban Trường Chúa Nhật; tài chính độc lập. OPEN: quy trình phân công và quản lý.
 
 ## BA-06 — Điều hành
-- APPROVED (D-016): Ban Chấp Sự là một ban riêng ở cấp Hội Thánh, do Hội Thánh bầu ra để điều hành công việc của Hội Thánh; phân biệt với Ban Ngành, Ban Chuyên Trách và Ban Điều Hành của Chi Phái/Ban Ngành.
-- APPROVED (D-003): Ban Trị Sự gồm 5 người được bầu từ Ban Chấp Sự; hiển thị Chấp sự [Tên] — [chức danh BTS].
+- APPROVED (D-016): Ban Chấp Sự (BCS) là tổ chức điều hành riêng trực thuộc Hội Thánh, do Hội Thánh bầu ra để điều hành công việc của Hội Thánh; phân biệt với Chi Phái, Ban Ngành, Ban Chuyên Trách và Ban Điều Hành của các đơn vị trực thuộc. Ban Chấp Sự thuộc phạm vi nghiệp vụ nền tảng MVP.
+- APPROVED (D-003): Ban Trị Sự (BTS) gồm 5 người được bầu từ Ban Chấp Sự; thành viên Ban Trị Sự đồng thời là Chấp sự. Hiển thị: Chấp sự [Tên] — [Chức danh Ban Trị Sự]. Quy định 5 thành viên chỉ áp dụng cho Ban Trị Sự, không áp dụng cho toàn Ban Chấp Sự. D-016 bổ sung D-003, không thay thế hoặc hủy bỏ quy định này.
 - RECORDED: Chi Phái/Ban Ngành có Ban Điều Hành; một người có thể đảm nhiệm nhiều vai trò từ một hồ sơ.
-- OPEN: số lượng thành viên Ban Chấp Sự, danh sách chức danh, nhiệm kỳ, quy trình bầu và phân quyền cụ thể. Không áp dụng số lượng 5 người của Ban Trị Sự cho toàn Ban Chấp Sự.
+- OPEN: số lượng thành viên Ban Chấp Sự; điều kiện trở thành Chấp sự; nhiệm kỳ; danh sách chức danh; quy trình bầu cử; quyền hạn và trách nhiệm cụ thể; phạm vi quản trị và quyền truy cập hệ thống (phối hợp BA-09). Không mặc định các nội dung này đã được phê duyệt.
 
 ## BA-07 — Tài chính
 - APPROVED (yêu cầu trực tiếp): tài chính Hội Thánh, Chi Phái, Ban Ngành, Ban Chuyên Trách độc lập.
