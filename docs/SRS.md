@@ -3,3 +3,22 @@
 Trạng thái: NOT_STARTED — chưa có SRS được nghiệm thu. BRD đang được hoàn thiện. Không dùng file này để tự suy diễn chức năng.
 
 Sau khi nhóm nghiệp vụ được duyệt, đặc tả từng yêu cầu với mã, nguồn BRD/quyết định, tác nhân, đầu vào, xử lý, kết quả, ràng buộc và tiêu chí nghiệm thu. Đặc tả yêu cầu phi chức năng về cách ly dữ liệu, phân quyền, bảo mật, hiệu năng, sao lưu và phục hồi khi đến giai đoạn phù hợp. Không thiết kế/lập trình trước khi đủ yêu cầu tương ứng.
+
+## Phạm vi đặc tả MVP
+
+Tham chiếu [BRD — Phạm vi sản phẩm và MVP](BRD.md#phạm-vi-sản-phẩm-và-mvp), BA-02/03/04/07 và các chức năng nền tảng BA-01/06/09/10. Chỉ đặc tả phần đã được duyệt; các phân hệ sau MVP không là điều kiện nghiệm thu MVP. Không đặc tả chi tiết Ban Chuyên Trách, Cơ Đốc Giáo Dục, tài chính Ban Chuyên Trách hoặc báo cáo nâng cao trong giai đoạn này.
+
+## Yêu cầu hệ thống đã có căn cứ nghiệp vụ — baseline, chưa nghiệm thu SRS
+
+Nguồn: [BRD BA-04](BRD.md#ba-04--quản-trị-và-tài-chính-độc-lập-ban-ngành-d-015), [BA-07](BRD.md#ba-07--tài-chính), BA-02/09; D-014/D-015. Các yêu cầu dưới đây có thể kiểm thử từ quy tắc nghiệp vụ được duyệt; không xác lập ma trận quyền hoặc quy trình nghiệp vụ chưa chốt.
+
+| Mã | Yêu cầu hệ thống | Tiêu chí kiểm chứng |
+|---|---|---|
+| FR-BN-01 | Cho phép người dùng được cấp quyền quản trị Ban Ngành thêm/chỉnh sửa thông tin Ban và quản lý danh sách, thông tin Ban viên trong phạm vi được cấp. | Người có quyền thực hiện được thao tác được cấp trên Ban của mình mà không cần quản trị viên Hội Thánh nhập thay; thao tác ngoài quyền bị từ chối. |
+| FR-BN-02 | Liên kết Ban viên với hồ sơ Tín Hữu chính thức trong cùng Hội Thánh; không nhân bản hồ sơ vì quan hệ Ban. | Việc quản lý quan hệ Ban viên không tạo hồ sơ Tín Hữu trùng; từ chối liên kết chéo Hội Thánh. |
+| FR-BN-03 | Cung cấp thống kê Ban viên theo phạm vi Ban được cấp quyền. | Kết quả thống kê phù hợp danh sách Ban viên và không tiết lộ dữ liệu ngoài phạm vi. |
+| FR-FIN-01 | Quản lý thu, chi, số dư và báo cáo cơ bản riêng cho Hội Thánh, Chi Phái và từng Ban Ngành. Người được cấp quyền Ban có thể trực tiếp nhập thu/chi và xem số dư, báo cáo Ban. | Nhập thu/chi hợp lệ ở một đơn vị; số dư và báo cáo của đơn vị đó phản ánh giao dịch; sổ và số dư các đơn vị khác không tự thay đổi. |
+| FR-FIN-02 | Kiểm soát quyền truy cập dữ liệu tài chính theo đơn vị và Hội Thánh. | Người được cấp quyền thao tác trong phạm vi được cấp; yêu cầu đọc/ghi ngoài phạm vi, kể cả qua yêu cầu trực tiếp tới server, bị từ chối. |
+| NFR-ISO-01 | Duy trì cách ly dữ liệu Hội Thánh và thực thi quyền phía server theo phạm vi; Ban Ngành là đơn vị nội bộ, không mặc định tenant riêng. | Thử truy cập hợp lệ và truy cập ngoài quyền/chéo Hội Thánh đối với hồ sơ, Ban viên, thống kê và tài chính; không trả hoặc sửa dữ liệu trái quyền. |
+
+Đầu vào cụ thể, trường dữ liệu, tác nhân chi tiết, quy trình cấp quyền, quyền sửa hồ sơ chung/quản lý nhiều Ban, giám sát cấp Hội Thánh, duyệt/sửa/hủy giao dịch, chuyển quỹ và báo cáo tổng hợp vẫn chờ BA tương ứng theo BRD. Chưa xác nhận triển khai hoặc kết quả kiểm thử.

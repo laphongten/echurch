@@ -8,19 +8,19 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 |---|---|
 | Nhánh nguồn chính thức | `main` |
 | Giai đoạn ROADMAP | Business Analysis |
-| Active Task | Không có nhiệm vụ thực thi đang mở sau khi đồng bộ quy định kiểm định theo D-013 ngày 01/12/2026 |
+| Active Task | Không có nhiệm vụ thực thi đang mở sau khi đồng bộ phạm vi MVP theo D-014/D-015 ngày 01/12/2026 |
 | Roadmap Task | BA-01 — Cơ cấu tổ chức Hội Thánh |
 | Trạng thái Roadmap Task | IN_PROGRESS — chưa nghiệm thu |
 | Resume Task | BA-01 — tiếp tục khi có yêu cầu thực thi phù hợp |
-| Phạm vi BA-01 | Cơ cấu Hội Thánh, Chi Phái, Ban Ngành, Ban Chuyên Trách và quan hệ tổ chức |
-| Ngoài phạm vi BA-01 | Thiết kế database, giao diện, lập trình, triển khai production |
+| Phạm vi BA-01 | Cơ cấu Hội Thánh, Chi Phái, Ban Ngành và quan hệ tổ chức cần thiết cho MVP; xem BRD/ROADMAP |
+| Ngoài phạm vi BA-01 | Chi tiết Ban Chuyên Trách (BA-05 sau MVP), thiết kế database, giao diện, lập trình, triển khai production |
 | Task kế tiếp dự kiến | BA-02 — Quản lý tín hữu |
-| Mốc kiểm định/nghiệm thu kế tiếp của ROADMAP | Hoàn thành BA-01 theo tiêu chí bên dưới |
+| Mốc kiểm định/nghiệm thu kế tiếp của ROADMAP | Hoàn thành BA-01 theo [ROADMAP](docs/ROADMAP.md#mốc-hoàn-thành) |
 
 ## 2. Phạm vi được giao và tiếp quản
 
-- Lệnh thực thi gần nhất: chủ dự án ngày 01/12/2026 yêu cầu giữ riêng AGENTS.md và WORKFLOW.md, đồng bộ các điểm còn lệch về kiểm định; xem [D-013](docs/DECISIONS.md).
-- Phạm vi lệnh này: đồng bộ quy định kiểm định và tham chiếu; giữ nguyên cơ cấu 7 tài liệu theo D-012, không mở thêm task nghiệp vụ. Chưa ghi nhận quyền thực thi liên tục BA-01 đến BA-10 hoặc toàn bộ ROADMAP.
+- Lệnh thực thi gần nhất: chủ dự án ngày 01/12/2026 yêu cầu cập nhật phạm vi MVP, quản trị/tài chính Ban Ngành và đồng bộ tài liệu nguồn; xem [D-014/D-015](docs/DECISIONS.md).
+- Phạm vi lệnh này: chỉ cập nhật tài liệu nguồn, giữ AGENTS.md nguyên vẹn; không thực thi BA-01/BA-02, lập trình, database, hạ tầng hoặc production. Chưa ghi nhận quyền thực thi liên tục BA-01 đến BA-10 hoặc toàn bộ ROADMAP.
 - Khi giao hoặc thay đổi phạm vi, ghi căn cứ yêu cầu/phê duyệt, task hoặc nhóm task được giao, giới hạn, điều kiện và tình trạng hiệu lực. Quyền đã cấp hợp lệ được tiếp quản giữa các phiên cho đến khi hoàn thành, hết hạn theo điều kiện đã cấp, bị thu hồi hoặc thay đổi; kiểm tra lại khi căn cứ, quyền hạn hoặc điều kiện an toàn thay đổi theo AGENTS.md. Không xin lại chỉ vì đổi phiên, AI hoặc công cụ.
 - Khi có việc phát sinh, cập nhật Active Task và giữ Roadmap Task/Resume Task nếu công việc nghiệp vụ đang dang dở. Nếu chủ dự án tạm dừng, giữ trạng thái thực tế của task (IN_PROGRESS nếu còn dang dở và không có blocker/chờ duyệt) và ghi rõ lý do, điểm tiếp tục trong checkpoint; không cần trạng thái PAUSED riêng.
 
@@ -28,17 +28,11 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 Nguồn liên quan: [BRD](docs/BRD.md), [DECISIONS](docs/DECISIONS.md), [ROADMAP](docs/ROADMAP.md). Báo cáo: `docs/reports/BA-01.md` (chưa tồn tại; đọc khi được tạo hợp lệ).
 
-Phụ thuộc: xem ROADMAP và yêu cầu nghiệp vụ liên quan. ROADMAP hiện chưa có trường phụ thuộc chi tiết theo task; ghi nhận phần cần xác minh, không suy đoán thứ tự hoặc điều kiện còn thiếu. Không coi việc thiếu trường này là blocker chung nếu có thể xác định điều kiện từ nguồn chính thức khác. Khi hoàn thiện ROADMAP, bổ sung phụ thuộc và mốc hoàn thành ở chính ROADMAP, không nhân bản danh sách trong WORKFLOW.
-
-Tiêu chí nghiệp vụ của mốc BA-01:
-
-- Cơ cấu và quan hệ tổ chức trong phạm vi BA-01 đầy đủ, nhất quán, phù hợp BRD và DECISIONS.
-- Rà soát các điểm OPEN về thay đổi cơ cấu và Ban Chuyên Trách; phân định nội dung cần giải quyết ở BA-01 với chi tiết thuộc BA-05 hoặc task khác.
-- Chủ dự án phê duyệt kết quả nghiệp vụ BA-01. Báo cáo BA-01 và các nguồn liên quan phản ánh kết quả thực tế theo AGENTS.md.
+Phụ thuộc và tiêu chí hoàn thành BA-01: xem [ROADMAP — thứ tự ưu tiên và phụ thuộc](docs/ROADMAP.md#thứ-tự-ưu-tiên-và-phụ-thuộc-mvp) và [mốc hoàn thành](docs/ROADMAP.md#mốc-hoàn-thành). Nghiệp vụ và trạng thái phê duyệt xem BRD/DECISIONS. Không coi phân hệ tạm hoãn là điều kiện hoàn thành BA-01 hoặc MVP.
 
 ## 4. Điều hướng mốc kiểm định
 
-Mốc hiện tại: BA-01 — kiểm định kết quả và nghiệm thu nghiệp vụ theo tiêu chí mục 3, báo cáo `docs/reports/BA-01.md`. Nguyên tắc phân cấp task/subtask, thời điểm kiểm thử, kiểm định tập trung và Definition of Done áp dụng duy nhất theo AGENTS.md mục 7, 7.1, 8 và 9.
+Mốc hiện tại: BA-01 — kiểm định kết quả và nghiệm thu nghiệp vụ theo tiêu chí ROADMAP được tham chiếu tại mục 3, báo cáo `docs/reports/BA-01.md`. Nguyên tắc phân cấp task/subtask, thời điểm kiểm thử, kiểm định tập trung và Definition of Done áp dụng duy nhất theo AGENTS.md mục 7, 7.1, 8 và 9.
 
 Phê duyệt quyết định nghiệp vụ còn mở: áp dụng AGENTS.md mục 4.1.
 
@@ -50,9 +44,9 @@ Lưu checkpoint khi có thay đổi điều hướng/phạm vi, tại mốc ti�
 
 ### Checkpoint hiện tại — 01/12/2026
 
-- Đã hoàn thành: SETUP-01 (xem [báo cáo SETUP-01](docs/reports/SETUP-01.md)); đồng bộ nguyên tắc kiểm định theo D-011/D-013 và tinh giản bộ tài liệu nguồn theo D-012, không đổi tiến độ BA.
-- BA-01: BRD/DECISIONS đã ghi nhận yêu cầu hiện có; chưa nghiệm thu. Tạm chưa tiếp tục thực thi trong yêu cầu chỉnh sửa tài liệu quản trị này.
-- Còn lại: đối chiếu phạm vi BA-01, rà soát các điểm OPEN, tổng hợp quyết định cần chủ dự án chốt, hoàn thiện tài liệu và báo cáo tại mốc BA-01.
-- Blocker: chưa ghi nhận trở ngại truy cập tài liệu BA-01. Báo cáo BA-01 chưa tồn tại; ROADMAP chưa mô tả phụ thuộc chi tiết.
+- Đã hoàn thành trước đó: SETUP-01 (xem [báo cáo SETUP-01](docs/reports/SETUP-01.md)), đồng bộ quy định kiểm định D-011/D-013 và tinh giản nguồn D-012. Cập nhật phạm vi MVP và tài liệu theo D-014/D-015, không thay đổi tiến độ BA.
+- BA-01: BRD/DECISIONS đã ghi nhận yêu cầu hiện có; chưa nghiệm thu. Chưa tiếp tục thực thi trong yêu cầu đồng bộ phạm vi MVP này.
+- Còn lại: khi được giao BA-01, rà soát các điểm OPEN trong phạm vi MVP đã thu hẹp, tổng hợp quyết định cần chốt, hoàn thiện tài liệu và báo cáo tại mốc BA-01; bảo lưu phần Ban Chuyên Trách cho BA-05.
+- Blocker: chưa ghi nhận trở ngại truy cập tài liệu BA-01. Báo cáo BA-01 chưa tồn tại; phụ thuộc tổng thể và tiêu chí mốc đã ghi ở ROADMAP, chi tiết kỹ thuật chờ BA/SRS.
 - Phê duyệt đang chờ: chưa có nghiệm thu BA-01; chưa xác định danh sách quyết định cụ thể cần trình sau khi rà soát.
 - Tiếp theo: khi được giao BA-01, tiếp tục từ các điểm còn mở trong BRD/DECISIONS; không tự mở BA-02.

@@ -10,3 +10,15 @@ Tại commit nền c1aef413bebf6220c644b6b1052862e05cb89277, repository public l
 
 ## Chưa thiết kế
 Domain model, ERD, database schema, API, quyền hạn kỹ thuật và kiến trúc triển khai chi tiết chờ BRD/SRS tương ứng. Không lấy đề xuất kỹ thuật làm quyết định đã duyệt.
+
+## Ràng buộc kiến trúc theo phạm vi MVP
+
+Căn cứ [BRD](BRD.md#phạm-vi-sản-phẩm-và-mvp) và [SRS](SRS.md#yêu-cầu-hệ-thống-đã-có-căn-cứ-nghiệp-vụ--baseline-chưa-nghiệm-thu-srs), D-014/D-015:
+
+- Giữ Hội Thánh là ranh giới cách ly dữ liệu; Chi Phái và Ban Ngành là phạm vi nghiệp vụ nội bộ. Không tạo tenant hoặc ứng dụng riêng cho từng Ban.
+- Cơ chế xác thực và phân quyền phía server phải hỗ trợ phạm vi Hội Thánh/đơn vị, kiểm tra quyền đối với thao tác và truy vấn dữ liệu; không dựa vào ID do client gửi hoặc chỉ ẩn giao diện.
+- Duy trì hồ sơ Tín Hữu chính thức dùng chung trong Hội Thánh; quan hệ Ban viên tham chiếu hồ sơ này, tránh dữ liệu trùng. Phạm vi sửa hồ sơ chung chờ nghiệp vụ được duyệt.
+- Cách ly sổ, số dư và báo cáo tài chính theo đơn vị; thao tác của một đơn vị không tự động làm thay đổi sổ hoặc số dư đơn vị khác. Kiểm soát cả đọc và ghi.
+- Giữ khả năng bổ sung phân hệ sau MVP mà không đặt chúng làm phụ thuộc bắt buộc, không xây sẵn schema/API/module chưa cần thiết.
+
+Đây là ràng buộc thiết kế, không phải thiết kế chi tiết hay quyết định thay đổi kiến trúc cốt lõi. Domain model, schema, cơ chế quyền cụ thể, giao dịch, triển khai và các nội dung OPEN chờ SRS/BA tương ứng. Không thiết kế chi tiết phân hệ tạm hoãn.

@@ -6,16 +6,25 @@ ECHURCH.SPACE là website quản lý Hội Thánh Tin Lành, phục vụ nhiều
 
 ## Phạm vi sản phẩm và MVP
 
-Phạm vi nghiệp vụ hiện tại (đang hoàn thiện BRD): quản lý Hội Thánh; nhân khẩu/tín hữu; tổ chức; điều hành; tài chính; Cơ Đốc Giáo Dục. Phân quyền và báo cáo là chức năng dùng chung. Không mặc nhiên đưa thêm phân hệ hoặc công nghệ. MVP và ưu tiên chi tiết sẽ được chốt sau phân tích nghiệp vụ. Không coi danh mục này là xác nhận đã triển khai.
+**APPROVED — phạm vi MVP (D-014, D-015, ngày 01/12/2026).** Ưu tiên các nghiệp vụ cốt lõi, đơn giản, ổn định, dễ dùng, dễ bảo trì và có thể vận hành thực tế.
+
+| Phạm vi | Nghiệp vụ |
+|---|---|
+| MVP — trọng tâm | Tín Hữu: hồ sơ, nhân khẩu, sinh hoạt, quan hệ Chi Phái/Ban Ngành (BA-02); Chi Phái: cơ cấu, danh sách Tín Hữu, Ban Điều Hành, tài chính độc lập (BA-03); Ban Ngành: cơ cấu linh hoạt, Ban viên, Ban Điều Hành, phân bổ theo tuổi và Tiễn–Đón, quản trị và tài chính độc lập (BA-04); tài chính Hội Thánh/Chi Phái/Ban Ngành: thu, chi, số dư, báo cáo cơ bản theo từng đơn vị (BA-07). |
+| MVP — nền tảng/hỗ trợ | Quản lý Hội Thánh, cơ cấu tổ chức (BA-01), điều hành (BA-06), người dùng, xác thực, phân quyền và cách ly dữ liệu (BA-09), thống kê và báo cáo cơ bản (BA-10); chỉ ở mức cần thiết phục vụ nghiệp vụ trọng tâm. |
+| Sau MVP — tạm hoãn | Ban Chuyên Trách (BA-05), tài chính Ban Chuyên Trách (phần BA-07), Cơ Đốc Giáo Dục gồm Trường Chúa Nhật, Thánh Kinh Hè, Chứng Đạo (BA-08), thống kê và báo cáo nâng cao (phần BA-10). |
+
+Tạm hoãn không hủy bỏ các yêu cầu và quyết định trước đây; bảo lưu nội dung tại các mục nghiệp vụ tương ứng. Không tiếp tục đặc tả hoặc thiết kế chi tiết phần tạm hoãn khi chưa có yêu cầu riêng. Không coi phần tạm hoãn là điều kiện nghiệm thu MVP. Không xác nhận triển khai hay nghiệm thu chỉ vì phạm vi đã được duyệt. Lộ trình và phụ thuộc xem [ROADMAP](ROADMAP.md).
 
 ## Quy ước nghiệp vụ
 
-Quy ước: APPROVED là quyết định đã được chủ dự án xác nhận rõ; RECORDED là yêu cầu/định hướng đã trao đổi cần hoàn thiện; OPEN là chưa chốt. Không dùng ví dụ minh họa làm cấu hình mặc định.
+Quy ước trạng thái nghiệp vụ: APPROVED — yêu cầu/ quyết định được chủ dự án xác nhận rõ (bao gồm yêu cầu trực tiếp đã ghi nhận); RECORDED — nội dung đã trao đổi, chưa xác nhận đầy đủ; PROPOSED — đề xuất chưa duyệt; OPEN — vấn đề chưa chốt. RECORDED, PROPOSED và OPEN không phải phê duyệt. Mức ưu tiên MVP/nền tảng/sau MVP là trục độc lập với trạng thái phê duyệt và tiến độ task. Không dùng ví dụ minh họa làm cấu hình mặc định.
 
 ## BA-01 — Cơ cấu tổ chức
 - RECORDED: mỗi Hội Thánh độc lập, có nhiều Chi Phái, Ban Ngành, Ban Chuyên Trách; Chi Phái và Ban Ngành có Ban Điều Hành.
-- Yêu cầu trực tiếp: tên, số lượng và thành phần Ban Ngành do từng Hội Thánh tạo theo quy mô; không có danh mục Ban cố định. Ban Thiếu Nhi có thể không chia lớp hoặc có số lượng/tên lớp tùy chỉnh. Cơ cấu TCN bám cơ cấu thực tế.
-- OPEN: quy trình thay đổi cơ cấu, tổ chức Ban Chuyên Trách chi tiết; không mặc định các đề xuất tách/sáp nhập là đã duyệt.
+- APPROVED (D-014): BA-01 trong MVP chỉ phân tích cơ cấu Hội Thánh, Chi Phái, Ban Ngành và quan hệ tổ chức cần thiết. Cơ cấu Ban Chuyên Trách được bảo lưu nhưng chuyển sang BA-05 sau MVP.
+- APPROVED (yêu cầu trực tiếp): tên, số lượng và thành phần Ban Ngành do từng Hội Thánh tạo theo quy mô; không có danh mục Ban cố định. Ban Thiếu Nhi có thể không chia lớp hoặc có số lượng/tên lớp tùy chỉnh. Cơ cấu TCN bám cơ cấu thực tế.
+- OPEN: quy trình thay đổi cơ cấu; không mặc định các đề xuất tách/sáp nhập là đã duyệt. Tổ chức Ban Chuyên Trách chi tiết vẫn OPEN tại BA-05 (sau MVP).
 
 ## BA-02 — Tín hữu
 - RECORDED: một hồ sơ tín hữu trong một Hội Thánh; sinh hoạt đúng một Chi Phái và một Ban Ngành chính; nữ có thể tham gia thêm Ban Phụ Nữ. Không nhân bản hồ sơ vì nhiều vai trò.
@@ -28,23 +37,33 @@ Quy ước: APPROVED là quyết định đã được chủ dự án xác nhậ
 - APPROVED: Hội Thánh cấu hình tuổi tối thiểu/tối đa cho từng Ban phân theo tuổi, cho phép không giới hạn tuổi trên; tự phân bổ tín hữu dựa vào ngày sinh và khoảng tuổi. Ban không phân theo tuổi quản lý riêng.
 - APPROVED: cấu hình ngày thông báo và ngày giới hạn Tiễn–Đón; xét tuổi tại ngày giới hạn; không chuyển ngay ngày sinh nhật. Thông báo danh sách người tiễn/đón cho quản trị và Ban Điều Hành; sau ngày giới hạn tự cập nhật danh sách. Có thể lặp hằng năm.
 - APPROVED: lưu lịch sử chuyển Ban; cảnh báo thiếu ngày sinh, khoảng tuổi chồng lấn hoặc thiếu, và chức vụ bị ảnh hưởng; không tự chuyển nếu thiếu ngày sinh. Giữ Chi Phái, Ban Phụ Nữ bổ sung và đăng ký lớp TCN; bảo toàn lịch sử sinh hoạt, tài chính và hoạt động. Có thể áp dụng cùng cơ chế cho lớp Thiếu Nhi khi cấu hình tuổi.
-- Yêu cầu trực tiếp: không cố định Ban hoặc số lớp. Mốc tuổi/ngày cụ thể do Hội Thánh đặt, không hardcode.
+- APPROVED (yêu cầu trực tiếp): không cố định Ban hoặc số lớp. Mốc tuổi/ngày cụ thể do Hội Thánh đặt, không hardcode.
 - OPEN: chi tiết xử lý ngoại lệ/điều chỉnh thủ công sẽ đặc tả đúng giai đoạn.
 
-## BA-05 — Ban Chuyên Trách
+### BA-04 — Quản trị và tài chính độc lập Ban Ngành (D-015)
+
+- APPROVED: mỗi Ban Ngành là đơn vị nội bộ trực thuộc Hội Thánh, có phạm vi quản trị, nghiệp vụ và tài chính riêng. Có cơ chế cấp tài khoản và quyền cho người được phân công để trực tiếp thêm/chỉnh sửa thông tin Ban, quản lý danh sách và thông tin Ban viên trong phạm vi được cấp quyền, thống kê Ban viên, nhập thu/chi, theo dõi số dư quỹ, xem thống kê và báo cáo tài chính của Ban. Không phụ thuộc quản trị viên Hội Thánh trong toàn bộ quá trình nhập liệu và quản lý nội bộ.
+- APPROVED: người quản trị Ban chỉ thực hiện chức năng trong phạm vi quyền được cấp; thông tin Ban viên liên kết hồ sơ Tín Hữu chính thức của Hội Thánh, không tạo hồ sơ trùng. Không mặc định mỗi Ban là tenant hoặc hệ thống riêng.
+- APPROVED: tài chính Ban Ngành độc lập theo BA-07; dữ liệu, sổ thu chi, số dư và báo cáo riêng, giao dịch của một Ban không tự động làm thay đổi sổ hoặc số dư của Hội Thánh, Chi Phái hay Ban khác.
+- OPEN (BA-04/BA-09): quy trình cấp/thu hồi quyền quản trị; phạm vi chỉnh sửa hồ sơ Tín Hữu dùng chung (phối hợp BA-02); quyền quản lý nhiều Ban của một người dùng. Các điểm OPEN tài chính xem BA-07. Không mặc định quyền giám sát, sửa hồ sơ chung hay quản lý nhiều Ban đã được duyệt.
+
+## BA-05 — Ban Chuyên Trách (sau MVP — tạm hoãn)
 - RECORDED: đơn vị thực hiện nhiệm vụ chuyên môn, ví dụ Ban Trường Chúa Nhật; tài chính độc lập. OPEN: quy trình phân công và quản lý.
 
 ## BA-06 — Điều hành
-- Yêu cầu trực tiếp: Ban Trị Sự gồm 5 người được bầu từ Ban Chấp Sự; hiển thị Chấp sự [Tên] — [chức danh BTS].
+- APPROVED (yêu cầu trực tiếp): Ban Trị Sự gồm 5 người được bầu từ Ban Chấp Sự; hiển thị Chấp sự [Tên] — [chức danh BTS].
 - RECORDED: Chi Phái/Ban Ngành có Ban Điều Hành; một người có thể đảm nhiệm nhiều vai trò từ một hồ sơ.
 - OPEN: danh sách chức danh, nhiệm kỳ, quy trình bầu và phân quyền.
 
 ## BA-07 — Tài chính
-- Yêu cầu trực tiếp: tài chính Hội Thánh, Chi Phái, Ban Ngành, Ban Chuyên Trách độc lập.
-- PROPOSED: sổ thu chi đơn giản theo từng quỹ, ngày, số tiền, danh mục, nội dung, số dư đầu kỳ và báo cáo. Quy trình chuyển quỹ, chứng từ, quyền sửa/duyệt chưa chốt; không mặc định kế toán kép.
+- APPROVED (yêu cầu trực tiếp): tài chính Hội Thánh, Chi Phái, Ban Ngành, Ban Chuyên Trách độc lập.
+- APPROVED (D-014/D-015): trong MVP, Hội Thánh, Chi Phái và từng Ban Ngành quản lý thu, chi, số dư và báo cáo cơ bản theo đơn vị độc lập. Tài chính Ban Chuyên Trách giữ nguyên nguyên tắc độc lập nhưng tạm hoãn.
+- APPROVED: mỗi Ban Ngành có dữ liệu tài chính, sổ thu chi, số dư quỹ và báo cáo riêng; giao dịch của một Ban không tự động làm thay đổi sổ thu chi hoặc số dư quỹ của Hội Thánh, Chi Phái hay Ban khác. Quyền quản trị Ban Ngành xem BA-04.
+- PROPOSED: cấu trúc sổ theo từng quỹ, ngày, số tiền, danh mục, nội dung, số dư đầu kỳ và chi tiết báo cáo; không mặc định kế toán kép.
+- OPEN: quyền giám sát tài chính Ban Ngành của cấp Hội Thánh; quy trình duyệt, sửa, hủy giao dịch, chứng từ; chuyển quỹ giữa các đơn vị; báo cáo tài chính tổng hợp cấp Hội Thánh. Không tự coi các nội dung này đã được phê duyệt.
 
-## BA-08 — Cơ Đốc Giáo Dục
-- Yêu cầu trực tiếp: đổi tên phân hệ Trường Chúa Nhật thành Cơ Đốc Giáo Dục, quản lý mọi lớp học Hội Thánh.
+## BA-08 — Cơ Đốc Giáo Dục (sau MVP — tạm hoãn)
+- APPROVED (yêu cầu trực tiếp): đổi tên phân hệ Trường Chúa Nhật thành Cơ Đốc Giáo Dục, quản lý mọi lớp học Hội Thánh.
 - TCN: lớp tương ứng từng Ban Ngành thực tế; nếu Ban Thiếu Nhi có lớp trực thuộc, tạo lớp TCN tương ứng từng lớp; nếu không chia, một lớp tương ứng Ban. Danh sách học viên đăng ký đầu năm học riêng, không lấy trực tiếp toàn bộ thành viên Ban; điểm danh theo danh sách đăng ký.
 - Thánh Kinh Hè và Chứng Đạo: có cơ chế tạo và quản lý lớp riêng, không phụ thuộc danh sách TCN.
 - APPROVED liên quan BA-04: chuyển Ban không tự động chuyển lớp TCN.
@@ -52,7 +71,9 @@ Quy ước: APPROVED là quyết định đã được chủ dự án xác nhậ
 
 ## BA-09 — Người dùng và quyền hạn
 - RECORDED: phân quyền theo Hội Thánh và phạm vi trách nhiệm; cách ly dữ liệu.
-- OPEN: vai trò, ma trận quyền, luồng cấp/thu hồi quyền.
+- APPROVED (D-014/D-015): xác thực, phân quyền và cách ly dữ liệu là nền tảng MVP; hỗ trợ quyền quản trị theo phạm vi Ban Ngành tại BA-04.
+- OPEN: vai trò, ma trận quyền, luồng cấp/thu hồi quyền và các vấn đề quyền quản trị Ban Ngành tại BA-04; không mặc định quyền ngoài phạm vi được cấp.
 
 ## BA-10 — Thống kê và báo cáo
-- OPEN: chỉ số, nội dung và phạm vi báo cáo theo nghiệp vụ được chốt.
+- APPROVED (D-014/D-015): thống kê Ban viên và báo cáo tài chính cơ bản theo phạm vi đơn vị trong MVP (BA-04/BA-07); báo cáo nâng cao tạm hoãn.
+- OPEN: chỉ số, nội dung và phạm vi báo cáo chi tiết theo nghiệp vụ được chốt; báo cáo tổng hợp cấp Hội Thánh xem BA-07.
