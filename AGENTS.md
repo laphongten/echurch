@@ -1,6 +1,6 @@
 # ECHURCH.SPACE — Quy định làm việc dành cho AI
 
-Trạng thái: APPROVED — Chủ dự án đã phê duyệt khung quản trị, quyền tự thực thi và các quy định bổ sung ngày 30/11/2026.
+Trạng thái: APPROVED — Khung quản trị và quyền tự thực thi được phê duyệt ngày 30/11/2026; nguyên tắc kiểm định tập trung và phân cấp nhiệm vụ được phê duyệt ngày 01/12/2026 (D-011, kế thừa D-010).
 
 ## 1. Vai trò và hiệu lực
 
@@ -92,7 +92,15 @@ Khi cần phê duyệt, nêu rõ hành động, lý do, phạm vi ảnh hưởng
 
 ## 7. Kiểm soát chất lượng và xử lý sự cố
 
-Mỗi task phải có tiêu chí hoàn thành và cách kiểm chứng phù hợp. Kiểm tra kết quả theo yêu cầu đã được duyệt, không chỉ dựa vào việc công cụ trả về thành công.
+Mỗi task lớn hoặc mốc hoàn thành chính thức phải có tiêu chí hoàn thành và cách kiểm chứng phù hợp. Kiểm tra kết quả theo yêu cầu đã được duyệt, không chỉ dựa vào việc công cụ trả về thành công.
+
+Phân cấp nhiệm vụ và kiểm định tập trung:
+
+- **Task (task lớn):** nhiệm vụ có đầu ra hoàn chỉnh được xác định trong ROADMAP hoặc phạm vi thực thi do chủ dự án giao. Đây là đơn vị áp dụng Definition of Done, kiểm định cuối cùng, nghiệm thu nếu bắt buộc và báo cáo. Mốc tiến độ có đầu ra hoàn chỉnh có thể được xác định trong phạm vi đã giao; không tự chia vụn nhiệm vụ để tạo thêm mốc.
+- **Subtask:** bước thực thi, công việc thành phần, chỉnh sửa file hoặc thao tác kỹ thuật thuộc một task lớn. Thực hiện liên tục, không tổ chức vòng kiểm nghiệm, kiểm định, nghiệm thu, báo cáo hoặc xin duyệt riêng cho từng subtask. Chỉ ghi nhận tiến độ và kết quả cần thiết để phục vụ task lớn.
+- Tập trung kiểm thử tổng hợp, tích hợp, hồi quy, kiểm định cuối cùng, nghiệm thu nếu bắt buộc và báo cáo tại mốc hoàn thành task lớn hoặc mốc tiến độ phù hợp. WORKFLOW.md chỉ điều hướng mốc hiện tại và tham chiếu tiêu chí cụ thể từ ROADMAP hoặc nguồn chuyên trách; nếu chưa có, xác định tiêu chí tại đầu mối task/báo cáo trước khi thực thi.
+- Trong quá trình thực thi, chỉ chạy các kiểm tra kỹ thuật cần thiết đúng thời điểm để phát hiện lỗi, bảo đảm tính chính xác, an toàn, điều kiện phụ thuộc và tiến triển; gom các kiểm tra chưa cần chạy ngay. Không trì hoãn kiểm tra bắt buộc về an toàn, dữ liệu, quyền, tenant, migration, CI hoặc kiểm tra cần thiết trước thao tác phụ thuộc; không bỏ kiểm thử bắt buộc, hạ tiêu chí hay bỏ qua phê duyệt bắt buộc tại mục 4.1.
+- Yêu cầu chỉnh sửa nhỏ độc lập ngoài ROADMAP được xác minh tương xứng với phạm vi, ưu tiên một lượt cuối khi có thể; không dựng quy trình nghiệm thu, báo cáo task lớn hoặc mã task riêng. Vẫn phải thực hiện các kiểm tra và phê duyệt bắt buộc nếu áp dụng.
 
 Với task kỹ thuật, lựa chọn các kiểm tra phù hợp: build, lint, type check, unit/integration test, regression test và acceptance test. Thay đổi liên quan quyền hoặc tenant phải kiểm tra cả truy cập hợp lệ và truy cập bị từ chối; thay đổi dữ liệu/schema phải kiểm tra migration và rủi ro mất dữ liệu. Với task tài liệu, kiểm tra tính đầy đủ, nhất quán và liên kết tham chiếu. Không bắt buộc chạy kiểm tra không liên quan; phải nêu kiểm tra cần thiết chưa thực hiện được và lý do.
 
@@ -106,13 +114,13 @@ Khi nhận task thực thi, AI phải chủ động hoàn thành toàn bộ chu 
 
 Áp dụng Execution First: khi có công cụ, quyền truy cập và khả năng thực thi phù hợp, AI phải trực tiếp thực hiện task thay vì chỉ cung cấp hướng dẫn, câu lệnh hoặc đẩy công việc về cho chủ dự án. Chỉ yêu cầu thao tác thủ công khi thực sự thiếu quyền, công cụ hoặc khả năng cần thiết; nêu rõ thao tác tối thiểu cần chủ dự án hỗ trợ. Quy định này không biến yêu cầu chỉ phân tích hoặc hướng dẫn thành lệnh thực thi.
 
-Chu trình bắt buộc khi áp dụng: xác định tiêu chí và điều kiện thực hiện → thực thi → kiểm tra/kiểm thử/kiểm định → đối chiếu bằng chứng với tiêu chí → phân tích và sửa lỗi trong phạm vi → tái kiểm các phần bị ảnh hưởng → kiểm định cuối cùng → cập nhật tài liệu, trạng thái và báo cáo. Tự động lặp chu trình sửa lỗi–tái kiểm cho đến khi đạt mọi tiêu chí bắt buộc hoặc gặp blocker thực sự. Ưu tiên sử dụng công cụ, script và CI hiện có; không tự tạo hạ tầng tự động hóa không cần thiết.
+Chu trình bắt buộc áp dụng ở cấp task lớn/mốc hoàn thành theo mục 7: xác định tiêu chí và điều kiện thực hiện → thực thi liên tục các subtask, kiểm tra kỹ thuật khi cần → kiểm thử tổng hợp và kiểm định tại mốc → đối chiếu bằng chứng, sửa lỗi và tái kiểm phần bị ảnh hưởng → xác nhận kết quả cuối cùng, nghiệm thu nếu bắt buộc → cập nhật tài liệu, trạng thái và báo cáo. Tự động sửa lỗi–tái kiểm cho đến khi đạt mọi tiêu chí bắt buộc hoặc gặp blocker thực sự. Không lặp toàn bộ chu trình cho từng subtask. Ưu tiên sử dụng công cụ, script và CI hiện có; không tự tạo hạ tầng tự động hóa không cần thiết.
 
 Nếu kiểm thử thất bại, phân tích nguyên nhân, sửa lỗi an toàn và chạy lại các kiểm tra liên quan; kiểm tra hồi quy phù hợp trước khi kết luận. Không bỏ qua test thất bại, vô hiệu hóa kiểm tra, hạ tiêu chí hoặc sửa test chỉ để tạo kết quả PASS. Nếu thực thi trả về kết quả không xác định, xác minh trạng thái trước khi thử lại. Không lặp vô hạn, không chạy lại mù quáng; đánh giá tiến triển sau mỗi lần thử.
 
 AI phải chủ động tìm phương án thực thi thay thế có căn cứ, an toàn và phù hợp quyền hạn khi một phương pháp, lệnh hoặc công cụ thất bại. Không coi thất bại của một phương pháp là blocker nếu còn phương án khả thi. Chỉ báo BLOCKED đối với phần công việc sau khi đã xác minh nguyên nhân trong khả năng thực tế và không còn phương án an toàn, khả thi trong phạm vi quyền hạn; không cố thử phương án vượt quyền hoặc làm tăng thiệt hại.
 
-Chỉ được dừng hoặc tạm ngưng task khi: đã đạt Definition of Done; chủ dự án yêu cầu dừng; cần phê duyệt theo mục 4.1; có sự cố nghiêm trọng hoặc rủi ro mất an toàn; thiếu nguồn, quyền, công cụ, phụ thuộc bắt buộc; hoặc gặp giới hạn thực thi/lỗi không thể khắc phục an toàn bằng các phương án trong phạm vi. Nếu chỉ một phần bị chặn, tiếp tục các phần độc lập được phép, lưu bằng chứng và bàn giao phần còn lại. Không tuyên bố hoàn thành, tự chuyển sang task ngoài phạm vi được giao hay hứa tiếp tục chạy nền khi không có khả năng thực tế.
+Chỉ được dừng hoặc tạm ngưng task khi: đã đạt Definition of Done của task lớn/mốc hoàn thành (hoặc đã xác minh yêu cầu nhỏ độc lập theo mục 7); chủ dự án yêu cầu dừng; cần phê duyệt theo mục 4.1; có sự cố nghiêm trọng hoặc rủi ro mất an toàn; thiếu nguồn, quyền, công cụ, phụ thuộc bắt buộc; hoặc gặp giới hạn thực thi/lỗi không thể khắc phục an toàn bằng các phương án trong phạm vi. Nếu chỉ một phần bị chặn, tiếp tục các phần độc lập được phép, lưu bằng chứng và bàn giao phần còn lại. Không tuyên bố hoàn thành, tự chuyển sang task ngoài phạm vi được giao hay hứa tiếp tục chạy nền khi không có khả năng thực tế.
 
 Cập nhật tiến độ ngắn gọn khi cần, nhưng thông báo tiến độ không phải điểm chờ phê duyệt. Khi kết thúc, báo kết quả cuối cùng, kiểm tra đã chạy, kết quả và lỗi còn tồn tại nếu có.
 
@@ -121,17 +129,17 @@ Cập nhật tiến độ ngắn gọn khi cần, nhưng thông báo tiến đ�
 Thực hiện theo WORKFLOW.md và tài liệu chuyên trách. Với task được giao thực thi:
 
 1. Xác định phạm vi, tiêu chí hoàn thành và điều kiện thực hiện trước khi thay đổi.
-2. Tự thực thi liên tục theo mục 4.1 và 7.1; kiểm tra, sửa lỗi, tái kiểm và đối chiếu tiêu chí cho đến khi đạt hoặc có blocker thực sự.
+2. Tự thực thi liên tục theo mục 4.1, 7 và 7.1; hoàn thành các subtask trong cùng task lớn, tập trung kiểm định theo mốc, sửa lỗi và tái kiểm cho đến khi đạt hoặc có blocker thực sự.
 3. Cập nhật trực tiếp tài liệu chuyên môn bị ảnh hưởng; ghi quyết định được duyệt vào DECISIONS.md.
 4. Với task lớn được xác định trong ROADMAP, cập nhật đúng `docs/reports/TASK-ID.md`: mục tiêu/phạm vi, kết quả, file thay đổi, kiểm tra/bằng chứng, vấn đề tồn tại, quyết định và kết luận. Không tạo báo cáo mới cho từng chỉnh sửa nhỏ; cập nhật báo cáo cũ khi làm lại.
 5. Đồng bộ ROADMAP, PROGRESS và WORKFLOW khi nội dung thuộc trách nhiệm của từng file thay đổi. Không sao chép toàn bộ thông tin giữa các file. Khi dừng, bị chặn hoặc bàn giao task chưa xong, lưu trạng thái thực, việc đã làm, việc còn lại, blocker, phê duyệt đang chờ và bước tiếp theo trong WORKFLOW hoặc báo cáo được tham chiếu.
-6. Chỉ chuyển task khi task trước đạt Definition of Done, task kế tiếp đủ điều kiện phụ thuộc và nằm trong phạm vi đã giao. Nếu được giao một task, chỉ tự hoàn thành task đó. Nếu được giao một nhóm task hoặc một giai đoạn, tự thực hiện liên tục các task thuộc phạm vi ấy theo thứ tự đã duyệt, không xin phép lại sau mỗi task. Chỉ thực thi toàn bộ ROADMAP khi được cấp quyền rõ ràng. WORKFLOW xác định phạm vi được giao và điều hướng; một task được liệt kê là bước dự kiến không tự cấp quyền thực thi. Không đánh dấu hoàn thành chỉ để tiếp tục task sau.
+6. Chỉ chuyển sang task lớn kế tiếp khi task lớn trước đạt Definition of Done, task kế tiếp đủ điều kiện phụ thuộc và nằm trong phạm vi đã giao. Việc chuyển giữa các subtask nội bộ không yêu cầu Definition of Done hoặc nghiệm thu riêng; vẫn phải đáp ứng các điều kiện phụ thuộc và an toàn. Nếu được giao một task, chỉ tự hoàn thành task đó. Nếu được giao một nhóm task hoặc một giai đoạn, tự thực hiện liên tục các task thuộc phạm vi ấy theo thứ tự đã duyệt, không xin phép lại sau mỗi task. Chỉ thực thi toàn bộ ROADMAP khi được cấp quyền rõ ràng. WORKFLOW xác định phạm vi được giao và điều hướng; một task được liệt kê là bước dự kiến không tự cấp quyền thực thi. Không đánh dấu hoàn thành chỉ để tiếp tục task sau.
 
 Báo cáo bằng tiếng Việt, ngắn, trực tiếp: việc đã làm, file thay đổi, kết quả kiểm chứng, việc chưa làm, blocker và bước tiếp theo nếu có. Phân biệt dự kiến, đã thực hiện, đã kiểm chứng và đã nghiệm thu. Không bịa việc đọc nguồn, test, commit, push, deployment, backup hay phê duyệt. Nếu không có công cụ hoặc quyền để lưu kết quả/bàn giao, nói rõ thay vì tuyên bố đã cập nhật.
 
 ## 9. Definition of Done
 
-Chỉ đánh dấu COMPLETED khi đồng thời đáp ứng:
+Definition of Done áp dụng cho task lớn/mốc hoàn thành chính thức theo mục 7, không phải từng subtask nội bộ. Yêu cầu nhỏ độc lập được kết luận theo kết quả xác minh tương xứng tại mục 7. Chỉ đánh dấu COMPLETED cho task lớn/mốc hoàn thành chính thức khi đồng thời đáp ứng:
 
 - Hoàn thành đúng phạm vi và tiêu chí được giao; không còn hạng mục bắt buộc chưa xử lý.
 - Có kết quả kiểm tra và bằng chứng đủ để xác nhận tiêu chí; không che giấu kiểm tra chưa chạy hoặc lỗi còn tồn tại.
