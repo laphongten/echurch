@@ -12,7 +12,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Roadmap Task | BA-01 — Cơ cấu tổ chức Hội Thánh |
 | Trạng thái Roadmap Task | IN_PROGRESS — chưa nghiệm thu |
 | Resume Task | BA-01 — tiếp tục khi có yêu cầu thực thi phù hợp |
-| Phạm vi BA-01 | Cơ cấu Hội Thánh, Chi Phái, Ban Ngành và quan hệ tổ chức cần thiết cho MVP; xem BRD/ROADMAP |
+| Phạm vi BA-01 | Cơ cấu Hội Thánh, Chi Phái, Ban Ngành và quan hệ tổ chức cần thiết cho MVP, bao gồm vị trí Ban Chấp Sự/Ban Trị Sự; xem BRD/ROADMAP |
 | Ngoài phạm vi BA-01 | Chi tiết Ban Chuyên Trách (BA-05 sau MVP), thiết kế database, giao diện, lập trình, triển khai production |
 | Task kế tiếp dự kiến | BA-02 — Quản lý tín hữu |
 | Mốc kiểm định/nghiệm thu kế tiếp của ROADMAP | Hoàn thành BA-01 theo [ROADMAP](docs/ROADMAP.md#mốc-hoàn-thành) |

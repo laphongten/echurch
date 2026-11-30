@@ -7,7 +7,7 @@ Khung kế hoạch: Product Discovery → Business Analysis → Requirements Spe
 | Task | Nội dung | Ưu tiên/phạm vi triển khai | Trạng thái thực tế |
 |---|---|---|---|---|
 | SETUP-01 | Khởi tạo bộ tài liệu nguồn | Nền tảng quản trị đã thực hiện | COMPLETED |
-| BA-01 | Cơ cấu tổ chức Hội Thánh | MVP: HT/CP/BN; Ban Chuyên Trách chuyển BA-05 | IN_PROGRESS |
+| BA-01 | Cơ cấu tổ chức Hội Thánh | MVP: HT/CP/BN và vị trí BCS/BTS (tham chiếu BA-06); Ban Chuyên Trách chuyển BA-05 | IN_PROGRESS |
 | BA-02 | Quản lý tín hữu | MVP | NOT_STARTED |
 | BA-03 | Quản lý Chi Phái | MVP | NOT_STARTED |
 | BA-04 | Quản lý Ban Ngành | MVP, gồm quản trị và tài chính độc lập (phối hợp BA-07/09) | PARTIAL |
@@ -38,7 +38,7 @@ BA có thể phân tích phối hợp giữa các nhóm để giải quyết ph�
 
 ### Mốc hoàn thành
 
-- BA-01: cơ cấu và quan hệ HT/CP/BN cần thiết cho MVP đầy đủ, nhất quán với BRD/DECISIONS; rà soát điểm OPEN thuộc phạm vi, chuyển chi tiết Ban Chuyên Trách sang BA-05; có phê duyệt kết quả nghiệp vụ BA-01 và báo cáo theo AGENTS.md.
+- BA-01: cơ cấu và quan hệ HT/CP/BN, vị trí BCS/BTS theo BRD BA-06, cần thiết cho MVP đầy đủ, nhất quán với BRD/DECISIONS; rà soát điểm OPEN thuộc phạm vi, chuyển chi tiết Ban Chuyên Trách sang BA-05; có phê duyệt kết quả nghiệp vụ BA-01 và báo cáo theo AGENTS.md.
 - Các task BA còn lại: chốt yêu cầu và xử lý điểm OPEN cần thiết trong phạm vi MVP của task, bảo lưu phần tạm hoãn; nghiệm thu theo phạm vi được giao và AGENTS.md. BA-04 phải bao gồm quản trị Ban Ngành, BA-07 tài chính độc lập, BA-09 phạm vi quyền tương ứng.
 - MVP: các nghiệp vụ trọng tâm và nền tảng/hỗ trợ cần thiết theo BRD đạt yêu cầu SRS tương ứng; kiểm định tích hợp và nghiệm thu phạm vi MVP, bao gồm quản trị Ban, cách ly Hội Thánh và tài chính từng đơn vị. Không phụ thuộc BA-05, BA-08, tài chính Ban Chuyên Trách hoặc báo cáo nâng cao. Không xác định thời hạn triển khai sau MVP.
 

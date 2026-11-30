@@ -22,7 +22,7 @@ Quy ước trạng thái nghiệp vụ: APPROVED — yêu cầu/ quyết định
 
 ## BA-01 — Cơ cấu tổ chức
 - RECORDED: mỗi Hội Thánh độc lập, có nhiều Chi Phái, Ban Ngành, Ban Chuyên Trách; Chi Phái và Ban Ngành có Ban Điều Hành.
-- APPROVED (D-014): BA-01 trong MVP chỉ phân tích cơ cấu Hội Thánh, Chi Phái, Ban Ngành và quan hệ tổ chức cần thiết. Cơ cấu Ban Chuyên Trách được bảo lưu nhưng chuyển sang BA-05 sau MVP.
+- APPROVED (D-014, D-016): BA-01 trong MVP phân tích cơ cấu Hội Thánh, Chi Phái, Ban Ngành và quan hệ tổ chức cần thiết, bao gồm vị trí Ban Chấp Sự và Ban Trị Sự cấp Hội Thánh theo [BA-06](#ba-06--điều-hành). Cơ cấu Ban Chuyên Trách được bảo lưu nhưng chuyển sang BA-05 sau MVP.
 - APPROVED (yêu cầu trực tiếp): tên, số lượng và thành phần Ban Ngành do từng Hội Thánh tạo theo quy mô; không có danh mục Ban cố định. Ban Thiếu Nhi có thể không chia lớp hoặc có số lượng/tên lớp tùy chỉnh. Quan hệ với lớp Trường Chúa Nhật (TCN) xem [BA-08](#ba-08--cơ-đốc-giáo-dục-sau-mvp--tạm-hoãn), chỉ áp dụng sau MVP.
 - OPEN: quy trình thay đổi cơ cấu; không mặc định các đề xuất tách/sáp nhập là đã duyệt. Tổ chức Ban Chuyên Trách chi tiết vẫn OPEN tại BA-05 (sau MVP).
 
@@ -52,9 +52,10 @@ Quy ước trạng thái nghiệp vụ: APPROVED — yêu cầu/ quyết định
 - RECORDED: đơn vị thực hiện nhiệm vụ chuyên môn, ví dụ Ban Trường Chúa Nhật; tài chính độc lập. OPEN: quy trình phân công và quản lý.
 
 ## BA-06 — Điều hành
-- APPROVED (yêu cầu trực tiếp): Ban Trị Sự gồm 5 người được bầu từ Ban Chấp Sự; hiển thị Chấp sự [Tên] — [chức danh BTS].
+- APPROVED (D-016): Ban Chấp Sự là một ban riêng ở cấp Hội Thánh, do Hội Thánh bầu ra để điều hành công việc của Hội Thánh; phân biệt với Ban Ngành, Ban Chuyên Trách và Ban Điều Hành của Chi Phái/Ban Ngành.
+- APPROVED (D-003): Ban Trị Sự gồm 5 người được bầu từ Ban Chấp Sự; hiển thị Chấp sự [Tên] — [chức danh BTS].
 - RECORDED: Chi Phái/Ban Ngành có Ban Điều Hành; một người có thể đảm nhiệm nhiều vai trò từ một hồ sơ.
-- OPEN: danh sách chức danh, nhiệm kỳ, quy trình bầu và phân quyền.
+- OPEN: số lượng thành viên Ban Chấp Sự, danh sách chức danh, nhiệm kỳ, quy trình bầu và phân quyền cụ thể. Không áp dụng số lượng 5 người của Ban Trị Sự cho toàn Ban Chấp Sự.
 
 ## BA-07 — Tài chính
 - APPROVED (yêu cầu trực tiếp): tài chính Hội Thánh, Chi Phái, Ban Ngành, Ban Chuyên Trách độc lập.
