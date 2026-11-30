@@ -1,91 +1,60 @@
-# ECHURCH.SPACE — Điều hướng công việc hiện tại
+# ECHURCH.SPACE — Điều hướng và bàn giao công việc
 
-## 1. Vai trò và phạm vi
+Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definition of Done áp dụng theo [AGENTS.md](AGENTS.md) hiện hành. File này chỉ lưu điều hướng, phạm vi thực thi, mốc công việc và checkpoint; không định nghĩa lại các quy định của AGENTS.md.
 
-WORKFLOW.md là nguồn điều hướng task hiện tại, phạm vi được giao, bước tiếp theo và bàn giao giữa các phiên làm việc. AGENTS.md quy định quyền hạn và cách làm việc; ROADMAP xác định kế hoạch task, PROGRESS ghi tiến độ thực tế, DECISIONS ghi quyết định, tài liệu chuyên trách xác định yêu cầu và báo cáo task lưu bằng chứng. Không sao chép toàn bộ các nguồn này vào WORKFLOW.
-
-Áp dụng AGENTS.md hiện hành, đặc biệt mục 4.1 (Auto-Approval), 7.1 (End-to-End Execution), 8 (bàn giao) và 9 (Definition of Done). WORKFLOW không tự cấp thêm quyền hoặc thay đổi quy định AGENTS.md.
-
-## 2. Khởi tạo và tiếp quản phiên làm việc
-
-1. Đọc AGENTS.md từ repository chính thức trước tiên, sau đó WORKFLOW.md.
-2. Xác định yêu cầu mới nhất của chủ dự án, task/giai đoạn hiện hành, phạm vi được giao, trạng thái và điều kiện hoàn thành.
-3. Đọc các nguồn và báo cáo liên quan được tham chiếu; kiểm tra lại nguồn, trạng thái Git và bằng chứng theo AGENTS.md khi áp dụng.
-4. Khôi phục checkpoint: việc đã làm, việc còn lại, blocker, phê duyệt đang chờ và bước tiếp theo. Xác minh trạng thái trước khi thực hiện lại thao tác có tác dụng phụ.
-5. Tiếp tục đúng phạm vi đã được giao; không dùng lịch sử chat hay bản cache thay thế nguồn chính thức. Nếu có yêu cầu mới, xác định phạm vi mới, bảo toàn trạng thái task đang dang dở và kiểm tra phụ thuộc. Yêu cầu chỉ đọc, phân tích hoặc review không tự cấp quyền sửa file hay triển khai.
-
-## 3. Điều hướng công việc hiện tại
+## 1. Điều hướng hiện tại
 
 | Trường | Giá trị |
 |---|---|
-| Repository | `laphongten/echurch` |
 | Nhánh nguồn chính thức | `main` |
-| Giai đoạn | Business Analysis |
-| Task hiện tại | BA-01 — Cơ cấu tổ chức Hội Thánh |
-| Trạng thái | IN_PROGRESS — chưa nghiệm thu toàn bộ |
-| Phạm vi điều hướng | Xác định cơ cấu Hội Thánh, Chi Phái, Ban Ngành, Ban Chuyên Trách và quan hệ tổ chức; rà soát các điểm còn mở với chủ dự án |
-| Phạm vi được cấp quyền | Chưa có căn cứ trong nguồn chính thức về việc giao thực thi liên tục BA-01 đến BA-10 hoặc toàn bộ ROADMAP. BA-01 là task điều hướng hiện tại; chỉ thực thi theo yêu cầu cụ thể của chủ dự án và quyền tại AGENTS.md |
+| Giai đoạn ROADMAP | Business Analysis |
+| Active Task | Không có nhiệm vụ thực thi đang mở sau khi hoàn tất chỉnh sửa WORKFLOW theo yêu cầu ngày 01/12/2026 |
+| Roadmap Task | BA-01 — Cơ cấu tổ chức Hội Thánh |
+| Trạng thái Roadmap Task | IN_PROGRESS — chưa nghiệm thu |
+| Resume Task | BA-01 — tiếp tục khi có yêu cầu thực thi phù hợp |
+| Phạm vi BA-01 | Cơ cấu Hội Thánh, Chi Phái, Ban Ngành, Ban Chuyên Trách và quan hệ tổ chức |
 | Ngoài phạm vi BA-01 | Thiết kế database, giao diện, lập trình, triển khai production |
-| Task kế tiếp dự kiến | BA-02 — Quản lý tín hữu; chưa tự động cấp quyền thực thi |
+| Task kế tiếp dự kiến | BA-02 — Quản lý tín hữu |
+| Mốc kiểm định/nghiệm thu kế tiếp của ROADMAP | Hoàn thành BA-01 theo tiêu chí bên dưới |
 
-Tham chiếu bắt buộc cho BA-01: [PRODUCT](docs/PRODUCT.md), [BRD](docs/BRD.md), [DECISIONS](docs/DECISIONS.md), [ROADMAP](docs/ROADMAP.md), [PROGRESS](docs/PROGRESS.md). Báo cáo dự kiến: `docs/reports/BA-01.md` (chưa tồn tại tại checkpoint hiện hành; đọc khi đã được tạo hợp lệ).
+## 2. Phạm vi được giao và tiếp quản
 
-Tiêu chí hoàn thành BA-01:
+- Lệnh thực thi gần nhất: chủ dự án ngày 01/12/2026 duyệt các đề xuất review WORKFLOW, yêu cầu loại bỏ quy định trùng AGENTS.md và tổ chức kiểm định/nghiệm thu theo task lớn; xem [D-010](docs/DECISIONS.md).
+- Phạm vi lệnh này: chỉnh sửa WORKFLOW và ghi nhận quyết định liên quan; không mở thêm task nghiệp vụ. Chưa ghi nhận quyền thực thi liên tục BA-01 đến BA-10 hoặc toàn bộ ROADMAP.
+- Khi giao hoặc thay đổi phạm vi, ghi căn cứ yêu cầu/phê duyệt, task hoặc nhóm task được giao, giới hạn, điều kiện và tình trạng hiệu lực. Quyền đã cấp hợp lệ được tiếp quản giữa các phiên cho đến khi hoàn thành, hết hạn theo điều kiện đã cấp, bị thu hồi hoặc thay đổi; kiểm tra lại khi căn cứ, quyền hạn hoặc điều kiện an toàn thay đổi theo AGENTS.md. Không xin lại chỉ vì đổi phiên, AI hoặc công cụ.
+- Khi có việc phát sinh, cập nhật Active Task và giữ Roadmap Task/Resume Task nếu công việc nghiệp vụ đang dang dở. Nếu chủ dự án tạm dừng, giữ trạng thái thực tế của task (IN_PROGRESS nếu còn dang dở và không có blocker/chờ duyệt) và ghi rõ lý do, điểm tiếp tục trong checkpoint; không cần trạng thái PAUSED riêng.
 
-- Xác định đầy đủ, nhất quán cơ cấu và quan hệ tổ chức trong phạm vi BA-01; phân biệt yêu cầu đã chốt với đề xuất và điểm còn mở.
-- Rà soát các quy tắc liên quan trong BRD và DECISIONS; không tự mặc định quy trình tách/sáp nhập, thay đổi cơ cấu hoặc tổ chức Ban Chuyên Trách đã được phê duyệt. Chi tiết thuộc BA khác được ghi nhận đúng nơi và không để lại phụ thuộc bắt buộc chưa giải quyết của BA-01.
-- Chủ dự án phê duyệt kết quả nghiệp vụ BA-01; kiểm tra đầy đủ, nhất quán và đường dẫn tham chiếu.
-- Cập nhật BRD, DECISIONS khi có quyết định, ROADMAP, PROGRESS, `docs/reports/BA-01.md` và WORKFLOW theo trách nhiệm từng nguồn; đáp ứng Definition of Done tại AGENTS.md mục 9.
+## 3. Đầu vào và mốc hoàn thành BA-01
 
-## 4. Quy trình thực thi task
+Nguồn liên quan: [PRODUCT](docs/PRODUCT.md), [BRD](docs/BRD.md), [DECISIONS](docs/DECISIONS.md), [ROADMAP](docs/ROADMAP.md), [PROGRESS](docs/PROGRESS.md). Báo cáo: `docs/reports/BA-01.md` (chưa tồn tại; đọc khi được tạo hợp lệ).
 
-Khi chủ dự án giao thực thi, xác định phạm vi quyền hạn theo một trong các mức: một task; nhóm task được chỉ định; một giai đoạn; hoặc toàn bộ ROADMAP (chỉ khi được cấp quyền rõ ràng). Ghi nhận yêu cầu/phê duyệt làm căn cứ, giới hạn và task thuộc phạm vi khi tiếp quản hoặc thay đổi phạm vi. Danh sách task và bước dự kiến không tự cấp quyền.
+Phụ thuộc: xem ROADMAP và yêu cầu nghiệp vụ liên quan. ROADMAP hiện chưa có trường phụ thuộc chi tiết theo task; ghi nhận phần cần xác minh, không suy đoán thứ tự hoặc điều kiện còn thiếu. Không coi việc thiếu trường này là blocker chung nếu có thể xác định điều kiện từ nguồn chính thức khác. Khi hoàn thiện ROADMAP, bổ sung phụ thuộc và mốc hoàn thành ở chính ROADMAP, không nhân bản danh sách trong WORKFLOW.
 
-Thực hiện liên tục theo AGENTS.md mục 4.1 và 7.1:
+Tiêu chí nghiệp vụ của mốc BA-01:
 
-1. Xác định đầu vào, phạm vi, phụ thuộc, rủi ro và tiêu chí hoàn thành.
-2. Trực tiếp thực thi bằng công cụ và quyền hiện có (Execution First).
-3. Kiểm tra, kiểm thử hoặc kiểm định phù hợp; đối chiếu kết quả với tiêu chí.
-4. Sửa lỗi an toàn, tái kiểm và kiểm định cuối cùng; tìm phương án thay thế phù hợp khi gặp lỗi.
-5. Cập nhật các nguồn liên quan, trạng thái, bằng chứng và báo cáo; xác nhận Definition of Done.
-6. Tiếp tục task kế tiếp nếu đáp ứng mục 6 và nằm trong phạm vi được giao.
+- Cơ cấu và quan hệ tổ chức trong phạm vi BA-01 đầy đủ, nhất quán, phù hợp BRD và DECISIONS.
+- Rà soát các điểm OPEN về thay đổi cơ cấu và Ban Chuyên Trách; phân định nội dung cần giải quyết ở BA-01 với chi tiết thuộc BA-05 hoặc task khác.
+- Chủ dự án phê duyệt kết quả nghiệp vụ BA-01. Báo cáo BA-01 và các nguồn liên quan phản ánh kết quả thực tế theo AGENTS.md.
 
-Không dừng xin duyệt kế hoạch nội bộ, thao tác an toàn hoặc kết quả trung gian đủ điều kiện Auto-Approval. Quyết định nghiệp vụ mới, rủi ro cao và các ngoại lệ vẫn tuân thủ AGENTS.md; không bỏ qua test lỗi, kiểm tra bắt buộc hay quyền hạn.
+## 4. Nhịp thực thi và mốc kiểm định
 
-## 5. Quản lý trạng thái và blocker
+- Đơn vị điều hướng, đóng task và kiểm định/nghiệm thu chính thức là task lớn trong ROADMAP hoặc mốc công việc có đầu ra hoàn chỉnh được xác định trong phạm vi đã giao. Mốc kiểm định và tiêu chí cụ thể lấy từ ROADMAP hoặc nguồn chuyên trách; nếu chưa có, xác định và ghi ở đầu mối task/báo cáo trước khi thực thi.
+- Các bước nhỏ, chỉnh sửa file, thao tác kỹ thuật và subtask nội bộ được thực hiện liên tục trong task lớn; không tách thành các vòng kiểm nghiệm, kiểm định, nghiệm thu, báo cáo hoặc xin duyệt riêng. Gom kiểm thử tích hợp, hồi quy, tổng kiểm định, kết luận và nghiệm thu (nếu cần) tại mốc phù hợp của task lớn. Không tự chia vụn task để tạo thêm điểm dừng.
+- Trong quá trình thực thi, chỉ chạy các kiểm tra kỹ thuật cần thiết đúng thời điểm để phát hiện lỗi, bảo đảm đầu vào/phụ thuộc, an toàn và tiến triển; có thể gom các kiểm tra không cần chạy ngay. Sửa lỗi và tái kiểm theo AGENTS.md. Không trì hoãn kiểm tra bắt buộc về an toàn, dữ liệu, quyền, tenant, migration, CI hoặc kiểm tra cần thiết trước thao tác phụ thuộc; không bỏ kiểm thử bắt buộc hay hạ tiêu chí.
+- Với yêu cầu chỉnh sửa nhỏ độc lập ngoài ROADMAP, xác minh kết quả phù hợp phạm vi một lần ở cuối khi có thể; không dựng quy trình nghiệm thu, báo cáo task lớn hoặc mở mã task riêng. Các điều kiện đóng và chuyển task áp dụng AGENTS.md.
+- Với nhiều quyết định nghiệp vụ còn mở, tổng hợp theo nhóm liên quan tại mốc phù hợp; xử lý các phần đủ điều kiện trước, chỉ trình sớm quyết định thực sự chặn công việc hoặc bắt buộc phải có trước khi thực thi. Không hỏi tuần tự từng điểm nếu có thể trình gộp.
 
-| Trạng thái | Ý nghĩa |
-|---|---|
-| NOT_STARTED | Chưa mở task chính thức; có thể đã thảo luận |
-| PARTIAL | Đã ghi nhận/chốt một phần yêu cầu, chưa nghiệm thu toàn bộ; không đồng nghĩa đang được giao thực thi |
-| IN_PROGRESS | Task đã mở, đang hoàn thiện hoặc còn việc phải làm |
-| AWAITING_APPROVAL | Còn quyết định hoặc phê duyệt bắt buộc chưa có |
-| BLOCKED | Thiếu điều kiện bắt buộc hoặc không còn phương án an toàn, khả thi trong quyền hạn |
-| COMPLETED | Đạt toàn bộ Definition of Done theo AGENTS.md |
+## 5. Checkpoint và bàn giao
 
-Giữ trạng thái đúng thực tế và đồng bộ ROADMAP/PROGRESS khi có thay đổi. NOT_STARTED hoặc PARTIAL có thể chuyển IN_PROGRESS khi task được mở đúng phạm vi và đủ điều kiện. Khi hết blocker hoặc có phê duyệt hợp lệ, tiếp tục IN_PROGRESS nếu còn việc; chỉ chuyển COMPLETED sau kiểm định cuối cùng.
+Lưu checkpoint khi có thay đổi điều hướng/phạm vi, tại mốc tiến độ có ý nghĩa của task lớn, trước thao tác quan trọng hoặc khó khôi phục, và khi tạm dừng/bàn giao. Checkpoint là bản ghi trạng thái để khôi phục, không phải một vòng nghiệm thu; không cập nhật sau từng lệnh, file hoặc subtask. Ưu tiên lưu chi tiết vào báo cáo task hiện hành và tham chiếu tại đây.
 
-Khi cần dừng phần bị ảnh hưởng, ghi rõ nguyên nhân, phạm vi, bằng chứng, phương án đã thử phù hợp, điều kiện để tiếp tục và hỗ trợ/phê duyệt cần thiết. Tiếp tục phần độc lập được phép nếu có; cập nhật checkpoint. Không coi lỗi công cụ đơn lẻ, lỗi test thông thường hay một đề xuất chưa duyệt ở task khác là blocker của toàn bộ task.
+Đối với task kỹ thuật đang dang dở, checkpoint hoặc báo cáo tham chiếu ghi khi phù hợp: nhánh làm việc, commit gốc, commit gần nhất đã xác minh, file/phần đã thay đổi, thay đổi chưa commit/chưa lưu, kết quả kiểm tra đã có, kiểm tra còn lại, thao tác chưa xác định kết quả, việc còn lại và bước tiếp tục cụ thể. Phân biệt nội dung đã lưu có thể khôi phục với thay đổi cục bộ chưa chắc truy cập được ở phiên mới. Ghi blocker/phê duyệt đang chờ và điều kiện tiếp tục nếu có. Các quy định Git, bảo mật và xử lý lỗi áp dụng AGENTS.md.
 
-## 6. Điều kiện hoàn thành và chuyển task
+### Checkpoint hiện tại — 01/12/2026
 
-Chỉ chuyển task khi đồng thời: task hiện tại đạt Definition of Done; các nguồn liên quan và báo cáo đã đồng bộ; task kế tiếp đáp ứng phụ thuộc; task kế tiếp thuộc phạm vi được chủ dự án giao.
-
-Nếu được giao một task, kết thúc và bàn giao khi task đó đạt yêu cầu. Nếu được giao nhóm task hoặc giai đoạn, tự tiếp tục những task đủ điều kiện theo thứ tự đã duyệt mà không xin phép lại từng task. Chỉ thực thi toàn bộ ROADMAP khi có quyền rõ ràng. Không tự bỏ qua task, tự mở rộng phạm vi hoặc tự nghiệm thu nghiệp vụ chưa được phê duyệt.
-
-## 7. Cập nhật tài liệu và báo cáo
-
-- Cập nhật trực tiếp file nguồn hiện hành đúng tên và đường dẫn; không tạo file phiên bản song song. Dùng lịch sử Git và chỉ backup theo AGENTS.md mục 5.
-- Cập nhật nguồn chuyên trách khi yêu cầu hoặc kết quả thuộc trách nhiệm của nguồn thay đổi. Ghi quyết định đã phê duyệt vào DECISIONS; không đánh dấu đề xuất là APPROVED.
-- Với task lớn trong ROADMAP, tạo báo cáo nếu chưa tồn tại và task được giao cần báo cáo; nếu đã có thì cập nhật trực tiếp `docs/reports/TASK-ID.md`. Ghi mục tiêu, phạm vi, kết quả, file thay đổi, kiểm chứng, bằng chứng, vấn đề còn tồn tại, quyết định và kết luận. Không tạo báo cáo riêng cho chỉnh sửa nhỏ.
-- Khi bắt đầu, chuyển task, đổi phạm vi, tạm dừng, gặp blocker, chờ duyệt hoặc kết thúc có thay đổi đáng kể, cập nhật WORKFLOW và nguồn liên quan theo trách nhiệm. Chỉ ghi trạng thái đã xác minh; không sao chép toàn bộ báo cáo vào WORKFLOW.
-- Bàn giao tối thiểu gồm task/giai đoạn, phạm vi được giao, trạng thái, checkpoint, việc đã làm, việc còn lại, blocker, phê duyệt đang chờ, bước tiếp theo và tham chiếu bằng chứng/báo cáo. Nếu thiếu quyền lưu, nói rõ giới hạn.
-
-## 8. Checkpoint và bàn giao hiện tại
-
-- Checkpoint: 01/12/2026 — cập nhật điều hướng theo đề xuất được chủ dự án phê duyệt, tương thích AGENTS.md và D-009; không thay đổi trạng thái nghiệp vụ.
-- Đã hoàn thành: SETUP-01; đã đọc lại 10 file và kiểm tra phạm vi commit `743d3f70f9d8c23d3435826b1ebf1be384e6102b`. Xem [báo cáo SETUP-01](docs/reports/SETUP-01.md). BRD/DECISIONS đã ghi nhận các yêu cầu hiện có; BA-01 chưa nghiệm thu.
-- Còn lại: rà soát BA-01, đặc biệt quy trình thay đổi cơ cấu và tổ chức Ban Chuyên Trách trong phạm vi BA-01; xác định các điểm cần chủ dự án quyết định, hoàn thiện nguồn và báo cáo theo tiêu chí mục 3 khi được giao.
-- Blocker: chưa ghi nhận blocker kỹ thuật hoặc truy cập đối với việc rà soát tài liệu BA-01. Báo cáo BA-01 chưa tồn tại; đây là hạng mục cần hoàn thiện trong task, không phải bằng chứng đã hoàn thành.
-- Phê duyệt đang chờ: nghiệm thu nghiệp vụ BA-01 chưa có; các điểm OPEN phải được rà soát trước khi trình quyết định cụ thể. Không ghi nhận phê duyệt thực thi toàn bộ giai đoạn hoặc ROADMAP.
-- Bước tiếp theo: khi chủ dự án giao tiếp tục BA-01, đọc các tham chiếu tại mục 3, đối chiếu yêu cầu và tập trung xử lý điểm còn mở; không tự chuyển sang BA-02.
+- Đã hoàn thành: SETUP-01 (xem [báo cáo SETUP-01](docs/reports/SETUP-01.md)); hoàn thiện điều hướng WORKFLOW theo yêu cầu mới, không đổi tiến độ BA.
+- BA-01: BRD/DECISIONS đã ghi nhận yêu cầu hiện có; chưa nghiệm thu. Tạm chưa tiếp tục thực thi trong yêu cầu chỉnh sửa tài liệu quản trị này.
+- Còn lại: đối chiếu phạm vi BA-01, rà soát các điểm OPEN, tổng hợp quyết định cần chủ dự án chốt, hoàn thiện tài liệu và báo cáo tại mốc BA-01.
+- Blocker: chưa ghi nhận trở ngại truy cập tài liệu BA-01. Báo cáo BA-01 chưa tồn tại; ROADMAP chưa mô tả phụ thuộc chi tiết.
+- Phê duyệt đang chờ: chưa có nghiệm thu BA-01; chưa xác định danh sách quyết định cụ thể cần trình sau khi rà soát.
+- Tiếp theo: khi được giao BA-01, tiếp tục từ các điểm còn mở trong BRD/DECISIONS; không tự mở BA-02.
