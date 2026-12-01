@@ -81,7 +81,15 @@ Không xây dựng chức năng chia tách hoặc sáp nhập chuyên biệt tro
 
 Phân biệt chức danh, chức vụ, công việc và hình thức phục vụ; không hardcode danh mục chức danh hoặc số lượng Phụ tá, Nhân sự. Ràng buộc quyền tài chính của Mục sư quản nhiệm xem BA-09.
 
-**OPEN:** giới hạn số lượng Quản nhiệm, nguồn hồ sơ Mục vụ, trường thông tin chi tiết, hình thức phục vụ, lịch sử đảm nhiệm chức vụ và quy trình bổ nhiệm. Không mở rộng sang tiền lương, hợp đồng lao động, chấm công hoặc nghỉ phép. Phạm vi triển khai giai đoạn 1 theo D-022.
+**APPROVED (D-027) — Quản lý nhân sự Mục vụ:**
+
+- Mỗi Hội Thánh có tối đa một Quản nhiệm tại một thời điểm; cho phép để trống vị trí khi chưa có người đảm nhiệm. Không giới hạn số lượng Phụ tá và Nhân sự.
+- Người phục vụ Mục vụ đã có hồ sơ Tín Hữu trong Hội Thánh thì sử dụng hồ sơ hiện có; người không thuộc danh sách Tín Hữu chính thức được bổ sung hồ sơ phục vụ Mục vụ, không tự động đưa vào danh sách hoặc thống kê Tín Hữu chính thức. Giữ nguyên nguyên tắc cách ly dữ liệu Hội Thánh; không suy diễn quyền truy cập hồ sơ Hội Thánh khác.
+- Quản lý thông tin họ tên, hình ảnh, chức danh, chức vụ, công việc phụ trách, hình thức phục vụ (toàn thời gian, bán thời gian, tình nguyện), thông tin liên hệ, ngày bắt đầu và ngày kết thúc phục vụ nếu có. Không áp đặt danh mục chức danh hoặc công việc phụ trách cố định; chi tiết trường dữ liệu và điều kiện nhập liệu thuộc SRS.
+- Cho phép bổ sung nhân sự, thay đổi chức danh, chức vụ, công việc phụ trách và kết thúc thời gian phục vụ; bảo toàn lịch sử đảm nhiệm chức vụ và phục vụ, kể cả khi thay đổi Quản nhiệm. Ghi nhận nhân sự theo tình hình thực tế, không xây dựng quy trình bổ nhiệm hoặc xét duyệt phức tạp trong MVP.
+- Giữ nguyên hạn chế quyền tài chính của Mục sư quản nhiệm theo D-019/BA-09. Các quyền khác của Quản nhiệm, Phụ tá, Nhân sự và quyền quản lý Mục vụ chi tiết thuộc BA-09; không mặc nhiên cấp quyền hệ thống từ chức vụ Mục vụ.
+
+Mục vụ trong giai đoạn 1 chỉ quản lý nhân sự phục vụ, chức vụ, công việc và lịch sử phục vụ; không mở rộng sang tiền lương, hợp đồng lao động, chấm công, nghỉ phép hoặc đánh giá nhân sự. Phạm vi triển khai theo D-022. Trình tự, điều kiện và tiêu chí kiểm chứng chi tiết thuộc SRS; cách áp dụng cụ thể tại Hội Nhánh/Điểm Nhóm tiếp tục theo D-020, không mặc định mọi cơ sở phải có Quản nhiệm hoặc đầy đủ cơ cấu Mục vụ.
 
 ### Hội Nhánh và Điểm Nhóm (D-020)
 
@@ -95,11 +103,12 @@ Nguồn thành viên xem mục dưới và BA-02; tài chính xem BA-07, quyền
 
 ### Mô hình nguồn thành viên (D-017)
 
-**APPROVED — 01/12/2026.** Hội Thánh là đơn vị quản lý và sở hữu dữ liệu của mình. Danh sách Tín Hữu chính thức là nguồn thành viên trung tâm của Hội Thánh tương ứng; D-020 mở rộng mô hình đối với Hội Nhánh và Điểm Nhóm.
+**APPROVED — 01/12/2026.** Hội Thánh là đơn vị quản lý và sở hữu dữ liệu của mình. Danh sách Tín Hữu chính thức là nguồn thành viên trung tâm của Hội Thánh tương ứng; D-020 mở rộng mô hình đối với Hội Nhánh và Điểm Nhóm; D-027 làm rõ nguồn hồ sơ Mục vụ.
 
 - **Danh sách Tín Hữu:** toàn bộ tập Tín Hữu của một Hội Thánh.
 - **Hồ sơ Tín Hữu:** thông tin cá nhân của một Tín Hữu cụ thể. Mỗi người chỉ có một hồ sơ chính thức trong Hội Thánh.
 - Chi Phái, Ban Ngành, Ban Chấp Sự và Ban Chuyên Trách (sau MVP) lấy thành viên từ danh sách Tín Hữu của chính Hội Thánh đó. Quan hệ thành viên, sinh hoạt và chức vụ sử dụng hồ sơ đã có, không tạo hồ sơ cá nhân riêng cho từng tổ chức hoặc vai trò.
+- APPROVED (D-027): Mục vụ tái sử dụng hồ sơ Tín Hữu hiện có trong Hội Thánh và cho phép bổ sung hồ sơ người phục vụ không thuộc danh sách chính thức theo [mục Mục vụ](#mục-vụ-d-019); không tự thay đổi tư cách Tín Hữu hoặc thống kê chính thức.
 - Ban Điều Hành gắn với Chi Phái hoặc Ban Ngành tương ứng; Ban Trị Sự được bầu từ Ban Chấp Sự theo BA-06. Điều kiện thành viên, chức danh và quyền hạn chi tiết tiếp tục phân tích tại các mục nghiệp vụ tương ứng.
 - APPROVED (D-020): Hội Nhánh và Điểm Nhóm lấy thành viên chủ yếu từ danh sách Tín Hữu chính thức của Hội Thánh chủ quản, ưu tiên hồ sơ đã có; cho phép bổ sung người sinh hoạt không thuộc danh sách này, không nhân bản hồ sơ chính thức vì tham gia nhiều cơ sở. Quan hệ trực thuộc và sinh hoạt, ngoại lệ và quyền truy cập xem BA-02/09; thống kê xem BA-10.
 
@@ -165,7 +174,7 @@ Hai nguồn ở Hội Nhánh/Điểm Nhóm không đồng nhất về tư cách 
 #### Thông tin nhân sự điều hành
 
 - Ban Chấp Sự lấy từ danh sách Chấp sự; Ban Trị Sự và chức danh lấy từ nghiệp vụ quản lý Ban Trị Sự (BA-06, D-003/D-016/D-021). Không nhập lại tên hoặc chức danh trong bộ thông tin cơ bản Hội Thánh. Khi thay đổi nhân sự, thông tin liên quan cập nhật theo dữ liệu nguồn.
-- APPROVED (D-019): thông tin nhân sự Mục vụ theo cơ cấu Quản nhiệm, Phụ tá, Nhân sự tại mục Mục vụ; không nhập lại thông tin nhân sự trong 11 trường cơ bản. Nguồn hồ sơ, thông tin chi tiết và quyền hạn chưa được xác nhận tiếp tục OPEN theo mục Mục vụ và BA-09; phạm vi triển khai giai đoạn 1 theo D-022.
+- APPROVED (D-019/D-027): thông tin nhân sự Mục vụ theo cơ cấu Quản nhiệm, Phụ tá, Nhân sự và nguồn hồ sơ tại mục Mục vụ; không nhập lại thông tin nhân sự trong 11 trường cơ bản. Chi tiết trường dữ liệu thuộc SRS, quyền hạn thuộc BA-09; phạm vi triển khai giai đoạn 1 theo D-022.
 
 #### Thông tin thống kê tự động
 
