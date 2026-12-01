@@ -12,7 +12,7 @@ D-022 chốt giai đoạn 1 (MVP) tập trung quản lý Tín Hữu và tài ch�
 
 ## Yêu cầu hệ thống đã có căn cứ nghiệp vụ — baseline, chưa nghiệm thu SRS
 
-Nguồn: [BRD BA-04](BRD.md#ba-04--quản-trị-và-tài-chính-độc-lập-ban-ngành-d-015), [BA-07](BRD.md#ba-07--tài-chính), BA-02/09; D-014/D-015/D-019/D-020/D-022/D-023/D-024/D-025/D-026/D-027. Các yêu cầu dưới đây có thể kiểm thử từ quy tắc nghiệp vụ được duyệt; không xác lập ma trận quyền hoặc quy trình nghiệp vụ chưa chốt.
+Nguồn: [BRD BA-01](BRD.md#ba-01--cơ-cấu-tổ-chức), [BA-04](BRD.md#ba-04--quản-trị-và-tài-chính-độc-lập-ban-ngành-d-015), [BA-07](BRD.md#ba-07--tài-chính), BA-02/06/09/10; D-014–D-027 và các quyết định nghiệp vụ liên quan. Các yêu cầu dưới đây có thể kiểm thử từ quy tắc nghiệp vụ được duyệt; không xác lập ma trận quyền hoặc quy trình nghiệp vụ chưa chốt.
 
 | Mã | Yêu cầu hệ thống | Tiêu chí kiểm chứng |
 |---|---|---|
@@ -41,5 +41,7 @@ D-025: đặc tả quản lý Chi Phái theo địa lý, Ban Ngành theo độ t
 D-026/FR-HT-05: đặc tả điều kiện, trình tự và kiểm chứng thay đổi cơ cấu dựa trên các chức năng cơ bản; quy tắc chuyển thành viên/ngoại lệ theo BA-02/03/04, nhân sự điều hành theo BA-06, xử lý số dư quỹ theo BA-07, quyền theo BA-09. Không đặc tả chức năng chia tách/sáp nhập chuyên biệt trong MVP.
 
 D-027: đặc tả chi tiết FR-MV-01/02/03 về trường thông tin quản lý, nguồn hồ sơ, thời gian đảm nhiệm, thay đổi và bảo toàn lịch sử phục vụ tại SRS; giữ phạm vi tối giản, không thiết kế nghiệp vụ lương/hợp đồng/chấm công/nghỉ phép/đánh giá nhân sự. Quyền chi tiết chờ BA-09, áp dụng FR-FIN-03 theo D-019; cách áp dụng tại cơ sở theo D-020, không suy diễn ràng buộc chưa được duyệt.
+
+Bàn giao từ BA-01: đặc tả thông tin Hội Thánh theo [D-018](BRD.md#thông-tin-quản-lý-hội-thánh-d-018) (11 trường cơ bản, tên/địa chỉ bắt buộc, nhân sự và thống kê từ dữ liệu nguồn, đổi tên bảo toàn quan hệ); nguồn hồ sơ D-017/D-020/D-027, sinh hoạt cơ sở, vị trí BCS/BTS theo D-016/D-021 và thống kê chính thức theo BA-02/06/10. Baseline hiện hành không thay thế đặc tả đầy đủ của các BA này; không tự bổ sung quy tắc chưa duyệt.
 
 Đầu vào cụ thể, trường dữ liệu, tác nhân chi tiết, quy trình cấp quyền, quyền sửa hồ sơ chung/quản lý nhiều Ban, giám sát cấp Hội Thánh, duyệt/sửa/hủy giao dịch, chuyển quỹ và báo cáo tổng hợp vẫn chờ BA tương ứng theo BRD. Chưa xác nhận triển khai hoặc kết quả kiểm thử.

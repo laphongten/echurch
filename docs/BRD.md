@@ -23,7 +23,7 @@ Tạm hoãn không hủy bỏ các yêu cầu và quyết định trước đây
 Quy ước trạng thái nghiệp vụ: APPROVED — yêu cầu/ quyết định được chủ dự án xác nhận rõ (bao gồm yêu cầu trực tiếp đã ghi nhận); RECORDED — nội dung đã trao đổi, chưa xác nhận đầy đủ; PROPOSED — đề xuất chưa duyệt; OPEN — vấn đề chưa chốt. RECORDED, PROPOSED và OPEN không phải phê duyệt. Mức ưu tiên MVP/nền tảng/sau MVP là trục độc lập với trạng thái phê duyệt và tiến độ task. Không dùng ví dụ minh họa làm cấu hình mặc định.
 
 ## BA-01 — Cơ cấu tổ chức
-- RECORDED: mỗi Hội Thánh độc lập, có nhiều Chi Phái, Ban Ngành, Ban Chuyên Trách; Chi Phái và Ban Ngành có Ban Điều Hành.
+- APPROVED (D-001/D-017/D-020/D-025): mỗi Hội Thánh độc lập, chủ động tổ chức Chi Phái, Ban Ngành, Hội Nhánh, Điểm Nhóm; Ban Điều Hành gắn với Chi Phái hoặc Ban Ngành tương ứng. Ban Chuyên Trách bảo lưu sau MVP; chi tiết điều hành xem BA-06.
 - APPROVED (D-014, D-016, D-022): BA-01 trong MVP phân tích cơ cấu Hội Thánh, Mục vụ, Chi Phái, Ban Ngành, Hội Nhánh, Điểm Nhóm và quan hệ tổ chức cần thiết, bao gồm vị trí Ban Chấp Sự và Ban Trị Sự cấp Hội Thánh theo [BA-06](#ba-06--điều-hành). Cơ cấu Ban Chuyên Trách được bảo lưu nhưng chuyển sang BA-05 sau MVP.
 - APPROVED (yêu cầu trực tiếp): tên, số lượng và thành phần Ban Ngành do từng Hội Thánh tạo theo quy mô; không có danh mục Ban cố định. Ban Thiếu Nhi có thể không chia lớp hoặc có số lượng/tên lớp tùy chỉnh. Quan hệ với lớp Trường Chúa Nhật (TCN) xem [BA-08](#ba-08--cơ-đốc-giáo-dục-sau-mvp--tạm-hoãn), chỉ áp dụng sau MVP.
 - APPROVED (D-026): thay đổi cơ cấu đơn vị trực thuộc trong MVP theo nguyên tắc đơn giản hóa tại mục dưới. Tổ chức Ban Chuyên Trách chi tiết vẫn OPEN tại BA-05 (sau MVP).
@@ -99,7 +99,7 @@ Mục vụ trong giai đoạn 1 chỉ quản lý nhân sự phục vụ, chức 
 - Cơ cấu thực tế tùy quy mô và nhu cầu, không bắt buộc đầy đủ các thành phần như Hội Thánh.
 - Định hướng tái sử dụng mô hình nghiệp vụ và chức năng chung, tránh xây dựng ba hệ thống quản lý độc lập. Không mặc định Hội Nhánh/Điểm Nhóm là tenant độc lập hoặc thay đổi ranh giới cách ly dữ liệu Hội Thánh.
 
-Nguồn thành viên xem mục dưới và BA-02; tài chính xem BA-07, quyền xem BA-09, thống kê xem BA-10. Phạm vi triển khai giai đoạn 1 theo D-022. **OPEN:** chi tiết tổ chức và quản lý từng loại đơn vị chưa chốt; không mặc định áp dụng mọi quy trình của Hội Thánh.
+Nguồn thành viên xem mục dưới và BA-02; tài chính xem BA-07, quyền xem BA-09, thống kê xem BA-10. Phạm vi triển khai giai đoạn 1 theo D-022. Nguyên tắc thành lập/thay đổi đơn vị theo D-025/D-026. **OPEN — bàn giao theo nghiệp vụ:** chi tiết tổ chức và quản lý từng loại đơn vị (quan hệ sinh hoạt/hồ sơ tại BA-02, Chi Phái/Ban Ngành tại BA-03/04, điều hành tại BA-06, tài chính tại BA-07, quyền tại BA-09, thống kê tại BA-10; chi tiết chức năng Mục vụ tại SRS theo D-027). Không mặc định áp dụng mọi quy trình của Hội Thánh hoặc suy diễn cấp trực thuộc chưa được duyệt.
 
 ### Mô hình nguồn thành viên (D-017)
 
@@ -124,6 +124,7 @@ flowchart TD
     CP --> BDHCP["Ban Điều Hành Chi Phái"]
     HT --> BN["Ban Ngành (chủ yếu theo độ tuổi)"]
     BN --> BDHBN["Ban Điều Hành Ban Ngành"]
+    BN -.-> NHOM["Nhóm/Ban con (tùy nhu cầu)"]
     HT --> BCS["Ban Chấp Sự"]
     BCS --> BTS["Ban Trị Sự"]
     HT --> HN["Hội Nhánh"]
@@ -132,7 +133,7 @@ flowchart TD
     HT -.-> BCT["Ban Chuyên Trách (sau MVP)"]
 ```
 
-Sơ đồ biểu diễn quan hệ tổ chức nghiệp vụ, không phải sơ đồ cấp quyền, thiết kế dữ liệu hay phạm vi triển khai MVP. Mục vụ, Hội Nhánh và Điểm Nhóm thuộc giai đoạn 1 theo D-022.
+Sơ đồ biểu diễn quan hệ tổ chức nghiệp vụ, không phải sơ đồ cấp quyền hay thiết kế dữ liệu. Chi Phái/Ban Ngành biểu thị các đơn vị cùng cấp thuộc Hội Thánh, không tạo thêm cấp quản trị trung gian; nhóm/Ban con tùy nhu cầu theo D-025, tư cách đơn vị và quyền còn OPEN tại BA-04/07/09. Mục vụ, Hội Nhánh và Điểm Nhóm thuộc giai đoạn 1 theo D-022; cơ cấu bên trong Hội Nhánh/Điểm Nhóm linh hoạt theo D-020, không bắt buộc đầy đủ các thành phần.
 
 #### Sơ đồ nguồn thành viên
 
@@ -142,6 +143,8 @@ flowchart TD
     TH --> CP["Chi Phái"]
     TH --> BN["Ban Ngành"]
     TH --> BCS["Ban Chấp Sự"]
+    TH -->|Tái sử dụng hồ sơ| MV["Mục vụ"]
+    MVE["Người phục vụ ngoài danh sách Tín Hữu chính thức"] -.->|Hồ sơ phục vụ bổ sung| MV
     TH -.-> BCT["Ban Chuyên Trách (sau MVP)"]
     TH -->|Nguồn thành viên chính| HN["Hội Nhánh"]
     TH -->|Nguồn thành viên chính| DN["Điểm Nhóm"]
@@ -149,7 +152,7 @@ flowchart TD
     EXT -.->|Sinh hoạt bổ sung| DN
 ```
 
-Hai nguồn ở Hội Nhánh/Điểm Nhóm không đồng nhất về tư cách Tín Hữu chính thức; người sinh hoạt bổ sung không tự động được đưa vào danh sách Tín Hữu Hội Thánh chủ quản. Sử dụng chung nguồn hồ sơ không mặc nhiên cấp quyền truy cập hoặc chỉnh sửa toàn bộ danh sách Tín Hữu; không cấp quyền xuyên Hội Thánh. Chi tiết xem BA-02/09/10. Ban Chuyên Trách vẫn tạm hoãn theo D-014.
+Nguồn hồ sơ ở Mục vụ và Hội Nhánh/Điểm Nhóm không đồng nhất về tư cách Tín Hữu chính thức; người phục vụ hoặc sinh hoạt bổ sung không tự động được đưa vào danh sách Tín Hữu Hội Thánh chủ quản (D-020/D-027). Sử dụng chung nguồn hồ sơ không mặc nhiên cấp quyền truy cập hoặc chỉnh sửa toàn bộ danh sách Tín Hữu; không cấp quyền xuyên Hội Thánh. Chi tiết xem BA-02/09/10. Ban Chuyên Trách vẫn tạm hoãn theo D-014.
 
 ### Thông tin quản lý Hội Thánh (D-018)
 
@@ -223,7 +226,7 @@ Hai nguồn ở Hội Nhánh/Điểm Nhóm không đồng nhất về tư cách 
 ## BA-06 — Điều hành
 - APPROVED (D-016): Ban Chấp Sự (BCS) là tổ chức điều hành riêng trực thuộc Hội Thánh, do Hội Thánh bầu ra để điều hành công việc của Hội Thánh; phân biệt với Chi Phái, Ban Ngành, Ban Chuyên Trách và Ban Điều Hành của các đơn vị trực thuộc. Ban Chấp Sự thuộc phạm vi nghiệp vụ nền tảng MVP.
 - APPROVED (D-003/D-016/D-021): Ban Trị Sự (BTS) được bầu từ Ban Chấp Sự; thành viên Ban Trị Sự đồng thời là Chấp sự. Hiển thị: Chấp sự [Tên] — [Chức danh Ban Trị Sự]. Số lượng thành viên Ban Trị Sự do từng Hội Thánh xác định phù hợp với tình hình và nhu cầu thực tế; không hardcode số lượng, không mặc định giới hạn tối thiểu, tối đa hoặc số lượng chức danh khi chưa được duyệt. D-021 chỉ thay thế quy định số lượng cố định tại D-003; các nguyên tắc còn lại của D-003 và D-016 giữ nguyên.
-- RECORDED: Chi Phái/Ban Ngành có Ban Điều Hành; một người có thể đảm nhiệm nhiều vai trò từ một hồ sơ.
+- APPROVED (D-017/D-025): Ban Điều Hành gắn với Chi Phái/Ban Ngành tương ứng. RECORDED: một người có thể đảm nhiệm nhiều vai trò từ một hồ sơ; điều kiện kiêm nhiệm chi tiết chưa chốt tại BA-06/09.
 - OPEN: số lượng thành viên Ban Chấp Sự; điều kiện trở thành Chấp sự; nhiệm kỳ; danh sách chức danh; quy trình bầu cử; quyền hạn và trách nhiệm cụ thể; phạm vi quản trị và quyền truy cập hệ thống (phối hợp BA-09). Không mặc định các nội dung này đã được phê duyệt.
 
 ## BA-07 — Tài chính
