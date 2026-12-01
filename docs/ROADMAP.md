@@ -7,13 +7,13 @@ Khung kế hoạch: Product Discovery → Business Analysis → Requirements Spe
 | Task | Nội dung | Ưu tiên/phạm vi triển khai | Trạng thái thực tế |
 |---|---|---|---|---|
 | SETUP-01 | Khởi tạo bộ tài liệu nguồn | Nền tảng quản trị đã thực hiện | COMPLETED |
-| BA-01 | Cơ cấu tổ chức Hội Thánh | Giai đoạn 1 (MVP): HT/Mục vụ/CP/BN/Hội Nhánh/Điểm Nhóm, vị trí BCS/BTS (BA-06); Ban Chuyên Trách chuyển BA-05 | COMPLETED |
-| BA-02 | Quản lý tín hữu | MVP, gồm sinh hoạt Hội Nhánh/Điểm Nhóm | IN_PROGRESS |
+| BA-01 | Cơ cấu tổ chức Hội Thánh | Giai đoạn 1 (MVP): HT/Mục vụ/CP/BN/Hội Nhánh/Điểm Nhóm (cơ sở không có CP/BN nội bộ theo D-034), vị trí BCS/BTS (BA-06); Ban Chuyên Trách chuyển BA-05 | COMPLETED |
+| BA-02 | Quản lý tín hữu | MVP, gồm danh sách người sinh hoạt Hội Nhánh/Điểm Nhóm theo D-020/D-034 | IN_PROGRESS |
 | BA-03 | Quản lý Chi Phái | MVP | NOT_STARTED |
 | BA-04 | Quản lý Ban Ngành | MVP, gồm quản trị và tài chính độc lập (phối hợp BA-07/09) | PARTIAL |
 | BA-05 | Quản lý Ban Chuyên Trách | Giai đoạn 2 — sau MVP | NOT_STARTED |
 | BA-06 | Ban Chấp Sự, Ban Trị Sự — điều hành cấp Hội Thánh | MVP nền tảng, ở mức cần thiết | PARTIAL |
-| BA-07 | Tài chính | MVP: HT/CP/BN/Hội Nhánh/Điểm Nhóm; tài chính Ban Chuyên Trách giai đoạn 2 | PARTIAL |
+| BA-07 | Tài chính | MVP: HT/CP/BN/Hội Nhánh/Điểm Nhóm; cơ sở dùng chung khuôn khổ tài chính HT, dữ liệu riêng (D-034); tài chính Ban Chuyên Trách giai đoạn 2 | PARTIAL |
 | BA-08 | Cơ Đốc Giáo Dục | Giai đoạn 2 — sau MVP | PARTIAL |
 | BA-09 | Người dùng và quyền hạn | MVP nền tảng | NOT_STARTED |
 | BA-10 | Thống kê và báo cáo | MVP cơ bản, gồm cơ sở; nâng cao giai đoạn 2 | NOT_STARTED |
@@ -22,12 +22,12 @@ AWAITING_APPROVAL: đã rà soát và trình nghiệm thu, chưa được chủ 
 
 ## Thứ tự ưu tiên và phụ thuộc MVP
 
-Căn cứ [BRD](BRD.md#phạm-vi-sản-phẩm-và-mvp), D-014/D-015/D-016/D-022. Giai đoạn 1 tập trung Tín Hữu và tài chính, giai đoạn 2 mở rộng theo BRD. Thứ tự dưới đây là ưu tiên phát triển tổng thể, không tự đổi trạng thái hoặc thứ tự tiếp quản task BA đang mở.
+Căn cứ [BRD](BRD.md#phạm-vi-sản-phẩm-và-mvp), D-014/D-015/D-016/D-022/D-034. Giai đoạn 1 tập trung Tín Hữu và tài chính, giai đoạn 2 mở rộng theo BRD. Thứ tự dưới đây là ưu tiên phát triển tổng thể, không tự đổi trạng thái hoặc thứ tự tiếp quản task BA đang mở.
 
 | Ưu tiên | Nhóm công việc | Điều kiện/phụ thuộc chính |
 |---|---|---|
 | 1 | Nền tảng Hội Thánh, Mục vụ, cơ cấu Hội Nhánh/Điểm Nhóm, người dùng, phân quyền (BA-01/09, BA-06 ở mức cần thiết) | Chốt cơ cấu và phạm vi quyền tương ứng trước đặc tả/thiết kế/lập trình nền tảng. |
-| 2 | Tín Hữu và quan hệ sinh hoạt cơ sở (BA-02) | Cơ cấu và hồ sơ dùng chung, ràng buộc quyền/cách ly; phối hợp BA-03/04 để chốt quan hệ. |
+| 2 | Tín Hữu và quan hệ sinh hoạt cơ sở (BA-02) | Cơ cấu và hồ sơ dùng chung, ràng buộc quyền/cách ly; phối hợp BA-03/04 về CP/BN cấp Hội Thánh, không tổ chức CP/BN tại cơ sở (D-034). |
 | 3 | Chi Phái (BA-03) | Cơ cấu, hồ sơ Tín Hữu, quyền theo đơn vị; phối hợp BA-07 về tài chính. |
 | 4 | Ban Ngành (BA-04) | Cơ cấu, hồ sơ Tín Hữu, quyền theo Ban, quy tắc tuổi/Tiễn–Đón; phối hợp BA-07/09. |
 | 5 | Tài chính (BA-07 phần MVP) | Xác định đơn vị và quyền phù hợp; chốt nghiệp vụ tài chính tương ứng trước triển khai. |
@@ -48,6 +48,6 @@ BA có thể phân tích phối hợp giữa các nhóm để giải quyết ph�
 - Repository: laphongten/echurch (public), main.
 - Nền tảng trước khi khởi tạo tài liệu: commit c1aef413bebf6220c644b6b1052862e05cb89277 có Django, accounts, config và CI. Không xác nhận kết quả test hay trạng thái VPS từ việc đọc mã.
 - SETUP-01: tại mốc khởi tạo đã ghi và đọc lại 9 tài liệu gốc + 1 báo cáo trên main; commit khởi tạo 743d3f70f9d8c23d3435826b1ebf1be384e6102b chỉ chứa 10 file tài liệu. Không kiểm thử ứng dụng vì không sửa mã; CI/VPS chưa xác minh. Cơ cấu nguồn hiện hành là 7 file theo D-012; xem bảng trạng thái và báo cáo SETUP-01.
-- Business Analysis: trạng thái từng task lấy từ bảng kế hoạch trên; các yêu cầu đã trao đổi hoặc chốt một phần xem BRD và DECISIONS. D-019–D-021 ghi nhận nghiệp vụ; D-022 chốt phạm vi hai giai đoạn; D-023–D-027 hoàn thiện nghiệp vụ nền tảng BA-01. BA-01 đã được chủ dự án nghiệm thu ngày 01/12/2026 theo D-028, xem [báo cáo BA-01](reports/BA-01.md); BA-02 IN_PROGRESS theo yêu cầu chuyển task, các task BA khác giữ nguyên trạng thái. Chưa nghiệm thu toàn bộ các task BA. ROADMAP chưa được chủ dự án review và phê duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
+- Business Analysis: trạng thái từng task lấy từ bảng kế hoạch trên; các yêu cầu đã trao đổi hoặc chốt một phần xem BRD và DECISIONS. D-019–D-021 ghi nhận nghiệp vụ; D-022 chốt phạm vi hai giai đoạn; D-023–D-027 hoàn thiện nghiệp vụ nền tảng BA-01. BA-01 đã được chủ dự án nghiệm thu ngày 01/12/2026 theo D-028, xem [báo cáo BA-01](reports/BA-01.md); D-034 điều chỉnh phạm vi cơ sở sau nghiệm thu, không mở lại BA-01; BA-02 IN_PROGRESS theo yêu cầu chuyển task, các task BA khác giữ nguyên trạng thái. Chưa nghiệm thu toàn bộ các task BA. ROADMAP chưa được chủ dự án review và phê duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
 - SRS: đã ghi baseline yêu cầu có căn cứ cho quản trị/tài chính Ban Ngành và cách ly theo D-014/D-015; chưa mở/ nghiệm thu task SRS. Thiết kế chi tiết và triển khai các phân hệ: chưa xác nhận hoàn thành.
 - Điều hướng công việc: xem WORKFLOW.md. Báo cáo chi tiết: [SETUP-01](reports/SETUP-01.md).

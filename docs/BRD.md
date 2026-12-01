@@ -11,7 +11,7 @@ ECHURCH.SPACE là website quản lý Hội Thánh Tin Lành, phục vụ nhiều
 | Phạm vi | Nghiệp vụ |
 |---|---|
 | MVP — trọng tâm | Tín Hữu: hồ sơ, nhân khẩu, sinh hoạt, quan hệ Chi Phái/Ban Ngành (BA-02); Chi Phái: cơ cấu, danh sách Tín Hữu, Ban Điều Hành, tài chính độc lập (BA-03); Ban Ngành: cơ cấu linh hoạt, Ban viên, Ban Điều Hành, phân bổ theo tuổi và Tiễn–Đón, quản trị và tài chính độc lập (BA-04); tài chính Hội Thánh/Chi Phái/Ban Ngành/Hội Nhánh/Điểm Nhóm: thu, chi, số dư, báo cáo cơ bản theo từng đơn vị (BA-07). |
-| MVP — nền tảng/hỗ trợ | Quản lý Hội Thánh, cơ cấu tổ chức, Mục vụ (Quản nhiệm, Phụ tá, Nhân sự), Hội Nhánh và Điểm Nhóm (BA-01), quản lý người sinh hoạt tại cơ sở (BA-02), điều hành cấp Hội Thánh — Ban Chấp Sự/Ban Trị Sự (BA-06, D-003/D-016/D-021), người dùng, xác thực, phân quyền và cách ly dữ liệu (BA-09), thống kê và báo cáo cơ bản (BA-10); chỉ ở mức cần thiết phục vụ nghiệp vụ trọng tâm. |
+| MVP — nền tảng/hỗ trợ | Quản lý Hội Thánh, cơ cấu tổ chức, Mục vụ (Quản nhiệm, Phụ tá, Nhân sự), Hội Nhánh và Điểm Nhóm là đơn vị sinh hoạt trực thuộc, không tổ chức CP/BN nội bộ (BA-01/D-034), quản lý người sinh hoạt tại cơ sở (BA-02), điều hành cấp Hội Thánh — Ban Chấp Sự/Ban Trị Sự (BA-06, D-003/D-016/D-021), người dùng, xác thực, phân quyền và cách ly dữ liệu (BA-09), thống kê và báo cáo cơ bản (BA-10); chỉ ở mức cần thiết phục vụ nghiệp vụ trọng tâm. |
 | Giai đoạn 2 — sau MVP | Ban Chuyên Trách (BA-05), tài chính Ban Chuyên Trách (phần BA-07), Cơ Đốc Giáo Dục gồm Trường Chúa Nhật, Thánh Kinh Hè, Chứng Đạo (BA-08), thống kê và báo cáo nâng cao (phần BA-10). |
 
 D-022 đưa Mục vụ, Hội Nhánh, Điểm Nhóm cùng quản lý sinh hoạt, tài chính và thống kê cơ bản liên quan vào giai đoạn 1. Phạm vi chức năng đã chốt không đồng nghĩa với việc các quy trình, trường dữ liệu và quyền chi tiết đã được duyệt. Các điểm OPEN tiếp tục phân tích tại BA tương ứng. Ràng buộc phân quyền D-019 và quy tắc Ban Trị Sự D-021 giữ nguyên.
@@ -56,9 +56,9 @@ Quyền khởi tạo, quản trị và chi tiết tài khoản xem BA-09; trình
 - Chi Phái là đơn vị quản lý Tín Hữu theo vị trí địa lý; Hội Thánh tổ chức các Chi Phái theo địa bàn thực tế. Chi tiết phân bổ và chuyển Chi Phái xem BA-02/03.
 - Ban Ngành bao gồm nhiều Ban được tổ chức chủ yếu theo độ tuổi Tín Hữu, với tên, số lượng, khoảng tuổi do Hội Thánh xác định. Có thể chia Ban thành các nhóm/Ban con theo độ tuổi và nhu cầu (như Ban Thiếu Nhi); giữ nguyên cơ chế Ban không phân theo tuổi, Tiễn–Đón và các ngoại lệ đã ghi nhận tại BA-04/02. Không mặc định thêm một cấp quản trị bắt buộc chỉ vì gọi chung là Ban Ngành.
 - Thông tin quản lý đơn vị gồm tên (bắt buộc), ngày thành lập, giới thiệu; Hội Nhánh/Điểm Nhóm có thêm địa chỉ sinh hoạt và thông tin liên hệ. Quản lý thành viên, nhân sự điều hành, tài chính độc lập và thống kê theo các nghiệp vụ tương ứng. Trường dữ liệu và điều kiện nhập liệu chi tiết thuộc SRS.
-- Áp dụng nguồn thành viên D-017/D-020, cơ cấu Hội Nhánh/Điểm Nhóm linh hoạt theo D-020, tài chính độc lập BA-07, phân quyền theo phạm vi BA-09; không tạo tenant riêng cho đơn vị trực thuộc.
+- Áp dụng nguồn thành viên D-017/D-020, phạm vi Hội Nhánh/Điểm Nhóm theo D-020/D-034 (không tổ chức Chi Phái/Ban Ngành nội bộ), tài chính độc lập BA-07, phân quyền theo phạm vi BA-09; không tạo tenant riêng cho đơn vị trực thuộc.
 
-**OPEN:** quy tắc phân bổ theo địa lý, quan hệ quản trị và tài chính của Ban con, ngoại lệ tại cơ sở và quyền chi tiết tiếp tục phân tích tại BA tương ứng. Không tự suy diễn tự động phân Chi Phái theo địa chỉ hoặc áp dụng tài chính/cấp quyền cho nhóm con khi chưa chốt tư cách đơn vị.
+**OPEN:** quy tắc phân bổ theo địa lý, quan hệ quản trị và tài chính của Ban con tại Hội Thánh, quyền chi tiết tiếp tục phân tích tại BA tương ứng. Không tự suy diễn tự động phân Chi Phái theo địa chỉ hoặc áp dụng tài chính/cấp quyền cho nhóm con khi chưa chốt tư cách đơn vị.
 
 ### Thay đổi cơ cấu đơn vị trực thuộc (D-026)
 
@@ -89,17 +89,18 @@ Phân biệt chức danh, chức vụ, công việc và hình thức phục vụ
 - Cho phép bổ sung nhân sự, thay đổi chức danh, chức vụ, công việc phụ trách và kết thúc thời gian phục vụ; bảo toàn lịch sử đảm nhiệm chức vụ và phục vụ, kể cả khi thay đổi Quản nhiệm. Ghi nhận nhân sự theo tình hình thực tế, không xây dựng quy trình bổ nhiệm hoặc xét duyệt phức tạp trong MVP.
 - Giữ nguyên hạn chế quyền tài chính của Mục sư quản nhiệm theo D-019/BA-09. Các quyền khác của Quản nhiệm, Phụ tá, Nhân sự và quyền quản lý Mục vụ chi tiết thuộc BA-09; không mặc nhiên cấp quyền hệ thống từ chức vụ Mục vụ.
 
-Mục vụ trong giai đoạn 1 chỉ quản lý nhân sự phục vụ, chức vụ, công việc và lịch sử phục vụ; không mở rộng sang tiền lương, hợp đồng lao động, chấm công, nghỉ phép hoặc đánh giá nhân sự. Phạm vi triển khai theo D-022. Trình tự, điều kiện và tiêu chí kiểm chứng chi tiết thuộc SRS; cách áp dụng cụ thể tại Hội Nhánh/Điểm Nhóm tiếp tục theo D-020, không mặc định mọi cơ sở phải có Quản nhiệm hoặc đầy đủ cơ cấu Mục vụ.
+Mục vụ trong giai đoạn 1 chỉ quản lý nhân sự phục vụ, chức vụ, công việc và lịch sử phục vụ; không mở rộng sang tiền lương, hợp đồng lao động, chấm công, nghỉ phép hoặc đánh giá nhân sự. Phạm vi triển khai theo D-022. Trình tự, điều kiện và tiêu chí kiểm chứng chi tiết thuộc SRS; D-034 giới hạn nghiệp vụ Hội Nhánh/Điểm Nhóm vào danh sách người sinh hoạt và tài chính, thống kê tương ứng; nhân sự phụ trách cơ sở tiếp tục làm rõ tại BA-06/09, không mặc định triển khai cơ cấu Mục vụ riêng tại cơ sở.
 
 ### Hội Nhánh và Điểm Nhóm (D-020)
 
-**APPROVED:** Hội Nhánh và Điểm Nhóm là các đơn vị trực thuộc Hội Thánh, có chức năng và hoạt động tương tự mô hình Hội Thánh thu nhỏ. Một Hội Thánh có thể có nhiều hoặc không có đơn vị thuộc mỗi loại.
+**APPROVED (D-020/D-034):** Hội Nhánh và Điểm Nhóm là đơn vị sinh hoạt trực thuộc Hội Thánh, tập trung quản lý danh sách người sinh hoạt và tài chính của đơn vị. Một Hội Thánh có thể có nhiều hoặc không có đơn vị thuộc mỗi loại. D-034 thay thế mô hình Hội Thánh thu nhỏ có thể tổ chức các phân hệ nội bộ theo D-020.
 
-- Có thể sử dụng các nghiệp vụ tương ứng của Hội Thánh: thông tin quản lý đơn vị, Mục vụ, danh sách Tín Hữu và người tham gia sinh hoạt, Chi Phái, Ban Ngành, cơ cấu điều hành, tài chính, thống kê và báo cáo.
-- Cơ cấu thực tế tùy quy mô và nhu cầu, không bắt buộc đầy đủ các thành phần như Hội Thánh.
-- Định hướng tái sử dụng mô hình nghiệp vụ và chức năng chung, tránh xây dựng ba hệ thống quản lý độc lập. Không mặc định Hội Nhánh/Điểm Nhóm là tenant độc lập hoặc thay đổi ranh giới cách ly dữ liệu Hội Thánh.
+- Không tổ chức Chi Phái hoặc Ban Ngành bên trong Hội Nhánh và Điểm Nhóm, kể cả dưới dạng tùy chọn. Chi Phái và Ban Ngành thuộc cơ cấu Hội Thánh chủ quản.
+- Quản lý danh sách người sinh hoạt tại từng đơn vị từ hai nguồn theo D-017/D-020: Tín Hữu chính thức của Hội Thánh chủ quản (dùng hồ sơ hiện có) và người sinh hoạt bên ngoài. Tham gia cơ sở không làm thay đổi quan hệ Chi Phái, Ban Ngành hoặc tư cách Tín Hữu chính thức; không bắt buộc người ngoài trở thành Tín Hữu chính thức của Hội Thánh chủ quản. Thống kê danh sách theo BA-10.
+- Sử dụng chung khuôn khổ và chức năng quản lý tài chính của Hội Thánh chủ quản: nhập thu/chi, số dư, thống kê và báo cáo tài chính theo quyền được cấp. Dữ liệu tài chính và số dư từng đơn vị độc lập; không xây dựng phân hệ tài chính riêng cho từng loại cơ sở, không tự cộng/chuyển quỹ.
+- Giữ thông tin quản lý, thành lập/thay đổi đơn vị theo D-025/D-026. Tái sử dụng chức năng chung, không tạo tenant riêng hoặc thay đổi ranh giới cách ly dữ liệu Hội Thánh. Không triển khai mô hình Hội Thánh đầy đủ hoặc mặc định có cơ cấu Mục vụ, Ban Chấp Sự/Ban Trị Sự riêng tại cơ sở.
 
-Nguồn thành viên xem mục dưới và BA-02; tài chính xem BA-07, quyền xem BA-09, thống kê xem BA-10. Phạm vi triển khai giai đoạn 1 theo D-022. Nguyên tắc thành lập/thay đổi đơn vị theo D-025/D-026. **OPEN — bàn giao theo nghiệp vụ:** chi tiết tổ chức và quản lý từng loại đơn vị (quan hệ sinh hoạt/hồ sơ tại BA-02, Chi Phái/Ban Ngành tại BA-03/04, điều hành tại BA-06, tài chính tại BA-07, quyền tại BA-09, thống kê tại BA-10; chi tiết chức năng Mục vụ tại SRS theo D-027). Không mặc định áp dụng mọi quy trình của Hội Thánh hoặc suy diễn cấp trực thuộc chưa được duyệt.
+Nguồn thành viên xem mục dưới và BA-02; tài chính xem BA-07, quyền xem BA-09, thống kê xem BA-10. Phạm vi triển khai giai đoạn 1 theo D-022/D-034. **OPEN — bàn giao theo nghiệp vụ:** chi tiết quan hệ sinh hoạt/hồ sơ, nhận diện người ngoài, sinh hoạt đồng thời tại nhiều Hội Nhánh và tác động thay đổi trạng thái tại BA-02; cơ chế nhân sự phụ trách tại BA-06/09; chi tiết tài chính BA-07, quyền BA-09, thống kê BA-10. Không khôi phục Chi Phái/Ban Ngành nội bộ tại các cơ sở dưới dạng ngoại lệ chưa được duyệt.
 
 ### Mô hình nguồn thành viên (D-017)
 
@@ -128,12 +129,16 @@ flowchart TD
     HT --> BCS["Ban Chấp Sự"]
     BCS --> BTS["Ban Trị Sự"]
     HT --> HN["Hội Nhánh"]
+    HN --> HNDS["Danh sách người sinh hoạt"]
+    HN --> HNTC["Tài chính Hội Nhánh"]
     HT --> DN["Điểm Nhóm"]
+    DN --> DNDS["Danh sách người sinh hoạt"]
+    DN --> DNTC["Tài chính Điểm Nhóm"]
     HT --> TC["Tài chính Hội Thánh"]
     HT -.-> BCT["Ban Chuyên Trách (sau MVP)"]
 ```
 
-Sơ đồ biểu diễn quan hệ tổ chức nghiệp vụ, không phải sơ đồ cấp quyền hay thiết kế dữ liệu. Chi Phái/Ban Ngành biểu thị các đơn vị cùng cấp thuộc Hội Thánh, không tạo thêm cấp quản trị trung gian; nhóm/Ban con tùy nhu cầu theo D-025, tư cách đơn vị và quyền còn OPEN tại BA-04/07/09. Mục vụ, Hội Nhánh và Điểm Nhóm thuộc giai đoạn 1 theo D-022; cơ cấu bên trong Hội Nhánh/Điểm Nhóm linh hoạt theo D-020, không bắt buộc đầy đủ các thành phần.
+Sơ đồ biểu diễn quan hệ tổ chức nghiệp vụ, không phải sơ đồ cấp quyền hay thiết kế dữ liệu. Chi Phái/Ban Ngành biểu thị các đơn vị cùng cấp thuộc Hội Thánh, không tạo thêm cấp quản trị trung gian; nhóm/Ban con tùy nhu cầu theo D-025, tư cách đơn vị và quyền còn OPEN tại BA-04/07/09. Mục vụ, Hội Nhánh và Điểm Nhóm thuộc giai đoạn 1 theo D-022; D-034 giới hạn Hội Nhánh/Điểm Nhóm ở danh sách người sinh hoạt và tài chính, không có Chi Phái/Ban Ngành nội bộ; nhân sự phụ trách chờ BA-06/09.
 
 #### Sơ đồ nguồn thành viên
 
@@ -195,7 +200,7 @@ Nguồn hồ sơ ở Mục vụ và Hội Nhánh/Điểm Nhóm không đồng nh
 - APPROVED (D-017): sử dụng hồ sơ Tín Hữu chính thức duy nhất theo [mô hình nguồn thành viên BA-01](#mô-hình-nguồn-thành-viên-d-017).
 - APPROVED (D-032/D-033): mỗi Tín Hữu thuộc tối đa một Chi Phái; không thuộc Chi Phái nào thì được Hội Thánh trực tiếp quản lý trong nhóm Ngoài Chi Phái. Mỗi Tín Hữu đang sinh hoạt bắt buộc thuộc một Ban Ngành chính theo độ tuổi để chăm sóc/thăm viếng, nữ có thể tham gia tối đa một Ban Phụ Nữ bổ sung; chỉ tạm chưa phân Ban khi thiếu dữ liệu/cấu hình hoặc chưa xác định được Ban phù hợp, phải cảnh báo xử lý theo [quy tắc quan hệ Chi Phái/Ban Ngành](#quan-hệ-tín-hữu-với-chi-phái-và-ban-ngành-d-032).
 - APPROVED (D-020): phân biệt quan hệ trực thuộc (tư cách Tín Hữu chính thức của Hội Thánh) và quan hệ sinh hoạt (tham gia Hội Nhánh hoặc Điểm Nhóm). Hai quan hệ độc lập; tham gia sinh hoạt không tự động thay đổi tư cách Tín Hữu chính thức. Nguồn thành viên chính và người sinh hoạt bổ sung thực hiện theo BA-01.
-- APPROVED (D-020): một Tín Hữu có thể sinh hoạt tại nhiều Điểm Nhóm; Hội Nhánh/Điểm Nhóm có thể có người sinh hoạt thuộc Hội Thánh khác do đặc thù địa lý. Không áp dụng máy móc giới hạn số lượng Chi Phái/Ban Ngành cho quan hệ sinh hoạt tại các cơ sở; không mặc nhiên truy cập, tìm kiếm, đồng bộ hoặc chỉnh sửa hồ sơ cá nhân Hội Thánh khác (BA-09). Thống kê theo BA-10.
+- APPROVED (D-020): một Tín Hữu có thể sinh hoạt tại nhiều Điểm Nhóm; Hội Nhánh/Điểm Nhóm có thể có người sinh hoạt thuộc Hội Thánh khác do đặc thù địa lý. D-034: không tổ chức Chi Phái/Ban Ngành tại các cơ sở; quan hệ sinh hoạt tại cơ sở không làm thay đổi CP/BN tại Hội Thánh chủ quản; không mặc nhiên truy cập, tìm kiếm, đồng bộ hoặc chỉnh sửa hồ sơ cá nhân Hội Thánh khác (BA-09). Thống kê theo BA-10.
 - OPEN: luồng nhập liệu, ngoại lệ phân bổ chi tiết và quy tắc xử lý chức vụ, quan hệ sinh hoạt cơ sở khi thay đổi trạng thái theo D-031/D-032; cơ chế nhận diện người sinh hoạt bên ngoài, hồ sơ bổ sung, chống trùng lặp giữa các cơ sở và phạm vi sinh hoạt đồng thời tại nhiều Hội Nhánh (phối hợp BA-09). Nghiệp vụ cơ sở thuộc giai đoạn 1 theo D-022.
 
 ### Hồ sơ Tín Hữu (D-029)
@@ -247,11 +252,11 @@ Thông tin sinh hoạt và chức vụ lấy từ nghiệp vụ quản lý tươ
 - Danh sách thành viên đang sinh hoạt của Chi Phái/Ban Ngành chỉ gồm Tín Hữu ở trạng thái Đang sinh hoạt có quan hệ thành viên tương ứng. Khi Ngưng sinh hoạt, Dứt phép thông công do vi phạm kỷ luật hoặc Qua đời, không hiển thị trong danh sách đang sinh hoạt; không xóa hồ sơ, quan hệ và lịch sử trước đó. Khi sinh hoạt trở lại, sử dụng hồ sơ cũ và xác định Ban Ngành chính phù hợp tại thời điểm trở lại theo cấu hình; Chi Phái có thể không có, khi đó thuộc Ngoài Chi Phái theo D-033.
 - Cảnh báo nếu chuyển Ban hoặc thay đổi trạng thái ảnh hưởng chức vụ đang đảm nhiệm; không tự quyết chấm dứt/khôi phục chức vụ hoặc quyền. Quy trình xử lý chức vụ và quyền thuộc BA-06/09. Phân biệt danh sách đang sinh hoạt với lịch sử, không suy diễn tiêu chí tổng số Tín Hữu chính thức (BA-10).
 
-Chi tiết địa bàn và chuyển Chi Phái thuộc BA-03; cấu hình tuổi, nhóm/Ban con, ngoại lệ Tiễn–Đón thuộc BA-04; quyền quản lý thuộc BA-09. Không mở rộng giới hạn này sang quan hệ sinh hoạt Hội Nhánh/Điểm Nhóm theo D-020; chi tiết áp dụng ở cơ sở tiếp tục BA-02/03/04. Chi tiết lưu lịch sử, thời điểm cập nhật quan hệ và điều kiện phân bổ thuộc SRS sau khi đủ nghiệp vụ.
+Chi tiết địa bàn và chuyển Chi Phái thuộc BA-03; cấu hình tuổi, nhóm/Ban con, ngoại lệ Tiễn–Đón thuộc BA-04; quyền quản lý thuộc BA-09. Hội Nhánh/Điểm Nhóm không có Chi Phái/Ban Ngành nội bộ theo D-034; giữ quan hệ CP/BN tại Hội Thánh chủ quản độc lập với quan hệ sinh hoạt cơ sở theo D-020. Chi tiết lưu lịch sử, thời điểm cập nhật quan hệ và điều kiện phân bổ thuộc SRS sau khi đủ nghiệp vụ.
 
 ## BA-03 — Chi Phái
 - APPROVED (D-025): Chi Phái quản lý Tín Hữu theo vị trí địa lý; Hội Thánh xác định các địa bàn và thành lập Chi Phái theo [BA-01](#thành-lập-đơn-vị-trực-thuộc-d-025). Danh sách Tín Hữu, Ban Điều Hành và tài chính độc lập theo BA-01/06/07. Quan hệ Tín Hữu (tối đa một Chi Phái, nhóm Ngoài Chi Phái do Hội Thánh trực tiếp quản lý, không phải đơn vị tổ chức), danh sách và thống kê theo [D-032/D-033](#quan-hệ-tín-hữu-với-chi-phái-và-ban-ngành-d-032). OPEN: phạm vi địa bàn, chi tiết phân bổ/chuyển Chi Phái, chức vụ và quy trình quản lý cụ thể.
-- APPROVED (D-020): Hội Nhánh/Điểm Nhóm có thể sử dụng nghiệp vụ Chi Phái tương ứng theo BA-01; chi tiết tổ chức, nguồn thành viên bên ngoài, phạm vi áp dụng và ngoại lệ tại cơ sở còn OPEN; phạm vi giai đoạn 1 theo D-022.
+- APPROVED (D-034): Chi Phái chỉ tổ chức tại Hội Thánh chủ quản, không tổ chức trong Hội Nhánh/Điểm Nhóm; sinh hoạt tại cơ sở không tự thay đổi quan hệ Chi Phái của Tín Hữu. Giữ D-032/D-033, bao gồm Ngoài Chi Phái.
 
 ## BA-04 — Ban Ngành
 - APPROVED (D-025): tổ chức nhiều Ban Ngành chủ yếu theo độ tuổi; cho phép các nhóm/Ban con theo độ tuổi và nhu cầu, không cố định danh mục, giữ nguyên quy tắc Ban không phân theo tuổi và Tiễn–Đón. Xem [BA-01](#thành-lập-đơn-vị-trực-thuộc-d-025). Tư cách đơn vị, quan hệ điều hành, tài chính và quyền của nhóm/Ban con còn OPEN.
@@ -262,7 +267,7 @@ Chi tiết địa bàn và chuyển Chi Phái thuộc BA-03; cấu hình tuổi,
 - Quy tắc bảo lưu đăng ký lớp TCN khi chuyển Ban được quy định tại BA-08 (sau MVP), không là điều kiện hoàn thành BA-04 trong MVP.
 - APPROVED (D-032/D-033): bắt buộc một Ban chính theo tuổi đối với Tín Hữu đang sinh hoạt, kể cả không thường xuyên dự sinh hoạt Ban hoặc thuộc Ngoài Chi Phái; Ban chính chịu trách nhiệm thăm viếng/chăm sóc theo độ tuổi. Khoảng tuổi Ban chính phải bao phủ mọi độ tuổi, không chồng lấn; chưa phân Ban chỉ là ngoại lệ tạm thời có cảnh báo xử lý. Giữ Ban Phụ Nữ bổ sung, danh sách đang sinh hoạt, phân bổ lại khi trở về và Tiễn–Đón theo [BA-02](#quan-hệ-tín-hữu-với-chi-phái-và-ban-ngành-d-032). Ban Điều Hành được sử dụng danh sách và thông tin cần thiết phục vụ chăm sóc trong phạm vi được cấp quyền (BA-09); không mặc định được xem toàn bộ hồ sơ. OPEN: chi tiết quyền theo trường, xử lý ngoại lệ/điều chỉnh thủ công và đề xuất danh sách riêng phục vụ thăm viếng người Ngưng sinh hoạt chưa chốt; không xây dựng phân hệ thăm viếng riêng theo D-033.
 
-- APPROVED (D-020): Hội Nhánh/Điểm Nhóm có thể sử dụng nghiệp vụ Ban Ngành tương ứng theo BA-01; chi tiết áp dụng cơ chế tuổi/Tiễn–Đón, nguồn thành viên bên ngoài và ngoại lệ tại cơ sở còn OPEN; phạm vi giai đoạn 1 theo D-022.
+- APPROVED (D-034): Ban Ngành chỉ tổ chức tại Hội Thánh chủ quản, không tổ chức trong Hội Nhánh/Điểm Nhóm. Tín Hữu chính thức đang sinh hoạt vẫn được phân Ban chính theo tuổi tại Hội Thánh chủ quản (D-033), không phụ thuộc nơi sinh hoạt; không áp dụng Tiễn–Đón riêng cho cơ sở hoặc ép người sinh hoạt bên ngoài vào Ban của Hội Thánh chủ quản.
 
 ### BA-04 — Quản trị và tài chính độc lập Ban Ngành (D-015)
 
@@ -278,11 +283,13 @@ Chi tiết địa bàn và chuyển Chi Phái thuộc BA-03; cấu hình tuổi,
 - APPROVED (D-016): Ban Chấp Sự (BCS) là tổ chức điều hành riêng trực thuộc Hội Thánh, do Hội Thánh bầu ra để điều hành công việc của Hội Thánh; phân biệt với Chi Phái, Ban Ngành, Ban Chuyên Trách và Ban Điều Hành của các đơn vị trực thuộc. Ban Chấp Sự thuộc phạm vi nghiệp vụ nền tảng MVP.
 - APPROVED (D-003/D-016/D-021): Ban Trị Sự (BTS) được bầu từ Ban Chấp Sự; thành viên Ban Trị Sự đồng thời là Chấp sự. Hiển thị: Chấp sự [Tên] — [Chức danh Ban Trị Sự]. Số lượng thành viên Ban Trị Sự do từng Hội Thánh xác định phù hợp với tình hình và nhu cầu thực tế; không hardcode số lượng, không mặc định giới hạn tối thiểu, tối đa hoặc số lượng chức danh khi chưa được duyệt. D-021 chỉ thay thế quy định số lượng cố định tại D-003; các nguyên tắc còn lại của D-003 và D-016 giữ nguyên.
 - APPROVED (D-017/D-025): Ban Điều Hành gắn với Chi Phái/Ban Ngành tương ứng. RECORDED: một người có thể đảm nhiệm nhiều vai trò từ một hồ sơ; điều kiện kiêm nhiệm chi tiết chưa chốt tại BA-06/09.
+- OPEN (D-034): cơ chế nhân sự phụ trách Hội Nhánh/Điểm Nhóm và quyền tương ứng (BA-06/09); không mặc định cơ cấu Mục vụ, BCS/BTS hoặc Ban Điều Hành CP/BN riêng tại cơ sở.
 - OPEN: số lượng thành viên Ban Chấp Sự; điều kiện trở thành Chấp sự; nhiệm kỳ; danh sách chức danh; quy trình bầu cử; quyền hạn và trách nhiệm cụ thể; phạm vi quản trị và quyền truy cập hệ thống (phối hợp BA-09). Không mặc định các nội dung này đã được phê duyệt.
 
 ## BA-07 — Tài chính
 - APPROVED (D-004/D-015/D-020): tài chính Hội Thánh, Chi Phái, Ban Ngành, Hội Nhánh, Điểm Nhóm và Ban Chuyên Trách (khi triển khai sau MVP) độc lập. Mỗi đơn vị có dữ liệu thu, chi, sổ thu chi, số dư và báo cáo riêng; giao dịch của một đơn vị không tự động làm thay đổi sổ thu chi hoặc số dư của đơn vị khác.
 - APPROVED (D-014/D-015/D-022): trong giai đoạn 1 (MVP), Hội Thánh, Chi Phái, Ban Ngành, Hội Nhánh và Điểm Nhóm quản lý thu, chi, số dư và báo cáo cơ bản theo đơn vị độc lập. Tài chính Ban Chuyên Trách chuyển giai đoạn 2. Quyền quản trị Ban Ngành xem BA-04; ràng buộc Mục sư quản nhiệm xem BA-09.
+- APPROVED (D-034): Hội Nhánh/Điểm Nhóm sử dụng chung khuôn khổ quản lý tài chính của Hội Thánh chủ quản (thu, chi, số dư, thống kê/báo cáo theo quyền); mỗi đơn vị vẫn có sổ, dữ liệu và số dư độc lập theo D-004/D-020, không triển khai phân hệ tài chính riêng cho từng loại cơ sở. Không mặc định quyền giám sát hoặc quy trình tài chính chi tiết đã được chốt.
 - PROPOSED: cấu trúc sổ theo từng quỹ, ngày, số tiền, danh mục, nội dung, số dư đầu kỳ và chi tiết báo cáo; không mặc định kế toán kép.
 - OPEN: quyền giám sát tài chính Ban Ngành và các đơn vị trực thuộc của cấp Hội Thánh; quy trình duyệt, sửa, hủy giao dịch, chứng từ; chuyển quỹ giữa các đơn vị và xử lý số dư quỹ khi thay đổi cơ cấu/ngừng hoạt động đơn vị theo D-026; báo cáo tài chính tổng hợp cấp Hội Thánh (phối hợp BA-09). Không mặc định Hội Thánh chủ quản có quyền giám sát toàn bộ tài chính đơn vị trực thuộc; không tự coi các nội dung này đã được phê duyệt.
 
