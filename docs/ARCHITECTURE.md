@@ -22,3 +22,14 @@ Căn cứ [BRD](BRD.md#phạm-vi-sản-phẩm-và-mvp) và [SRS](SRS.md#yêu-c�
 - Giữ khả năng bổ sung phân hệ sau MVP mà không đặt chúng làm phụ thuộc bắt buộc, không xây sẵn schema/API/module chưa cần thiết.
 
 Đây là ràng buộc thiết kế, không phải thiết kế chi tiết hay quyết định thay đổi kiến trúc cốt lõi. Domain model, schema, cơ chế quyền cụ thể, giao dịch, triển khai và các nội dung OPEN chờ SRS/BA tương ứng. Không thiết kế chi tiết phân hệ tạm hoãn.
+
+## Ràng buộc mở rộng theo nghiệp vụ đã duyệt (D-019/D-020/D-021)
+
+Áp dụng khi thiết kế chức năng tương ứng theo [BRD BA-01](BRD.md#ba-01--cơ-cấu-tổ-chức), BA-02/06/07/09/10 và SRS; chưa xác định phạm vi triển khai Mục vụ, Hội Nhánh và Điểm Nhóm trong MVP.
+
+- Phân biệt tư cách Tín Hữu chính thức và quan hệ sinh hoạt cơ sở, tái sử dụng hồ sơ chính thức trong Hội Thánh chủ quản, không nhân bản hồ sơ vì nhiều quan hệ sinh hoạt; thống kê chính thức tách khỏi số người sinh hoạt cơ sở.
+- Hội Nhánh và Điểm Nhóm là đơn vị nội bộ trực thuộc Hội Thánh về nghiệp vụ; ưu tiên tái sử dụng chức năng chung. Không mặc định tenant riêng, không thay đổi ranh giới cách ly Hội Thánh; quan hệ sinh hoạt không cấp quyền truy cập hồ sơ xuyên tenant. Cơ chế quản lý người sinh hoạt bên ngoài chờ BA-02/09.
+- Áp dụng ràng buộc cách ly tài chính theo đơn vị cho Hội Nhánh/Điểm Nhóm khi triển khai; không mặc định quyền giám sát của Hội Thánh chủ quản. Thực thi hạn chế chỉnh sửa/điều chỉnh tài chính Hội Thánh đối với Mục sư quản nhiệm ở phía server theo BA-09/SRS.
+- Cơ cấu tổ chức linh hoạt: không hardcode số lượng Ban Trị Sự hoặc danh mục chức danh, số lượng Phụ tá/Nhân sự; các giới hạn và quyền chưa chốt không tự trở thành thiết kế.
+
+Không xác lập ERD, database schema, API, domain model, ma trận quyền hoặc cơ chế chia sẻ hồ sơ xuyên tenant tại đây. Kiến trúc cốt lõi và phạm vi MVP giữ nguyên.
