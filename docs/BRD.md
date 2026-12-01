@@ -26,7 +26,7 @@ Quy ước trạng thái nghiệp vụ: APPROVED — yêu cầu/ quyết định
 - RECORDED: mỗi Hội Thánh độc lập, có nhiều Chi Phái, Ban Ngành, Ban Chuyên Trách; Chi Phái và Ban Ngành có Ban Điều Hành.
 - APPROVED (D-014, D-016, D-022): BA-01 trong MVP phân tích cơ cấu Hội Thánh, Mục vụ, Chi Phái, Ban Ngành, Hội Nhánh, Điểm Nhóm và quan hệ tổ chức cần thiết, bao gồm vị trí Ban Chấp Sự và Ban Trị Sự cấp Hội Thánh theo [BA-06](#ba-06--điều-hành). Cơ cấu Ban Chuyên Trách được bảo lưu nhưng chuyển sang BA-05 sau MVP.
 - APPROVED (yêu cầu trực tiếp): tên, số lượng và thành phần Ban Ngành do từng Hội Thánh tạo theo quy mô; không có danh mục Ban cố định. Ban Thiếu Nhi có thể không chia lớp hoặc có số lượng/tên lớp tùy chỉnh. Quan hệ với lớp Trường Chúa Nhật (TCN) xem [BA-08](#ba-08--cơ-đốc-giáo-dục-sau-mvp--tạm-hoãn), chỉ áp dụng sau MVP.
-- OPEN: quy trình thay đổi cơ cấu; không mặc định các đề xuất tách/sáp nhập là đã duyệt. Tổ chức Ban Chuyên Trách chi tiết vẫn OPEN tại BA-05 (sau MVP).
+- APPROVED (D-026): thay đổi cơ cấu đơn vị trực thuộc trong MVP theo nguyên tắc đơn giản hóa tại mục dưới. Tổ chức Ban Chuyên Trách chi tiết vẫn OPEN tại BA-05 (sau MVP).
 
 ### Nguyên tắc khởi tạo Hội Thánh (D-022)
 
@@ -58,7 +58,18 @@ Quyền khởi tạo, quản trị và chi tiết tài khoản xem BA-09; trình
 - Thông tin quản lý đơn vị gồm tên (bắt buộc), ngày thành lập, giới thiệu; Hội Nhánh/Điểm Nhóm có thêm địa chỉ sinh hoạt và thông tin liên hệ. Quản lý thành viên, nhân sự điều hành, tài chính độc lập và thống kê theo các nghiệp vụ tương ứng. Trường dữ liệu và điều kiện nhập liệu chi tiết thuộc SRS.
 - Áp dụng nguồn thành viên D-017/D-020, cơ cấu Hội Nhánh/Điểm Nhóm linh hoạt theo D-020, tài chính độc lập BA-07, phân quyền theo phạm vi BA-09; không tạo tenant riêng cho đơn vị trực thuộc.
 
-**OPEN:** thay đổi cơ cấu; quy tắc phân bổ theo địa lý, quan hệ quản trị và tài chính của Ban con, ngoại lệ tại cơ sở và quyền chi tiết tiếp tục phân tích tại BA tương ứng. Không tự suy diễn tự động phân Chi Phái theo địa chỉ hoặc áp dụng tài chính/cấp quyền cho nhóm con khi chưa chốt tư cách đơn vị.
+**OPEN:** quy tắc phân bổ theo địa lý, quan hệ quản trị và tài chính của Ban con, ngoại lệ tại cơ sở và quyền chi tiết tiếp tục phân tích tại BA tương ứng. Không tự suy diễn tự động phân Chi Phái theo địa chỉ hoặc áp dụng tài chính/cấp quyền cho nhóm con khi chưa chốt tư cách đơn vị.
+
+### Thay đổi cơ cấu đơn vị trực thuộc (D-026)
+
+**APPROVED:** trong giai đoạn 1, Hội Thánh quản lý thay đổi Chi Phái, Ban Ngành, Hội Nhánh và Điểm Nhóm bằng các nghiệp vụ cơ bản:
+
+- Đổi tên và cập nhật thông tin đơn vị.
+- Thành lập đơn vị mới theo D-025.
+- Chuyển thành viên giữa các đơn vị, tuân thủ quy tắc nguồn hồ sơ và quan hệ thành viên/sinh hoạt tại BA-02/03/04; không nhân bản hồ sơ Tín Hữu.
+- Ngừng hoạt động đơn vị nhưng vẫn lưu giữ dữ liệu lịch sử, bao gồm lịch sử thành viên, sinh hoạt, nhân sự điều hành và tài chính; không xóa dữ liệu lịch sử vì thay đổi cơ cấu.
+
+Không xây dựng chức năng chia tách hoặc sáp nhập chuyên biệt trong MVP; sử dụng các nghiệp vụ cơ bản trên khi cần thay đổi tổ chức. Bảo toàn tài chính độc lập của từng đơn vị; cách xử lý số dư quỹ khi thay đổi hoặc ngừng hoạt động thuộc BA-07, không tự động chuyển hoặc hợp nhất quỹ vì thay đổi cơ cấu. Quyền thực hiện xem BA-09; điều kiện, trình tự và tiêu chí kiểm chứng chi tiết thuộc SRS. Không mặc định đã chốt các quy trình điều hành hoặc ngoại lệ thành viên còn OPEN.
 
 ### Mục vụ (D-019)
 
@@ -210,7 +221,7 @@ Hai nguồn ở Hội Nhánh/Điểm Nhóm không đồng nhất về tư cách 
 - APPROVED (D-004/D-015/D-020): tài chính Hội Thánh, Chi Phái, Ban Ngành, Hội Nhánh, Điểm Nhóm và Ban Chuyên Trách (khi triển khai sau MVP) độc lập. Mỗi đơn vị có dữ liệu thu, chi, sổ thu chi, số dư và báo cáo riêng; giao dịch của một đơn vị không tự động làm thay đổi sổ thu chi hoặc số dư của đơn vị khác.
 - APPROVED (D-014/D-015/D-022): trong giai đoạn 1 (MVP), Hội Thánh, Chi Phái, Ban Ngành, Hội Nhánh và Điểm Nhóm quản lý thu, chi, số dư và báo cáo cơ bản theo đơn vị độc lập. Tài chính Ban Chuyên Trách chuyển giai đoạn 2. Quyền quản trị Ban Ngành xem BA-04; ràng buộc Mục sư quản nhiệm xem BA-09.
 - PROPOSED: cấu trúc sổ theo từng quỹ, ngày, số tiền, danh mục, nội dung, số dư đầu kỳ và chi tiết báo cáo; không mặc định kế toán kép.
-- OPEN: quyền giám sát tài chính Ban Ngành và các đơn vị trực thuộc của cấp Hội Thánh; quy trình duyệt, sửa, hủy giao dịch, chứng từ; chuyển quỹ giữa các đơn vị; báo cáo tài chính tổng hợp cấp Hội Thánh (phối hợp BA-09). Không mặc định Hội Thánh chủ quản có quyền giám sát toàn bộ tài chính đơn vị trực thuộc; không tự coi các nội dung này đã được phê duyệt.
+- OPEN: quyền giám sát tài chính Ban Ngành và các đơn vị trực thuộc của cấp Hội Thánh; quy trình duyệt, sửa, hủy giao dịch, chứng từ; chuyển quỹ giữa các đơn vị và xử lý số dư quỹ khi thay đổi cơ cấu/ngừng hoạt động đơn vị theo D-026; báo cáo tài chính tổng hợp cấp Hội Thánh (phối hợp BA-09). Không mặc định Hội Thánh chủ quản có quyền giám sát toàn bộ tài chính đơn vị trực thuộc; không tự coi các nội dung này đã được phê duyệt.
 
 ## BA-08 — Cơ Đốc Giáo Dục (sau MVP — tạm hoãn)
 - APPROVED (yêu cầu trực tiếp): đổi tên phân hệ Trường Chúa Nhật thành Cơ Đốc Giáo Dục, quản lý mọi lớp học Hội Thánh.
