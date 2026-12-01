@@ -7,8 +7,8 @@ Khung kế hoạch: Product Discovery → Business Analysis → Requirements Spe
 | Task | Nội dung | Ưu tiên/phạm vi triển khai | Trạng thái thực tế |
 |---|---|---|---|---|
 | SETUP-01 | Khởi tạo bộ tài liệu nguồn | Nền tảng quản trị đã thực hiện | COMPLETED |
-| BA-01 | Cơ cấu tổ chức Hội Thánh | Giai đoạn 1 (MVP): HT/Mục vụ/CP/BN/Hội Nhánh/Điểm Nhóm, vị trí BCS/BTS (BA-06); Ban Chuyên Trách chuyển BA-05 | AWAITING_APPROVAL |
-| BA-02 | Quản lý tín hữu | MVP, gồm sinh hoạt Hội Nhánh/Điểm Nhóm | NOT_STARTED |
+| BA-01 | Cơ cấu tổ chức Hội Thánh | Giai đoạn 1 (MVP): HT/Mục vụ/CP/BN/Hội Nhánh/Điểm Nhóm, vị trí BCS/BTS (BA-06); Ban Chuyên Trách chuyển BA-05 | COMPLETED |
+| BA-02 | Quản lý tín hữu | MVP, gồm sinh hoạt Hội Nhánh/Điểm Nhóm | IN_PROGRESS |
 | BA-03 | Quản lý Chi Phái | MVP | NOT_STARTED |
 | BA-04 | Quản lý Ban Ngành | MVP, gồm quản trị và tài chính độc lập (phối hợp BA-07/09) | PARTIAL |
 | BA-05 | Quản lý Ban Chuyên Trách | Giai đoạn 2 — sau MVP | NOT_STARTED |
@@ -34,11 +34,12 @@ Căn cứ [BRD](BRD.md#phạm-vi-sản-phẩm-và-mvp), D-014/D-015/D-016/D-022.
 | 6 | Thống kê/báo cáo cơ bản (BA-10 phần MVP) | Dữ liệu và quyền từ các nhóm MVP liên quan. |
 | 7 | Kiểm định tích hợp và nghiệm thu MVP | Các nhóm MVP đạt yêu cầu được duyệt; kiểm chứng tích hợp, cách ly và phân quyền. |
 
-BA có thể phân tích phối hợp giữa các nhóm để giải quyết phụ thuộc, không mặc định hoàn thành toàn bộ một nhóm triển khai rồi mới được phân tích nhóm khác. Task BA-01 đã rà soát tổng thể và đang chờ nghiệm thu; BA-02 là bước BA dự kiến tiếp theo sau nghiệm thu BA-01 và khi được giao. Phụ thuộc chi tiết của từng task kỹ thuật sẽ xác lập sau khi đủ BRD/SRS; không tạo task triển khai giả định.
+BA có thể phân tích phối hợp giữa các nhóm để giải quyết phụ thuộc, không mặc định hoàn thành toàn bộ một nhóm triển khai rồi mới được phân tích nhóm khác. BA-01 đã nghiệm thu theo D-028; BA-02 đã được chủ dự án giao và đang phân tích nghiệp vụ trên cơ sở hồ sơ dùng chung, quan hệ tổ chức và ràng buộc đã duyệt. Các quyền chi tiết phối hợp BA-09; không coi là đã đủ điều kiện triển khai kỹ thuật. Phụ thuộc chi tiết của từng task kỹ thuật sẽ xác lập sau khi đủ BRD/SRS; không tạo task triển khai giả định.
 
 ### Mốc hoàn thành
 
 - BA-01: cơ cấu và quan hệ HT/Mục vụ/CP/BN/Hội Nhánh/Điểm Nhóm, nguyên tắc và nghiệp vụ khởi tạo, vị trí BCS/BTS cấp Hội Thánh theo [BRD BA-06](BRD.md#ba-06--điều-hành), cần thiết cho MVP đầy đủ, nhất quán với BRD/DECISIONS; đối chiếu mô hình tổ chức, nguồn thành viên và các nghiệp vụ D-017–D-027 tại [BRD BA-01](BRD.md#ba-01--cơ-cấu-tổ-chức); rà soát điểm OPEN thuộc phạm vi, chuyển chi tiết Ban Chuyên Trách sang BA-05; có phê duyệt kết quả nghiệp vụ BA-01 và báo cáo theo AGENTS.md. Chi tiết nghiệp vụ điều hành BCS/BTS thuộc BA-06, phối hợp BA-09 về quyền hệ thống; không yêu cầu nghiệm thu BA-06 trước khi hoàn thành BA-01.
+- BA-02: chốt mô hình hồ sơ Tín Hữu, thông tin và vòng đời/trạng thái hồ sơ, quản lý quan hệ Chi Phái/Ban Ngành và ngoại lệ, quan hệ sinh hoạt tại Hội Nhánh/Điểm Nhóm và người sinh hoạt bên ngoài, nguyên tắc nhập/cập nhật/chống trùng và bảo toàn lịch sử ở cấp nghiệp vụ; giữ nguồn hồ sơ D-017/D-020/D-027 và cách ly Hội Thánh, phối hợp BA-03/04/09/10 về các điểm phụ thuộc. Căn cứ [BRD BA-02](BRD.md#ba-02--tín-hữu) và [bàn giao BA-01](reports/BA-01.md#4-nội-dung-còn-mở-và-bàn-giao). Rà soát OPEN thuộc phạm vi, có phê duyệt kết quả và báo cáo theo AGENTS.md; chi tiết chức năng thuộc SRS, thuật toán/thiết kế thuộc ARCHITECTURE.
 - Các task BA còn lại: chốt yêu cầu và xử lý điểm OPEN cần thiết trong phạm vi MVP của task, bảo lưu phần tạm hoãn; nghiệm thu theo phạm vi được giao và AGENTS.md. BA-04 phải bao gồm quản trị Ban Ngành, BA-07 tài chính độc lập, BA-09 phạm vi quyền tương ứng.
 - MVP: các nghiệp vụ trọng tâm và nền tảng/hỗ trợ cần thiết theo BRD đạt yêu cầu SRS tương ứng; kiểm định tích hợp và nghiệm thu phạm vi MVP, bao gồm quản trị Ban, cách ly Hội Thánh và tài chính từng đơn vị. Không phụ thuộc BA-05, BA-08, tài chính Ban Chuyên Trách hoặc báo cáo nâng cao. Không xác định thời hạn triển khai sau MVP.
 
@@ -47,6 +48,6 @@ BA có thể phân tích phối hợp giữa các nhóm để giải quyết ph�
 - Repository: laphongten/echurch (public), main.
 - Nền tảng trước khi khởi tạo tài liệu: commit c1aef413bebf6220c644b6b1052862e05cb89277 có Django, accounts, config và CI. Không xác nhận kết quả test hay trạng thái VPS từ việc đọc mã.
 - SETUP-01: tại mốc khởi tạo đã ghi và đọc lại 9 tài liệu gốc + 1 báo cáo trên main; commit khởi tạo 743d3f70f9d8c23d3435826b1ebf1be384e6102b chỉ chứa 10 file tài liệu. Không kiểm thử ứng dụng vì không sửa mã; CI/VPS chưa xác minh. Cơ cấu nguồn hiện hành là 7 file theo D-012; xem bảng trạng thái và báo cáo SETUP-01.
-- Business Analysis: trạng thái từng task lấy từ bảng kế hoạch trên; các yêu cầu đã trao đổi hoặc chốt một phần xem BRD và DECISIONS. D-019–D-021 ghi nhận nghiệp vụ; D-022 chốt phạm vi hai giai đoạn; D-023–D-027 hoàn thiện nghiệp vụ nền tảng BA-01. Đã rà soát BA-01 và trình [báo cáo BA-01](reports/BA-01.md), chờ chủ dự án nghiệm thu; các task BA khác giữ nguyên trạng thái. Chưa nghiệm thu toàn bộ các task BA. ROADMAP chưa được chủ dự án review và phê duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
+- Business Analysis: trạng thái từng task lấy từ bảng kế hoạch trên; các yêu cầu đã trao đổi hoặc chốt một phần xem BRD và DECISIONS. D-019–D-021 ghi nhận nghiệp vụ; D-022 chốt phạm vi hai giai đoạn; D-023–D-027 hoàn thiện nghiệp vụ nền tảng BA-01. BA-01 đã được chủ dự án nghiệm thu ngày 01/12/2026 theo D-028, xem [báo cáo BA-01](reports/BA-01.md); BA-02 IN_PROGRESS theo yêu cầu chuyển task, các task BA khác giữ nguyên trạng thái. Chưa nghiệm thu toàn bộ các task BA. ROADMAP chưa được chủ dự án review và phê duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
 - SRS: đã ghi baseline yêu cầu có căn cứ cho quản trị/tài chính Ban Ngành và cách ly theo D-014/D-015; chưa mở/ nghiệm thu task SRS. Thiết kế chi tiết và triển khai các phân hệ: chưa xác nhận hoàn thành.
 - Điều hướng công việc: xem WORKFLOW.md. Báo cáo chi tiết: [SETUP-01](reports/SETUP-01.md).
