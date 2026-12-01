@@ -196,7 +196,19 @@ Nguồn hồ sơ ở Mục vụ và Hội Nhánh/Điểm Nhóm không đồng nh
 - RECORDED: sinh hoạt đúng một Chi Phái và một Ban Ngành chính; nữ có thể tham gia thêm Ban Phụ Nữ.
 - APPROVED (D-020): phân biệt quan hệ trực thuộc (tư cách Tín Hữu chính thức của Hội Thánh) và quan hệ sinh hoạt (tham gia Hội Nhánh hoặc Điểm Nhóm). Hai quan hệ độc lập; tham gia sinh hoạt không tự động thay đổi tư cách Tín Hữu chính thức. Nguồn thành viên chính và người sinh hoạt bổ sung thực hiện theo BA-01.
 - APPROVED (D-020): một Tín Hữu có thể sinh hoạt tại nhiều Điểm Nhóm; Hội Nhánh/Điểm Nhóm có thể có người sinh hoạt thuộc Hội Thánh khác do đặc thù địa lý. Không áp dụng máy móc giới hạn số lượng Chi Phái/Ban Ngành cho quan hệ sinh hoạt tại các cơ sở; không mặc nhiên truy cập, tìm kiếm, đồng bộ hoặc chỉnh sửa hồ sơ cá nhân Hội Thánh khác (BA-09). Thống kê theo BA-10.
-- OPEN: các trường hồ sơ, trạng thái sinh hoạt, luồng nhập liệu và ngoại lệ chi tiết; cơ chế nhận diện người sinh hoạt bên ngoài, hồ sơ bổ sung, chống trùng lặp giữa các cơ sở và phạm vi sinh hoạt đồng thời tại nhiều Hội Nhánh (phối hợp BA-09). Nghiệp vụ cơ sở thuộc giai đoạn 1 theo D-022.
+- OPEN: trạng thái sinh hoạt, luồng nhập liệu và ngoại lệ chi tiết; cơ chế nhận diện người sinh hoạt bên ngoài, hồ sơ bổ sung, chống trùng lặp giữa các cơ sở và phạm vi sinh hoạt đồng thời tại nhiều Hội Nhánh (phối hợp BA-09). Nghiệp vụ cơ sở thuộc giai đoạn 1 theo D-022.
+
+### Hồ sơ Tín Hữu (D-029)
+
+**APPROVED:** mỗi Tín Hữu có một hồ sơ chính thức duy nhất trong Hội Thánh theo D-017; các đơn vị sử dụng chung hồ sơ, không nhập lặp thông tin cá nhân. Hồ sơ gồm ba nhóm thông tin:
+
+| Nhóm | Thông tin quản lý |
+|---|---|
+| Thông tin cá nhân | Họ tên, ảnh, giới tính, ngày sinh, địa chỉ, điện thoại, email, nghề nghiệp, tình trạng hôn nhân |
+| Thông tin thuộc linh | Ngày tin Chúa, ngày Báp-tem, nơi Báp-tem |
+| Thông tin sinh hoạt | Chi Phái, Ban Ngành, Hội Nhánh, Điểm Nhóm, chức vụ, trạng thái sinh hoạt |
+
+Thông tin sinh hoạt và chức vụ lấy từ nghiệp vụ quản lý tương ứng, không nhập lặp trong hồ sơ cá nhân. Giữ nguyên cách ly dữ liệu Hội Thánh, quyền theo phạm vi BA-09, phân biệt tư cách Tín Hữu và quan hệ sinh hoạt theo D-020/D-027. Danh mục thông tin đã duyệt không đồng nghĩa mọi trường đều bắt buộc; trường bắt buộc/tùy chọn, định dạng và điều kiện nhập liệu cụ thể thuộc SRS sau khi đủ nghiệp vụ. Quy tắc trạng thái, quan hệ sinh hoạt, nhập/cập nhật, chống trùng và lịch sử còn phân tích tại BA-02; không tự coi chúng đã được duyệt theo D-029.
 
 ## BA-03 — Chi Phái
 - APPROVED (D-025): Chi Phái quản lý Tín Hữu theo vị trí địa lý; Hội Thánh xác định các địa bàn và thành lập Chi Phái theo [BA-01](#thành-lập-đơn-vị-trực-thuộc-d-025). Danh sách Tín Hữu, Ban Điều Hành và tài chính độc lập theo BA-01/06/07. OPEN: phạm vi địa bàn, quy tắc phân bổ/chuyển Chi Phái, chức vụ và quy trình quản lý cụ thể.
