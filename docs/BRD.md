@@ -40,7 +40,14 @@ Quy ước trạng thái nghiệp vụ: APPROVED — yêu cầu/ quyết định
 
 BRD chỉ quy định nguyên tắc nghiệp vụ. Trường thông tin đối chiếu, điều kiện phát hiện, trạng thái đăng ký, luồng xác minh và tiêu chí kiểm chứng sẽ đặc tả tại SRS; phương pháp so sánh, chuẩn hóa dữ liệu và giải pháp kỹ thuật chống trùng lặp sẽ thiết kế tại ARCHITECTURE sau khi đủ yêu cầu.
 
-**OPEN:** thông tin đăng ký chi tiết, thành phần nền tảng cụ thể, trình tự khởi tạo, quy trình thành lập đơn vị trực thuộc và thay đổi cơ cấu. Quyền khởi tạo và quản trị chi tiết xem BA-09.
+**APPROVED (D-024) — Khởi tạo và thiết lập ban đầu:**
+
+- Đăng ký với thông tin tối thiểu: tên và địa chỉ Hội Thánh theo D-018, thông tin tài khoản người đăng ký; các thông tin Hội Thánh còn lại được bổ sung sau. Chi tiết tài khoản xem BA-09.
+- Sau khi kích hoạt, hệ thống khởi tạo hồ sơ Hội Thánh, không gian quản lý độc lập và tài khoản quản trị đầu tiên. Các chức năng thuộc giai đoạn 1 sẵn sàng sử dụng theo quyền được cấp.
+- Danh sách Tín Hữu, Mục vụ, Ban Chấp Sự và Ban Trị Sự ban đầu trống; chưa có Chi Phái, Ban Ngành, Hội Nhánh, Điểm Nhóm hoặc giao dịch tài chính. Không tự tạo cơ cấu tổ chức hay dữ liệu mẫu.
+- Hội Thánh tự thiết lập và bổ sung cơ cấu, nhập danh sách Tín Hữu, thiết lập tài chính trong quá trình sử dụng; không bắt buộc hoàn thành toàn bộ cơ cấu trước khi sử dụng hệ thống. Tuân thủ các quan hệ nghiệp vụ đã duyệt, bao gồm nguồn thành viên D-017/D-020 và Ban Trị Sự được bầu từ Ban Chấp Sự theo BA-06.
+
+**OPEN:** quy trình thành lập đơn vị trực thuộc và thay đổi cơ cấu. Quyền khởi tạo, quản trị và chi tiết tài khoản xem BA-09; trình tự chức năng và tiêu chí kiểm chứng chi tiết thuộc SRS.
 
 ### Mục vụ (D-019)
 
