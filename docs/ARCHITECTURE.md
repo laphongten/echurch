@@ -13,7 +13,7 @@ Domain model, ERD, database schema, API, quyền hạn kỹ thuật và kiến t
 
 ## Ràng buộc kiến trúc theo phạm vi MVP
 
-Căn cứ [BRD](BRD.md#phạm-vi-sản-phẩm-và-mvp) và [SRS](SRS.md#yêu-cầu-hệ-thống-đã-có-căn-cứ-nghiệp-vụ--baseline-chưa-nghiệm-thu-srs), D-014/D-015:
+Căn cứ [BRD](BRD.md#phạm-vi-sản-phẩm-và-mvp) và [SRS](SRS.md#yêu-cầu-hệ-thống-đã-có-căn-cứ-nghiệp-vụ--baseline-chưa-nghiệm-thu-srs), D-014/D-015/D-022:
 
 - Giữ Hội Thánh là ranh giới cách ly dữ liệu; Chi Phái và Ban Ngành là phạm vi nghiệp vụ nội bộ. Không tạo tenant hoặc ứng dụng riêng cho từng Ban.
 - Cơ chế xác thực và phân quyền phía server phải hỗ trợ phạm vi Hội Thánh/đơn vị, kiểm tra quyền đối với thao tác và truy vấn dữ liệu; không dựa vào ID do client gửi hoặc chỉ ẩn giao diện.
@@ -25,11 +25,11 @@ Căn cứ [BRD](BRD.md#phạm-vi-sản-phẩm-và-mvp) và [SRS](SRS.md#yêu-c�
 
 ## Ràng buộc mở rộng theo nghiệp vụ đã duyệt (D-019/D-020/D-021)
 
-Áp dụng khi thiết kế chức năng tương ứng theo [BRD BA-01](BRD.md#ba-01--cơ-cấu-tổ-chức), BA-02/06/07/09/10 và SRS; chưa xác định phạm vi triển khai Mục vụ, Hội Nhánh và Điểm Nhóm trong MVP.
+Áp dụng khi thiết kế chức năng tương ứng theo [BRD BA-01](BRD.md#ba-01--cơ-cấu-tổ-chức), BA-02/06/07/09/10 và SRS; D-022 đưa Mục vụ, Hội Nhánh và Điểm Nhóm vào giai đoạn 1 (MVP), với phạm vi nghiệp vụ cần thiết theo BRD.
 
 - Phân biệt tư cách Tín Hữu chính thức và quan hệ sinh hoạt cơ sở, tái sử dụng hồ sơ chính thức trong Hội Thánh chủ quản, không nhân bản hồ sơ vì nhiều quan hệ sinh hoạt; thống kê chính thức tách khỏi số người sinh hoạt cơ sở.
 - Hội Nhánh và Điểm Nhóm là đơn vị nội bộ trực thuộc Hội Thánh về nghiệp vụ; ưu tiên tái sử dụng chức năng chung. Không mặc định tenant riêng, không thay đổi ranh giới cách ly Hội Thánh; quan hệ sinh hoạt không cấp quyền truy cập hồ sơ xuyên tenant. Cơ chế quản lý người sinh hoạt bên ngoài chờ BA-02/09.
 - Áp dụng ràng buộc cách ly tài chính theo đơn vị cho Hội Nhánh/Điểm Nhóm khi triển khai; không mặc định quyền giám sát của Hội Thánh chủ quản. Thực thi hạn chế chỉnh sửa/điều chỉnh tài chính Hội Thánh đối với Mục sư quản nhiệm ở phía server theo BA-09/SRS.
 - Cơ cấu tổ chức linh hoạt: không hardcode số lượng Ban Trị Sự hoặc danh mục chức danh, số lượng Phụ tá/Nhân sự; các giới hạn và quyền chưa chốt không tự trở thành thiết kế.
 
-Không xác lập ERD, database schema, API, domain model, ma trận quyền hoặc cơ chế chia sẻ hồ sơ xuyên tenant tại đây. Kiến trúc cốt lõi và phạm vi MVP giữ nguyên.
+Không xác lập ERD, database schema, API, domain model, ma trận quyền hoặc cơ chế chia sẻ hồ sơ xuyên tenant tại đây. Kiến trúc cốt lõi giữ nguyên; phạm vi MVP theo D-022. Khởi tạo không áp đặt cơ cấu tổ chức mẫu; chi tiết chờ BA/SRS. Ban Chuyên Trách, tài chính tương ứng, Cơ Đốc Giáo Dục và báo cáo nâng cao thuộc giai đoạn 2.
