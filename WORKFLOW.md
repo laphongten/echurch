@@ -19,7 +19,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 ## 2. Phạm vi được giao và tiếp quản
 
-- Lệnh thực thi gần nhất: chủ dự án ngày 01/12/2026 duyệt nhóm nghiệp vụ hồ sơ Tín Hữu (D-029) trong BA-02; phạm vi chuyển task theo D-028 giữ nguyên.
+- Lệnh thực thi gần nhất: chủ dự án ngày 01/12/2026 duyệt nhóm nghiệp vụ hồ sơ Tín Hữu (D-029), sau đó yêu cầu loại bỏ trường nghề nghiệp (D-030) trong BA-02; phạm vi chuyển task theo D-028 giữ nguyên.
 - Phạm vi lệnh này: đóng BA-01 trên cơ sở nghiệm thu đã có, mở BA-02 và phân tích nghiệp vụ theo BRD/ROADMAP; cập nhật nguồn theo các quyết định được duyệt, không tự phê duyệt nghiệp vụ mới, không tự nghiệm thu BA-02 hoặc mở BA-03 trở đi; chưa đặc tả/thiết kế/lập trình, không thay đổi database, hạ tầng hoặc production. Không cấp quyền thực thi toàn bộ ROADMAP.
 - Khi giao hoặc thay đổi phạm vi, ghi căn cứ yêu cầu/phê duyệt, task hoặc nhóm task được giao, giới hạn, điều kiện và tình trạng hiệu lực. Quyền đã cấp hợp lệ được tiếp quản giữa các phiên cho đến khi hoàn thành, hết hạn theo điều kiện đã cấp, bị thu hồi hoặc thay đổi; kiểm tra lại khi căn cứ, quyền hạn hoặc điều kiện an toàn thay đổi theo AGENTS.md. Không xin lại chỉ vì đổi phiên, AI hoặc công cụ.
 - Khi có việc phát sinh, cập nhật Active Task và giữ Roadmap Task/Resume Task nếu công việc nghiệp vụ đang dang dở. Nếu chủ dự án tạm dừng, giữ trạng thái thực tế của task (IN_PROGRESS nếu còn dang dở và không có blocker/chờ duyệt) và ghi rõ lý do, điểm tiếp tục trong checkpoint; không cần trạng thái PAUSED riêng.
@@ -46,7 +46,7 @@ Lưu checkpoint khi có thay đổi điều hướng/phạm vi, tại mốc ti�
 
 - Đã hoàn thành trước đó: SETUP-01 (xem [báo cáo SETUP-01](docs/reports/SETUP-01.md)), đồng bộ quy định kiểm định D-011/D-013 và tinh giản nguồn D-012. Cập nhật phạm vi MVP và tài liệu theo D-014/D-015; đồng bộ cơ cấu điều hành cấp Hội Thánh theo D-003/D-016, không thay đổi tiến độ BA.
 - BA-01 COMPLETED theo D-028, kết quả kiểm định và nghiệm thu xem [báo cáo BA-01](docs/reports/BA-01.md). Bằng chứng rà soát tại commit `44bbaee88027db217391ffa37ffba4c0d6bad0aa`; không thay đổi nghiệp vụ đã chốt.
-- BA-02 IN_PROGRESS: đã tiếp nhận nguồn hồ sơ D-017, quan hệ sinh hoạt D-020, CP theo địa lý/BN theo tuổi D-025, bảo toàn lịch sử D-026 và nguồn hồ sơ Mục vụ D-027. Các nguyên tắc đã duyệt giữ nguyên. Chủ dự án đã duyệt ba nhóm thông tin hồ sơ Tín Hữu theo D-029; chi tiết trường dữ liệu thuộc SRS.
+- BA-02 IN_PROGRESS: đã tiếp nhận nguồn hồ sơ D-017, quan hệ sinh hoạt D-020, CP theo địa lý/BN theo tuổi D-025, bảo toàn lịch sử D-026 và nguồn hồ sơ Mục vụ D-027. Các nguyên tắc đã duyệt giữ nguyên. Chủ dự án đã duyệt ba nhóm thông tin hồ sơ Tín Hữu theo D-029 và loại bỏ trường nghề nghiệp theo D-030; chi tiết trường dữ liệu thuộc SRS.
 - Còn lại: chốt trạng thái và quá trình sinh hoạt, quan hệ CP/BN (quy tắc một CP/một BN chính và ngoại lệ Phụ Nữ đang RECORDED), nhập/cập nhật/chuyển/ngừng sinh hoạt và lịch sử, quan hệ sinh hoạt HN/DN và người ngoài, nhận diện/chống trùng ở cấp nghiệp vụ; phối hợp BA-03/04/09/10. Không coi các điểm OPEN hoặc RECORDED là APPROVED.
 - Blocker: không có blocker chuyển task; các quyết định nghiệp vụ mới cần chủ dự án duyệt theo AGENTS mục 4.1.
 - Phê duyệt đang chờ: chưa có nghiệm thu BA-02; chưa chốt các nội dung OPEN nêu trên.

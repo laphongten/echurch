@@ -204,9 +204,11 @@ Nguồn hồ sơ ở Mục vụ và Hội Nhánh/Điểm Nhóm không đồng nh
 
 | Nhóm | Thông tin quản lý |
 |---|---|
-| Thông tin cá nhân | Họ tên, ảnh, giới tính, ngày sinh, địa chỉ, điện thoại, email, nghề nghiệp, tình trạng hôn nhân |
+| Thông tin cá nhân | Họ tên, ảnh, giới tính, ngày sinh, địa chỉ, điện thoại, email, tình trạng hôn nhân |
 | Thông tin thuộc linh | Ngày tin Chúa, ngày Báp-tem, nơi Báp-tem |
 | Thông tin sinh hoạt | Chi Phái, Ban Ngành, Hội Nhánh, Điểm Nhóm, chức vụ, trạng thái sinh hoạt |
+
+APPROVED (D-030): không quản lý trường nghề nghiệp trong hồ sơ Tín Hữu; các nội dung khác của D-029 giữ nguyên.
 
 Thông tin sinh hoạt và chức vụ lấy từ nghiệp vụ quản lý tương ứng, không nhập lặp trong hồ sơ cá nhân. Giữ nguyên cách ly dữ liệu Hội Thánh, quyền theo phạm vi BA-09, phân biệt tư cách Tín Hữu và quan hệ sinh hoạt theo D-020/D-027. Danh mục thông tin đã duyệt không đồng nghĩa mọi trường đều bắt buộc; trường bắt buộc/tùy chọn, định dạng và điều kiện nhập liệu cụ thể thuộc SRS sau khi đủ nghiệp vụ. Quy tắc trạng thái, quan hệ sinh hoạt, nhập/cập nhật, chống trùng và lịch sử còn phân tích tại BA-02; không tự coi chúng đã được duyệt theo D-029.
 
