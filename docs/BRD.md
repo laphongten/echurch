@@ -193,10 +193,10 @@ Nguồn hồ sơ ở Mục vụ và Hội Nhánh/Điểm Nhóm không đồng nh
 
 ## BA-02 — Tín hữu
 - APPROVED (D-017): sử dụng hồ sơ Tín Hữu chính thức duy nhất theo [mô hình nguồn thành viên BA-01](#mô-hình-nguồn-thành-viên-d-017).
-- RECORDED: sinh hoạt đúng một Chi Phái và một Ban Ngành chính; nữ có thể tham gia thêm Ban Phụ Nữ.
+- APPROVED (D-032): mỗi Tín Hữu đang sinh hoạt có một Chi Phái và một Ban Ngành chính, nữ có thể tham gia tối đa một Ban Phụ Nữ bổ sung; cho phép tạm chưa phân bổ theo [quy tắc quan hệ Chi Phái/Ban Ngành](#quan-hệ-tín-hữu-với-chi-phái-và-ban-ngành-d-032).
 - APPROVED (D-020): phân biệt quan hệ trực thuộc (tư cách Tín Hữu chính thức của Hội Thánh) và quan hệ sinh hoạt (tham gia Hội Nhánh hoặc Điểm Nhóm). Hai quan hệ độc lập; tham gia sinh hoạt không tự động thay đổi tư cách Tín Hữu chính thức. Nguồn thành viên chính và người sinh hoạt bổ sung thực hiện theo BA-01.
 - APPROVED (D-020): một Tín Hữu có thể sinh hoạt tại nhiều Điểm Nhóm; Hội Nhánh/Điểm Nhóm có thể có người sinh hoạt thuộc Hội Thánh khác do đặc thù địa lý. Không áp dụng máy móc giới hạn số lượng Chi Phái/Ban Ngành cho quan hệ sinh hoạt tại các cơ sở; không mặc nhiên truy cập, tìm kiếm, đồng bộ hoặc chỉnh sửa hồ sơ cá nhân Hội Thánh khác (BA-09). Thống kê theo BA-10.
-- OPEN: quan hệ CP/BN và ngoại lệ, luồng nhập liệu, quy tắc xử lý quan hệ/chức vụ khi thay đổi trạng thái theo D-031; cơ chế nhận diện người sinh hoạt bên ngoài, hồ sơ bổ sung, chống trùng lặp giữa các cơ sở và phạm vi sinh hoạt đồng thời tại nhiều Hội Nhánh (phối hợp BA-09). Nghiệp vụ cơ sở thuộc giai đoạn 1 theo D-022.
+- OPEN: luồng nhập liệu, ngoại lệ phân bổ chi tiết và quy tắc xử lý chức vụ, quan hệ sinh hoạt cơ sở khi thay đổi trạng thái theo D-031/D-032; cơ chế nhận diện người sinh hoạt bên ngoài, hồ sơ bổ sung, chống trùng lặp giữa các cơ sở và phạm vi sinh hoạt đồng thời tại nhiều Hội Nhánh (phối hợp BA-09). Nghiệp vụ cơ sở thuộc giai đoạn 1 theo D-022.
 
 ### Hồ sơ Tín Hữu (D-029)
 
@@ -229,10 +229,27 @@ Thông tin sinh hoạt và chức vụ lấy từ nghiệp vụ quản lý tươ
 - Không xóa hồ sơ chỉ vì thay đổi trạng thái; bảo toàn lịch sử sinh hoạt, Chi Phái, Ban Ngành, chức vụ, nguyên nhân và ghi chú. Cho phép lọc danh sách Tín Hữu theo trạng thái. Không xây dựng quy trình xét duyệt chuyển đến/chuyển đi phức tạp trong MVP.
 - Giữ phân biệt quan hệ trực thuộc và sinh hoạt cơ sở theo D-020; không tự suy diễn trạng thái sinh hoạt là cơ chế thay đổi tư cách Tín Hữu chính thức hoặc quyền truy cập. Tiêu chí thống kê từng trạng thái thuộc BA-10. Quyền xem/sửa thông tin trạng thái, nguyên nhân, ghi chú và thông báo thuộc BA-09, tuân thủ cách ly dữ liệu Hội Thánh.
 
-**OPEN:** tác động cụ thể của từng trạng thái đối với danh sách hiện hành, quan hệ Chi Phái/Ban Ngành/Hội Nhánh/Điểm Nhóm, chức vụ và phân bổ theo tuổi tiếp tục chốt tại BA-02/03/04/06; các điều kiện, luồng xử lý, thời điểm thông báo và tiêu chí kiểm chứng chi tiết thuộc SRS. Không tự động thay đổi quan hệ/chức vụ, quyền hay số liệu thống kê theo các quy tắc chưa duyệt.
+**APPROVED (D-032):** tác động trạng thái đối với danh sách thành viên đang sinh hoạt của Chi Phái/Ban Ngành theo mục dưới. **OPEN:** xử lý quan hệ sinh hoạt Hội Nhánh/Điểm Nhóm, chức vụ và ngoại lệ phân bổ theo tuổi tiếp tục chốt tại BA-02/03/04/06; các điều kiện, luồng xử lý, thời điểm thông báo và tiêu chí kiểm chứng chi tiết thuộc SRS. Không tự động thay đổi quan hệ/chức vụ, quyền hay số liệu thống kê theo các quy tắc chưa duyệt.
+
+### Quan hệ Tín Hữu với Chi Phái và Ban Ngành (D-032)
+
+**APPROVED:** áp dụng đối với quan hệ Chi Phái/Ban Ngành của Tín Hữu chính thức tại Hội Thánh. Dùng hồ sơ chung theo D-017, không tạo hồ sơ cá nhân riêng cho từng đơn vị.
+
+| Đơn vị | Số lượng tham gia | Phân bổ |
+|---|---|---|
+| Chi Phái | Một (có thể tạm chưa phân bổ) | Theo địa bàn sinh sống. |
+| Ban Ngành chính | Một (có thể tạm chưa phân bổ) | Tự động theo độ tuổi và cấu hình Ban phân theo tuổi đã duyệt tại BA-04. |
+| Ban Phụ Nữ bổ sung | Tối đa một, không bắt buộc | Đối với Tín Hữu nữ; bổ sung/kết thúc quan hệ thành viên khi tham gia/ngưng tham gia. |
+
+- Cho phép tạm chưa phân Chi Phái hoặc Ban Ngành khi mới nhập hồ sơ, Hội Thánh chưa thiết lập đầy đủ cơ cấu hoặc chưa xác định được đơn vị phù hợp. Không tạo đơn vị mẫu để ép phân bổ. Cảnh báo thiếu ngày sinh hoặc không xác định được Ban phù hợp; giữ quy tắc xử lý khoảng tuổi thiếu/chồng lấn tại BA-04. Tên Ban và khoảng tuổi do Hội Thánh cấu hình; không bắt buộc thành lập Ban Phụ Nữ hoặc hardcode danh mục Ban.
+- Khi thay đổi địa chỉ, cho phép chuyển Chi Phái phù hợp; chưa xác lập tự động phân Chi Phái theo địa chỉ. Chuyển Ban theo tuổi tuân thủ cơ chế Tiễn–Đón đã duyệt, không chuyển ngay vào ngày sinh nhật. Chuyển Chi Phái không ảnh hưởng Ban Ngành và ngược lại; giữ quan hệ Ban Phụ Nữ bổ sung khi chuyển Ban chính. Bảo toàn lịch sử đơn vị cũ.
+- Danh sách thành viên đang sinh hoạt của Chi Phái/Ban Ngành chỉ gồm Tín Hữu ở trạng thái Đang sinh hoạt có quan hệ thành viên tương ứng. Khi Ngưng sinh hoạt, Dứt phép thông công do vi phạm kỷ luật hoặc Qua đời, không hiển thị trong danh sách đang sinh hoạt; không xóa hồ sơ, quan hệ và lịch sử trước đó. Khi sinh hoạt trở lại, sử dụng hồ sơ cũ và xác định Chi Phái/Ban Ngành phù hợp tại thời điểm trở lại theo cấu hình và nghiệp vụ tương ứng.
+- Cảnh báo nếu chuyển Ban hoặc thay đổi trạng thái ảnh hưởng chức vụ đang đảm nhiệm; không tự quyết chấm dứt/khôi phục chức vụ hoặc quyền. Quy trình xử lý chức vụ và quyền thuộc BA-06/09. Phân biệt danh sách đang sinh hoạt với lịch sử, không suy diễn tiêu chí tổng số Tín Hữu chính thức (BA-10).
+
+Chi tiết địa bàn và chuyển Chi Phái thuộc BA-03; cấu hình tuổi, nhóm/Ban con, ngoại lệ Tiễn–Đón thuộc BA-04; quyền quản lý thuộc BA-09. Không mở rộng giới hạn này sang quan hệ sinh hoạt Hội Nhánh/Điểm Nhóm theo D-020; chi tiết áp dụng ở cơ sở tiếp tục BA-02/03/04. Chi tiết lưu lịch sử, thời điểm cập nhật quan hệ và điều kiện phân bổ thuộc SRS sau khi đủ nghiệp vụ.
 
 ## BA-03 — Chi Phái
-- APPROVED (D-025): Chi Phái quản lý Tín Hữu theo vị trí địa lý; Hội Thánh xác định các địa bàn và thành lập Chi Phái theo [BA-01](#thành-lập-đơn-vị-trực-thuộc-d-025). Danh sách Tín Hữu, Ban Điều Hành và tài chính độc lập theo BA-01/06/07. OPEN: phạm vi địa bàn, quy tắc phân bổ/chuyển Chi Phái, chức vụ và quy trình quản lý cụ thể.
+- APPROVED (D-025): Chi Phái quản lý Tín Hữu theo vị trí địa lý; Hội Thánh xác định các địa bàn và thành lập Chi Phái theo [BA-01](#thành-lập-đơn-vị-trực-thuộc-d-025). Danh sách Tín Hữu, Ban Điều Hành và tài chính độc lập theo BA-01/06/07. Quan hệ Tín Hữu, ngoại lệ tạm chưa phân bổ và danh sách đang sinh hoạt theo [D-032](#quan-hệ-tín-hữu-với-chi-phái-và-ban-ngành-d-032). OPEN: phạm vi địa bàn, chi tiết phân bổ/chuyển Chi Phái, chức vụ và quy trình quản lý cụ thể.
 - APPROVED (D-020): Hội Nhánh/Điểm Nhóm có thể sử dụng nghiệp vụ Chi Phái tương ứng theo BA-01; chi tiết tổ chức, nguồn thành viên bên ngoài, phạm vi áp dụng và ngoại lệ tại cơ sở còn OPEN; phạm vi giai đoạn 1 theo D-022.
 
 ## BA-04 — Ban Ngành
@@ -242,7 +259,7 @@ Thông tin sinh hoạt và chức vụ lấy từ nghiệp vụ quản lý tươ
 - APPROVED: lưu lịch sử chuyển Ban; cảnh báo thiếu ngày sinh, khoảng tuổi chồng lấn hoặc thiếu, và chức vụ bị ảnh hưởng; không tự chuyển nếu thiếu ngày sinh. Giữ Chi Phái và Ban Phụ Nữ bổ sung; bảo toàn lịch sử sinh hoạt, tài chính và hoạt động. Có thể áp dụng cùng cơ chế cho lớp Thiếu Nhi khi cấu hình tuổi.
 - APPROVED (yêu cầu trực tiếp): không cố định Ban hoặc số lớp. Mốc tuổi/ngày cụ thể do Hội Thánh đặt, không hardcode.
 - Quy tắc bảo lưu đăng ký lớp TCN khi chuyển Ban được quy định tại BA-08 (sau MVP), không là điều kiện hoàn thành BA-04 trong MVP.
-- OPEN: chi tiết xử lý ngoại lệ/điều chỉnh thủ công sẽ đặc tả đúng giai đoạn.
+- APPROVED (D-032): một Ban chính, ngoại lệ Ban Phụ Nữ bổ sung, tạm chưa phân bổ, danh sách đang sinh hoạt và phân bổ lại khi trở về theo [BA-02](#quan-hệ-tín-hữu-với-chi-phái-và-ban-ngành-d-032); giữ nguyên cơ chế tuổi/Tiễn–Đón đã duyệt. OPEN: chi tiết xử lý ngoại lệ/điều chỉnh thủ công sẽ đặc tả đúng giai đoạn.
 
 - APPROVED (D-020): Hội Nhánh/Điểm Nhóm có thể sử dụng nghiệp vụ Ban Ngành tương ứng theo BA-01; chi tiết áp dụng cơ chế tuổi/Tiễn–Đón, nguồn thành viên bên ngoài và ngoại lệ tại cơ sở còn OPEN; phạm vi giai đoạn 1 theo D-022.
 
