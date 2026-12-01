@@ -32,7 +32,15 @@ Quy ước trạng thái nghiệp vụ: APPROVED — yêu cầu/ quyết định
 
 **APPROVED:** khi Hội Thánh đăng ký sử dụng, hệ thống chỉ khởi tạo các thành phần nền tảng cần thiết. Hội Thánh tự thiết lập Mục vụ, Chi Phái, Ban Ngành, Hội Nhánh, Điểm Nhóm và cơ cấu điều hành phù hợp nhu cầu; không áp đặt cơ cấu tổ chức mẫu.
 
-**OPEN:** thông tin đăng ký, thành phần nền tảng cụ thể, trình tự khởi tạo, quy trình thành lập đơn vị trực thuộc và thay đổi cơ cấu. Quyền khởi tạo và quản trị chi tiết xem BA-09.
+**APPROVED (D-023) — Đăng ký Hội Thánh:**
+
+- Hội Thánh được đăng ký và kích hoạt tự động trong điều kiện bình thường, không yêu cầu phê duyệt thủ công đối với mọi đăng ký.
+- Hệ thống phải có cơ chế phát hiện, xác minh và xử lý các trường hợp đăng ký trùng lặp hoặc bất thường; quản trị viên ECHURCH.SPACE chịu trách nhiệm xử lý ngoại lệ.
+- Mỗi Hội Thánh có không gian dữ liệu độc lập. Không tự động hợp nhất dữ liệu hoặc cấp quyền truy cập vào Hội Thánh đã tồn tại vì đăng ký trùng lặp.
+
+BRD chỉ quy định nguyên tắc nghiệp vụ. Trường thông tin đối chiếu, điều kiện phát hiện, trạng thái đăng ký, luồng xác minh và tiêu chí kiểm chứng sẽ đặc tả tại SRS; phương pháp so sánh, chuẩn hóa dữ liệu và giải pháp kỹ thuật chống trùng lặp sẽ thiết kế tại ARCHITECTURE sau khi đủ yêu cầu.
+
+**OPEN:** thông tin đăng ký chi tiết, thành phần nền tảng cụ thể, trình tự khởi tạo, quy trình thành lập đơn vị trực thuộc và thay đổi cơ cấu. Quyền khởi tạo và quản trị chi tiết xem BA-09.
 
 ### Mục vụ (D-019)
 
@@ -197,6 +205,7 @@ Hai nguồn ở Hội Nhánh/Điểm Nhóm không đồng nhất về tư cách 
 - APPROVED (D-014/D-015): xác thực, phân quyền và cách ly dữ liệu là nền tảng MVP; hỗ trợ quyền quản trị theo phạm vi Ban Ngành tại BA-04.
 - APPROVED (D-019): Mục sư quản nhiệm không được phép chỉnh sửa hoặc điều chỉnh dữ liệu tài chính Hội Thánh. Không mặc định chức vụ Quản nhiệm đồng nghĩa quyền quản trị toàn bộ hệ thống.
 - APPROVED (D-020): quan hệ sinh hoạt tại Hội Nhánh/Điểm Nhóm không mặc nhiên cho phép truy cập, tìm kiếm, đồng bộ hoặc chỉnh sửa hồ sơ cá nhân thuộc Hội Thánh khác; bảo toàn cách ly dữ liệu Hội Thánh.
+- APPROVED (D-023): quản trị viên ECHURCH.SPACE xử lý ngoại lệ đăng ký Hội Thánh theo [BA-01](#nguyên-tắc-khởi-tạo-hội-thánh-d-022); không mặc nhiên có quyền truy cập hồ sơ Tín Hữu hoặc tài chính của các Hội Thánh. Quyền cụ thể tiếp tục phân tích tại BA-09.
 - OPEN: vai trò, ma trận quyền, luồng cấp/thu hồi quyền và các vấn đề quyền quản trị Ban Ngành tại BA-04; quyền xem báo cáo tài chính, nhập giao dịch, phê duyệt của Quản nhiệm, quyền của Phụ tá/Nhân sự và quyền khác; quyền giám sát tài chính đơn vị trực thuộc theo BA-07; cơ chế nhận diện, quản lý người sinh hoạt bên ngoài và phạm vi quyền tại cơ sở (phối hợp BA-02). Không mặc định quyền ngoài phạm vi được cấp.
 
 ## BA-10 — Thống kê và báo cáo
