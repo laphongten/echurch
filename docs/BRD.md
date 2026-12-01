@@ -26,8 +26,32 @@ Quy ước trạng thái nghiệp vụ: APPROVED — yêu cầu/ quyết định
 - APPROVED (yêu cầu trực tiếp): tên, số lượng và thành phần Ban Ngành do từng Hội Thánh tạo theo quy mô; không có danh mục Ban cố định. Ban Thiếu Nhi có thể không chia lớp hoặc có số lượng/tên lớp tùy chỉnh. Quan hệ với lớp Trường Chúa Nhật (TCN) xem [BA-08](#ba-08--cơ-đốc-giáo-dục-sau-mvp--tạm-hoãn), chỉ áp dụng sau MVP.
 - OPEN: quy trình thay đổi cơ cấu; không mặc định các đề xuất tách/sáp nhập là đã duyệt. Tổ chức Ban Chuyên Trách chi tiết vẫn OPEN tại BA-05 (sau MVP).
 
+### Mô hình nguồn thành viên (D-017)
+
+**APPROVED — 01/12/2026.** Hội Thánh là đơn vị quản lý và sở hữu dữ liệu của mình. Danh sách Tín Hữu là nguồn thành viên chung của các tổ chức trực thuộc Hội Thánh tương ứng.
+
+- **Danh sách Tín Hữu:** toàn bộ tập Tín Hữu của một Hội Thánh.
+- **Hồ sơ Tín Hữu:** thông tin cá nhân của một Tín Hữu cụ thể. Mỗi người chỉ có một hồ sơ chính thức trong Hội Thánh.
+- Chi Phái, Ban Ngành, Ban Chấp Sự và Ban Chuyên Trách (sau MVP) lấy thành viên từ danh sách Tín Hữu của chính Hội Thánh đó. Quan hệ thành viên, sinh hoạt và chức vụ sử dụng hồ sơ đã có, không tạo hồ sơ cá nhân riêng cho từng tổ chức hoặc vai trò.
+- Ban Điều Hành gắn với Chi Phái hoặc Ban Ngành tương ứng; Ban Trị Sự được bầu từ Ban Chấp Sự theo BA-06. Điều kiện thành viên, chức danh và quyền hạn chi tiết tiếp tục phân tích tại các mục nghiệp vụ tương ứng.
+
+```mermaid
+flowchart TD
+    HT["Hội Thánh"] --> TH["Danh sách Tín Hữu Hội Thánh"]
+    TH --> CP["Chi Phái"]
+    TH --> BN["Ban Ngành"]
+    TH --> BCS["Ban Chấp Sự"]
+    TH -.-> BCT["Ban Chuyên Trách (sau MVP)"]
+    CP --> BDHCP["Ban Điều Hành Chi Phái"]
+    BN --> BDHBN["Ban Điều Hành Ban Ngành"]
+    BCS --> BTS["Ban Trị Sự (5 Chấp sự)"]
+```
+
+Sơ đồ thể hiện nguồn thành viên và quan hệ nghiệp vụ, không phải cấp bậc hành chính hoặc sơ đồ phân quyền. Các tổ chức vẫn trực thuộc Hội Thánh; việc sử dụng chung nguồn hồ sơ không mặc nhiên cấp quyền truy cập hoặc chỉnh sửa toàn bộ danh sách Tín Hữu. Chi tiết phân quyền xem BA-09. Ban Chuyên Trách vẫn tạm hoãn theo D-014.
+
 ## BA-02 — Tín hữu
-- RECORDED: một hồ sơ tín hữu trong một Hội Thánh; sinh hoạt đúng một Chi Phái và một Ban Ngành chính; nữ có thể tham gia thêm Ban Phụ Nữ. Không nhân bản hồ sơ vì nhiều vai trò.
+- APPROVED (D-017): sử dụng hồ sơ Tín Hữu chính thức duy nhất theo [mô hình nguồn thành viên BA-01](#mô-hình-nguồn-thành-viên-d-017).
+- RECORDED: sinh hoạt đúng một Chi Phái và một Ban Ngành chính; nữ có thể tham gia thêm Ban Phụ Nữ.
 - OPEN: các trường hồ sơ, trạng thái sinh hoạt, luồng nhập liệu và ngoại lệ chi tiết.
 
 ## BA-03 — Chi Phái
