@@ -49,6 +49,43 @@ flowchart TD
 
 Sơ đồ thể hiện nguồn thành viên và quan hệ nghiệp vụ, không phải cấp bậc hành chính hoặc sơ đồ phân quyền. Các tổ chức vẫn trực thuộc Hội Thánh; việc sử dụng chung nguồn hồ sơ không mặc nhiên cấp quyền truy cập hoặc chỉnh sửa toàn bộ danh sách Tín Hữu. Chi tiết phân quyền xem BA-09. Ban Chuyên Trách vẫn tạm hoãn theo D-014.
 
+### Thông tin quản lý Hội Thánh (D-018)
+
+**APPROVED — 01/12/2026.** Mỗi Hội Thánh quản lý một bộ thông tin chính thức riêng, gồm ba nhóm:
+
+#### Thông tin cơ bản do Hội Thánh nhập và quản lý
+
+| STT | Trường thông tin | Yêu cầu |
+|---:|---|---|
+| 1 | Tên Hội Thánh | Bắt buộc |
+| 2 | Tên viết tắt | Không bắt buộc |
+| 3 | Hệ phái / Giáo hội trực thuộc | Không bắt buộc |
+| 4 | Địa chỉ Hội Thánh | Bắt buộc |
+| 5 | Số điện thoại liên hệ | Không bắt buộc |
+| 6 | Email Hội Thánh | Không bắt buộc |
+| 7 | Website | Không bắt buộc |
+| 8 | Logo Hội Thánh | Không bắt buộc |
+| 9 | Ngày thành lập | Không bắt buộc |
+| 10 | Hình ảnh Hội Thánh | Không bắt buộc |
+| 11 | Giới thiệu Hội Thánh | Không bắt buộc |
+
+#### Thông tin nhân sự điều hành
+
+- Ban Chấp Sự lấy từ danh sách Chấp sự; Ban Trị Sự và chức danh lấy từ nghiệp vụ quản lý Ban Trị Sự (BA-06, D-003/D-016). Không nhập lại tên hoặc chức danh trong bộ thông tin cơ bản Hội Thánh. Khi thay đổi nhân sự, thông tin liên quan cập nhật theo dữ liệu nguồn.
+- OPEN: vị trí, quan hệ tổ chức và nghiệp vụ quản lý Mục sư quản nhiệm; chưa xác định nguồn hồ sơ, chức danh, quyền hạn hoặc cơ chế quản lý chi tiết.
+
+#### Thông tin thống kê tự động
+
+- Tổng số Tín Hữu, số Tín Hữu nam và nữ: từ danh sách Tín Hữu Hội Thánh.
+- Số lượng Chi Phái, Ban Ngành và Chấp sự: từ nghiệp vụ quản lý tương ứng.
+- Không nhập thủ công các số liệu này. Tiêu chí tính, phạm vi dữ liệu và nội dung báo cáo chi tiết chốt tại BA-10.
+
+#### Nguyên tắc quản lý
+
+- Người được cấp quyền cập nhật thông tin Hội Thánh của mình; không truy cập hoặc chỉnh sửa trái phép thông tin Hội Thánh khác. Vai trò và quyền chi tiết xem BA-09.
+- Đổi tên Hội Thánh không làm mất hoặc thay đổi các quan hệ dữ liệu hiện có.
+- Thông tin tài khoản đăng nhập tách biệt với thông tin Hội Thánh.
+
 ## BA-02 — Tín hữu
 - APPROVED (D-017): sử dụng hồ sơ Tín Hữu chính thức duy nhất theo [mô hình nguồn thành viên BA-01](#mô-hình-nguồn-thành-viên-d-017).
 - RECORDED: sinh hoạt đúng một Chi Phái và một Ban Ngành chính; nữ có thể tham gia thêm Ban Phụ Nữ.
