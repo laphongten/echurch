@@ -69,7 +69,7 @@ Quyền khởi tạo, quản trị và chi tiết tài khoản xem BA-09; trình
 - Chuyển thành viên giữa các đơn vị, tuân thủ quy tắc nguồn hồ sơ và quan hệ thành viên/sinh hoạt tại BA-02/03/04; không nhân bản hồ sơ Tín Hữu.
 - Ngừng hoạt động đơn vị nhưng vẫn lưu giữ dữ liệu lịch sử, bao gồm lịch sử thành viên, sinh hoạt, nhân sự điều hành và tài chính; không xóa dữ liệu lịch sử vì thay đổi cơ cấu.
 
-Không xây dựng chức năng chia tách hoặc sáp nhập chuyên biệt trong MVP; sử dụng các nghiệp vụ cơ bản trên khi cần thay đổi tổ chức. Bảo toàn tài chính độc lập của từng đơn vị; cách xử lý số dư quỹ khi thay đổi hoặc ngừng hoạt động thuộc BA-07, không tự động chuyển hoặc hợp nhất quỹ vì thay đổi cơ cấu. Quyền thực hiện xem BA-09; điều kiện, trình tự và tiêu chí kiểm chứng chi tiết thuộc SRS. Không mặc định đã chốt các quy trình điều hành hoặc ngoại lệ thành viên còn OPEN.
+Không xây dựng chức năng chia tách hoặc sáp nhập chuyên biệt trong MVP; sử dụng các nghiệp vụ cơ bản trên khi cần thay đổi tổ chức. Riêng Chi Phái áp dụng trình tự ngừng hoạt động và điều kiện xóa theo [D-045](#thay-đổi-ngừng-hoạt-động-và-bảo-toàn-lịch-sử-chi-phái-d-045). Bảo toàn tài chính độc lập của từng đơn vị; cách xử lý số dư quỹ khi thay đổi hoặc ngừng hoạt động thuộc BA-07, không tự động chuyển hoặc hợp nhất quỹ vì thay đổi cơ cấu. Quyền thực hiện xem BA-09; điều kiện, trình tự và tiêu chí kiểm chứng chi tiết thuộc SRS. Không mặc định đã chốt các quy trình điều hành hoặc ngoại lệ thành viên còn OPEN.
 
 ### Mục vụ (D-019)
 
@@ -367,12 +367,12 @@ Cảnh báo không phải kết luận cùng một người. Người có quyề
 **Bàn giao BA-02:** sáu nhóm nghiệp vụ đã được duyệt. Các điểm OPEN phụ thuộc: địa bàn/chuyển CP (BA-03); cấu hình tuổi, Ban con, ngoại lệ và đề xuất danh sách riêng chăm sóc người Ngưng sinh hoạt chưa duyệt (BA-04); điều hành/chức vụ/nhân sự phụ trách (BA-06); quyền xem/sửa/nhập/hợp nhất/xóa và lịch sử (BA-09); tiêu chí thống kê (BA-10); đặc tả/thiết kế (SRS/ARCHITECTURE). Không mở phân hệ Thăm viếng và Chăm sóc trong MVP; tích hợp sau MVP theo D-036. Nghiệm thu BA-02 không đồng nghĩa nghiệm thu các task phụ thuộc.
 
 ## BA-03 — Chi Phái
-- APPROVED (D-025): Chi Phái quản lý Tín Hữu theo vị trí địa lý; Hội Thánh xác định các địa bàn và thành lập Chi Phái theo [BA-01](#thành-lập-đơn-vị-trực-thuộc-d-025). Danh sách Tín Hữu, Ban Điều Hành và tài chính độc lập theo BA-01/06/07. Quan hệ Tín Hữu (tối đa một Chi Phái, nhóm Ngoài Chi Phái do Hội Thánh trực tiếp quản lý, không phải đơn vị tổ chức), danh sách và thống kê theo [D-032/D-033](#quan-hệ-tín-hữu-với-chi-phái-và-ban-ngành-d-032). Hồ sơ tối giản theo D-040; phân bổ/chuyển Chi Phái theo D-041; quản lý danh sách và Ngoài Chi Phái theo D-042. Cơ cấu chức danh Ban Điều Hành theo D-043; phạm vi tài chính và thống kê theo D-044. OPEN: chi tiết quản lý nhân sự điều hành, quy trình thay đổi/ngừng hoạt động; chi tiết tài chính/quyền/thống kê bàn giao BA-07/09/10.
+- APPROVED (D-025): Chi Phái quản lý Tín Hữu theo vị trí địa lý; Hội Thánh xác định các địa bàn và thành lập Chi Phái theo [BA-01](#thành-lập-đơn-vị-trực-thuộc-d-025). Danh sách Tín Hữu, Ban Điều Hành và tài chính độc lập theo BA-01/06/07. Quan hệ Tín Hữu (tối đa một Chi Phái, nhóm Ngoài Chi Phái do Hội Thánh trực tiếp quản lý, không phải đơn vị tổ chức), danh sách và thống kê theo [D-032/D-033](#quan-hệ-tín-hữu-với-chi-phái-và-ban-ngành-d-032). Hồ sơ tối giản theo D-040; phân bổ/chuyển Chi Phái theo D-041; quản lý danh sách và Ngoài Chi Phái theo D-042. Cơ cấu chức danh Ban Điều Hành theo D-043; phạm vi tài chính và thống kê theo D-044. Thay đổi/ngừng hoạt động và bảo toàn lịch sử theo D-045. OPEN: chi tiết quản lý nhân sự điều hành; chi tiết tài chính/quyền/thống kê bàn giao BA-07/09/10.
 - APPROVED (D-034): Chi Phái chỉ tổ chức tại Hội Thánh chủ quản, không tổ chức trong Hội Nhánh/Điểm Nhóm; sinh hoạt tại cơ sở không tự thay đổi quan hệ Chi Phái của Tín Hữu. Giữ D-032/D-033, bao gồm Ngoài Chi Phái.
 
 ### Hồ sơ Chi Phái (D-040)
 
-**APPROVED:** chỉ cần nhập tên Chi Phái (bắt buộc) khi thành lập hoặc cập nhật thông tin Chi Phái. Không yêu cầu trường phạm vi địa bàn, ngày thành lập, giới thiệu, hình ảnh hoặc trường trạng thái hoạt động trong hồ sơ nhập liệu. Hội Thánh tự tổ chức Chi Phái theo địa lý thực tế (D-025), không quản lý địa bàn bằng trường riêng, không tự phân Tín Hữu theo địa chỉ. Giữ nguyên quy tắc thành lập linh hoạt, nguồn thành viên, Ban Điều Hành, tài chính độc lập, thống kê và bảo toàn lịch sử. Việc ngừng hoạt động theo D-026 vẫn là nghiệp vụ quản lý đơn vị, không phải trường cần nhập trong hồ sơ; chi tiết xử lý khi ngừng hoạt động tiếp tục BA-03. Không mở rộng thay đổi hồ sơ sang các loại đơn vị khác.
+**APPROVED:** chỉ cần nhập tên Chi Phái (bắt buộc) khi thành lập hoặc cập nhật thông tin Chi Phái. Không yêu cầu trường phạm vi địa bàn, ngày thành lập, giới thiệu, hình ảnh hoặc trường trạng thái hoạt động trong hồ sơ nhập liệu. Hội Thánh tự tổ chức Chi Phái theo địa lý thực tế (D-025), không quản lý địa bàn bằng trường riêng, không tự phân Tín Hữu theo địa chỉ. Giữ nguyên quy tắc thành lập linh hoạt, nguồn thành viên, Ban Điều Hành, tài chính độc lập, thống kê và bảo toàn lịch sử. Việc ngừng hoạt động theo D-026/D-045 vẫn là nghiệp vụ quản lý đơn vị, không phải trường cần nhập trong hồ sơ. Không mở rộng thay đổi hồ sơ sang các loại đơn vị khác.
 
 ### Phân bổ và chuyển Tín Hữu giữa các Chi Phái (D-041)
 
@@ -380,7 +380,7 @@ Cảnh báo không phải kết luận cùng một người. Người có quyề
 
 - Từ hồ sơ Tín Hữu: cho phép chọn Chi Phái khi thêm hoặc chỉnh sửa hồ sơ. Chi Phái không bắt buộc.
 - Từ Chi Phái: chọn một hoặc nhiều Tín Hữu từ danh sách hiện có để bổ sung; hỗ trợ chuyển từng người hoặc nhiều người cùng lúc giữa các Chi Phái, hoặc ra nhóm Ngoài Chi Phái. Người có quyền thực hiện trực tiếp, không cần quy trình gửi yêu cầu/xét duyệt riêng. Nếu người được chọn đã thuộc Chi Phái khác, cảnh báo và xác nhận chuyển trước khi cập nhật; không để một người đồng thời thuộc hai Chi Phái.
-- Khi nhập mới Tín Hữu từ Excel theo D-036, cho phép nhập tên Chi Phái đã tồn tại trong cùng Hội Thánh; để trống thì thuộc Ngoài Chi Phái. Tên không hợp lệ phải được cảnh báo để kiểm tra trước khi nhập chính thức; không tự tạo Chi Phái từ tên nhập sai hoặc tự ghi đè hồ sơ hiện có. Giữ bước xem trước, xác minh và chống trùng D-036. Chi tiết đối chiếu tên/luồng xử lý lỗi thuộc SRS.
+- Khi nhập mới Tín Hữu từ Excel theo D-036, cho phép nhập tên Chi Phái đang hoạt động đã tồn tại trong cùng Hội Thánh (không chọn Chi Phái đã ngừng hoạt động theo D-045); để trống thì thuộc Ngoài Chi Phái. Tên không hợp lệ phải được cảnh báo để kiểm tra trước khi nhập chính thức; không tự tạo Chi Phái từ tên nhập sai hoặc tự ghi đè hồ sơ hiện có. Giữ bước xem trước, xác minh và chống trùng D-036. Chi tiết đối chiếu tên/luồng xử lý lỗi thuộc SRS.
 - Khi thay đổi địa chỉ, không tự chuyển Chi Phái. Khi chuyển Chi Phái, tự cập nhật danh sách đơn vị cũ/mới và nhóm Ngoài Chi Phái theo D-033; giữ nguyên Ban Ngành, trạng thái Tín Hữu và quan hệ sinh hoạt cơ sở. Ngưng sinh hoạt hoặc Qua đời không xuất hiện trong danh sách đang sinh hoạt, nhưng giữ hồ sơ, quan hệ và lịch sử.
 - Cảnh báo quản trị viên nếu chuyển Tín Hữu đang giữ chức vụ tại Chi Phái cũ; không tự thay đổi chức vụ/quyền, xử lý chi tiết thuộc BA-06/09.
 - Tự lưu Chi Phái cũ/mới, ngày hiệu lực, người thực hiện và thời điểm cập nhật theo D-038; không nhập lại lịch sử. Phân quyền thực hiện, điều kiện chuyển và kiểm chứng chi tiết thuộc BA-09/SRS. Giữ cách ly Hội Thánh và không chuyển quỹ khi chuyển thành viên.
@@ -412,6 +412,20 @@ Cảnh báo không phải kết luận cùng một người. Người có quyề
 - Tự tổng hợp thống kê Chi Phái từ dữ liệu nguồn: số Tín Hữu đang sinh hoạt, phân bố nam/nữ, số Tín Hữu mới tin Chúa; giữ phân loại mới tin Chúa độc lập trạng thái (D-036/D-038), không đếm trùng và không nhập thủ công số liệu đã có. Phạm vi thống kê theo trạng thái và thời điểm của chỉ số mới tin Chúa, tiêu chí chi tiết và báo cáo nâng cao tiếp tục BA-10.
 - Báo cáo tài chính cơ bản theo kỳ (bao gồm báo cáo tháng) từ sổ của Chi Phái: tổng thu, tổng chi, số dư đầu kỳ và cuối kỳ. Số dư cuối kỳ phản ánh số dư đầu kỳ cộng thu trừ chi hợp lệ của kỳ. Chi tiết nghiệp vụ sổ/quỹ, xử lý giao dịch điều chỉnh, kỳ báo cáo và số dư thuộc BA-07/SRS.
 - Nhóm Ngoài Chi Phái có thống kê Tín Hữu theo D-042, không có báo cáo/quỹ tài chính riêng. Tất cả dữ liệu và báo cáo tuân thủ cách ly Hội Thánh và phạm vi quyền. Không mở rộng cơ cấu chức danh hoặc quyền sang đơn vị khác.
+
+### Thay đổi, ngừng hoạt động và bảo toàn lịch sử Chi Phái (D-045)
+
+**APPROVED:** áp dụng các nghiệp vụ cơ bản theo D-026: đổi tên Chi Phái nhưng giữ nguyên toàn bộ dữ liệu; thành lập Chi Phái mới theo D-040; chuyển Tín Hữu theo D-041; ngừng hoạt động nhưng giữ lịch sử. Không xây dựng chức năng chia tách hoặc sáp nhập Chi Phái chuyên biệt trong MVP.
+
+Khi ngừng hoạt động Chi Phái, người có quyền thực hiện theo trình tự nghiệp vụ:
+
+1. Chuyển toàn bộ Tín Hữu còn thuộc Chi Phái sang Chi Phái khác hoặc nhóm Ngoài Chi Phái theo D-041, giữ hồ sơ, trạng thái Tín Hữu, Ban Ngành và lịch sử.
+2. Xử lý các chức vụ Ban Điều Hành còn hiệu lực theo quy tắc điều hành và quyền được duyệt; không tự kết thúc chức vụ hoặc thay đổi quyền theo quy tắc chưa chốt (BA-06/09).
+3. Kiểm tra và xử lý số dư tài chính theo quy định sẽ chốt tại BA-07; không tự chuyển hoặc hợp nhất quỹ.
+4. Xác nhận ngừng hoạt động Chi Phái.
+5. Giữ toàn bộ hồ sơ và dữ liệu lịch sử (thành viên, Ban Điều Hành, sổ thu chi, báo cáo tài chính, thay đổi) để người có quyền tra cứu. Chi Phái đã ngừng hoạt động không còn trong danh sách lựa chọn khi phân bổ Tín Hữu mới, kể cả qua nhập Excel theo D-041.
+
+Chỉ cho phép xóa Chi Phái tạo nhầm và chưa phát sinh dữ liệu nghiệp vụ; nếu đã có lịch sử thành viên, chức vụ hoặc tài chính thì dùng nghiệp vụ ngừng hoạt động, không xóa lịch sử. Giữ cách ly Hội Thánh và kiểm tra quyền. Điều kiện kiểm chứng chưa phát sinh dữ liệu, trình tự thao tác và lưu trữ chi tiết thuộc SRS/ARCHITECTURE; xử lý chức vụ/quyền/số dư thuộc BA-06/07/09. D-045 không chốt thêm cơ chế khôi phục hoạt động hoặc áp dụng quy tắc xóa này sang các loại đơn vị khác.
 
 ## BA-04 — Ban Ngành
 - APPROVED (D-025): tổ chức nhiều Ban Ngành chủ yếu theo độ tuổi; cho phép các nhóm/Ban con theo độ tuổi và nhu cầu, không cố định danh mục, giữ nguyên quy tắc Ban không phân theo tuổi và Tiễn–Đón. Xem [BA-01](#thành-lập-đơn-vị-trực-thuộc-d-025). Tư cách đơn vị, quan hệ điều hành, tài chính và quyền của nhóm/Ban con còn OPEN.
