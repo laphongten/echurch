@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | BA-03 — phân tích nghiệp vụ quản lý Chi Phái |
 | Roadmap Task | BA-03 — Quản lý Chi Phái |
 | Trạng thái Roadmap Task | IN_PROGRESS — chưa nghiệm thu |
-| Resume Task | BA-03 — phân tích Ban Điều Hành Chi Phái |
+| Resume Task | BA-03 — phân tích tài chính và thống kê Chi Phái |
 | Phạm vi BA-03 | Hồ sơ Chi Phái chỉ nhập tên (D-040), phân bổ/chuyển Tín Hữu, danh sách và Ngoài Chi Phái, thay đổi/ngừng hoạt động và lịch sử, Ban Điều Hành ở mức Chi Phái, phạm vi tài chính độc lập và thống kê; xem BRD/ROADMAP và bàn giao BA-02 |
 | Ngoài phạm vi BA-03 | Nghiệp vụ Ban Ngành BA-04, chi tiết điều hành BA-06, quy trình tài chính BA-07, ma trận quyền BA-09, chỉ số báo cáo BA-10, phân hệ sau MVP, đặc tả kỹ thuật, thiết kế, lập trình và production |
 | Task kế tiếp dự kiến | BA-04 — Quản lý Ban Ngành (sau BA-03, khi đủ điều kiện và được giao) |
@@ -19,7 +19,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 ## 2. Phạm vi được giao và tiếp quản
 
-- Lệnh thực thi gần nhất: chủ dự án ngày 02/12/2026 xác định Trưởng Chi Phái và Thủ quỹ là hai chức danh cố định, chức danh khác linh hoạt theo từng Chi Phái (D-043); phạm vi BA-03 theo D-039 giữ nguyên.
+- Lệnh thực thi gần nhất: chủ dự án ngày 02/12/2026 xác nhận D-043 và yêu cầu chuyển sang nhóm nghiệp vụ tiếp theo trong BA-03; phạm vi BA-03 theo D-039 giữ nguyên. Không coi xác nhận cơ cấu chức danh là phê duyệt các quy tắc nhân sự/kiêm nhiệm/quyền còn OPEN.
 - Phạm vi lệnh này: đóng BA-02 theo nghiệm thu, mở BA-03 và phân tích nghiệp vụ theo BRD/ROADMAP; cập nhật nguồn theo quyết định được duyệt, không tự duyệt nghiệp vụ mới, không tự nghiệm thu BA-03 hoặc mở BA-04 trở đi; chưa đặc tả/thiết kế/lập trình, không thay đổi database, hạ tầng hoặc production. Không cấp quyền thực thi toàn bộ ROADMAP.
 - Khi giao hoặc thay đổi phạm vi, ghi căn cứ yêu cầu/phê duyệt, task hoặc nhóm task được giao, giới hạn, điều kiện và tình trạng hiệu lực. Quyền đã cấp hợp lệ được tiếp quản giữa các phiên cho đến khi hoàn thành, hết hạn theo điều kiện đã cấp, bị thu hồi hoặc thay đổi; kiểm tra lại khi căn cứ, quyền hạn hoặc điều kiện an toàn thay đổi theo AGENTS.md. Không xin lại chỉ vì đổi phiên, AI hoặc công cụ.
 - Khi có việc phát sinh, cập nhật Active Task và giữ Roadmap Task/Resume Task nếu công việc nghiệp vụ đang dang dở. Nếu chủ dự án tạm dừng, giữ trạng thái thực tế của task (IN_PROGRESS nếu còn dang dở và không có blocker/chờ duyệt) và ghi rõ lý do, điểm tiếp tục trong checkpoint; không cần trạng thái PAUSED riêng.
@@ -51,4 +51,4 @@ Lưu checkpoint khi có thay đổi điều hướng/phạm vi, tại mốc ti�
 - Còn lại: phân tích các nhóm nghiệp vụ trong phạm vi BA-03 theo ROADMAP; phối hợp BA-06/07/09/10 về nội dung phụ thuộc, không tự coi đã duyệt. Giữ các điểm OPEN BA-02 đã bàn giao cho BA-04/06/09/10 và SRS/ARCHITECTURE.
 - Blocker: không có blocker mở BA-03 ở cấp nghiệp vụ; quyền chi tiết thuộc BA-09, không phải điều kiện nghiệm thu toàn bộ BA-09 trước BA-03.
 - Phê duyệt đang chờ: các quyết định nghiệp vụ BA-03 và nghiệm thu BA-03; chưa có nghiệm thu task này.
-- Tiếp theo: chốt phần còn mở về quản lý nhân sự Ban Điều Hành Chi Phái, sau đó phạm vi tài chính/thống kê và thay đổi/ngừng hoạt động đơn vị. Chỉ mở BA-04 sau nghiệm thu BA-03 và được giao. ROADMAP chưa được duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
+- Tiếp theo: phân tích tài chính và thống kê Chi Phái, sau đó thay đổi/ngừng hoạt động đơn vị. Giữ các điểm OPEN về nhân sự Ban Điều Hành, đối chiếu phạm vi BA-03/06/09 trước khi trình nghiệm thu BA-03; không bỏ qua yêu cầu bắt buộc chưa duyệt. Chỉ mở BA-04 sau nghiệm thu BA-03 và được giao. ROADMAP chưa được duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
