@@ -19,6 +19,7 @@ Căn cứ [BRD](BRD.md#phạm-vi-sản-phẩm-và-mvp) và [SRS](SRS.md#yêu-c�
 - Cơ chế xác thực và phân quyền phía server phải hỗ trợ phạm vi Hội Thánh/đơn vị, kiểm tra quyền đối với thao tác và truy vấn dữ liệu; không dựa vào ID do client gửi hoặc chỉ ẩn giao diện.
 - Duy trì hồ sơ Tín Hữu chính thức dùng chung trong Hội Thánh; quan hệ Ban viên tham chiếu hồ sơ này, tránh dữ liệu trùng. Phạm vi sửa hồ sơ chung chờ nghiệp vụ được duyệt.
 - Cách ly sổ, số dư và báo cáo tài chính theo đơn vị; thao tác của một đơn vị không tự động làm thay đổi sổ hoặc số dư đơn vị khác. Kiểm soát cả đọc và ghi.
+- D-064/FR-FIN-04: phân biệt đơn vị sở hữu quỹ và từng quỹ; HT khởi tạo đúng Tự Trị/Xây Dựng, quỹ phát sinh tạo theo nhu cầu từng đợt, CP/BN/HN/DN một quỹ/đơn vị; không gộp số dư đơn vị trực thuộc vào tổng quỹ HT. Giữ sổ/số dư/lịch sử riêng, tồn khởi tạo và chuyển tiếp từ nguồn, không tính thành thu mới; cho phép thâm hụt quỹ phát sinh, kết chuyển/bù thiếu nội bộ được xác nhận và bảo toàn tổng tồn HT, đóng khi về 0, giữ lịch sử. Thiết kế nhất quán hai phía, chống trùng, hiệu lực, số dư nguồn và kiểm chứng chờ BA-07.4/05/07/08, BA-09 và SRS/ARCHITECTURE; không tự cấp quyền.
 - Giữ khả năng bổ sung phân hệ sau MVP mà không đặt chúng làm phụ thuộc bắt buộc, không xây sẵn schema/API/module chưa cần thiết.
 
 Đây là ràng buộc thiết kế, không phải thiết kế chi tiết hay quyết định thay đổi kiến trúc cốt lõi. Domain model, schema, cơ chế quyền cụ thể, giao dịch, triển khai và các nội dung OPEN chờ SRS/BA tương ứng. Không thiết kế chi tiết phân hệ tạm hoãn.
