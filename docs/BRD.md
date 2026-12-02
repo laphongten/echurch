@@ -367,7 +367,7 @@ Cảnh báo không phải kết luận cùng một người. Người có quyề
 **Bàn giao BA-02:** sáu nhóm nghiệp vụ đã được duyệt. Các điểm OPEN phụ thuộc: địa bàn/chuyển CP (BA-03); cấu hình tuổi, Ban con, ngoại lệ và đề xuất danh sách riêng chăm sóc người Ngưng sinh hoạt chưa duyệt (BA-04); điều hành/chức vụ/nhân sự phụ trách (BA-06); quyền xem/sửa/nhập/hợp nhất/xóa và lịch sử (BA-09); tiêu chí thống kê (BA-10); đặc tả/thiết kế (SRS/ARCHITECTURE). Không mở phân hệ Thăm viếng và Chăm sóc trong MVP; tích hợp sau MVP theo D-036. Nghiệm thu BA-02 không đồng nghĩa nghiệm thu các task phụ thuộc.
 
 ## BA-03 — Chi Phái
-- APPROVED (D-025): Chi Phái quản lý Tín Hữu theo vị trí địa lý; Hội Thánh xác định các địa bàn và thành lập Chi Phái theo [BA-01](#thành-lập-đơn-vị-trực-thuộc-d-025). Danh sách Tín Hữu, Ban Điều Hành và tài chính độc lập theo BA-01/06/07. Quan hệ Tín Hữu (tối đa một Chi Phái, nhóm Ngoài Chi Phái do Hội Thánh trực tiếp quản lý, không phải đơn vị tổ chức), danh sách và thống kê theo [D-032/D-033](#quan-hệ-tín-hữu-với-chi-phái-và-ban-ngành-d-032). Hồ sơ tối giản theo D-040; phân bổ/chuyển Chi Phái theo D-041; quản lý danh sách và Ngoài Chi Phái theo D-042. OPEN: chức vụ, tài chính/thống kê chi tiết và quy trình thay đổi/ngừng hoạt động.
+- APPROVED (D-025): Chi Phái quản lý Tín Hữu theo vị trí địa lý; Hội Thánh xác định các địa bàn và thành lập Chi Phái theo [BA-01](#thành-lập-đơn-vị-trực-thuộc-d-025). Danh sách Tín Hữu, Ban Điều Hành và tài chính độc lập theo BA-01/06/07. Quan hệ Tín Hữu (tối đa một Chi Phái, nhóm Ngoài Chi Phái do Hội Thánh trực tiếp quản lý, không phải đơn vị tổ chức), danh sách và thống kê theo [D-032/D-033](#quan-hệ-tín-hữu-với-chi-phái-và-ban-ngành-d-032). Hồ sơ tối giản theo D-040; phân bổ/chuyển Chi Phái theo D-041; quản lý danh sách và Ngoài Chi Phái theo D-042. Cơ cấu chức danh Ban Điều Hành theo D-043. OPEN: chi tiết quản lý nhân sự điều hành, tài chính/thống kê và quy trình thay đổi/ngừng hoạt động.
 - APPROVED (D-034): Chi Phái chỉ tổ chức tại Hội Thánh chủ quản, không tổ chức trong Hội Nhánh/Điểm Nhóm; sinh hoạt tại cơ sở không tự thay đổi quan hệ Chi Phái của Tín Hữu. Giữ D-032/D-033, bao gồm Ngoài Chi Phái.
 
 ### Hồ sơ Chi Phái (D-040)
@@ -395,6 +395,14 @@ Cảnh báo không phải kết luận cùng một người. Người có quyề
 - Ngoài Chi Phái là nhóm phân loại tự động theo D-033, do Hội Thánh trực tiếp quản lý, dùng chung danh sách, thống kê và chức năng phân bổ/chuyển với Chi Phái; không phải Chi Phái thực sự, không có Ban Điều Hành hoặc tài chính riêng, không tính vào số lượng Chi Phái. Tự cập nhật khi Tín Hữu vào/rời Chi Phái, giữ Ban Ngành và lịch sử.
 - Thống kê số Tín Hữu đang sinh hoạt theo từng Chi Phái và Ngoài Chi Phái từ danh sách tương ứng; tổng theo các nhóm này không đếm trùng vì mỗi người tối đa một Chi Phái. Không đồng nhất tổng đang sinh hoạt với tổng Tín Hữu chính thức theo mọi trạng thái; các chỉ số và tiêu chí thống kê chi tiết thuộc BA-10. Không phê duyệt thêm phân hệ thăm viếng hoặc mở rộng phạm vi dữ liệu cá nhân.
 
+### Cơ cấu chức danh Ban Điều Hành Chi Phái (D-043)
+
+**APPROVED:** mỗi Ban Điều Hành Chi Phái có hai chức danh cố định là **Trưởng Chi Phái** và **Thủ quỹ**. Các chức danh khác không cố định, do từng Chi Phái xác định theo tình hình và nhu cầu thực tế; không áp đặt danh mục hoặc số lượng chức danh bổ sung.
+
+- Hai chức danh cố định thuộc cơ cấu Ban Điều Hành; không bắt buộc có sẵn người đảm nhiệm khi thành lập Chi Phái, giữ D-025 về việc bổ sung nhân sự sau. Không suy diễn giới hạn số người đảm nhiệm, điều kiện kiêm nhiệm hoặc quyền hệ thống từ danh mục chức danh.
+- Giữ nguồn hồ sơ Tín Hữu chung D-017, lịch sử D-038, cảnh báo chức vụ bị ảnh hưởng D-038/D-041 và nguyên tắc không có Ban Điều Hành ở nhóm Ngoài Chi Phái D-033.
+- **OPEN:** điều kiện chọn nhân sự, thông tin và thời gian đảm nhiệm, thao tác quản lý chức vụ, xử lý cảnh báo, kiêm nhiệm, quy trình điều hành và quyền hạn chi tiết tiếp tục BA-03/06/09. D-043 chỉ chốt cơ cấu chức danh Chi Phái, không áp dụng sang Ban Ngành hoặc tổ chức khác.
+
 ## BA-04 — Ban Ngành
 - APPROVED (D-025): tổ chức nhiều Ban Ngành chủ yếu theo độ tuổi; cho phép các nhóm/Ban con theo độ tuổi và nhu cầu, không cố định danh mục, giữ nguyên quy tắc Ban không phân theo tuổi và Tiễn–Đón. Xem [BA-01](#thành-lập-đơn-vị-trực-thuộc-d-025). Tư cách đơn vị, quan hệ điều hành, tài chính và quyền của nhóm/Ban con còn OPEN.
 - APPROVED: Hội Thánh cấu hình tuổi tối thiểu/tối đa cho từng Ban phân theo tuổi, cho phép không giới hạn tuổi trên; tự phân bổ tín hữu dựa vào ngày sinh và khoảng tuổi. Ban không phân theo tuổi quản lý riêng.
@@ -419,7 +427,7 @@ Cảnh báo không phải kết luận cùng một người. Người có quyề
 ## BA-06 — Điều hành
 - APPROVED (D-016): Ban Chấp Sự (BCS) là tổ chức điều hành riêng trực thuộc Hội Thánh, do Hội Thánh bầu ra để điều hành công việc của Hội Thánh; phân biệt với Chi Phái, Ban Ngành, Ban Chuyên Trách và Ban Điều Hành của các đơn vị trực thuộc. Ban Chấp Sự thuộc phạm vi nghiệp vụ nền tảng MVP.
 - APPROVED (D-003/D-016/D-021): Ban Trị Sự (BTS) được bầu từ Ban Chấp Sự; thành viên Ban Trị Sự đồng thời là Chấp sự. Hiển thị: Chấp sự [Tên] — [Chức danh Ban Trị Sự]. Số lượng thành viên Ban Trị Sự do từng Hội Thánh xác định phù hợp với tình hình và nhu cầu thực tế; không hardcode số lượng, không mặc định giới hạn tối thiểu, tối đa hoặc số lượng chức danh khi chưa được duyệt. D-021 chỉ thay thế quy định số lượng cố định tại D-003; các nguyên tắc còn lại của D-003 và D-016 giữ nguyên.
-- APPROVED (D-017/D-025): Ban Điều Hành gắn với Chi Phái/Ban Ngành tương ứng. RECORDED: một người có thể đảm nhiệm nhiều vai trò từ một hồ sơ; điều kiện kiêm nhiệm chi tiết chưa chốt tại BA-06/09.
+- APPROVED (D-017/D-025): Ban Điều Hành gắn với Chi Phái/Ban Ngành tương ứng. Riêng Chi Phái có hai chức danh cố định Trưởng Chi Phái và Thủ quỹ, chức danh khác linh hoạt theo [D-043](#cơ-cấu-chức-danh-ban-điều-hành-chi-phái-d-043); không suy diễn sang Ban Ngành. RECORDED: một người có thể đảm nhiệm nhiều vai trò từ một hồ sơ; điều kiện kiêm nhiệm chi tiết chưa chốt tại BA-06/09.
 - OPEN (D-034): cơ chế nhân sự phụ trách Hội Nhánh/Điểm Nhóm và quyền tương ứng (BA-06/09); không mặc định cơ cấu Mục vụ, BCS/BTS hoặc Ban Điều Hành CP/BN riêng tại cơ sở.
 - OPEN: số lượng thành viên Ban Chấp Sự; điều kiện trở thành Chấp sự; nhiệm kỳ; danh sách chức danh; quy trình bầu cử; quyền hạn và trách nhiệm cụ thể; phạm vi quản trị và quyền truy cập hệ thống (phối hợp BA-09). Không mặc định các nội dung này đã được phê duyệt.
 
