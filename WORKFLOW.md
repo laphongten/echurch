@@ -8,31 +8,31 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 |---|---|
 | Nhánh nguồn chính thức | `main` |
 | Giai đoạn ROADMAP | Business Analysis |
-| Active Task | BA-04 — phân tích nghiệp vụ quản lý Ban Ngành |
-| Roadmap Task | BA-04 — Quản lý Ban Ngành |
-| Trạng thái Roadmap Task | AWAITING_APPROVAL — chờ nghiệm thu BA-04 |
-| Resume Task | BA-04 — trình nghiệm thu sau kiểm định tổng thể |
-| Phạm vi BA-04 | Hồ sơ/cơ cấu Ban và nhóm/Ban con, phân loại Ban theo tuổi/không theo tuổi, quy tắc tuổi/ngoại lệ/Phụ Nữ, phân bổ/chuyển Ban và Tiễn–Đón, danh sách/chăm sóc trong phạm vi quyền, Ban Điều Hành, thay đổi/ngừng hoạt động và lịch sử, quản trị Ban, tài chính độc lập và thống kê; xem BRD/ROADMAP và bàn giao BA-02/03 |
-| Ngoài phạm vi BA-04 | Thay đổi nghiệp vụ BA-01/02/03 đã nghiệm thu khi chưa có quyết định mới, chi tiết điều hành BA-06, quy trình tài chính BA-07, ma trận quyền BA-09, chỉ số báo cáo BA-10, BA-05/08 và phân hệ thăm viếng/chăm sóc sau MVP, đặc tả kỹ thuật, thiết kế, lập trình và production |
-| Task kế tiếp dự kiến | BA-06 — Điều hành (đề xuất thứ tự tiếp tục MVP sau BA-04; chưa giao, BA-05 sau MVP) |
-| Mốc kiểm định/nghiệm thu kế tiếp của ROADMAP | Hoàn thành BA-04 theo [ROADMAP](docs/ROADMAP.md#mốc-hoàn-thành) |
+| Active Task | BA-06 — phân tích nghiệp vụ Điều hành |
+| Roadmap Task | BA-06 — Ban Chấp Sự, Ban Trị Sự — điều hành cấp Hội Thánh |
+| Trạng thái Roadmap Task | IN_PROGRESS — chưa nghiệm thu BA-06 |
+| Resume Task | BA-06.1 — phân tích cơ cấu, nguồn nhân sự và điều kiện thành viên Ban Chấp Sự |
+| Phạm vi BA-06 | BCS/BTS cấp Hội Thánh, nguồn và điều kiện nhân sự, chức danh/số lượng, nhiệm kỳ, bầu/chọn, kiêm nhiệm, trách nhiệm nghiệp vụ, xử lý chức vụ và cảnh báo CP/BN, nhân sự phụ trách HN/DN; tiếp nhận BA-01/02/03/04, phối hợp BA-07/09/10 |
+| Ngoài phạm vi BA-06 | Thay đổi nghiệp vụ đã nghiệm thu BA-01/02/03/04 khi chưa có quyết định mới, quy trình tài chính BA-07, ma trận quyền BA-09, chỉ số BA-10, BA-05/08 sau MVP, đặc tả/thiết kế/lập trình/production |
+| Task kế tiếp dự kiến | BA-07 — Tài chính (đề xuất thứ tự tiếp tục MVP, chưa giao) |
+| Mốc kiểm định/nghiệm thu kế tiếp của ROADMAP | Hoàn thành BA-06 theo [ROADMAP](docs/ROADMAP.md#mốc-hoàn-thành) |
 
 ## 2. Phạm vi được giao và tiếp quản
 
-- Lệnh thực thi gần nhất: chủ dự án ngày 02/12/2026 phê duyệt BA-04.8, yêu cầu lưu D-055, kiểm định tổng thể và lập báo cáo trình nghiệm thu BA-04; phạm vi BA-04 theo D-047 giữ nguyên.
-- Phạm vi lệnh này: đóng BA-03 theo nghiệm thu, mở BA-04 và phân tích nghiệp vụ theo BRD/ROADMAP; cập nhật nguồn theo quyết định được duyệt, không tự duyệt nghiệp vụ mới, không tự nghiệm thu BA-04 hoặc mở các BA khác; chưa đặc tả/thiết kế/lập trình, không thay đổi database, hạ tầng hoặc production. Không cấp quyền thực thi toàn bộ ROADMAP.
+- Lệnh thực thi gần nhất: chủ dự án ngày 02/12/2026 phê duyệt nghiệm thu BA-04, yêu cầu lưu D-056, cập nhật COMPLETED và chuyển sang BA-06 — Điều hành.
+- Phạm vi: đóng BA-04, mở BA-06 và phân tích nghiệp vụ theo BRD/ROADMAP; cập nhật nguồn theo quyết định được duyệt, không tự duyệt nghiệp vụ mới, không tự nghiệm thu BA-06 hoặc mở các BA khác; chưa đặc tả/thiết kế/lập trình, không thay đổi database, hạ tầng hoặc production. Không cấp quyền thực thi toàn bộ ROADMAP.
 - Khi giao hoặc thay đổi phạm vi, ghi căn cứ yêu cầu/phê duyệt, task hoặc nhóm task được giao, giới hạn, điều kiện và tình trạng hiệu lực. Quyền đã cấp hợp lệ được tiếp quản giữa các phiên cho đến khi hoàn thành, hết hạn theo điều kiện đã cấp, bị thu hồi hoặc thay đổi; kiểm tra lại khi căn cứ, quyền hạn hoặc điều kiện an toàn thay đổi theo AGENTS.md. Không xin lại chỉ vì đổi phiên, AI hoặc công cụ.
 - Khi có việc phát sinh, cập nhật Active Task và giữ Roadmap Task/Resume Task nếu công việc nghiệp vụ đang dang dở. Nếu chủ dự án tạm dừng, giữ trạng thái thực tế của task (IN_PROGRESS nếu còn dang dở và không có blocker/chờ duyệt) và ghi rõ lý do, điểm tiếp tục trong checkpoint; không cần trạng thái PAUSED riêng.
 
-## 3. Đầu vào và mốc hoàn thành BA-04
+## 3. Đầu vào và mốc hoàn thành BA-06
 
-Nguồn liên quan: [BRD BA-04](docs/BRD.md#ba-04--ban-ngành), [BRD BA-02](docs/BRD.md#ba-02--tín-hữu), [DECISIONS](docs/DECISIONS.md), [ROADMAP](docs/ROADMAP.md), [bàn giao BA-01](docs/reports/BA-01.md#4-nội-dung-còn-mở-và-bàn-giao), [bàn giao BA-02](docs/reports/BA-02.md#3-bàn-giao-nội-dung-open), [bàn giao BA-03](docs/reports/BA-03.md#3-nội-dung-cần-chốt-và-bàn-giao). Báo cáo BA-04: [docs/reports/BA-04.md](docs/reports/BA-04.md) — kiểm định và bàn giao, chờ nghiệm thu.
+Nguồn liên quan: [BRD BA-06](docs/BRD.md#ba-06--điều-hành), [BRD BA-01](docs/BRD.md#ba-01--cơ-cấu-tổ-chức), [DECISIONS](docs/DECISIONS.md), [ROADMAP](docs/ROADMAP.md), [bàn giao BA-01](docs/reports/BA-01.md#4-nội-dung-còn-mở-và-bàn-giao), [bàn giao BA-02](docs/reports/BA-02.md#3-bàn-giao-nội-dung-open), [bàn giao BA-03](docs/reports/BA-03.md#3-nội-dung-cần-chốt-và-bàn-giao), [bàn giao BA-04](docs/reports/BA-04.md#3-bàn-giao-nội-dung-open). Báo cáo BA-06: `docs/reports/BA-06.md` (chưa tạo, cập nhật tại mốc phù hợp).
 
-Phụ thuộc và tiêu chí hoàn thành BA-04: xem [ROADMAP — thứ tự ưu tiên và phụ thuộc](docs/ROADMAP.md#thứ-tự-ưu-tiên-và-phụ-thuộc-mvp) và [mốc hoàn thành](docs/ROADMAP.md#mốc-hoàn-thành). Nghiệp vụ và trạng thái phê duyệt xem BRD/DECISIONS. Không coi BA-05/08 hoặc phân hệ tạm hoãn là điều kiện hoàn thành BA-04/MVP.
+Tiêu chí hoàn thành: xem [ROADMAP — mốc hoàn thành](docs/ROADMAP.md#mốc-hoàn-thành). Giữ nguyên quyết định đã duyệt, làm rõ các điểm OPEN thuộc BA-06; các nhóm phân tích và thứ tự là điều hướng dự kiến, không tự trở thành yêu cầu chính thức.
 
 ## 4. Điều hướng mốc kiểm định
 
-Mốc hiện tại: BA-04 — đã hoàn thiện tám nhóm nghiệp vụ và kiểm định tài liệu, trình nghiệm thu theo tiêu chí ROADMAP; BA-01 đã hoàn thành theo D-028, BA-02 theo D-039, BA-03 theo D-047. Nguyên tắc phân cấp task/subtask, thời điểm kiểm thử, kiểm định tập trung và Definition of Done áp dụng duy nhất theo AGENTS.md mục 7, 7.1, 8 và 9.
+Mốc hiện tại: BA-06 — hoàn thiện nghiệp vụ và kiểm định tập trung, trình nghiệm thu theo ROADMAP. BA-01 COMPLETED D-028, BA-02 D-039, BA-03 D-047, BA-04 D-056. Nguyên tắc phân cấp task/subtask, thời điểm kiểm thử, kiểm định tập trung và Definition of Done áp dụng duy nhất theo AGENTS.md mục 7, 7.1, 8 và 9.
 
 Phê duyệt quyết định nghiệp vụ còn mở: áp dụng AGENTS.md mục 4.1.
 
@@ -52,4 +52,9 @@ Lưu checkpoint khi có thay đổi điều hướng/phạm vi, tại mốc ti�
 - Còn lại: chủ dự án nghiệm thu BA-04; các điểm OPEN bàn giao BA-06/07/09/10, SRS/ARCHITECTURE theo báo cáo, không coi đã duyệt.
 - Blocker: không có blocker ở cấp hoàn thành phân tích BA-04; chưa đủ điều kiện triển khai kỹ thuật các phần phụ thuộc.
 - Phê duyệt đang chờ: nghiệm thu BA-04 (task lớn), không xin duyệt lại D-048–D-055.
-- Tiếp theo: sau khi được nghiệm thu, cập nhật COMPLETED; BA-06 chỉ bắt đầu khi được giao. ROADMAP chưa được duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
+- Tiếp theo: sau khi được nghiệm thu, cập nhật COMPLETED; BA-06 chỉ bắt đầu khi được giao. ROADMAP chưa được duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.- BA-04 COMPLETED theo D-056; 8/8 nhóm D-048–D-055 đã duyệt, kiểm định tại commit `cfcef47b423a446b047d186c6398f132210f2173`, xem [báo cáo BA-04](docs/reports/BA-04.md). Giữ quy tắc tuổi/Tiễn–Đón, ngoại lệ Phụ Nữ, tài chính độc lập, nhân sự ngoài Ban và bảo toàn lịch sử; nội dung OPEN bàn giao BA-06/07/09/10/SRS/ARCHITECTURE.
+- BA-06 IN_PROGRESS theo D-056; giữ BCS do Hội Thánh bầu, BTS từ BCS, số lượng BTS linh hoạt, hiển thị Chấp sự — chức danh; tiếp nhận điều hành CP/BN và nhân sự phụ trách HN/DN theo bàn giao. Không tự cấp quyền theo chức vụ.
+- Còn lại: phân tích các điểm OPEN theo phạm vi BA-06; tổng hợp quyết định, cập nhật nguồn, kiểm định và trình nghiệm thu task lớn.
+- Blocker: không có blocker mở BA-06 ở cấp BA; quyền chi tiết BA-09, tài chính BA-07.
+- Phê duyệt đang chờ: các quyết định nghiệp vụ mới BA-06 và nghiệm thu task lớn.
+- Tiếp theo: BA-06.1 — phân tích cơ cấu, nguồn nhân sự và điều kiện thành viên Ban Chấp Sự. ROADMAP chưa được duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.

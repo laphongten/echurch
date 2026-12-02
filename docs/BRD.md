@@ -539,7 +539,7 @@ Chỉ cho phép xóa Ban Ngành tạo nhầm chưa phát sinh dữ liệu nghi�
 
 **OPEN — bàn giao:** xử lý chức vụ/người phụ trách BA-06, số dư và quy trình tài chính BA-07, cấp/thu hồi/quyền ngừng/xóa và tra cứu BA-09, thống kê theo thời điểm BA-10; chi tiết kiểm chứng điều kiện, trình tự, lịch sử và tính nhất quán thuộc SRS/ARCHITECTURE. Không chốt thêm cơ chế khôi phục hoạt động hoặc chức năng chia tách/sáp nhập riêng.
 
-**Bàn giao BA-04:** tám nhóm nghiệp vụ D-048–D-055 đã được duyệt; xem [báo cáo BA-04](reports/BA-04.md) về kiểm định và các nội dung phụ thuộc. Các điểm OPEN còn lại thuộc BA-06/07/09/10 và SRS/ARCHITECTURE, không coi đã duyệt; chưa nghiệm thu BA-04.
+**Bàn giao BA-04:** COMPLETED theo D-056, tám nhóm nghiệp vụ D-048–D-055 đã được duyệt và nghiệm thu ở cấp BA; xem [báo cáo BA-04](reports/BA-04.md) về kiểm định và các nội dung phụ thuộc. Các điểm OPEN còn lại thuộc BA-06/07/09/10 và SRS/ARCHITECTURE, không coi đã duyệt. BA-06 được giao tiếp nhận nghiệp vụ điều hành theo D-056.
 
 ## BA-05 — Ban Chuyên Trách (sau MVP — tạm hoãn)
 - RECORDED: đơn vị thực hiện nhiệm vụ chuyên môn, ví dụ Ban Trường Chúa Nhật; tài chính độc lập. OPEN: quy trình phân công và quản lý.
