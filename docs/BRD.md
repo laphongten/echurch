@@ -219,20 +219,19 @@ Thông tin sinh hoạt và chức vụ lấy từ nghiệp vụ quản lý tươ
 
 ### Trạng thái và quá trình sinh hoạt Tín Hữu (D-031)
 
-**APPROVED:** quản lý bốn trạng thái chính, phân biệt trạng thái với nguyên nhân thay đổi. Không tạo trạng thái riêng cho chuyển đi, bỏ sinh hoạt hoặc dứt phép thông công do bỏ sinh hoạt.
+**APPROVED (D-031/D-037):** chỉ quản lý ba trạng thái Tín Hữu: Đang sinh hoạt, Ngưng sinh hoạt và Qua đời. D-037 thay thế danh mục trạng thái và loại bỏ nghiệp vụ dứt phép thông công của D-031; không tạo trạng thái hoặc loại sự kiện riêng mang tên Sinh hoạt trở lại. Lưu thay đổi trạng thái theo giá trị trước/sau.
 
 | Trạng thái | Ý nghĩa và phân loại |
 |---|---|
 | Đang sinh hoạt | Tín Hữu đang sinh hoạt tại Hội Thánh. |
-| Ngưng sinh hoạt | Chuyển Hội Thánh khác, bỏ sinh hoạt, dứt phép thông công do bỏ sinh hoạt hoặc lý do khác không thuộc ba trạng thái còn lại. |
-| Dứt phép thông công do vi phạm kỷ luật | Chỉ áp dụng khi Hội Thánh quyết định dứt phép thông công do vi phạm kỷ luật. |
+| Ngưng sinh hoạt | Chuyển Hội Thánh khác, bỏ sinh hoạt hoặc lý do khác không thuộc Đang sinh hoạt hay Qua đời. |
 | Qua đời | Tín Hữu đã qua đời. |
 
 - Khi ngưng sinh hoạt, ghi nhận ngày bắt đầu ngưng sinh hoạt, nguyên nhân và trường Ghi chú (văn bản tự do, không bắt buộc) để mô tả thông tin cụ thể. Ghi nhận ngày hiệu lực khi thay đổi trạng thái hoặc nguyên nhân; bảo toàn lịch sử khi cập nhật, không tạo trạng thái mới chỉ vì đổi nguyên nhân.
-- Mỗi Hội Thánh tự xác định thời hạn bỏ sinh hoạt để xem xét dứt phép thông công; không cố định thời hạn chung. Hệ thống theo dõi thời gian bỏ sinh hoạt và thông báo danh sách trường hợp đến hạn theo quy định để Hội Thánh xem xét. Người chuyển Hội Thánh khác không thuộc diện cảnh báo bỏ sinh hoạt. Không tự động dứt phép thông công; quyết định thuộc Hội Thánh. Nếu dứt phép thông công do bỏ sinh hoạt, vẫn thuộc Ngưng sinh hoạt, ghi nhận nguyên nhân và ngày hiệu lực của quyết định; phân biệt với trường hợp vi phạm kỷ luật.
-- Cho phép ghi nhận việc tiếp nhận/chuyển đến, sinh hoạt trở lại hoặc khôi phục phép thông công theo tình hình và quyết định của Hội Thánh; sử dụng lại hồ sơ hiện có trong Hội Thánh khi có, không tạo hồ sơ chính thức trùng. Chuyển đến và sinh hoạt trở lại là sự kiện thay đổi, không phải trạng thái riêng.
+- Không triển khai nghiệp vụ dứt phép thông công, khôi phục phép thông công hoặc cấu hình thời hạn/cảnh báo phục vụ xét dứt phép thông công. Khi ngưng sinh hoạt, vẫn ghi nhận ngày, nguyên nhân và ghi chú theo quy tắc trên. Không thay thế bằng quy trình kỷ luật mới.
+- Cho phép ghi nhận việc tiếp nhận/chuyển đến; nếu Tín Hữu ngưng sinh hoạt tiếp tục sinh hoạt, cập nhật trực tiếp từ Ngưng sinh hoạt sang Đang sinh hoạt trên hồ sơ cũ, giữ lịch sử, không tạo hồ sơ chính thức trùng hoặc loại sự kiện riêng.
 - Không xóa hồ sơ chỉ vì thay đổi trạng thái; bảo toàn lịch sử sinh hoạt, Chi Phái, Ban Ngành, chức vụ, nguyên nhân và ghi chú. Cho phép lọc danh sách Tín Hữu theo trạng thái. Không xây dựng quy trình xét duyệt chuyển đến/chuyển đi phức tạp trong MVP.
-- Giữ phân biệt quan hệ trực thuộc và sinh hoạt cơ sở theo D-020; không tự suy diễn trạng thái sinh hoạt là cơ chế thay đổi tư cách Tín Hữu chính thức hoặc quyền truy cập. Tiêu chí thống kê từng trạng thái thuộc BA-10. Quyền xem/sửa thông tin trạng thái, nguyên nhân, ghi chú và thông báo thuộc BA-09, tuân thủ cách ly dữ liệu Hội Thánh.
+- Giữ phân biệt quan hệ trực thuộc và sinh hoạt cơ sở theo D-020; không tự suy diễn trạng thái sinh hoạt là cơ chế thay đổi tư cách Tín Hữu chính thức hoặc quyền truy cập. Tiêu chí thống kê từng trạng thái thuộc BA-10. Quyền xem/sửa thông tin trạng thái, nguyên nhân và ghi chú thuộc BA-09, tuân thủ cách ly dữ liệu Hội Thánh.
 
 **APPROVED (D-032/D-035):** tác động trạng thái đối với danh sách thành viên đang sinh hoạt của Chi Phái/Ban Ngành và quan hệ sinh hoạt Hội Nhánh/Điểm Nhóm theo các mục dưới. **OPEN:** xử lý chức vụ và ngoại lệ phân bổ theo tuổi tiếp tục chốt tại BA-02/03/04/06; các điều kiện, luồng xử lý, thời điểm thông báo và tiêu chí kiểm chứng chi tiết thuộc SRS. Không tự động thay đổi quan hệ/chức vụ, quyền hay số liệu thống kê theo các quy tắc chưa duyệt.
 
@@ -249,7 +248,7 @@ Thông tin sinh hoạt và chức vụ lấy từ nghiệp vụ quản lý tươ
 - APPROVED (D-033): Ban Ngành chính là đơn vị quản lý, thăm viếng và chăm sóc Tín Hữu theo độ tuổi; việc không thường xuyên tham gia các buổi sinh hoạt của Ban không phải lý do để không thuộc Ban. Các khoảng tuổi của Ban chính phải bao phủ mọi độ tuổi, không bỏ sót hoặc chồng lấn; tên Ban và mốc tuổi do Hội Thánh cấu hình, không hardcode. Khi thêm hồ sơ Tín Hữu đang sinh hoạt, tự xác định Ban phù hợp theo ngày sinh và cấu hình; giữ cơ chế Tiễn–Đón khi chuyển Ban. Thiếu ngày sinh, cấu hình chưa đầy đủ hoặc không xác định được Ban phù hợp (khoảng tuổi thiếu/chồng lấn) là ngoại lệ tạm thời: cảnh báo quản trị viên xử lý, không tự gán sai Ban, không chấp nhận chưa phân Ban như lựa chọn lâu dài. Không tạo đơn vị mẫu để ép phân bổ, không bắt buộc thành lập Ban Phụ Nữ.
 - APPROVED (D-033): Ngoài Chi Phái là nhóm phân loại dữ liệu mặc định, tự động tập hợp Tín Hữu không thuộc Chi Phái nào, có danh sách và thống kê, do Hội Thánh quản lý trực tiếp. Không phải Chi Phái thực sự, không có Ban Điều Hành hoặc quỹ tài chính độc lập, không tạo thêm đơn vị tổ chức/tenant. Khi được phân vào Chi Phái thì tự ra khỏi nhóm; khi rời Chi Phái mà chưa thuộc Chi Phái khác thì tự trở về nhóm; bảo toàn lịch sử. Người Ngoài Chi Phái vẫn phải thuộc Ban chính theo quy tắc tuổi nói trên. Phân loại này không tạo cơ cấu mẫu, không thay đổi tư cách Tín Hữu hoặc trạng thái sinh hoạt.
 - Khi thay đổi địa chỉ, cho phép chuyển Chi Phái phù hợp; chưa xác lập tự động phân Chi Phái theo địa chỉ. Chuyển Ban theo tuổi tuân thủ cơ chế Tiễn–Đón đã duyệt, không chuyển ngay vào ngày sinh nhật. Chuyển Chi Phái không ảnh hưởng Ban Ngành và ngược lại; giữ quan hệ Ban Phụ Nữ bổ sung khi chuyển Ban chính. Bảo toàn lịch sử đơn vị cũ.
-- Danh sách thành viên đang sinh hoạt của Chi Phái/Ban Ngành chỉ gồm Tín Hữu ở trạng thái Đang sinh hoạt có quan hệ thành viên tương ứng. Khi Ngưng sinh hoạt, Dứt phép thông công do vi phạm kỷ luật hoặc Qua đời, không hiển thị trong danh sách đang sinh hoạt; không xóa hồ sơ, quan hệ và lịch sử trước đó. Khi sinh hoạt trở lại, sử dụng hồ sơ cũ và xác định Ban Ngành chính phù hợp tại thời điểm trở lại theo cấu hình; Chi Phái có thể không có, khi đó thuộc Ngoài Chi Phái theo D-033.
+- Danh sách thành viên đang sinh hoạt của Chi Phái/Ban Ngành chỉ gồm Tín Hữu ở trạng thái Đang sinh hoạt có quan hệ thành viên tương ứng. Khi Ngưng sinh hoạt hoặc Qua đời, không hiển thị trong danh sách đang sinh hoạt; không xóa hồ sơ, quan hệ và lịch sử trước đó. Khi chuyển từ Ngưng sinh hoạt sang Đang sinh hoạt, sử dụng hồ sơ cũ và xác định Ban Ngành chính phù hợp tại thời điểm chuyển theo cấu hình; Chi Phái có thể không có, khi đó thuộc Ngoài Chi Phái theo D-033.
 - Cảnh báo nếu chuyển Ban hoặc thay đổi trạng thái ảnh hưởng chức vụ đang đảm nhiệm; không tự quyết chấm dứt/khôi phục chức vụ hoặc quyền. Quy trình xử lý chức vụ và quyền thuộc BA-06/09. Phân biệt danh sách đang sinh hoạt với lịch sử, không suy diễn tiêu chí tổng số Tín Hữu chính thức (BA-10).
 
 Chi tiết địa bàn và chuyển Chi Phái thuộc BA-03; cấu hình tuổi, nhóm/Ban con, ngoại lệ Tiễn–Đón thuộc BA-04; quyền quản lý thuộc BA-09. Hội Nhánh/Điểm Nhóm không có Chi Phái/Ban Ngành nội bộ theo D-034; giữ quan hệ CP/BN tại Hội Thánh chủ quản độc lập với quan hệ sinh hoạt cơ sở theo D-020. Chi tiết lưu lịch sử, thời điểm cập nhật quan hệ và điều kiện phân bổ thuộc SRS sau khi đủ nghiệp vụ.
@@ -283,14 +282,13 @@ Không giới hạn số lượng Hội Nhánh hoặc Điểm Nhóm mà một ng
 | Đang sinh hoạt | Đang tham gia sinh hoạt tại đơn vị |
 | Ngưng sinh hoạt | Không còn sinh hoạt tại đơn vị |
 
-Ghi nhận ngày bắt đầu sinh hoạt, ngày ngưng sinh hoạt và ghi chú nếu có cho từng quan hệ; trạng thái tại cơ sở độc lập với bốn trạng thái Tín Hữu chính thức tại Hội Thánh (D-031).
+Ghi nhận ngày bắt đầu sinh hoạt, ngày ngưng sinh hoạt và ghi chú nếu có cho từng quan hệ; trạng thái tại cơ sở độc lập với ba trạng thái Tín Hữu chính thức tại Hội Thánh (D-037).
 
 | Trường hợp | Cách xử lý |
 |---|---|
 | Ngưng sinh hoạt tại một cơ sở | Không ảnh hưởng trạng thái tại cơ sở khác hoặc tự thay đổi trạng thái Tín Hữu tại Hội Thánh. |
-| Sinh hoạt trở lại | Dùng hồ sơ cũ, bảo toàn lịch sử sinh hoạt tại cơ sở. |
+| Chuyển từ Ngưng sinh hoạt sang Đang sinh hoạt tại cơ sở | Dùng hồ sơ cũ, bảo toàn lịch sử sinh hoạt tại cơ sở; không tạo trạng thái hoặc loại sự kiện riêng. |
 | Chuyển Hội Thánh khác | Có thể tiếp tục sinh hoạt với tư cách người bên ngoài khi phù hợp thực tế; giữ hồ sơ và lịch sử Tín Hữu trước đây, không tự xóa hoặc tạo hồ sơ trùng. |
-| Dứt phép thông công (do vi phạm kỷ luật hoặc do bỏ sinh hoạt) | Hội Thánh chủ quản quyết định việc tiếp tục sinh hoạt tại cơ sở; không tự động áp dụng quy trình dứt phép thông công riêng ở cơ sở. Giữ nguyên cách phân loại trạng thái chính thức theo D-031. |
 | Qua đời | Loại khỏi danh sách đang sinh hoạt của tất cả cơ sở thuộc cùng Hội Thánh khi đã ghi nhận qua đời; bảo toàn hồ sơ và lịch sử. |
 
 Không xóa hồ sơ chỉ vì kết thúc sinh hoạt. Người phụ trách cơ sở chỉ được truy cập thông tin trong phạm vi quyền đã cấp (BA-09). Thống kê từng cơ sở theo danh sách người đang sinh hoạt, phân biệt Tín Hữu chính thức của Hội Thánh chủ quản và người bên ngoài; không cộng người ngoài vào tổng Tín Hữu chính thức, không đếm trùng người chính thức do tham gia nhiều cơ sở (BA-10). Người đã chuyển Hội Thánh khác nếu tiếp tục sinh hoạt với tư cách người ngoài được thống kê theo tư cách này, không tính thêm như Tín Hữu chính thức đang sinh hoạt của Hội Thánh chủ quản.
@@ -321,13 +319,13 @@ Khi người bên ngoài được tiếp nhận làm Tín Hữu chính thức, b
 #### Phân loại Tín Hữu mới tin Chúa
 
 - Bổ sung loại hình **Tín Hữu mới tin Chúa** trong quản lý Tín Hữu, nhận diện được trên danh sách để thuận tiện thăm viếng, chăm sóc; ghi nhận ngày cầu nguyện tin Chúa (sử dụng thông tin Ngày tin Chúa đã có theo D-029, không nhập trùng một sự kiện).
-- Đây là phân loại thuộc linh trên hồ sơ, không thay thế bốn trạng thái sinh hoạt D-031 và không tạo hồ sơ riêng hoặc tự thay đổi tư cách thành viên. Giữ nguyên nguyên tắc CP/BN đối với Tín Hữu chính thức đang sinh hoạt theo D-033.
+- Đây là phân loại thuộc linh trên hồ sơ, không thay thế ba trạng thái sinh hoạt D-037 và không tạo hồ sơ riêng hoặc tự thay đổi tư cách thành viên. Giữ nguyên nguyên tắc CP/BN đối với Tín Hữu chính thức đang sinh hoạt theo D-033.
 - Dữ liệu phân loại, ngày cầu nguyện tin Chúa, địa chỉ và thông tin liên hệ làm đầu vào cho phân hệ Thăm viếng và Chăm sóc tích hợp sau này; hiện chỉ quản lý dữ liệu nguồn và nhận diện nhóm, chưa triển khai phân hệ riêng trong MVP. Quyền xem thông tin theo BA-09.
 - OPEN: tiêu chí/thời hạn xác định không còn là Tín Hữu mới tin Chúa, cách chuyển phân loại, tiêu chí thống kê chi tiết và nghiệp vụ/lộ trình phân hệ Thăm viếng và Chăm sóc; không mặc định tự chuyển theo ngày, Báp-tem hay thời hạn cố định khi chưa được duyệt.
 
 #### Mã định danh và xử lý trùng lặp
 
-- Hệ thống tự cấp mã Tín Hữu duy nhất khi tạo hồ sơ Tín Hữu trong phạm vi Hội Thánh, ổn định khi đổi tên, chuyển đơn vị, ngưng hoặc sinh hoạt trở lại. Không dùng số điện thoại hoặc CCCD làm mã định danh. Định dạng/cơ chế kỹ thuật chờ SRS/ARCHITECTURE.
+- Hệ thống tự cấp mã Tín Hữu duy nhất khi tạo hồ sơ Tín Hữu trong phạm vi Hội Thánh, ổn định khi đổi tên, chuyển đơn vị hoặc thay đổi trạng thái sinh hoạt. Không dùng số điện thoại hoặc CCCD làm mã định danh. Định dạng/cơ chế kỹ thuật chờ SRS/ARCHITECTURE.
 - Trước khi tạo hồ sơ, đối chiếu hồ sơ hiện có trong cùng Hội Thánh, gồm hồ sơ chính thức, hồ sơ bổ sung và hồ sơ phục vụ Mục vụ, kể cả hồ sơ ngưng sinh hoạt. Không tìm kiếm dữ liệu Hội Thánh khác.
 
 | Dấu hiệu | Xử lý |
@@ -340,7 +338,7 @@ Khi người bên ngoài được tiếp nhận làm Tín Hữu chính thức, b
 
 Cảnh báo không phải kết luận cùng một người. Người có quyền xác minh, dùng hồ sơ hiện có nếu cùng người; nếu là hai người khác nhau thì cho phép tạo hồ sơ. Không tự động hợp nhất do trùng tên, ngày sinh, địa chỉ hoặc dùng chung điện thoại.
 
-- Tái sử dụng hồ sơ cũ khi sinh hoạt trở lại; chuyển đổi hồ sơ bổ sung khi được tiếp nhận làm Tín Hữu chính thức; tái sử dụng hồ sơ khi đảm nhiệm Mục vụ hoặc khi nhân sự Mục vụ tham gia HN/DN.
+- Tái sử dụng hồ sơ cũ khi chuyển từ Ngưng sinh hoạt sang Đang sinh hoạt; chuyển đổi hồ sơ bổ sung khi được tiếp nhận làm Tín Hữu chính thức; tái sử dụng hồ sơ khi đảm nhiệm Mục vụ hoặc khi nhân sự Mục vụ tham gia HN/DN.
 - Nếu đã có hai hồ sơ của cùng một người, cho phép người có quyền hợp nhất sau xác minh, giữ thông tin cần thiết, quan hệ thành viên, chức vụ và lịch sử; không tự động hợp nhất, không làm sai lệch thống kê. Cách giải quyết dữ liệu mâu thuẫn, mã và lịch sử khi hợp nhất thuộc đặc tả SRS sau khi đủ nghiệp vụ bảo toàn lịch sử.
 - Cập nhật thông tin cá nhân tại nguồn dùng chung; mọi đơn vị sử dụng hồ sơ phản ánh dữ liệu mới trong phạm vi quyền. Không nhập lặp thông tin; không tự thay đổi CP/BN/chức vụ/trạng thái ngoài quy tắc đã duyệt.
 - Chỉ cho phép người có quyền xóa hồ sơ nhập nhầm chưa phát sinh dữ liệu nghiệp vụ liên quan. Hồ sơ đã có lịch sử không xóa thông thường; sử dụng trạng thái hoặc hợp nhất khi trùng. Chi tiết quyền và bảo toàn lịch sử tại BA-09 và BA-02; giữ nguyên cách ly Hội Thánh. Không suy diễn quyền xóa lịch sử hay quyền truy cập dữ liệu khác Hội Thánh.
@@ -405,4 +403,4 @@ Cảnh báo không phải kết luận cùng một người. Người có quyề
 - APPROVED (D-035): thống kê người đang sinh hoạt tại từng Hội Nhánh/Điểm Nhóm theo hai nhóm Tín Hữu chính thức của Hội Thánh chủ quản và người sinh hoạt bên ngoài, giữ nguyên nguyên tắc D-020; không cộng người ngoài vào tổng Tín Hữu chính thức, không đếm trùng người chính thức vì sinh hoạt nhiều cơ sở.
 - APPROVED (D-033): có danh sách và thống kê nhóm Ngoài Chi Phái; không tính nhóm này là một Chi Phái thực sự. Giữ nguyên quy tắc trạng thái và không đếm trùng Tín Hữu.
 - APPROVED (D-036): nhận diện/lọc Tín Hữu mới tin Chúa phục vụ chăm sóc, dùng ngày cầu nguyện tin Chúa; tiêu chí thống kê chi tiết còn OPEN.
-- OPEN: chỉ số, nội dung và phạm vi báo cáo chi tiết theo nghiệp vụ được chốt, bao gồm tiêu chí tính Tín Hữu theo bốn trạng thái D-031; báo cáo tổng hợp cấp Hội Thánh xem BA-07.
+- OPEN: chỉ số, nội dung và phạm vi báo cáo chi tiết theo nghiệp vụ được chốt, bao gồm tiêu chí tính Tín Hữu theo ba trạng thái D-037; báo cáo tổng hợp cấp Hội Thánh xem BA-07.
