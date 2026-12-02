@@ -714,7 +714,7 @@ Trách nhiệm tại đơn vị trực thuộc, nếu có người được phâ
 - Cảnh báo cơ bản trong phạm vi được xem: quỹ phát sinh âm (thâm hụt), quá ngày kết thúc dự kiến khi chưa quyết toán, tháng trước chưa khóa sổ, giao dịch có dấu hiệu trùng, đơn vị chuẩn bị ngừng còn tồn quỹ, kỳ báo cáo mở lại cần đối chiếu. Chỉ cảnh báo, không tự chuyển tiền, khóa sổ, quyết toán, sửa giao dịch hoặc mở rộng quyền. Không xây dựng thông báo tài chính tự động hoặc quy trình kiểm toán phức tạp trong MVP.
 - **OPEN — bàn giao:** BA-09 ma trận quyền xem/nhập/sửa/hủy/khóa/mở/điều chỉnh/chuyển/quyết toán/giám sát/xuất, quyền chi tiết và bảo mật người dâng/chứng từ/lịch sử; BA-10 chỉ số thống kê và báo cáo tổng quan theo phạm vi D-070/D-071; SRS đặc tả luồng và tiêu chí kiểm thử; ARCHITECTURE dữ liệu, nhất quán giao dịch và báo cáo, bảo mật/cách ly. Không coi các nội dung bàn giao hoặc triển khai kỹ thuật là đã nghiệm thu.
 
-**Bàn giao BA-07:** 8/8 nhóm D-064–D-071 đã duyệt ở cấp nghiệp vụ. Kết quả kiểm định và đề nghị nghiệm thu xem [báo cáo BA-07](reports/BA-07.md). Chưa đánh dấu COMPLETED trước phê duyệt nghiệm thu riêng của chủ dự án; không tự mở BA-09.
+**Bàn giao BA-07:** COMPLETED theo D-072 ngày 03/12/2026; 8/8 nhóm D-064–D-071 đã duyệt, kiểm định và nghiệm thu cấp nghiệp vụ, xem [báo cáo BA-07](reports/BA-07.md). BA-09 được giao tiếp nhận quyền tài chính và các nội dung bàn giao BA-01/02/03/04/06/07; BA-10 và SRS/ARCHITECTURE tiếp nhận phần tương ứng. Nghiệm thu BA-07 không đồng nghĩa nghiệm thu phân quyền, đặc tả/thiết kế hoặc triển khai.
 
 ## BA-08 — Cơ Đốc Giáo Dục (sau MVP — tạm hoãn)
 - APPROVED (yêu cầu trực tiếp): đổi tên phân hệ Trường Chúa Nhật thành Cơ Đốc Giáo Dục, quản lý mọi lớp học Hội Thánh.
@@ -732,6 +732,8 @@ Trách nhiệm tại đơn vị trực thuộc, nếu có người được phâ
 - APPROVED (D-053): tài khoản cá nhân, quản trị một/nhiều Ban theo quyền, phân định phạm vi và nhóm trường hồ sơ tại [BA-04](#quản-trị-ban-ngành-d-053). OPEN: vai trò, ma trận quyền, luồng cấp/thu hồi quyền và quyền chi tiết quản trị Ban Ngành; quyền xem báo cáo tài chính, nhập giao dịch, phê duyệt của Quản nhiệm, quyền của Phụ tá/Nhân sự và quyền khác; quyền giám sát tài chính đơn vị trực thuộc theo D-071; phạm vi quyền xem/sửa, nhập, hợp nhất và xóa hồ sơ dùng chung, kể cả hồ sơ người sinh hoạt bên ngoài (theo D-035/D-036). Không mặc định quyền ngoài phạm vi được cấp.
 - APPROVED (D-062): trách nhiệm nghiệp vụ tại [BA-06](#trách-nhiệm-điều-hành-và-phạm-vi-nghiệp-vụ-d-062) không phải quyền hệ thống; chuyển giao chức vụ dùng tài khoản cá nhân, rà soát/cấp/thu hồi theo quyền được duyệt tại BA-09, không tự thay đổi quyền người không liên quan; giữ ràng buộc D-019. Ma trận quyền và luồng chi tiết vẫn OPEN.
 - APPROVED (D-064–D-071): nghiệp vụ tài chính tại [BA-07](#ba-07--tài-chính); D-071 phân biệt giám sát và chỉnh sửa, quyền tổng hợp/chi tiết người dâng/chứng từ/lịch sử/xuất tách biệt theo phạm vi. OPEN: ma trận quyền và cấp/thu hồi quyền chi tiết, giữ D-019/D-023, không mặc nhiên cấp quyền theo chức vụ.
+
+- **Điều hướng BA-09 (D-072):** tiếp nhận bàn giao BA-01/02/03/04/06/07, gồm tài khoản cá nhân, quản trị viên nền tảng và Hội Thánh, vai trò/phạm vi quyền, quyền hồ sơ và tổ chức, tài chính/giám sát, cấp/thu hồi và chuyển giao, bảo mật/lịch sử. Nghiệp vụ chi tiết còn OPEN, không cấp quyền từ chức danh; giữ D-019/D-020/D-023/D-024/D-053/D-062/D-071. Không tự mở rộng phạm vi MVP. 
 
 ## BA-10 — Thống kê và báo cáo
 - APPROVED (D-014/D-015): thống kê Ban viên và báo cáo tài chính cơ bản theo phạm vi đơn vị trong MVP (BA-04/BA-07); báo cáo nâng cao tạm hoãn.
