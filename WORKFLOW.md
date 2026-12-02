@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | BA-07 — phân tích nghiệp vụ Tài chính |
 | Roadmap Task | BA-07 — Tài chính |
 | Trạng thái Roadmap Task | IN_PROGRESS — chưa nghiệm thu BA-07 |
-| Resume Task | BA-07.6 — phân tích xử lý số dư khi thay đổi hoặc ngừng hoạt động đơn vị |
+| Resume Task | BA-07.7 — phân tích báo cáo tài chính theo kỳ |
 | Phạm vi BA-07 | Tài chính độc lập HT/CP/BN/HN/DN, chức năng chung, sổ/quỹ, số dư đầu kỳ, danh mục và trường thu chi, chứng từ, ghi nhận/duyệt/sửa/hủy, lịch sử, chuyển quỹ, số dư khi ngừng đơn vị, báo cáo theo kỳ/tổng hợp và giám sát; tiếp nhận BA-01/02/03/04/06, phối hợp BA-09/10 |
 | Ngoài phạm vi BA-07 | Thay đổi nghiệp vụ đã nghiệm thu khi chưa có quyết định mới, ma trận quyền chi tiết BA-09, chỉ số thống kê BA-10 ngoài phạm vi tài chính, BA-05/08 sau MVP, đặc tả/thiết kế/lập trình/production |
 | Task kế tiếp dự kiến | BA-09 — Người dùng và quyền hạn (đề xuất thứ tự tiếp tục MVP, chưa giao) |
@@ -19,7 +19,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 ## 2. Phạm vi được giao và tiếp quản
 
-- Lệnh thực thi gần nhất: chủ dự án ngày 03/12/2026 phê duyệt BA-07.5, yêu cầu lưu D-068 và tiếp tục BA-07.6.
+- Lệnh thực thi gần nhất: chủ dự án ngày 03/12/2026 phê duyệt BA-07.6, yêu cầu lưu D-069 và tiếp tục BA-07.7.
 - Phạm vi: đóng BA-06, mở BA-07 và phân tích nghiệp vụ theo BRD/ROADMAP; cập nhật nguồn theo quyết định được duyệt, không tự duyệt nghiệp vụ mới, không tự nghiệm thu BA-07 hoặc mở các BA khác; chưa đặc tả/thiết kế/lập trình, không thay đổi database, hạ tầng hoặc production. Không cấp quyền thực thi toàn bộ ROADMAP.
 - Khi giao hoặc thay đổi phạm vi, ghi căn cứ yêu cầu/phê duyệt, task hoặc nhóm task được giao, giới hạn, điều kiện và tình trạng hiệu lực. Quyền đã cấp hợp lệ được tiếp quản giữa các phiên cho đến khi hoàn thành, hết hạn theo điều kiện đã cấp, bị thu hồi hoặc thay đổi; kiểm tra lại khi căn cứ, quyền hạn hoặc điều kiện an toàn thay đổi theo AGENTS.md. Không xin lại chỉ vì đổi phiên, AI hoặc công cụ.
 - Khi có việc phát sinh, cập nhật Active Task và giữ Roadmap Task/Resume Task nếu công việc nghiệp vụ đang dang dở. Nếu chủ dự án tạm dừng, giữ trạng thái thực tế của task (IN_PROGRESS nếu còn dang dở và không có blocker/chờ duyệt) và ghi rõ lý do, điểm tiếp tục trong checkpoint; không cần trạng thái PAUSED riêng.
@@ -55,8 +55,9 @@ Lưu checkpoint khi có thay đổi điều hướng/phạm vi, tại mốc ti�
 - D-065 chốt danh mục thu/chi riêng từng quỹ, một cấp, linh hoạt, không có số dư riêng, không bắt buộc danh mục mẫu, không tự tạo theo mùa; tạo/đổi tên/sắp xếp/ngừng/xóa chưa sử dụng theo quyền, giữ lịch sử; không tính trùng khoản mang sang, tồn khởi tạo, kết chuyển/bù thiếu. 
 - D-066 chốt nhập liệu thu chi chung, trường bắt buộc/tùy chọn, tiền mặt/chuyển khoản, ngày phát sinh tách ngày nhập, người dâng từ hồ sơ nguồn/người ngoài/ẩn danh/dâng chung, chứng từ nhiều tệp tùy chọn, bảo mật, kiểm tra trường/phạm vi/quỹ/danh mục, cảnh báo trùng, kiểm soát âm D-064; chỉ giao dịch hiệu lực đổi số dư. 
 - D-067 chốt ghi nhận trực tiếp theo quyền, hai trạng thái Có hiệu lực/Đã hủy, sửa/hủy có lý do và lịch sử, không xóa vĩnh viễn; khóa sổ tháng từng quỹ, mở lại có quyền/lý do và đối chiếu kỳ bị ảnh hưởng, điều chỉnh tồn khởi tạo riêng sau giao dịch, giữ D-064/D-019/D-066. 
-- D-068 chốt chuyển quỹ nội bộ HT ghi một lần cập nhật đồng thời hai quỹ, quyết toán theo số dư hiện tại, thiếu nguồn chọn quỹ khác đủ tiền hoặc chưa quyết toán, không tự bù, sửa/hủy hai phía có lịch sử và kiểm tra kỳ khóa; khoản hỗ trợ/đóng góp giữa đơn vị độc lập mỗi bên tự ghi theo giao nhận thực tế, không tự đổi sổ bên kia. Tiến độ BA-07: 5/8 nhóm đã chốt (62,5%), chưa nghiệm thu.
-- Còn lại: xử lý số dư khi thay đổi/ngừng đơn vị, báo cáo và giám sát; tổng hợp quyết định, kiểm định và trình nghiệm thu task lớn.
+- D-068 chốt chuyển quỹ nội bộ HT ghi một lần cập nhật đồng thời hai quỹ, quyết toán theo số dư hiện tại, thiếu nguồn chọn quỹ khác đủ tiền hoặc chưa quyết toán, không tự bù, sửa/hủy hai phía có lịch sử và kiểm tra kỳ khóa; khoản hỗ trợ/đóng góp giữa đơn vị độc lập mỗi bên tự ghi theo giao nhận thực tế, không tự đổi sổ bên kia. 
+- D-069 chốt xử lý số dư trước ngừng đơn vị có quỹ riêng: HT quyết định phương án, giao nhận độc lập D-068, đối chiếu, quyết toán về 0 và khóa sổ trước xác nhận đủ điều kiện; giữ lịch sử, không nhập/sửa thường sau ngừng, xử lý lại quyết toán theo quyền nếu sai sót, không tự khôi phục đơn vị; Ban con không quyết toán riêng. Tiến độ BA-07: 6/8 nhóm đã chốt (75%), chưa nghiệm thu.
+- Còn lại: báo cáo theo kỳ, tổng hợp và giám sát; tổng hợp quyết định, kiểm định và trình nghiệm thu task lớn.
 - Blocker: không có blocker mở BA-07 ở cấp BA; quyền chi tiết phối hợp BA-09, thống kê BA-10, đặc tả/thiết kế SRS/ARCHITECTURE.
 - Phê duyệt đang chờ: quyết định nghiệp vụ mới BA-07 và nghiệm thu task lớn.
-- Tiếp theo: BA-07.6 — phân tích xử lý số dư khi thay đổi hoặc ngừng hoạt động đơn vị. ROADMAP chưa được duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
+- Tiếp theo: BA-07.7 — phân tích báo cáo tài chính theo kỳ. ROADMAP chưa được duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
