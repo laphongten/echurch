@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | BA-07 — phân tích nghiệp vụ Tài chính |
 | Roadmap Task | BA-07 — Tài chính |
 | Trạng thái Roadmap Task | IN_PROGRESS — chưa nghiệm thu BA-07 |
-| Resume Task | BA-07.3 — phân tích nhập liệu thu chi và chứng từ |
+| Resume Task | BA-07.4 — phân tích phê duyệt, chỉnh sửa, hủy giao dịch và lịch sử |
 | Phạm vi BA-07 | Tài chính độc lập HT/CP/BN/HN/DN, chức năng chung, sổ/quỹ, số dư đầu kỳ, danh mục và trường thu chi, chứng từ, ghi nhận/duyệt/sửa/hủy, lịch sử, chuyển quỹ, số dư khi ngừng đơn vị, báo cáo theo kỳ/tổng hợp và giám sát; tiếp nhận BA-01/02/03/04/06, phối hợp BA-09/10 |
 | Ngoài phạm vi BA-07 | Thay đổi nghiệp vụ đã nghiệm thu khi chưa có quyết định mới, ma trận quyền chi tiết BA-09, chỉ số thống kê BA-10 ngoài phạm vi tài chính, BA-05/08 sau MVP, đặc tả/thiết kế/lập trình/production |
 | Task kế tiếp dự kiến | BA-09 — Người dùng và quyền hạn (đề xuất thứ tự tiếp tục MVP, chưa giao) |
@@ -19,7 +19,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 ## 2. Phạm vi được giao và tiếp quản
 
-- Lệnh thực thi gần nhất: chủ dự án ngày 02/12/2026 phê duyệt BA-07.2, yêu cầu lưu D-065 và tiếp tục BA-07.3.
+- Lệnh thực thi gần nhất: chủ dự án ngày 03/12/2026 phê duyệt BA-07.3, yêu cầu lưu D-066 và tiếp tục BA-07.4.
 - Phạm vi: đóng BA-06, mở BA-07 và phân tích nghiệp vụ theo BRD/ROADMAP; cập nhật nguồn theo quyết định được duyệt, không tự duyệt nghiệp vụ mới, không tự nghiệm thu BA-07 hoặc mở các BA khác; chưa đặc tả/thiết kế/lập trình, không thay đổi database, hạ tầng hoặc production. Không cấp quyền thực thi toàn bộ ROADMAP.
 - Khi giao hoặc thay đổi phạm vi, ghi căn cứ yêu cầu/phê duyệt, task hoặc nhóm task được giao, giới hạn, điều kiện và tình trạng hiệu lực. Quyền đã cấp hợp lệ được tiếp quản giữa các phiên cho đến khi hoàn thành, hết hạn theo điều kiện đã cấp, bị thu hồi hoặc thay đổi; kiểm tra lại khi căn cứ, quyền hạn hoặc điều kiện an toàn thay đổi theo AGENTS.md. Không xin lại chỉ vì đổi phiên, AI hoặc công cụ.
 - Khi có việc phát sinh, cập nhật Active Task và giữ Roadmap Task/Resume Task nếu công việc nghiệp vụ đang dang dở. Nếu chủ dự án tạm dừng, giữ trạng thái thực tế của task (IN_PROGRESS nếu còn dang dở và không có blocker/chờ duyệt) và ghi rõ lý do, điểm tiếp tục trong checkpoint; không cần trạng thái PAUSED riêng.
@@ -42,7 +42,7 @@ Lưu checkpoint khi có thay đổi điều hướng/phạm vi, tại mốc ti�
 
 Đối với task kỹ thuật đang dang dở, checkpoint hoặc báo cáo tham chiếu ghi khi phù hợp: nhánh làm việc, commit gốc, commit gần nhất đã xác minh, file/phần đã thay đổi, thay đổi chưa commit/chưa lưu, kết quả kiểm tra đã có, kiểm tra còn lại, thao tác chưa xác định kết quả, việc còn lại và bước tiếp tục cụ thể. Phân biệt nội dung đã lưu có thể khôi phục với thay đổi cục bộ chưa chắc truy cập được ở phiên mới. Ghi blocker/phê duyệt đang chờ và điều kiện tiếp tục nếu có. Các quy định Git, bảo mật và xử lý lỗi áp dụng AGENTS.md.
 
-### Checkpoint hiện tại — 02/12/2026
+### Checkpoint hiện tại — 03/12/2026
 
 - Đã hoàn thành trước đó: SETUP-01 (xem [báo cáo SETUP-01](docs/reports/SETUP-01.md)), đồng bộ quy định kiểm định D-011/D-013 và tinh giản nguồn D-012. Cập nhật phạm vi MVP và tài liệu theo D-014/D-015; đồng bộ cơ cấu điều hành cấp Hội Thánh theo D-003/D-016, không thay đổi tiến độ BA.
 - BA-01 COMPLETED theo D-028, kết quả kiểm định và nghiệm thu xem [báo cáo BA-01](docs/reports/BA-01.md). Bằng chứng rà soát tại commit `44bbaee88027db217391ffa37ffba4c0d6bad0aa`; không thay đổi nghiệp vụ đã chốt.
@@ -52,8 +52,9 @@ Lưu checkpoint khi có thay đổi điều hướng/phạm vi, tại mốc ti�
 - BA-06 COMPLETED theo D-063; 6/6 nhóm D-057–D-062 đã duyệt, kiểm định tại commit `84e4b8bd2afbc28239652cc2c5a2f3b600fc6354`, xem [báo cáo BA-06](docs/reports/BA-06.md). Giữ đính chính D-062, giới hạn kiêm nhiệm D-060, chức vụ khác quyền, tài chính độc lập và D-019; các điểm OPEN bàn giao BA-07/09/10/SRS/ARCHITECTURE.
 - BA-07 IN_PROGRESS theo D-063; giữ chức năng tài chính chung và sổ/số dư độc lập từng HT/CP/BN/HN/DN, Ban con dùng chung, Ngoài Chi Phái không quỹ; không tự chuyển/hợp nhất quỹ, không tự cấp quyền theo chức vụ. Tiếp nhận BA-01/02/03/04/06.
 - D-064 chốt HT khởi tạo đúng Tự Trị/Xây Dựng, quỹ phát sinh tạo theo nhu cầu, mỗi CP/BN/HN/DN một quỹ riêng, số dư khởi tạo từng quỹ, Tháng X mang sang, quỹ phát sinh được âm, quyết toán kết chuyển dư/bù thiếu có xác nhận và đóng khi về 0, giữ lịch sử, không đếm trùng thu chi nội bộ. 
-- D-065 chốt danh mục thu/chi riêng từng quỹ, một cấp, linh hoạt, không có số dư riêng, không bắt buộc danh mục mẫu, không tự tạo theo mùa; tạo/đổi tên/sắp xếp/ngừng/xóa chưa sử dụng theo quyền, giữ lịch sử; không tính trùng khoản mang sang, tồn khởi tạo, kết chuyển/bù thiếu. Tiến độ BA-07: 2/8 nhóm đã chốt (25%), chưa nghiệm thu.
-- Còn lại: trường thu chi, chứng từ, quy trình ghi nhận/duyệt/sửa/hủy, lịch sử, chuyển quỹ, xử lý số dư khi ngừng đơn vị, báo cáo và giám sát; tổng hợp quyết định, kiểm định và trình nghiệm thu task lớn.
+- D-065 chốt danh mục thu/chi riêng từng quỹ, một cấp, linh hoạt, không có số dư riêng, không bắt buộc danh mục mẫu, không tự tạo theo mùa; tạo/đổi tên/sắp xếp/ngừng/xóa chưa sử dụng theo quyền, giữ lịch sử; không tính trùng khoản mang sang, tồn khởi tạo, kết chuyển/bù thiếu. 
+- D-066 chốt nhập liệu thu chi chung, trường bắt buộc/tùy chọn, tiền mặt/chuyển khoản, ngày phát sinh tách ngày nhập, người dâng từ hồ sơ nguồn/người ngoài/ẩn danh/dâng chung, chứng từ nhiều tệp tùy chọn, bảo mật, kiểm tra trường/phạm vi/quỹ/danh mục, cảnh báo trùng, kiểm soát âm D-064; chỉ giao dịch hiệu lực đổi số dư. Tiến độ BA-07: 3/8 nhóm đã chốt (37,5%), chưa nghiệm thu.
+- Còn lại: quy trình ghi nhận/duyệt/sửa/hủy, kỳ được phép, điều chỉnh số dư, lịch sử, chuyển quỹ, xử lý số dư khi ngừng đơn vị, báo cáo và giám sát; tổng hợp quyết định, kiểm định và trình nghiệm thu task lớn.
 - Blocker: không có blocker mở BA-07 ở cấp BA; quyền chi tiết phối hợp BA-09, thống kê BA-10, đặc tả/thiết kế SRS/ARCHITECTURE.
 - Phê duyệt đang chờ: quyết định nghiệp vụ mới BA-07 và nghiệm thu task lớn.
-- Tiếp theo: BA-07.3 — phân tích nhập liệu thu chi và chứng từ. ROADMAP chưa được duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
+- Tiếp theo: BA-07.4 — phân tích phê duyệt, chỉnh sửa, hủy giao dịch và lịch sử. ROADMAP chưa được duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
