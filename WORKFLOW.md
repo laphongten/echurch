@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | BA-09 — phân tích nghiệp vụ Người dùng và quyền hạn |
 | Roadmap Task | BA-09 — Người dùng và quyền hạn |
 | Trạng thái Roadmap Task | IN_PROGRESS — chưa nghiệm thu BA-09 |
-| Resume Task | BA-09.6 — phân tích quyền quản lý và giám sát tài chính |
+| Resume Task | BA-09.7 — phân tích cấp quyền, thu hồi và chuyển giao quyền |
 | Phạm vi BA-09 | Tài khoản cá nhân, vòng đời, quản trị nền tảng/HT, vai trò và phạm vi quyền, hồ sơ TH/người ngoài, cơ cấu/điều hành, tài chính và giám sát, cấp/thu hồi/chuyển giao, bảo mật/lịch sử; tiếp nhận BA-01/02/03/04/06/07, phối hợp BA-10 |
 | Ngoài phạm vi BA-09 | Thay đổi nghiệp vụ đã nghiệm thu khi chưa có quyết định mới, thống kê chi tiết BA-10, BA-05/08 sau MVP, đặc tả/thiết kế/lập trình/production |
 | Task kế tiếp dự kiến | BA-10 — Thống kê và báo cáo (chưa giao) |
@@ -19,7 +19,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 ## 2. Phạm vi được giao và tiếp quản
 
-- Lệnh thực thi gần nhất: chủ dự án ngày 03/12/2026 phê duyệt BA-09.5, yêu cầu lưu D-077 và tiếp tục BA-09.6.
+- Lệnh thực thi gần nhất: chủ dự án ngày 03/12/2026 phê duyệt BA-09.6, yêu cầu lưu D-078 và tiếp tục BA-09.7.
 - Phạm vi: đóng BA-07, mở BA-09 và phân tích nghiệp vụ theo BRD/ROADMAP; cập nhật nguồn theo quyết định được duyệt, không tự duyệt nghiệp vụ mới, không tự nghiệm thu BA-09 hoặc mở các BA khác; chưa đặc tả/thiết kế/lập trình, không thay đổi database, hạ tầng hoặc production. Không cấp quyền thực thi toàn bộ ROADMAP.
 - Khi giao hoặc thay đổi phạm vi, ghi căn cứ yêu cầu/phê duyệt, task hoặc nhóm task được giao, giới hạn, điều kiện và tình trạng hiệu lực. Quyền đã cấp hợp lệ được tiếp quản giữa các phiên cho đến khi hoàn thành, hết hạn theo điều kiện đã cấp, bị thu hồi hoặc thay đổi; kiểm tra lại khi căn cứ, quyền hạn hoặc điều kiện an toàn thay đổi theo AGENTS.md. Không xin lại chỉ vì đổi phiên, AI hoặc công cụ.
 - Khi có việc phát sinh, cập nhật Active Task và giữ Roadmap Task/Resume Task nếu công việc nghiệp vụ đang dang dở. Nếu chủ dự án tạm dừng, giữ trạng thái thực tế của task (IN_PROGRESS nếu còn dang dở và không có blocker/chờ duyệt) và ghi rõ lý do, điểm tiếp tục trong checkpoint; không cần trạng thái PAUSED riêng.
@@ -56,8 +56,9 @@ Lưu checkpoint khi có thay đổi điều hướng/phạm vi, tại mốc ti�
 - D-074 chốt nhóm quyền mẫu tùy chỉnh, quyền thao tác gắn phạm vi, kết hợp quyền hợp lệ đúng từng phạm vi, mặc định từ chối, giới hạn bắt buộc ưu tiên, quản lý nhóm có cảnh báo/thu hồi/lịch sử, không tự cấp hoặc cấp vượt thẩm quyền. 
 - D-075 chốt hai cấp quản trị, tách quyền nghiệp vụ, quản trị đầu tiên, bảo vệ quản trị cuối cùng, chuyển giao và khôi phục có xác minh/lịch sử, không mạo danh hoặc mặc nhiên truy cập dữ liệu nội bộ HT ở cấp nền tảng. 
 - D-076 chốt quyền hồ sơ gốc theo trường/thao tác/phạm vi, cấp HT quản lý hồ sơ chính thức, đơn vị cập nhật liên hệ theo quyền, quan hệ và hồ sơ bổ sung theo nghiệp vụ nguồn, chống trùng không lộ ngoài quyền, hợp nhất/xóa cấp HT, xuất và lịch sử giới hạn. 
-- D-077 chốt quyền cơ cấu cấp HT và nội bộ đơn vị, nhân sự theo phạm vi, chức vụ khác quyền, Tiễn–Đón đúng quy tắc, xác nhận ngừng cấp HT đủ điều kiện, không mở quyền thao tác phụ thuộc, bảo toàn lịch sử. Tiến độ BA-09: 5/8 nhóm đã chốt (62,5%), chưa nghiệm thu.
-- Còn lại: chốt quyền tài chính/giám sát, cấp/thu hồi/chuyển giao và bảo mật/lịch sử; phối hợp BA-10, kiểm định và trình nghiệm thu task lớn.
+- D-077 chốt quyền cơ cấu cấp HT và nội bộ đơn vị, nhân sự theo phạm vi, chức vụ khác quyền, Tiễn–Đón đúng quy tắc, xác nhận ngừng cấp HT đủ điều kiện, không mở quyền thao tác phụ thuộc, bảo toàn lịch sử. 
+- D-078 chốt quyền tài chính theo quỹ/thao tác, giới hạn Quản nhiệm chỉ xem/giám sát tài chính chính HT theo quyền, quyền đặc biệt và bảo mật người dâng, kiểm tra chuyển/quyết toán cả hai phía, giữ D-067. Tiến độ BA-09: 6/8 nhóm đã chốt (75%), chưa nghiệm thu.
+- Còn lại: chốt cấp/thu hồi/chuyển giao và bảo mật/lịch sử; phối hợp BA-10, kiểm định và trình nghiệm thu task lớn.
 - Blocker: không có blocker mở tại thời điểm tiếp nhận BA-09; ma trận quyền còn OPEN, đặc tả/thiết kế chờ SRS/ARCHITECTURE.
 - Phê duyệt đang chờ: quyết định nghiệp vụ mới BA-09 và nghiệm thu task lớn.
-- Tiếp theo: BA-09.6 — phân tích quyền quản lý và giám sát tài chính. ROADMAP chưa được duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
+- Tiếp theo: BA-09.7 — phân tích cấp quyền, thu hồi và chuyển giao quyền. ROADMAP chưa được duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
