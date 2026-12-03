@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | BA-09 — phân tích nghiệp vụ Người dùng và quyền hạn |
 | Roadmap Task | BA-09 — Người dùng và quyền hạn |
 | Trạng thái Roadmap Task | IN_PROGRESS — chưa nghiệm thu BA-09 |
-| Resume Task | BA-09.3 — phân tích quản trị cấp ECHURCH.SPACE và Hội Thánh |
+| Resume Task | BA-09.4 — phân tích quyền quản lý hồ sơ Tín Hữu |
 | Phạm vi BA-09 | Tài khoản cá nhân, vòng đời, quản trị nền tảng/HT, vai trò và phạm vi quyền, hồ sơ TH/người ngoài, cơ cấu/điều hành, tài chính và giám sát, cấp/thu hồi/chuyển giao, bảo mật/lịch sử; tiếp nhận BA-01/02/03/04/06/07, phối hợp BA-10 |
 | Ngoài phạm vi BA-09 | Thay đổi nghiệp vụ đã nghiệm thu khi chưa có quyết định mới, thống kê chi tiết BA-10, BA-05/08 sau MVP, đặc tả/thiết kế/lập trình/production |
 | Task kế tiếp dự kiến | BA-10 — Thống kê và báo cáo (chưa giao) |
@@ -19,7 +19,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 ## 2. Phạm vi được giao và tiếp quản
 
-- Lệnh thực thi gần nhất: chủ dự án ngày 03/12/2026 phê duyệt BA-09.2, yêu cầu lưu D-074 và tiếp tục BA-09.3.
+- Lệnh thực thi gần nhất: chủ dự án ngày 03/12/2026 phê duyệt BA-09.3, yêu cầu lưu D-075 và tiếp tục BA-09.4.
 - Phạm vi: đóng BA-07, mở BA-09 và phân tích nghiệp vụ theo BRD/ROADMAP; cập nhật nguồn theo quyết định được duyệt, không tự duyệt nghiệp vụ mới, không tự nghiệm thu BA-09 hoặc mở các BA khác; chưa đặc tả/thiết kế/lập trình, không thay đổi database, hạ tầng hoặc production. Không cấp quyền thực thi toàn bộ ROADMAP.
 - Khi giao hoặc thay đổi phạm vi, ghi căn cứ yêu cầu/phê duyệt, task hoặc nhóm task được giao, giới hạn, điều kiện và tình trạng hiệu lực. Quyền đã cấp hợp lệ được tiếp quản giữa các phiên cho đến khi hoàn thành, hết hạn theo điều kiện đã cấp, bị thu hồi hoặc thay đổi; kiểm tra lại khi căn cứ, quyền hạn hoặc điều kiện an toàn thay đổi theo AGENTS.md. Không xin lại chỉ vì đổi phiên, AI hoặc công cụ.
 - Khi có việc phát sinh, cập nhật Active Task và giữ Roadmap Task/Resume Task nếu công việc nghiệp vụ đang dang dở. Nếu chủ dự án tạm dừng, giữ trạng thái thực tế của task (IN_PROGRESS nếu còn dang dở và không có blocker/chờ duyệt) và ghi rõ lý do, điểm tiếp tục trong checkpoint; không cần trạng thái PAUSED riêng.
@@ -53,8 +53,9 @@ Lưu checkpoint khi có thay đổi điều hướng/phạm vi, tại mốc ti�
 - BA-07 COMPLETED theo D-072; 8/8 nhóm D-064–D-071 đã duyệt, kiểm định tại commit `00477622d484acb140594704dbc837ae3ddb60d4`, xem [báo cáo BA-07](docs/reports/BA-07.md). Giữ quỹ HT độc lập với CP/BN/HN/DN, Tự Trị/Xây Dựng cố định và quỹ phát sinh khi cần, Ban con dùng chung, Ngoài CP không quỹ; nhập/sửa/hủy theo quyền, khóa sổ, quyết toán, báo cáo và giám sát theo D-064–D-071. Bàn giao BA-09/10/SRS/ARCHITECTURE, giữ D-019.
 - BA-09 IN_PROGRESS theo D-072; tiếp nhận BA-01/02/03/04/06/07. Giữ tài khoản cá nhân D-053, quản trị đầu tiên D-024, ngoại lệ đăng ký D-023, chức vụ khác quyền D-062, cách ly dữ liệu D-020 và quyền tài chính D-019/D-071.
 - D-073 chốt tài khoản cá nhân tách hồ sơ/chức vụ/quyền; email/mật khẩu, xác minh email và lời mời, ba trạng thái, nhiều nhiệm vụ/đơn vị cùng HT, một HT tại một thời điểm, giữ lịch sử, không tự cấp quyền. 
-- D-074 chốt nhóm quyền mẫu tùy chỉnh, quyền thao tác gắn phạm vi, kết hợp quyền hợp lệ đúng từng phạm vi, mặc định từ chối, giới hạn bắt buộc ưu tiên, quản lý nhóm có cảnh báo/thu hồi/lịch sử, không tự cấp hoặc cấp vượt thẩm quyền. Tiến độ BA-09: 2/8 nhóm đã chốt (25%), chưa nghiệm thu.
-- Còn lại: chốt quyền quản trị nền tảng/HT, quyền hồ sơ/cơ cấu/điều hành/tài chính, cấp/thu hồi/chuyển giao và bảo mật/lịch sử; phối hợp BA-10, kiểm định và trình nghiệm thu task lớn.
+- D-074 chốt nhóm quyền mẫu tùy chỉnh, quyền thao tác gắn phạm vi, kết hợp quyền hợp lệ đúng từng phạm vi, mặc định từ chối, giới hạn bắt buộc ưu tiên, quản lý nhóm có cảnh báo/thu hồi/lịch sử, không tự cấp hoặc cấp vượt thẩm quyền. 
+- D-075 chốt hai cấp quản trị, tách quyền nghiệp vụ, quản trị đầu tiên, bảo vệ quản trị cuối cùng, chuyển giao và khôi phục có xác minh/lịch sử, không mạo danh hoặc mặc nhiên truy cập dữ liệu nội bộ HT ở cấp nền tảng. Tiến độ BA-09: 3/8 nhóm đã chốt (37,5%), chưa nghiệm thu.
+- Còn lại: chốt quyền hồ sơ/cơ cấu/điều hành/tài chính, cấp/thu hồi/chuyển giao và bảo mật/lịch sử; phối hợp BA-10, kiểm định và trình nghiệm thu task lớn.
 - Blocker: không có blocker mở tại thời điểm tiếp nhận BA-09; ma trận quyền còn OPEN, đặc tả/thiết kế chờ SRS/ARCHITECTURE.
 - Phê duyệt đang chờ: quyết định nghiệp vụ mới BA-09 và nghiệm thu task lớn.
-- Tiếp theo: BA-09.3 — phân tích quản trị cấp ECHURCH.SPACE và Hội Thánh. ROADMAP chưa được duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
+- Tiếp theo: BA-09.4 — phân tích quyền quản lý hồ sơ Tín Hữu. ROADMAP chưa được duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
