@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | BA-10 — phân tích nghiệp vụ Thống kê và báo cáo |
 | Roadmap Task | BA-10 — Thống kê và báo cáo |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | BA-10.1 — Chờ quyết định D-082 về nguyên tắc thống kê |
+| Resume Task | BA-10.2 — Chờ quyết định D-083 về thống kê Tín Hữu cấp Hội Thánh |
 | Phạm vi BA-10 | Thống kê/báo cáo cơ bản MVP: Tín Hữu, CP, BN, HN/DN, điều hành, tài chính, tổng hợp và quyền xem/xuất; tiếp nhận BA-01/02/03/04/06/07/09 |
 | Ngoài phạm vi BA-10 | Báo cáo nâng cao, BA-05/08 sau MVP, thay đổi nghiệp vụ đã nghiệm thu khi chưa có quyết định mới, đặc tả/thiết kế/lập trình/production |
 | Task kế tiếp dự kiến | Hoàn thiện giai đoạn BA; task tiếp theo xác định theo ROADMAP và lệnh chủ dự án, chưa giao |
@@ -19,7 +19,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 ## 2. Phạm vi được giao và tiếp quản
 
-- Lệnh thực thi gần nhất: chủ dự án ngày 04/12/2026 phê duyệt nghiệm thu BA-09, yêu cầu lưu D-081, cập nhật COMPLETED vào nguồn và chuyển BA-10 — Thống kê và báo cáo.
+- Lệnh thực thi gần nhất: chủ dự án ngày 04/12/2026 phê duyệt BA-10.1, yêu cầu lưu D-082 vào nguồn và tiếp tục BA-10.2 — Thống kê Tín Hữu cấp Hội Thánh.
 - Phạm vi: đóng BA-09 và mở BA-10 theo BRD/ROADMAP; cập nhật nguồn theo quyết định được duyệt, áp dụng Auto-Approval cho bước trong phạm vi đã chốt, không tự duyệt nghiệp vụ mới, tự nghiệm thu BA-10 hoặc mở task khác. Chưa đặc tả/thiết kế/lập trình, không thay đổi database, hạ tầng hoặc production. Không cấp quyền thực thi toàn bộ ROADMAP.
 - Khi giao hoặc thay đổi phạm vi, ghi căn cứ yêu cầu/phê duyệt, task hoặc nhóm task được giao, giới hạn, điều kiện và tình trạng hiệu lực. Quyền đã cấp hợp lệ được tiếp quản giữa các phiên cho đến khi hoàn thành, hết hạn theo điều kiện đã cấp, bị thu hồi hoặc thay đổi; kiểm tra lại khi căn cứ, quyền hạn hoặc điều kiện an toàn thay đổi theo AGENTS.md. Không xin lại chỉ vì đổi phiên, AI hoặc công cụ.
 - Khi có việc phát sinh, cập nhật Active Task và giữ Roadmap Task/Resume Task nếu công việc nghiệp vụ đang dang dở. Nếu chủ dự án tạm dừng, giữ trạng thái thực tế của task (IN_PROGRESS nếu còn dang dở và không có blocker/chờ duyệt) và ghi rõ lý do, điểm tiếp tục trong checkpoint; không cần trạng thái PAUSED riêng.
@@ -58,7 +58,7 @@ Lưu checkpoint khi có thay đổi điều hướng/phạm vi, tại mốc ti�
 - D-078 chốt quyền tài chính theo quỹ/thao tác, giới hạn Quản nhiệm chỉ xem/giám sát tài chính chính HT theo quyền, quyền đặc biệt và bảo mật người dâng, kiểm tra chuyển/quyết toán cả hai phía, giữ D-067. 
 - D-079 chốt cấp/sửa/thu hồi theo thẩm quyền, thời hạn tùy chọn, mất hiệu lực ngay, vòng đời lời mời/tài khoản, chuyển giao/chuyển HT, bảo vệ quản trị cuối cùng và lịch sử. 
 - D-080 chốt 2FA bắt buộc hai cấp quản trị, bảo mật tài khoản/phiên/lời mời, cách ly toàn bộ đường truy cập, ba nhóm lịch sử và quyền xem, không ghi bí mật hoặc sửa/xóa thường. 8/8 nhóm đã chốt (100% nhóm nghiệp vụ), kiểm định và nghiệm thu D-081 xem [báo cáo BA-09](docs/reports/BA-09.md).
-- BA-10 IN_PROGRESS theo D-081. Bắt đầu BA-10.1: kế thừa thống kê từ dữ liệu nguồn, cách ly HT, quyền xem/xuất riêng, chống đếm trùng, không cộng quỹ độc lập, không mở báo cáo nâng cao. Cần phân tích và chốt các định nghĩa chỉ số, trạng thái/thời điểm và phạm vi dữ liệu chưa được quyết định.
+- BA-10 IN_PROGRESS theo D-081; D-082 đã duyệt BA-10.1: nguồn, thời điểm/kỳ, người duy nhất/lượt, chống trùng, dữ liệu thiếu/chưa có/ngoài quyền khác 0, quyền xem/xuất và tài chính độc lập; xem [BRD](docs/BRD.md#nguyên-tắc-thống-kê-chung-d-082). 1/8 nhóm đã duyệt; chưa nghiệm thu BA-10.
 - Blocker: không có blocker mở BA-10; thông số bảo mật, thời hạn lưu nhật ký/chính sách dữ liệu và đặc tả/thiết kế còn OPEN tại SRS/ARCHITECTURE trước production.
-- Phê duyệt đang chờ: đề xuất D-082 (BA-10.1), chưa có hiệu lực. Kế thừa nguồn hồ sơ/quan hệ/chức vụ/sổ thu chi, không nhập lại; đề xuất thống kê hiện tại mặc định và theo ngày hiệu lực khi đủ lịch sử, phân biệt số tại thời điểm với phát sinh trong khoảng, không dùng hiện trạng để suy đoán quá khứ; phân biệt người duy nhất với lượt quan hệ/chức vụ, không cộng các nhóm chồng lấn; phân biệt dữ liệu thiếu/chưa có/ngoài quyền với số 0, ghi rõ phạm vi và kỳ; kế thừa quyền xem/xuất riêng và tài chính D-070/D-071. Chỉ số và quy tắc chi tiết theo BA-10.2–10.8, không mở báo cáo nâng cao.
-- Tiếp theo: chốt đề xuất BA-10.1, chỉ ghi D-082 khi chủ dự án duyệt; sau đó BA-10.2 — thống kê Tín Hữu cấp Hội Thánh. ROADMAP chưa được duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
+- Phê duyệt đang chờ: đề xuất D-083 (BA-10.2), chưa có hiệu lực. Thống kê riêng tổng hồ sơ Tín Hữu chính thức theo tư cách tại thời điểm (gồm ba trạng thái) và tổng đang sinh hoạt, Ngưng sinh hoạt, Qua đời; không tính hồ sơ chỉ là người ngoài/Mục vụ, không tính người đã chuyển tư cách sang ngoài trong tổng chính thức hiện hành, giữ lịch sử và phân biệt hồ sơ lịch sử. Phân bố giới tính/tuổi của nhóm đang sinh hoạt mặc định, tuổi theo ngày sinh và ngày thống kê, thiếu dữ liệu thể hiện riêng, không dùng Ban thay tuổi. Tín Hữu mới tin Chúa đang sinh hoạt theo phân loại hiện hành tại thời điểm, không tự hết hạn; số người cầu nguyện tin Chúa trong khoảng theo ngày nguồn, người duy nhất và tư cách chính thức tại thời điểm thống kê, phân biệt với người mới tiếp nhận, không mặc định ngày nhập hoặc ngày Báp-tem. Phạm vi/kỳ và quyền theo D-082/BA-09; không mở phân hệ chăm sóc hay báo cáo nâng cao.
+- Tiếp theo: chốt BA-10.2, chỉ ghi D-083 khi chủ dự án duyệt; sau đó BA-10.3 — Chi Phái và Ngoài Chi Phái. ROADMAP chưa được duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
