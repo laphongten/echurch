@@ -8,33 +8,31 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 |---|---|
 | Nhánh nguồn chính thức | `main` |
 | Giai đoạn ROADMAP | Business Analysis |
-| Active Task | BA-09 — phân tích nghiệp vụ Người dùng và quyền hạn |
-| Roadmap Task | BA-09 — Người dùng và quyền hạn |
-| Trạng thái Roadmap Task | AWAITING_APPROVAL — đã kiểm định, chờ nghiệm thu BA-09 |
-| Resume Task | Nghiệm thu BA-09 — chờ chủ dự án phê duyệt |
-| Phạm vi BA-09 | Tài khoản cá nhân, vòng đời, quản trị nền tảng/HT, vai trò và phạm vi quyền, hồ sơ TH/người ngoài, cơ cấu/điều hành, tài chính và giám sát, cấp/thu hồi/chuyển giao, bảo mật/lịch sử; tiếp nhận BA-01/02/03/04/06/07, phối hợp BA-10 |
-| Ngoài phạm vi BA-09 | Thay đổi nghiệp vụ đã nghiệm thu khi chưa có quyết định mới, thống kê chi tiết BA-10, BA-05/08 sau MVP, đặc tả/thiết kế/lập trình/production |
-| Task kế tiếp dự kiến | BA-10 — Thống kê và báo cáo (chưa giao) |
-| Mốc kiểm định/nghiệm thu kế tiếp của ROADMAP | Hoàn thành BA-09 theo [ROADMAP](docs/ROADMAP.md#mốc-hoàn-thành) |
+| Active Task | BA-10 — phân tích nghiệp vụ Thống kê và báo cáo |
+| Roadmap Task | BA-10 — Thống kê và báo cáo |
+| Trạng thái Roadmap Task | IN_PROGRESS |
+| Resume Task | BA-10.1 — Phạm vi thống kê, nguồn dữ liệu và nguyên tắc tính |
+| Phạm vi BA-10 | Thống kê/báo cáo cơ bản MVP: Tín Hữu, CP, BN, HN/DN, điều hành, tài chính, tổng hợp và quyền xem/xuất; tiếp nhận BA-01/02/03/04/06/07/09 |
+| Ngoài phạm vi BA-10 | Báo cáo nâng cao, BA-05/08 sau MVP, thay đổi nghiệp vụ đã nghiệm thu khi chưa có quyết định mới, đặc tả/thiết kế/lập trình/production |
+| Task kế tiếp dự kiến | Hoàn thiện giai đoạn BA; task tiếp theo xác định theo ROADMAP và lệnh chủ dự án, chưa giao |
+| Mốc kiểm định/nghiệm thu kế tiếp của ROADMAP | Hoàn thành BA-10 theo [ROADMAP](docs/ROADMAP.md#mốc-hoàn-thành) |
 
 ## 2. Phạm vi được giao và tiếp quản
 
-- Lệnh thực thi gần nhất: chủ dự án ngày 04/12/2026 phê duyệt BA-09.8, yêu cầu lưu D-080, đồng bộ nguồn, kiểm định tổng thể và lập báo cáo trình nghiệm thu BA-09.
-- Phạm vi: đóng BA-07, mở BA-09 và phân tích nghiệp vụ theo BRD/ROADMAP; cập nhật nguồn theo quyết định được duyệt, không tự duyệt nghiệp vụ mới, không tự nghiệm thu BA-09 hoặc mở các BA khác; chưa đặc tả/thiết kế/lập trình, không thay đổi database, hạ tầng hoặc production. Không cấp quyền thực thi toàn bộ ROADMAP.
+- Lệnh thực thi gần nhất: chủ dự án ngày 04/12/2026 phê duyệt nghiệm thu BA-09, yêu cầu lưu D-081, cập nhật COMPLETED vào nguồn và chuyển BA-10 — Thống kê và báo cáo.
+- Phạm vi: đóng BA-09 và mở BA-10 theo BRD/ROADMAP; cập nhật nguồn theo quyết định được duyệt, áp dụng Auto-Approval cho bước trong phạm vi đã chốt, không tự duyệt nghiệp vụ mới, tự nghiệm thu BA-10 hoặc mở task khác. Chưa đặc tả/thiết kế/lập trình, không thay đổi database, hạ tầng hoặc production. Không cấp quyền thực thi toàn bộ ROADMAP.
 - Khi giao hoặc thay đổi phạm vi, ghi căn cứ yêu cầu/phê duyệt, task hoặc nhóm task được giao, giới hạn, điều kiện và tình trạng hiệu lực. Quyền đã cấp hợp lệ được tiếp quản giữa các phiên cho đến khi hoàn thành, hết hạn theo điều kiện đã cấp, bị thu hồi hoặc thay đổi; kiểm tra lại khi căn cứ, quyền hạn hoặc điều kiện an toàn thay đổi theo AGENTS.md. Không xin lại chỉ vì đổi phiên, AI hoặc công cụ.
 - Khi có việc phát sinh, cập nhật Active Task và giữ Roadmap Task/Resume Task nếu công việc nghiệp vụ đang dang dở. Nếu chủ dự án tạm dừng, giữ trạng thái thực tế của task (IN_PROGRESS nếu còn dang dở và không có blocker/chờ duyệt) và ghi rõ lý do, điểm tiếp tục trong checkpoint; không cần trạng thái PAUSED riêng.
 
-## 3. Đầu vào và mốc hoàn thành BA-09
+## 3. Đầu vào và mốc hoàn thành BA-10
 
-Nguồn liên quan: [BRD BA-09](docs/BRD.md#ba-09--người-dùng-và-quyền-hạn), [DECISIONS](docs/DECISIONS.md), [SRS](docs/SRS.md), [ARCHITECTURE](docs/ARCHITECTURE.md), [ROADMAP](docs/ROADMAP.md), [bàn giao BA-01](docs/reports/BA-01.md#4-nội-dung-còn-mở-và-bàn-giao), [bàn giao BA-02](docs/reports/BA-02.md#3-bàn-giao-nội-dung-open), [bàn giao BA-03](docs/reports/BA-03.md#3-nội-dung-cần-chốt-và-bàn-giao), [bàn giao BA-04](docs/reports/BA-04.md#3-bàn-giao-nội-dung-open), [bàn giao BA-06](docs/reports/BA-06.md#4-bàn-giao-nội-dung-open), [bàn giao BA-07](docs/reports/BA-07.md#4-bàn-giao-nội-dung-open). Báo cáo BA-09: [docs/reports/BA-09.md](docs/reports/BA-09.md) — kết quả kiểm định và đề nghị nghiệm thu.
+Nguồn: [BRD BA-10](docs/BRD.md#ba-10--thống-kê-và-báo-cáo), [DECISIONS](docs/DECISIONS.md), [SRS](docs/SRS.md), [ARCHITECTURE](docs/ARCHITECTURE.md), [ROADMAP](docs/ROADMAP.md), báo cáo BA-01/02/03/04/06/07 và [BA-09](docs/reports/BA-09.md#4-đồng-bộ-nguồn-và-bàn-giao-open). Tiêu chí hoàn thành theo [ROADMAP — mốc hoàn thành](docs/ROADMAP.md#mốc-hoàn-thành). Giữ D-020/D-035–D-038/D-042/D-044/D-054/D-062/D-064–D-080; không mở rộng quyền hoặc gộp tài chính độc lập.
 
-Tiêu chí hoàn thành: [ROADMAP — mốc hoàn thành](docs/ROADMAP.md#mốc-hoàn-thành). Giữ D-019/D-020/D-023/D-024/D-053/D-062/D-064–D-071; không tự cấp quyền theo chức vụ, không mặc định quyền truy cập toàn bộ dữ liệu. Tám nhóm D-073–D-080 đã duyệt, không đồng nghĩa nghiệm thu task hoặc triển khai.
+Nhóm phân tích dự kiến (checkpoint, không phải nghiệp vụ đã duyệt): BA-10.1 phạm vi, nguồn và nguyên tắc tính; BA-10.2 thống kê Tín Hữu cấp HT; BA-10.3 CP và Ngoài CP; BA-10.4 BN/Ban con/Tiễn–Đón; BA-10.5 HN/DN; BA-10.6 điều hành; BA-10.7 tài chính/tổng hợp; BA-10.8 báo cáo tổng quan, xem/xuất theo quyền và bàn giao. Có thể điều chỉnh trình tự trong phạm vi; quyết định nghiệp vụ mới cần chủ dự án duyệt.
 
 ## 4. Điều hướng mốc kiểm định
 
-Mốc hiện tại: BA-09 — đã kiểm định tập trung và trình nghiệm thu theo ROADMAP, chờ chủ dự án. BA-01 COMPLETED D-028, BA-02 D-039, BA-03 D-047, BA-04 D-056, BA-06 D-063, BA-07 D-072. Nguyên tắc phân cấp task/subtask, thời điểm kiểm thử, kiểm định tập trung và Definition of Done áp dụng duy nhất theo AGENTS.md mục 7, 7.1, 8 và 9.
-
-Phê duyệt quyết định nghiệp vụ còn mở: áp dụng AGENTS.md mục 4.1.
+Mốc hiện tại: BA-10 IN_PROGRESS; BA-01 COMPLETED D-028, BA-02 D-039, BA-03 D-047, BA-04 D-056, BA-06 D-063, BA-07 D-072, BA-09 D-081. Kiểm định tập trung khi hoàn thành task lớn; áp dụng AGENTS.md mục 4.1, 7, 7.1, 8 và 9.
 
 ## 5. Checkpoint và bàn giao
 
@@ -51,7 +49,7 @@ Lưu checkpoint khi có thay đổi điều hướng/phạm vi, tại mốc ti�
 - BA-04 COMPLETED theo D-056; 8/8 nhóm D-048–D-055 đã duyệt, kiểm định tại commit `cfcef47b423a446b047d186c6398f132210f2173`, xem [báo cáo BA-04](docs/reports/BA-04.md). Giữ quy tắc tuổi/Tiễn–Đón, ngoại lệ Phụ Nữ, tài chính độc lập, nhân sự ngoài Ban và bảo toàn lịch sử; nội dung OPEN bàn giao BA-06/07/09/10/SRS/ARCHITECTURE.
 - BA-06 COMPLETED theo D-063; 6/6 nhóm D-057–D-062 đã duyệt, kiểm định tại commit `84e4b8bd2afbc28239652cc2c5a2f3b600fc6354`, xem [báo cáo BA-06](docs/reports/BA-06.md). Giữ đính chính D-062, giới hạn kiêm nhiệm D-060, chức vụ khác quyền, tài chính độc lập và D-019; các điểm OPEN bàn giao BA-07/09/10/SRS/ARCHITECTURE.
 - BA-07 COMPLETED theo D-072; 8/8 nhóm D-064–D-071 đã duyệt, kiểm định tại commit `00477622d484acb140594704dbc837ae3ddb60d4`, xem [báo cáo BA-07](docs/reports/BA-07.md). Giữ quỹ HT độc lập với CP/BN/HN/DN, Tự Trị/Xây Dựng cố định và quỹ phát sinh khi cần, Ban con dùng chung, Ngoài CP không quỹ; nhập/sửa/hủy theo quyền, khóa sổ, quyết toán, báo cáo và giám sát theo D-064–D-071. Bàn giao BA-09/10/SRS/ARCHITECTURE, giữ D-019.
-- BA-09 AWAITING_APPROVAL sau D-080 và kiểm định tập trung; tiếp nhận BA-01/02/03/04/06/07. Giữ tài khoản cá nhân D-053, quản trị đầu tiên D-024, ngoại lệ đăng ký D-023, chức vụ khác quyền D-062, cách ly dữ liệu D-020 và quyền tài chính D-019/D-071.
+- BA-09 COMPLETED theo D-081 ngày 04/12/2026 sau D-080, kiểm định tập trung và nghiệm thu; bằng chứng tại commit `5f5355c90c163e6ccf747aa3cfc5d6039d523f80`, tiếp nhận BA-01/02/03/04/06/07. Giữ tài khoản cá nhân D-053, quản trị đầu tiên D-024, ngoại lệ đăng ký D-023, chức vụ khác quyền D-062, cách ly dữ liệu D-020 và quyền tài chính D-019/D-071.
 - D-073 chốt tài khoản cá nhân tách hồ sơ/chức vụ/quyền; email/mật khẩu, xác minh email và lời mời, ba trạng thái, nhiều nhiệm vụ/đơn vị cùng HT, một HT tại một thời điểm, giữ lịch sử, không tự cấp quyền. 
 - D-074 chốt nhóm quyền mẫu tùy chỉnh, quyền thao tác gắn phạm vi, kết hợp quyền hợp lệ đúng từng phạm vi, mặc định từ chối, giới hạn bắt buộc ưu tiên, quản lý nhóm có cảnh báo/thu hồi/lịch sử, không tự cấp hoặc cấp vượt thẩm quyền. 
 - D-075 chốt hai cấp quản trị, tách quyền nghiệp vụ, quản trị đầu tiên, bảo vệ quản trị cuối cùng, chuyển giao và khôi phục có xác minh/lịch sử, không mạo danh hoặc mặc nhiên truy cập dữ liệu nội bộ HT ở cấp nền tảng. 
@@ -59,8 +57,8 @@ Lưu checkpoint khi có thay đổi điều hướng/phạm vi, tại mốc ti�
 - D-077 chốt quyền cơ cấu cấp HT và nội bộ đơn vị, nhân sự theo phạm vi, chức vụ khác quyền, Tiễn–Đón đúng quy tắc, xác nhận ngừng cấp HT đủ điều kiện, không mở quyền thao tác phụ thuộc, bảo toàn lịch sử. 
 - D-078 chốt quyền tài chính theo quỹ/thao tác, giới hạn Quản nhiệm chỉ xem/giám sát tài chính chính HT theo quyền, quyền đặc biệt và bảo mật người dâng, kiểm tra chuyển/quyết toán cả hai phía, giữ D-067. 
 - D-079 chốt cấp/sửa/thu hồi theo thẩm quyền, thời hạn tùy chọn, mất hiệu lực ngay, vòng đời lời mời/tài khoản, chuyển giao/chuyển HT, bảo vệ quản trị cuối cùng và lịch sử. 
-- D-080 chốt 2FA bắt buộc hai cấp quản trị, bảo mật tài khoản/phiên/lời mời, cách ly toàn bộ đường truy cập, ba nhóm lịch sử và quyền xem, không ghi bí mật hoặc sửa/xóa thường. 8/8 nhóm đã chốt (100% nhóm nghiệp vụ), kiểm định tập trung xem [báo cáo BA-09](docs/reports/BA-09.md), chưa nghiệm thu task.
-- Còn lại: chủ dự án nghiệm thu BA-09; sau phê duyệt mới cập nhật COMPLETED và mở BA-10 nếu được giao.
-- Blocker: không có blocker nghiệp vụ trong phạm vi BA-09; thông số, thời hạn lưu nhật ký/chính sách dữ liệu và đặc tả/thiết kế còn OPEN tại SRS/ARCHITECTURE trước production; quyền thống kê chi tiết BA-10.
-- Phê duyệt đang chờ: nghiệm thu task lớn BA-09.
-- Tiếp theo: nghiệm thu BA-09; BA-10 chỉ mở theo lệnh chủ dự án. ROADMAP chưa được duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
+- D-080 chốt 2FA bắt buộc hai cấp quản trị, bảo mật tài khoản/phiên/lời mời, cách ly toàn bộ đường truy cập, ba nhóm lịch sử và quyền xem, không ghi bí mật hoặc sửa/xóa thường. 8/8 nhóm đã chốt (100% nhóm nghiệp vụ), kiểm định và nghiệm thu D-081 xem [báo cáo BA-09](docs/reports/BA-09.md).
+- BA-10 IN_PROGRESS theo D-081. Bắt đầu BA-10.1: kế thừa thống kê từ dữ liệu nguồn, cách ly HT, quyền xem/xuất riêng, chống đếm trùng, không cộng quỹ độc lập, không mở báo cáo nâng cao. Cần phân tích và chốt các định nghĩa chỉ số, trạng thái/thời điểm và phạm vi dữ liệu chưa được quyết định.
+- Blocker: không có blocker mở BA-10; thông số bảo mật, thời hạn lưu nhật ký/chính sách dữ liệu và đặc tả/thiết kế còn OPEN tại SRS/ARCHITECTURE trước production.
+- Phê duyệt đang chờ: chưa có quyết định mới BA-10 được phê duyệt; BA-09 đã nghiệm thu.
+- Tiếp theo: BA-10.1 — trình phân tích phạm vi, nguồn dữ liệu và nguyên tắc tính; chỉ ghi D-082 khi có nội dung được duyệt. ROADMAP chưa được duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
