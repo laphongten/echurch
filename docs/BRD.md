@@ -729,7 +729,7 @@ Trách nhiệm tại đơn vị trực thuộc, nếu có người được phâ
 - APPROVED (D-019): Mục sư quản nhiệm không được phép chỉnh sửa hoặc điều chỉnh dữ liệu tài chính Hội Thánh. Không mặc định chức vụ Quản nhiệm đồng nghĩa quyền quản trị toàn bộ hệ thống.
 - APPROVED (D-020): quan hệ sinh hoạt tại Hội Nhánh/Điểm Nhóm không mặc nhiên cho phép truy cập, tìm kiếm, đồng bộ hoặc chỉnh sửa hồ sơ cá nhân thuộc Hội Thánh khác; bảo toàn cách ly dữ liệu Hội Thánh.
 - APPROVED (D-023): quản trị viên ECHURCH.SPACE xử lý ngoại lệ đăng ký Hội Thánh theo [BA-01](#nguyên-tắc-khởi-tạo-hội-thánh-d-022); không mặc nhiên có quyền truy cập hồ sơ Tín Hữu hoặc tài chính của các Hội Thánh. Quyền quản trị nền tảng theo D-075; giữ giới hạn D-023.
-- APPROVED (D-053): tài khoản cá nhân, quản trị một/nhiều Ban theo quyền, phân định phạm vi và nhóm trường hồ sơ tại [BA-04](#quản-trị-ban-ngành-d-053). APPROVED (D-074): vai trò và cơ chế quyền. OPEN: ma trận quyền, luồng cấp/thu hồi quyền và quyền chi tiết quản trị Ban Ngành; quyền xem báo cáo tài chính, nhập giao dịch, phê duyệt của Quản nhiệm, quyền của Phụ tá/Nhân sự và quyền khác; quyền giám sát tài chính đơn vị trực thuộc theo D-071; phạm vi quyền xem/sửa, nhập, hợp nhất và xóa hồ sơ dùng chung, kể cả hồ sơ người sinh hoạt bên ngoài (theo D-035/D-036). Không mặc định quyền ngoài phạm vi được cấp.
+- APPROVED (D-053): tài khoản cá nhân, quản trị một/nhiều Ban theo quyền, phân định phạm vi và nhóm trường hồ sơ tại [BA-04](#quản-trị-ban-ngành-d-053). APPROVED (D-074): vai trò và cơ chế quyền. OPEN: ma trận quyền, luồng cấp/thu hồi quyền và quyền chi tiết quản trị Ban Ngành; quyền xem báo cáo tài chính, nhập giao dịch, phê duyệt của Quản nhiệm, quyền của Phụ tá/Nhân sự và quyền khác; quyền giám sát tài chính đơn vị trực thuộc theo D-071; quyền khác chưa chốt. APPROVED (D-076): quyền xem/sửa, nhập, hợp nhất, xóa, xuất và lịch sử hồ sơ dùng chung, kể cả hồ sơ người sinh hoạt bên ngoài theo D-035/D-036. Không mặc định quyền ngoài phạm vi được cấp.
 - APPROVED (D-062): trách nhiệm nghiệp vụ tại [BA-06](#trách-nhiệm-điều-hành-và-phạm-vi-nghiệp-vụ-d-062) không phải quyền hệ thống; chuyển giao chức vụ dùng tài khoản cá nhân, rà soát/cấp/thu hồi theo quyền được duyệt tại BA-09, không tự thay đổi quyền người không liên quan; giữ ràng buộc D-019. Ma trận quyền và luồng chi tiết vẫn OPEN.
 - APPROVED (D-064–D-071): nghiệp vụ tài chính tại [BA-07](#ba-07--tài-chính); D-071 phân biệt giám sát và chỉnh sửa, quyền tổng hợp/chi tiết người dâng/chứng từ/lịch sử/xuất tách biệt theo phạm vi. OPEN: ma trận quyền và cấp/thu hồi quyền chi tiết, giữ D-019/D-023, không mặc nhiên cấp quyền theo chức vụ.
 
@@ -745,7 +745,7 @@ Trách nhiệm tại đơn vị trực thuộc, nếu có người được phâ
 - Phạm vi quyền: nền tảng, HT, từng CP/BN/HN/DN; một tài khoản HT có thể được cấp nhiều nhiệm vụ và nhiều đơn vị trong cùng HT, một lần đăng nhập sử dụng các quyền được cấp. Phạm vi không đồng nghĩa toàn quyền; không tự truy cập đơn vị khác, HT khác hoặc tự cấp thêm quyền. Trong MVP, tài khoản người dùng HT chỉ có phạm vi hoạt động tại một HT tại một thời điểm, chưa hỗ trợ quản trị đồng thời nhiều HT bằng một tài khoản. Khi chuyển HT, thu hồi và cấp lại quyền rõ ràng theo BA-09.7, không tự chuyển dữ liệu giữa HT, giữ cách ly D-020. Giữ tài khoản khi đổi chức vụ/thêm nhiệm vụ.
 - Ba trạng thái tài khoản: Chờ kích hoạt (được mời chưa xác nhận), Đang hoạt động (được đăng nhập theo quyền), Đã vô hiệu hóa (không được truy cập). Thôi chức vụ không nhất thiết vô hiệu hóa nếu còn nhiệm vụ khác; trạng thái tài khoản độc lập trạng thái sinh hoạt Tín Hữu. Vô hiệu hóa giữ lịch sử thao tác, giao dịch và người thực hiện; chi tiết luồng BA-09.7/08.
 - Ngoài MVP: tài khoản cho toàn bộ Tín Hữu, cổng thông tin cá nhân Tín Hữu, mạng xã hội nội bộ, đăng nhập Facebook/Google, quản trị đồng thời nhiều HT bằng một tài khoản. Không mở rộng nghiệp vụ đã nghiệm thu.
-- **APPROVED (D-074):** vai trò/cơ chế quyền. **APPROVED (D-075):** quản trị nền tảng/HT. **OPEN — bàn giao:** hồ sơ BA-09.4; tổ chức/điều hành BA-09.5; tài chính BA-09.6; cấp/thu hồi/chuyển giao BA-09.7; bảo mật và lịch sử BA-09.8; đặc tả, thiết kế và kiểm chứng SRS/ARCHITECTURE. Không coi ma trận quyền đã chốt.
+- **APPROVED (D-074):** vai trò/cơ chế quyền. **APPROVED (D-075):** quản trị nền tảng/HT. **APPROVED (D-076):** quyền hồ sơ. **OPEN — bàn giao:** tổ chức/điều hành BA-09.5; tài chính BA-09.6; cấp/thu hồi/chuyển giao BA-09.7; bảo mật và lịch sử BA-09.8; đặc tả, thiết kế và kiểm chứng SRS/ARCHITECTURE. Không coi ma trận quyền đã chốt.
 
 ### Vai trò và cơ chế phân quyền (D-074)
 
@@ -756,7 +756,7 @@ Trách nhiệm tại đơn vị trực thuộc, nếu có người được phâ
 - Một người có thể được cấp nhiều vai trò tại các phạm vi khác nhau trong cùng HT theo D-073. Kết hợp các quyền hợp lệ theo từng cặp quyền thao tác và phạm vi được cấp, không kết hợp chéo quyền của vai trò này với phạm vi vai trò khác để mở rộng truy cập; không lan quyền sang đơn vị/quỹ hoặc HT khác. Phạm vi cấp HT không mặc nhiên bao gồm mọi quyền tại đơn vị trực thuộc; giữ D-019/D-020/D-023/D-053/D-062/D-071.
 - Mặc định từ chối khi chưa được cấp quyền. Kiểm tra phía server tài khoản đang hoạt động, đúng HT hoặc phạm vi nền tảng tương ứng, đúng đơn vị/quỹ/dữ liệu, đúng quyền thao tác, giới hạn nghiệp vụ và bảo mật bắt buộc; không chỉ ẩn giao diện. Chỉ cho phép khi đáp ứng đầy đủ; giới hạn bắt buộc ưu tiên hơn quyền cấp, kể cả khi có nhiều vai trò. Không thể dùng vai trò hoặc quyền quản trị để vượt D-019 (Quản nhiệm không chỉnh sửa/điều chỉnh tài chính HT), hoặc ranh giới tenant. Giữ D-023, không mặc nhiên cho quản trị nền tảng đọc/sửa dữ liệu nội bộ HT.
 - Quản lý nhóm quyền theo thẩm quyền: tạo, đổi tên, thay đổi quyền; trước xác nhận thay đổi quyền trong nhóm, cảnh báo tài khoản bị ảnh hưởng. Ngừng sử dụng nhóm thu hồi quyền phát sinh từ nhóm đó, giữ quyền độc lập còn hợp lệ từ nguồn cấp khác; không xóa trực tiếp nhóm đang được sử dụng. Không tự đổi quyền do đổi chức vụ. Người cấp quyền không được cấp quyền hoặc phạm vi vượt thẩm quyền được giao, không tự cấp thêm quyền cho bản thân (kể cả thông qua sửa nhóm quyền). Giữ lịch sử thay đổi quyền; luồng cấp/thu hồi/chuyển giao, kiểm tra ảnh hưởng chi tiết BA-09.7/08.
-- **APPROVED (D-075):** quyền quản trị nền tảng/HT. **OPEN — bàn giao:** ma trận quyền hồ sơ BA-09.4, tổ chức/điều hành BA-09.5, tài chính/giám sát BA-09.6; cấp/thu hồi/chuyển giao BA-09.7; bảo mật/lịch sử BA-09.8; quyền thống kê BA-10; thiết kế và kiểm chứng SRS/ARCHITECTURE. Không áp đặt danh sách chức vụ hoặc mở rộng phạm vi MVP.
+- **APPROVED (D-075):** quyền quản trị nền tảng/HT. **APPROVED (D-076):** ma trận quyền hồ sơ. **OPEN — bàn giao:** tổ chức/điều hành BA-09.5, tài chính/giám sát BA-09.6; cấp/thu hồi/chuyển giao BA-09.7; bảo mật/lịch sử BA-09.8; quyền thống kê BA-10; thiết kế và kiểm chứng SRS/ARCHITECTURE. Không áp đặt danh sách chức vụ hoặc mở rộng phạm vi MVP.
 
 ### Quản trị cấp ECHURCH.SPACE và Hội Thánh (D-075)
 
@@ -768,7 +768,39 @@ Trách nhiệm tại đơn vị trực thuộc, nếu có người được phâ
 - Mỗi HT duy trì ít nhất một tài khoản quản trị đang hoạt động đủ quyền quản lý người dùng; cho phép nhiều quản trị viên, không giới hạn số cố định, khuyến khích hai người nhưng không bắt buộc. Không cho vô hiệu hóa hoặc thu hồi quyền khiến mất quản trị viên cuối cùng khi chưa có người thay thế đủ quyền; kiểm soát cả thay đổi nhóm quyền theo D-074. Xử lý tình huống sự cố bảo mật và khôi phục đặc biệt theo thẩm quyền, không giữ quyền truy cập của tài khoản bị xâm nhập chỉ để đáp ứng số lượng; chi tiết luồng an toàn BA-09.7/08.
 - Chuyển giao: cấp quyền cho tài khoản cá nhân người thay thế, xác minh tài khoản/quyền hợp lệ trước khi thu hồi quyền quản trị người cũ; giữ tài khoản cũ nếu còn nhiệm vụ khác, không chuyển mật khẩu, đổi tên tài khoản thành người khác hoặc chuyển lịch sử thao tác sang người thay thế. Ghi nhận người thực hiện và lịch sử.
 - Khôi phục: quên mật khẩu qua email đã xác minh; khi một quản trị viên thôi nhiệm vụ, người có thẩm quyền còn lại xử lý chuyển giao. Nếu mất quyền truy cập quản trị viên cuối cùng, Platform Admin hỗ trợ xác minh và khôi phục đặc biệt; phải xác minh thẩm quyền đại diện HT, có căn cứ, lý do và lịch sử xử lý, không cấp quyền chỉ dựa vào yêu cầu hỗ trợ. Tranh chấp quyền quản trị không tự chuyển giao khi chưa xác minh. Tài khoản bị xâm nhập phải được xử lý vô hiệu hóa quyền truy cập bị ảnh hưởng theo thẩm quyền; không tự mở rộng quyền hoặc sửa dữ liệu nghiệp vụ. Luồng xác minh/khôi phục, bảo mật và kiểm chứng chi tiết BA-09.7/08, SRS/ARCHITECTURE.
-- **OPEN — bàn giao:** quyền hồ sơ BA-09.4; tổ chức/điều hành BA-09.5; tài chính/giám sát BA-09.6; cấp/thu hồi/chuyển giao, bảo vệ quản trị cuối cùng và khôi phục BA-09.7; bảo mật/lịch sử BA-09.8; thống kê BA-10; đặc tả, thiết kế và kiểm chứng SRS/ARCHITECTURE.
+- **APPROVED (D-076):** quyền hồ sơ. **OPEN — bàn giao:** tổ chức/điều hành BA-09.5; tài chính/giám sát BA-09.6; cấp/thu hồi/chuyển giao, bảo vệ quản trị cuối cùng và khôi phục BA-09.7; bảo mật/lịch sử BA-09.8; thống kê BA-10; đặc tả, thiết kế và kiểm chứng SRS/ARCHITECTURE.
+
+### Quyền quản lý hồ sơ Tín Hữu (D-076)
+
+**APPROVED:** Hội Thánh quản lý hồ sơ gốc dùng chung; CP/BN/HN/DN chỉ truy cập theo phạm vi và quyền D-073–D-075. Không tạo hồ sơ riêng từng đơn vị, không mặc nhiên cấp quyền từ chức vụ. Các bảng dưới đây là giới hạn có thể cấp quyền, không phải quyền mặc định.
+
+| Nghiệp vụ | Cấp HT | CP/BN | HN/DN |
+|---|---|---|---|
+| Xem danh sách thuộc phạm vi | Theo quyền | Theo quyền | Theo quyền |
+| Xem hồ sơ chi tiết | Theo quyền | Giới hạn trường/phạm vi | Giới hạn trường/phạm vi |
+| Tạo Tín Hữu chính thức, nhập danh sách Tín Hữu từ Excel | Theo quyền | Không | Không |
+| Cập nhật liên hệ | Theo quyền | Theo quyền | Theo quyền |
+| Sửa nhận dạng, thuộc linh, trạng thái Tín Hữu | Theo quyền | Không | Không |
+| Quản lý quan hệ sinh hoạt tại cơ sở | Theo quyền | Không áp dụng | Theo quyền |
+| Hợp nhất, xóa hồ sơ nhập nhầm | Theo quyền và điều kiện D-036/D-038 | Không | Không |
+| Xuất danh sách Excel | Quyền riêng | Quyền riêng | Quyền riêng |
+| Xem lịch sử | Theo quyền | Giới hạn phạm vi | Giới hạn phạm vi |
+
+| Trường hồ sơ Tín Hữu chính thức | Cấp HT | Đơn vị trực thuộc |
+|---|---|---|
+| Họ tên, hình ảnh, giới tính, ngày sinh | Xem/sửa theo quyền | Chỉ xem theo quyền |
+| Địa chỉ, điện thoại, email | Xem/sửa theo quyền | Xem/sửa theo quyền |
+| Tình trạng hôn nhân, ngày tin Chúa, ngày/nơi Báp-tem, phân loại mới tin Chúa | Xem/sửa theo quyền | Chỉ xem khi có quyền tương ứng |
+| Trạng thái Tín Hữu | Xem/sửa theo quyền | Chỉ xem theo quyền |
+| Lý do ngưng sinh hoạt | Xem/sửa theo quyền | Chỉ xem khi có quyền tương ứng |
+| Lịch sử hồ sơ | Theo quyền | Theo phạm vi và quyền |
+
+- Cập nhật liên hệ thực hiện tại hồ sơ nguồn, phản ánh ở các đơn vị có quyền sử dụng; bảo toàn lịch sử D-038. Không tự thay đổi trạng thái, tư cách, CP/BN hoặc chức vụ do cập nhật liên hệ. Giữ trường và điều kiện nhập liệu đã duyệt D-029–D-038; ma trận quyền không thay đổi quy tắc dữ liệu.
+- Quan hệ thành viên: phân bổ/chuyển CP theo D-041 do người có quyền thực hiện trực tiếp, cảnh báo/xác nhận khi cần; cho phép người có quyền phân bổ tại CP tìm/chọn hồ sơ cùng HT với thông tin tối thiểu cần thiết, không suy diễn quyền xem đầy đủ. Ban chính tự phân theo D-049/D-050, không tùy ý chuyển trái tuổi; Ban con và Phụ Nữ bổ sung theo D-049 và quyền; quan hệ sinh hoạt từng HN/DN theo D-035 và quyền tại cơ sở. Chỉ cấp HT có quyền chuyển tư cách Tín Hữu chính thức. Chi tiết quyền tổ chức/điều hành BA-09.5.
+- Người sinh hoạt bên ngoài: cấp HT và HN/DN có thể được cấp quyền thêm, tìm/tái sử dụng hồ sơ bổ sung, cập nhật hồ sơ bổ sung trong phạm vi được cấp và quản lý trạng thái sinh hoạt tại cơ sở; dùng một hồ sơ chung cùng HT, không tạo bản sao theo cơ sở. HN/DN không tự chuyển thành Tín Hữu chính thức hoặc hợp nhất. Nhân sự Mục vụ ngoài danh sách chính thức: người có quyền quản lý Mục vụ tạo/tái sử dụng hồ sơ bổ sung theo D-027. Không tự đổi tư cách Tín Hữu; không truy cập, tìm kiếm, đồng bộ hoặc sửa hồ sơ HT khác theo D-020/D-035.
+- Chống trùng theo D-036: đối chiếu cùng HT, cảnh báo chỉ với thông tin tối thiểu được phép xem; người có quyền xác minh và tái sử dụng nếu phù hợp. Nếu vượt phạm vi xác minh hoặc cần hợp nhất, chuyển người có thẩm quyền cấp HT xử lý; không tự hợp nhất, không lợi dụng đối chiếu để khai thác dữ liệu ngoài quyền. Bảo toàn quan hệ và lịch sử. Hợp nhất/xóa chỉ cấp HT có quyền; chỉ xóa hồ sơ nhập nhầm chưa phát sinh dữ liệu liên quan, không xóa do Ngưng sinh hoạt/Qua đời. Giữ D-036/D-038.
+- Quyền xuất Excel tách quyền xem; chỉ xuất hồ sơ và trường được phép truy cập. Lịch sử theo quyền và phạm vi từng đơn vị, không mặc nhiên xem lịch sử đơn vị khác hoặc hồ sơ hiện tại của người đã chuyển khỏi đơn vị; giữ tra cứu lịch sử liên quan theo D-038/D-042/D-051. Không sửa/xóa lịch sử qua nghiệp vụ thông thường. Kiểm soát phía server cho danh sách, chi tiết, tìm kiếm, đối chiếu, nhập/xuất và lịch sử theo D-074. Không mở phân hệ Thăm viếng và Chăm sóc trong MVP.
+- **OPEN — bàn giao:** tổ chức/điều hành BA-09.5; tài chính/giám sát BA-09.6; cấp/thu hồi/chuyển giao BA-09.7; bảo mật/lịch sử BA-09.8; thống kê BA-10; đặc tả chi tiết trường, luồng, điều kiện và kiểm chứng SRS/ARCHITECTURE.
 
 ## BA-10 — Thống kê và báo cáo
 - APPROVED (D-014/D-015): thống kê Ban viên và báo cáo tài chính cơ bản theo phạm vi đơn vị trong MVP (BA-04/BA-07); báo cáo nâng cao tạm hoãn.
