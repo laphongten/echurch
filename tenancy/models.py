@@ -114,6 +114,158 @@ class AgeRule(models.Model):
         ]
 
 
+class Person(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    member_code = models.CharField(max_length=40, blank=True, null=True)
+    full_name = models.CharField(max_length=250)
+    normalized_name = models.CharField(max_length=250, db_index=True)
+    gender = models.CharField(max_length=8, blank=True, default="")
+    birth_date = models.DateField(null=True, blank=True)
+    address = models.CharField(max_length=500, blank=True, default="")
+    normalized_address = models.CharField(max_length=500, blank=True, default="")
+    phone = models.CharField(max_length=50, blank=True, default="")
+    normalized_phone = models.CharField(max_length=50, blank=True, default="")
+    email = models.EmailField(blank=True, default="")
+    marital = models.CharField(max_length=100, blank=True, default="")
+    belief_date = models.DateField(null=True, blank=True)
+    baptism_date = models.DateField(null=True, blank=True)
+    baptism_place = models.CharField(max_length=250, blank=True, default="")
+    external_church = models.CharField(max_length=250, blank=True, default="")
+    note = models.CharField(max_length=1000, blank=True, default="")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","id"], name="person_tenant_id"),
+            models.UniqueConstraint(fields=["tenant","member_code"], name="person_member_code_unique"),
+            models.CheckConstraint(condition=~models.Q(full_name="") & models.Q(gender__in=["", "male", "female"]), name="person_identity_valid"),
+            models.CheckConstraint(condition=models.Q(member_code__isnull=True) | (~models.Q(member_code="") & ~models.Q(address="") & models.Q(gender__in=["male", "female"])), name="person_official_fields"),
+        ]
+
+
+class PersonCapacity(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    person = models.ForeignKey(Person, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=12, choices=[("official", "Tín Hữu"), ("external", "Hồ sơ bổ sung")])
+    valid_from = models.DateField()
+    from_sequence = models.PositiveIntegerField(default=1)
+    valid_to = models.DateField(null=True, blank=True)
+    to_sequence = models.PositiveIntegerField(null=True, blank=True)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","id"], name="person_capacity_tenant_id"),
+            models.UniqueConstraint(fields=["person"], name="person_capacity_current", condition=models.Q(valid_to__isnull=True)),
+            models.UniqueConstraint(fields=["person","valid_from","from_sequence"], name="person_capacity_start"),
+            models.CheckConstraint(condition=(models.Q(valid_to__isnull=True, to_sequence__isnull=True) | (models.Q(valid_to__isnull=False, to_sequence__isnull=False) & (models.Q(valid_to__gt=models.F("valid_from")) | models.Q(valid_to=models.F("valid_from"), to_sequence__gt=models.F("from_sequence"))))), name="person_capacity_interval"),
+            models.CheckConstraint(condition=models.Q(kind__in=["official","external"]), name="person_capacity_kind"),
+        ]
+
+
+class MemberState(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    person = models.ForeignKey(Person, on_delete=models.PROTECT)
+    state = models.CharField(max_length=12, choices=[("active", "Đang sinh hoạt"), ("inactive", "Ngưng sinh hoạt"), ("deceased", "Qua đời")])
+    reason = models.CharField(max_length=500, blank=True, default="")
+    note = models.CharField(max_length=1000, blank=True, default="")
+    valid_from = models.DateField()
+    from_sequence = models.PositiveIntegerField(default=1)
+    valid_to = models.DateField(null=True, blank=True)
+    to_sequence = models.PositiveIntegerField(null=True, blank=True)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","id"], name="member_state_tenant_id"),
+            models.UniqueConstraint(fields=["person"], name="member_state_current", condition=models.Q(valid_to__isnull=True)),
+            models.UniqueConstraint(fields=["person","valid_from","from_sequence"], name="member_state_start"),
+            models.CheckConstraint(condition=(models.Q(valid_to__isnull=True, to_sequence__isnull=True) | (models.Q(valid_to__isnull=False, to_sequence__isnull=False) & (models.Q(valid_to__gt=models.F("valid_from")) | models.Q(valid_to=models.F("valid_from"), to_sequence__gt=models.F("from_sequence"))))), name="member_state_interval"),
+            models.CheckConstraint(condition=models.Q(state__in=["active","inactive","deceased"]) & (~models.Q(state="inactive") | ~models.Q(reason="")), name="member_state_valid"),
+        ]
+
+
+class PersonVersion(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    person = models.ForeignKey(Person, on_delete=models.PROTECT)
+    before = models.JSONField(default=dict)
+    after = models.JSONField(default=dict)
+    action = models.CharField(max_length=50, blank=True, default="")
+    effective_on = models.DateField()
+    sequence = models.PositiveIntegerField()
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","id"], name="person_version_tenant_id"),
+            models.UniqueConstraint(fields=["person","effective_on","sequence"], name="person_version_sequence"),
+        ]
+
+
+class NewBelieverPeriod(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    person = models.ForeignKey(Person, on_delete=models.PROTECT)
+    valid_from = models.DateField()
+    from_sequence = models.PositiveIntegerField(default=1)
+    valid_to = models.DateField(null=True, blank=True)
+    to_sequence = models.PositiveIntegerField(null=True, blank=True)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","id"], name="new_believer_tenant_id"),
+            models.UniqueConstraint(fields=["person"], name="new_believer_current", condition=models.Q(valid_to__isnull=True)),
+            models.UniqueConstraint(fields=["person","valid_from","from_sequence"], name="new_believer_start"),
+            models.CheckConstraint(condition=(models.Q(valid_to__isnull=True, to_sequence__isnull=True) | (models.Q(valid_to__isnull=False, to_sequence__isnull=False) & (models.Q(valid_to__gt=models.F("valid_from")) | models.Q(valid_to=models.F("valid_from"), to_sequence__gt=models.F("from_sequence"))))), name="new_believer_interval"),
+        ]
+
+
+class BnMembership(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    person = models.ForeignKey(Person, on_delete=models.PROTECT)
+    department = models.ForeignKey(OrganizationUnit, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=12, choices=[("primary","Ban chính"),("supplement","Phụ Nữ bổ sung")])
+    valid_from = models.DateField()
+    from_sequence = models.PositiveIntegerField(default=1)
+    valid_to = models.DateField(null=True, blank=True)
+    to_sequence = models.PositiveIntegerField(null=True, blank=True)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","id"], name="bn_membership_tenant_id"),
+            models.UniqueConstraint(fields=["person","kind"], name="bn_membership_current", condition=models.Q(valid_to__isnull=True)),
+            models.UniqueConstraint(fields=["person","kind","valid_from","from_sequence"], name="bn_membership_start"),
+            models.CheckConstraint(condition=models.Q(kind__in=["primary","supplement"]), name="bn_membership_kind"),
+            models.CheckConstraint(condition=(models.Q(valid_to__isnull=True, to_sequence__isnull=True) | (models.Q(valid_to__isnull=False, to_sequence__isnull=False) & (models.Q(valid_to__gt=models.F("valid_from")) | models.Q(valid_to=models.F("valid_from"), to_sequence__gt=models.F("from_sequence"))))), name="bn_membership_interval"),
+        ]
+
+
+class SubgroupMembership(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    person = models.ForeignKey(Person, on_delete=models.PROTECT)
+    department = models.ForeignKey(OrganizationUnit, on_delete=models.PROTECT)
+    subgroup = models.ForeignKey(Subgroup, on_delete=models.PROTECT)
+    valid_from = models.DateField()
+    from_sequence = models.PositiveIntegerField(default=1)
+    valid_to = models.DateField(null=True, blank=True)
+    to_sequence = models.PositiveIntegerField(null=True, blank=True)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","id"], name="subgroup_membership_tenant_id"),
+            models.UniqueConstraint(fields=["person","department"], name="subgroup_membership_current", condition=models.Q(valid_to__isnull=True)),
+            models.UniqueConstraint(fields=["person","department","valid_from","from_sequence"], name="subgroup_membership_start"),
+            models.CheckConstraint(condition=(models.Q(valid_to__isnull=True, to_sequence__isnull=True) | (models.Q(valid_to__isnull=False, to_sequence__isnull=False) & (models.Q(valid_to__gt=models.F("valid_from")) | models.Q(valid_to=models.F("valid_from"), to_sequence__gt=models.F("from_sequence"))))), name="subgroup_membership_interval"),
+        ]
+
+
 class ChurchStructure(models.Model):
     """Empty institutional containers; office holders are separate."""
     class Kind(models.TextChoices):

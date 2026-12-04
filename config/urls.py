@@ -4,6 +4,9 @@ from django.urls import path
 from accounts import views
 
 urlpatterns = [
+    path("people/", views.people_list, name="people_list"),
+    path("people/create/", views.person_create, name="person_create"),
+    path("people/<int:person_id>/", views.person_detail_view, name="person_detail"),
     path("units/departments/create/", views.department_create, name="department_create"),
     path("units/departments/<int:department_id>/", views.department_detail_view, name="department_detail"),
     path("units/departments/<int:department_id>/subgroups/create/", views.subgroup_create, name="subgroup_create"),

@@ -208,12 +208,13 @@ def home(request):
         can_org = permission_tuple_exists(principal, Scope("church", principal.tenant_id), "org.view")
         from tenancy.organization import visible_units
         can_units = can_org or visible_units(principal).exists()
+        can_people = all(permission_tuple_exists(principal, Scope("church", principal.tenant_id), "person.view", field) for field in ("identity", "state"))
     try:
         with tenant_access(raw, "access.view"):
             can_manage = True
     except PermissionDenied:
         can_manage = False
-    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit, "can_org": can_org, "can_units": can_units})
+    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit, "can_org": can_org, "can_units": can_units, "can_people": can_people})
 
 
 @never_cache
@@ -1285,3 +1286,41 @@ def subgroup_rename(request, department_id, subgroup_id):
         else:
             return redirect("department_detail", department_id=department_id)
     return render(request, "organization/department_form.html", {"form": form, "heading": "Đổi tên Ban con"})
+
+
+@never_cache
+@require_http_methods(["GET"])
+def people_list(request):
+    from tenancy.people import list_people
+    return render(request,"people/list.html",list_people(raw_session(request),request.GET.get("q",""),request.GET.get("state","active"),request.GET.get("page")))
+
+
+@never_cache
+@require_http_methods(["GET"])
+def person_detail_view(request, person_id):
+    from tenancy.people import person_detail
+    return render(request,"people/detail.html",person_detail(raw_session(request),person_id))
+
+
+@never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+def person_create(request):
+    from tenancy.people import PersonForm, preview_intake, confirm_intake, allowed
+    from tenancy.organization import authorized
+    raw = raw_session(request)
+    with authorized(raw,["person.create"]) as (principal,_):
+        if not allowed(principal,"person.view","identity"):
+            raise PermissionDenied()
+    data = {k:v for k,v in request.POST.items() if k not in {"csrfmiddlewaretoken","preview","different_person"}}
+    form = PersonForm(data if request.method=="POST" else None)
+    preview = None
+    if request.method=="POST" and form.is_valid():
+        try:
+            if request.POST.get("preview"):
+                person_id = confirm_intake(raw,data,request.POST["preview"],request.POST.get("different_person")=="yes")
+                return redirect("person_detail",person_id=person_id)
+            preview = preview_intake(raw,data)
+        except ValidationError as exc:
+            form.add_error(None,exc)
+    return render(request,"people/create.html",{"form":form,"preview":preview})
