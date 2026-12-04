@@ -14,6 +14,13 @@ class Tenant(models.Model):
 
     name = models.TextField()
     address = models.TextField()
+    abbreviation = models.CharField(max_length=100, blank=True)
+    denomination = models.CharField(max_length=200, blank=True)
+    phone = models.CharField(max_length=50, blank=True)
+    email = models.EmailField(blank=True)
+    website = models.URLField(max_length=500, blank=True)
+    founding_date = models.DateField(null=True, blank=True)
+    introduction = models.TextField(blank=True)
     state = models.CharField(max_length=12, choices=State.choices, default=State.PENDING)
 
     class Meta:
@@ -46,6 +53,10 @@ class OrganizationUnit(models.Model):
     tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
     kind = models.CharField(max_length=4, choices=Kind.choices)
     name = models.TextField()
+    founding_date = models.DateField(null=True, blank=True)
+    introduction = models.TextField(blank=True)
+    meeting_address = models.TextField(blank=True)
+    contact = models.TextField(blank=True)
     active = models.BooleanField(default=True)
 
     class Meta:

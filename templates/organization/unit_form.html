@@ -1,0 +1,2 @@
+{% extends "base.html" %}
+{% block content %}<section class="panel narrow"><h1>{{ heading }}</h1><form method="post">{% csrf_token %}{{ form.as_p }}{% if can_edit %}<button type="submit">Lưu</button>{% endif %}</form><p><a href="{% url 'org_units' %}">Danh sách đơn vị</a></p></section>{% endblock %}

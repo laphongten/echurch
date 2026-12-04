@@ -2,9 +2,14 @@
 from django.urls import path
 
 from accounts import views
+from tenancy import organization_views
 
 urlpatterns = [
     path("", views.home, name="home"),
+    path("settings/church/", organization_views.church_profile, name="church_profile"),
+    path("settings/organization/", organization_views.units, name="org_units"),
+    path("settings/organization/create/<str:kind>/", organization_views.unit_create, name="org_unit_create"),
+    path("settings/organization/<int:unit_id>/", organization_views.unit_detail, name="org_unit_detail"),
     path("platform/login/", views.login, {"platform": True}, name="platform_login"),
     path("platform/2fa/", views.factor, {"platform": True}, name="platform_factor"),
     path("platform/", views.platform_home, name="platform_home"),

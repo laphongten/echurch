@@ -8,6 +8,8 @@ from django.core.exceptions import PermissionDenied, ValidationError
 
 # Each row: action, scope kinds, allowed field groups (blank = non-field action).
 CATALOG = {
+    # FR-HT-06/FR-USR-05: explicit read privilege; never implied by admin role.
+    "org.view": (("church", "unit"), ("",)),
     "org.create": (("church",), ("",)),
     "org.update": (("church", "unit"), ("",)),
     "org.disable": (("church",), ("",)),

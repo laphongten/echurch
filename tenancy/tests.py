@@ -2270,3 +2270,84 @@ class RegistrationTests(TransactionTestCase):
                     cursor.execute("DELETE FROM " + connection.ops.quote_name(model._meta.db_table) + " WHERE id = %s", [row.pk])
                 row.refresh_from_db()
                 self.assertEqual(getattr(row, field), original)
+
+
+    def test_church_profile_and_unit_atomic_creation_with_explicit_rights(self):
+        from django.test import Client
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .grants import create_business_group, create_grant
+        from .organization import organization_access, create_unit
+        from .models import OrganizationUnit, AuditEvent
+        from unittest.mock import patch
+
+        owner = self.pending("fixture-org-owner")
+        other = self.pending("fixture-org-other")
+        operator = self.pending("fixture-org-operator")
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "Organization fixture", "Address").request_id, owner.pk).tenant_id
+            other_tid = activate_registration(begin_registration(other.pk, "Other fixture", "Address").request_id, other.pk).tenant_id
+            with tenant_transaction(other_tid):
+                foreign = OrganizationUnit.objects.create(tenant_id=other_tid, name="Other confidential CP", kind="cp")
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            operator_raw, operator_digest = new_token()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                operator.active_tenant_id = tid
+                operator.account_state = User.State.ACTIVE
+                operator.is_active = True
+                operator.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member = TenantAccount.objects.create(tenant_id=tid, account=operator, active=True)
+            AuthSession.objects.create(account=operator, digest=operator_digest, epoch=operator.session_epoch,
+                created_at=now, last_seen=now)
+            admin = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+            admin.cookies["echurch_auth"] = raw
+            self.assertEqual(admin.get("/settings/church/", secure=True).status_code, 403)
+            gid = create_business_group(raw, "Organization editor", "church",
+                [("org.view", ""), ("org.update", ""), ("org.create", "")])
+            create_grant(raw, member.pk, gid)
+            client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+            client.cookies["echurch_auth"] = operator_raw
+            self.assertContains(client.get("/settings/church/", secure=True), "Organization fixture")
+            csrf = client.cookies["csrftoken"].value
+            data = {"name": "Renamed fixture HT", "address": "Updated fixture address", "csrfmiddlewaretoken": csrf}
+            self.assertEqual(client.post("/settings/church/", {**data, "tenant_id": other_tid}, secure=True).status_code, 403)
+            self.assertEqual(client.post("/settings/church/", {**data, "total_members": "999"}, secure=True).status_code, 403)
+            self.assertRedirects(client.post("/settings/church/", data, secure=True), "/settings/church/", fetch_redirect_response=False)
+            self.assertEqual(client.post("/settings/church/", {**data, "address": ""}, secure=True).status_code, 200)
+            self.assertEqual(client.get(f"/settings/organization/{foreign.pk}/", secure=True).status_code, 403)
+            for kind, name in (("cp", "Fixture CP"), ("hn", "Fixture HN"), ("dn", "Fixture DN")):
+                self.assertRedirects(client.post(f"/settings/organization/create/{kind}/",
+                    {"name": name, "csrfmiddlewaretoken": csrf}, secure=True), "/settings/organization/", fetch_redirect_response=False)
+            for invalid in ("bn", "subgroup", "ministry"):
+                self.assertEqual(client.post(f"/settings/organization/create/{invalid}/",
+                    {"name": "Not allowed", "csrfmiddlewaretoken": csrf}, secure=True).status_code, 403)
+            self.assertEqual(client.post("/settings/organization/create/cp/",
+                {"name": "Nested CP", "parent_id": foreign.pk, "csrfmiddlewaretoken": csrf}, secure=True).status_code, 403)
+            with tenant_transaction(tid):
+                self.assertEqual(Tenant.objects.get().name, "Renamed fixture HT")
+                self.assertEqual(Tenant.objects.get().address, "Updated fixture address")
+                self.assertEqual(OrganizationUnit.objects.count(), 3)
+                self.assertEqual(Fund.objects.count(), 5)
+                cp = OrganizationUnit.objects.get(kind="cp")
+                fund = Fund.objects.get(unit=cp)
+                self.assertEqual(Fund.objects.filter(kind="unit").count(), 3)
+            self.assertRedirects(client.post(f"/settings/organization/{cp.pk}/",
+                {"name": "Renamed CP", "csrfmiddlewaretoken": csrf}, secure=True),
+                f"/settings/organization/{cp.pk}/", fetch_redirect_response=False)
+            with self.assertRaises(RuntimeError), patch("tenancy.organization.Fund.objects.create", side_effect=RuntimeError("fixture rollback")):
+                with organization_access(operator_raw) as principal:
+                    create_unit(principal, "cp", {"name": "Rolled back"})
+            with tenant_transaction(tid):
+                self.assertEqual(OrganizationUnit.objects.count(), 3)
+                self.assertEqual(Fund.objects.get(unit=cp).pk, fund.pk)
+                self.assertEqual(OrganizationUnit.objects.get(pk=cp.pk).name, "Renamed CP")
+                self.assertEqual(AuditEvent.objects.filter(action="org.create").count(), 3)
+                self.assertEqual(AuditEvent.objects.filter(action="org.update").count(), 2)
+            with tenant_transaction(other_tid):
+                self.assertEqual(Tenant.objects.get().name, "Other fixture")
+                self.assertEqual(OrganizationUnit.objects.get().name, "Other confidential CP")

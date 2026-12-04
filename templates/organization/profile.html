@@ -1,0 +1,2 @@
+{% extends "base.html" %}
+{% block content %}<section class="panel narrow"><h1>Hồ sơ Hội Thánh</h1><form method="post">{% csrf_token %}{{ form.as_p }}{% if can_edit %}<button type="submit">Lưu thông tin</button>{% endif %}</form><p>Logo, hình ảnh và số liệu từ nguồn nghiệp vụ chưa có trong bản triển khai này.</p><p><a href="{% url 'home' %}">Tổng quan</a></p></section>{% endblock %}
