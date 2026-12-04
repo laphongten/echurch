@@ -11,3 +11,7 @@ Ngày 04/12/2026. COMPLETED — cấp chuẩn hóa danh mục, theo D-093 và Au
 ## Bàn giao
 
 SRS-02 bắt đầu trong phạm vi D-093, không xin duyệt lại. Các nhóm đặc tả sau áp dụng danh mục và kiểm định task lớn, chỉ dừng phần phụ thuộc quyết định mới. Không thiết kế schema/API hoặc code.
+
+## Cập nhật sau phê duyệt D-094–D-096
+
+D-094/D-095/D-096 được duyệt ngày 04/12/2026. 72 mã và ma trận giữ nguyên danh mục, cập nhật truy vết nguồn quyết định; OPEN-SRS-01/02/03 đã resolved cấp đặc tả, OPEN-SRS-04/05 deferred có điều kiện sang thiết kế theo D-096. Kết quả chi tiết tại báo cáo SRS-11.
