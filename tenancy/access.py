@@ -65,7 +65,7 @@ def resolved_session(raw, *, require_factor=True):
         if not valid_session(session, account, admin=admin, now=now):
             deny()
         enrolled = TotpDevice.objects.filter(account=account, confirmed_at__isnull=False).exists()
-        if require_factor and (admin or enrolled) and not session.second_factor_at:
+        if require_factor and ((admin and not enrolled) or ((admin or enrolled) and not session.second_factor_at)):
             deny()
         yield Principal(account.pk, tenant_id, member.pk, admin), session, grants, enrolled
 
@@ -102,3 +102,11 @@ def tenant_access(raw, action, *, field_group=""):
         # payload or unauthorized object metadata.
         SecurityEvent.objects.create(account_id=actor_id, action="access.denied", result="denied")
         raise
+
+@contextmanager
+def account_access(raw):
+    """Self-service requires a valid session, not a business permission."""
+    with resolved_session(raw) as (principal, session, _, _):
+        session.last_seen = timezone.now()
+        session.save(update_fields=["last_seen"])
+        yield principal

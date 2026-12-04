@@ -1,0 +1,2 @@
+{% extends "base.html" %}
+{% block content %}<section class="panel"><h1>Quản trị nền tảng</h1><p>Không có quyền truy cập hồ sơ hoặc tài chính Hội Thánh từ khu vực này.</p>{% if can_review %}<p><a href="{% url 'platform_registrations' %}">Xác minh đăng ký ngoại lệ</a></p>{% endif %}<form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">Đăng xuất</button></form></section>{% endblock %}

@@ -1,0 +1,3 @@
+{% extends "base.html" %}
+{% load static %}
+{% block content %}<section class="panel narrow"><h1>Đặt lại mật khẩu</h1><form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Đổi mật khẩu</button></form><p><a href="{% url 'reset_request' %}">Yêu cầu liên kết mới</a></p></section><script src="{% static 'accounts/verify.js' %}" defer></script>{% endblock %}

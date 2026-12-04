@@ -23,3 +23,114 @@ class TokenForm(forms.Form):
 
 class FactorForm(forms.Form):
     code = forms.CharField(label="Mã xác thực hoặc mã khôi phục", max_length=32, widget=forms.PasswordInput(attrs={"autocomplete": "one-time-code"}))
+
+class ResetRequestForm(forms.Form):
+    email = forms.EmailField(label="Email")
+
+
+class NewPasswordForm(forms.Form):
+    token = forms.CharField(label="Mã đặt lại mật khẩu", min_length=43, max_length=43,
+                            widget=forms.PasswordInput(attrs={"autocomplete": "one-time-code"}))
+    password = forms.CharField(label="Mật khẩu mới", min_length=12, max_length=128, strip=False,
+                               widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
+    confirm_password = forms.CharField(label="Nhập lại mật khẩu mới", max_length=128, strip=False,
+                                       widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
+
+    def clean(self):
+        data = super().clean()
+        if data.get("password") != data.get("confirm_password"):
+            self.add_error("confirm_password", "Mật khẩu xác nhận không khớp.")
+        return data
+
+
+class ProfileForm(forms.Form):
+    display_name = forms.CharField(label="Họ và tên", max_length=200)
+    phone = forms.CharField(label="Điện thoại", max_length=50, required=False)
+
+
+class ChangePasswordForm(forms.Form):
+    current_password = forms.CharField(label="Mật khẩu hiện tại", max_length=128, strip=False,
+                                      widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}))
+    password = forms.CharField(label="Mật khẩu mới", min_length=12, max_length=128, strip=False,
+                               widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
+    confirm_password = forms.CharField(label="Nhập lại mật khẩu mới", max_length=128, strip=False,
+                                       widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
+
+    def clean(self):
+        data = super().clean()
+        if data.get("password") != data.get("confirm_password"):
+            self.add_error("confirm_password", "Mật khẩu xác nhận không khớp.")
+        return data
+
+class ExistingGrantForm(forms.Form):
+    member_id = forms.ChoiceField(label="Tài khoản hiện có")
+    group_id = forms.ChoiceField(label="Nhóm quyền")
+    expires_at = forms.DateTimeField(label="Hạn dùng (không bắt buộc)", required=False,
+                                     widget=forms.DateTimeInput(attrs={"type": "datetime-local"}))
+    reason = forms.CharField(label="Ghi chú nhiệm vụ", required=False, max_length=500)
+
+    def __init__(self, *args, members=(), groups=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["member_id"].choices = members
+        self.fields["group_id"].choices = groups
+
+
+class RevokeGrantForm(forms.Form):
+    reason = forms.CharField(label="Lý do thu hồi", max_length=500, widget=forms.Textarea)
+
+class InviteForm(forms.Form):
+    email = forms.EmailField(label="Email người được mời")
+    group_id = forms.ChoiceField(label="Nhóm quyền")
+
+    def __init__(self, *args, groups=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["group_id"].choices = groups
+
+
+class AcceptInviteForm(forms.Form):
+    token = forms.CharField(label="Mã lời mời", min_length=43, max_length=43,
+                            widget=forms.PasswordInput(attrs={"autocomplete": "one-time-code"}))
+    name = forms.CharField(label="Họ tên (tài khoản mới)", max_length=200, required=False)
+    password = forms.CharField(label="Mật khẩu (tài khoản mới)", min_length=12, max_length=128,
+                               required=False, strip=False, widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
+    confirm_password = forms.CharField(label="Nhập lại mật khẩu (tài khoản mới)", max_length=128,
+                                      required=False, strip=False, widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
+
+    def clean(self):
+        data = super().clean()
+        if data.get("password") != data.get("confirm_password"):
+            self.add_error("confirm_password", "Mật khẩu xác nhận không khớp.")
+        return data
+
+ADMIN_LABELS = {
+    "access.view": "Xem phân quyền", "access.invite": "Mời người dùng",
+    "access.grant": "Cấp quyền", "access.edit": "Sửa quyền",
+    "access.revoke": "Thu hồi quyền", "access.transfer": "Chuyển giao",
+    "access.group": "Thiết lập nhóm quyền",
+}
+
+
+class GroupForm(forms.Form):
+    name = forms.CharField(label="Tên nhóm quyền", max_length=200)
+    actions = forms.MultipleChoiceField(label="Quyền thao tác", widget=forms.CheckboxSelectMultiple, required=False)
+    disable = forms.BooleanField(label="Ngừng nhóm quyền", required=False)
+    reason = forms.CharField(label="Lý do thay đổi", required=False, max_length=500)
+
+    def __init__(self, *args, allowed=(), creating=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["actions"].choices = [(code, label) for code, label in ADMIN_LABELS.items() if code in allowed]
+        if creating:
+            self.fields.pop("disable")
+            self.fields.pop("reason")
+
+class RegistrationReviewForm(forms.Form):
+    approve = forms.BooleanField(label="Xác nhận đây là Hội Thánh mới hợp lệ", required=False)
+    reason = forms.CharField(label="Lý do và kết quả xác minh", max_length=1000, widget=forms.Textarea)
+    evidence_kind = forms.ChoiceField(label="Loại căn cứ", required=False, choices=[
+        ("", "Chưa có"), ("appointment", "Văn bản bổ nhiệm/ủy quyền"),
+        ("confirmation", "Xác nhận chính thức HT/giáo hội")])
+    evidence_reference = forms.CharField(label="Tham chiếu căn cứ (không nhập CCCD hoặc nội dung giấy tờ)",
+                                        max_length=500, required=False)
+    independent_channel = forms.CharField(label="Kênh liên hệ độc lập đã đối chiếu", max_length=500, required=False)
+    verified = forms.BooleanField(label="Đã xác minh căn cứ và thẩm quyền qua kênh độc lập", required=False)
+    unresolved_dispute = forms.BooleanField(label="Còn tranh chấp chưa giải quyết", required=False)

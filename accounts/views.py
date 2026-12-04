@@ -2,21 +2,34 @@
 import smtplib
 
 from django.conf import settings
+from django.contrib.auth.password_validation import validate_password
+from django.utils import timezone
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.mail import send_mail
+from django.core.paginator import Paginator
+from django.db.models import Q
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 
-from tenancy.access import session_state, tenant_access
+from tenancy.access import account_access, session_state, tenant_access
 from tenancy.context import require_runtime_role
-from tenancy.models import PermissionGroup, Registration, Tenant
+from tenancy.models import AccessGrant, Invitation, PermissionGroup, Registration, Tenant, TenantAccount
+from tenancy.invitations import accept_invitation, issue_invitation, revoke_invitation
+from tenancy.grants import (create_grant, revoke_grant, create_group, preview_group,
+                            confirm_group, actor_actions, group_state, editable_group)
 from tenancy.registration import verify_and_activate
+from tenancy.review import review_registration
+from .platform import platform_access, platform_state
 
-from .forms import FactorForm, LoginForm, RegistrationForm, TokenForm
-from .models import SecurityEvent, User
+from .forms import (FactorForm, LoginForm, RegistrationForm, TokenForm, ResetRequestForm,
+                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm)
+from .models import AuthChallenge, AuthSession, SecurityEvent, TotpDevice, User
+from .challenges import issue, reset_password
+from .limits import request_limit
+from .security import normalize_email
 from .registration import register_account
 from .sessions import login_password, logout
 from .totp import begin_enrollment, confirm_enrollment, verify_second_factor
@@ -83,7 +96,7 @@ def verify(request):
 @require_http_methods(["GET", "POST"])
 @sensitive_post_parameters("password")
 @sensitive_variables("raw")
-def login(request):
+def login(request, platform=False):
     form = LoginForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         require_runtime_role()
@@ -93,31 +106,34 @@ def login(request):
         state = None
         if raw:
             try:
-                state = session_state(raw)
+                state = platform_state(raw) if platform else session_state(raw)
             except PermissionDenied:
                 logout(raw)
         if state:
             SecurityEvent.objects.create(action="auth.password", result="success")
-            return auth_cookie(redirect("home" if state == "ready" else "factor"), raw)
+            target = ("platform_home" if state == "ready" else "platform_factor") if platform else ("home" if state == "ready" else "factor")
+            return auth_cookie(redirect(target), raw)
         SecurityEvent.objects.create(action="auth.password", result="denied")
         form.add_error(None, "Không thể đăng nhập. Kiểm tra thông tin hoặc thử lại sau.")
-    return render(request, "accounts/login.html", {"form": form})
+    return render(request, "accounts/login.html", {"form": form, "platform": platform})
 
 
 @never_cache
 @require_http_methods(["GET", "POST"])
 @sensitive_post_parameters("code")
 @sensitive_variables("raw", "secret", "code", "result")
-def factor(request):
+def factor(request, platform=False):
+    landing = "platform_home" if platform else "home"
+    login_page = "platform_login" if platform else "login"
     raw = raw_session(request)
     if not raw:
-        return redirect("login")
+        return redirect(login_page)
     try:
-        state = session_state(raw)
+        state = platform_state(raw) if platform else session_state(raw)
     except PermissionDenied:
-        return redirect("login")
+        return redirect(login_page)
     if state == "ready":
-        return redirect("home")
+        return redirect(landing)
     form = FactorForm(request.POST or None)
     secret = None
     if request.method == "POST":
@@ -130,9 +146,9 @@ def factor(request):
             if result:
                 SecurityEvent.objects.create(action="auth.factor", result="success")
                 if result.recovery_codes:
-                    response = render(request, "accounts/recovery.html", {"codes": result.recovery_codes})
+                    response = render(request, "accounts/recovery.html", {"codes": result.recovery_codes, "platform": platform})
                 else:
-                    response = redirect("home")
+                    response = redirect(landing)
                 return auth_cookie(response, result.session_token)
             SecurityEvent.objects.create(action="auth.factor", result="denied")
             form.add_error("code", "Mã không hợp lệ hoặc đã hết hạn.")
@@ -155,10 +171,15 @@ def home(request):
     raw = raw_session(request)
     if not raw:
         return redirect("login")
-    with tenant_access(raw, "access.view") as principal:
+    with account_access(raw) as principal:
         name = Tenant.objects.get(pk=principal.tenant_id).name
         account = User.objects.get(pk=principal.account_id).display_name
-    return render(request, "accounts/home.html", {"church": name, "account": account})
+    try:
+        with tenant_access(raw, "access.view"):
+            can_manage = True
+    except PermissionDenied:
+        can_manage = False
+    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage})
 
 
 @never_cache
@@ -166,5 +187,365 @@ def home(request):
 def access_overview(request):
     with tenant_access(raw_session(request), "access.view") as principal:
         name = Tenant.objects.get(pk=principal.tenant_id).name
-        groups = list(PermissionGroup.objects.filter(active=True).values_list("name", flat=True))
-    return render(request, "accounts/access.html", {"church": name, "groups": groups})
+        actions = actor_actions(principal, timezone.now())
+        groups = list(PermissionGroup.objects.filter(active=True))
+        grants = list(AccessGrant.objects.filter(revoked_at__isnull=True).select_related("member__account", "group"))
+        invites = list(Invitation.objects.filter(revoked_at__isnull=True, consumed_at__isnull=True,
+                                                 expires_at__gt=timezone.now()).select_related("group"))
+    return render(request, "accounts/access.html", {"church": name, "groups": groups, "grants": grants,
+        "invites": invites, "can_invite": principal.admin and {"access.invite", "access.grant"}.issubset(actions),
+        "can_group": principal.admin and "access.group" in actions,
+        "can_grant": principal.admin and "access.grant" in actions,
+        "can_revoke": principal.admin and "access.revoke" in actions})
+
+RESET_MESSAGE = "Nếu email đủ điều kiện, hướng dẫn đặt lại mật khẩu sẽ được gửi đến email đó."
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+@sensitive_variables("raw", "url")
+def request_reset(request):
+    form = ResetRequestForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        require_runtime_role()
+        try:
+            email = normalize_email(form.cleaned_data["email"])
+        except ValidationError:
+            form.add_error("email", "Email không hợp lệ.")
+            return render(request, "accounts/reset_request.html", {"form": form})
+        source = request.META.get("REMOTE_ADDR")
+        if not source:
+            raise PermissionDenied()
+
+        def operation():
+            account = User.objects.filter(email_normalized=email).first()
+            if account and account.can_use_account:
+                try:
+                    return issue(account.pk, AuthChallenge.Purpose.RESET)
+                except ValidationError:
+                    pass
+            return None
+
+        raw = request_limit("reset", email, source, operation)
+        if raw:
+            url = request.build_absolute_uri(reverse("reset_confirm")) + "#" + raw
+            try:
+                send_mail("Đặt lại mật khẩu ECHURCH.SPACE",
+                          "Nếu chính bạn yêu cầu, mở liên kết và đặt lại mật khẩu: " + url,
+                          settings.DEFAULT_FROM_EMAIL, [email])
+            except (OSError, smtplib.SMTPException):
+                SecurityEvent.objects.create(action="auth.reset_mail", result="failed")
+        return render(request, "accounts/message.html", {"title": "Quên mật khẩu", "message": RESET_MESSAGE})
+    return render(request, "accounts/reset_request.html", {"form": form})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("token", "password", "confirm_password")
+def reset_confirm(request):
+    form = NewPasswordForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        require_runtime_role()
+        try:
+            reset_password(form.cleaned_data["token"], form.cleaned_data["password"])
+        except ValidationError:
+            form.add_error(None, "Yêu cầu không hợp lệ, đã hết hạn hoặc mật khẩu không đáp ứng chính sách.")
+        else:
+            response = render(request, "accounts/message.html", {
+                "title": "Đặt lại mật khẩu", "message": "Đã đổi mật khẩu. Vui lòng đăng nhập lại."})
+            response.delete_cookie(COOKIE, path="/", samesite="Lax")
+            return response
+    return render(request, "accounts/reset_confirm.html", {"form": form})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def profile(request):
+    with account_access(raw_session(request)) as principal:
+        account = User.objects.get(pk=principal.account_id)
+        form = ProfileForm(request.POST or None, initial={"display_name": account.display_name, "phone": account.phone})
+        if request.method == "POST" and form.is_valid():
+            account.display_name = form.cleaned_data["display_name"]
+            account.phone = form.cleaned_data["phone"]
+            account.save(update_fields=["display_name", "phone"])
+            SecurityEvent.objects.create(account=account, action="auth.profile", result="success")
+            return redirect("profile")
+        name = Tenant.objects.get(pk=principal.tenant_id).name
+        email = account.email
+        enrolled = TotpDevice.objects.filter(account=account, confirmed_at__isnull=False).exists()
+    return render(request, "accounts/profile.html", {"form": form, "church": name, "email": email, "enrolled": enrolled})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("current_password", "password", "confirm_password")
+def change_password(request):
+    form = ChangePasswordForm(request.POST or None)
+    with account_access(raw_session(request)) as principal:
+        account = User.objects.get(pk=principal.account_id)
+        if request.method == "POST" and form.is_valid():
+            if not account.check_password(form.cleaned_data["current_password"]):
+                form.add_error("current_password", "Mật khẩu hiện tại không đúng.")
+            else:
+                try:
+                    validate_password(form.cleaned_data["password"], account)
+                except ValidationError as exc:
+                    form.add_error("password", exc)
+                else:
+                    now = timezone.now()
+                    account.set_password(form.cleaned_data["password"])
+                    account.session_epoch += 1
+                    account.save(update_fields=["password", "session_epoch"])
+                    AuthSession.objects.filter(account=account, revoked_at__isnull=True).update(revoked_at=now)
+                    AuthChallenge.objects.filter(account=account, consumed_at__isnull=True,
+                                                 revoked_at__isnull=True).update(revoked_at=now)
+                    SecurityEvent.objects.create(account=account, action="auth.password_change", result="success")
+                    response = redirect("login")
+                    response.delete_cookie(COOKIE, path="/", samesite="Lax")
+                    return response
+    return render(request, "accounts/change_password.html", {"form": form})
+
+
+@never_cache
+@require_POST
+def sign_out_all(request):
+    # Require fully authenticated context before revoking every device.
+    with account_access(raw_session(request)) as principal:
+        account = User.objects.get(pk=principal.account_id)
+        account.session_epoch += 1
+        account.save(update_fields=["session_epoch"])
+        AuthSession.objects.filter(account=account, revoked_at__isnull=True).update(revoked_at=timezone.now())
+        SecurityEvent.objects.create(account=account, action="auth.logout_all", result="success")
+    response = redirect("login")
+    response.delete_cookie(COOKIE, path="/", samesite="Lax")
+    return response
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def grant_existing(request):
+    raw = raw_session(request)
+    with tenant_access(raw, "access.grant") as principal:
+        if not principal.admin:
+            raise PermissionDenied()
+        members = [(str(m.pk), m.account.display_name or m.account.email)
+                   for m in TenantAccount.objects.filter(active=True).exclude(account_id=principal.account_id)
+                   .select_related("account") if m.account.can_use_account]
+        groups = [(str(g.pk), g.name) for g in PermissionGroup.objects.filter(active=True)]
+    form = ExistingGrantForm(request.POST or None, members=members, groups=groups)
+    if request.method == "POST" and form.is_valid():
+        try:
+            create_grant(raw, **form.cleaned_data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("access_overview")
+    return render(request, "accounts/grant.html", {"form": form})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def grant_revoke(request, grant_id):
+    raw = raw_session(request)
+    with tenant_access(raw, "access.revoke") as principal:
+        if not principal.admin:
+            raise PermissionDenied()
+        grant = AccessGrant.objects.filter(pk=grant_id, revoked_at__isnull=True).select_related("group", "member__account").first()
+        if not grant:
+            raise PermissionDenied()
+        label = grant.group.name + " — " + (grant.member.account.display_name or grant.member.account.email)
+    form = RevokeGrantForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            revoke_grant(raw, grant_id, form.cleaned_data["reason"])
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("access_overview")
+    return render(request, "accounts/revoke.html", {"form": form, "grant_label": label})
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+@sensitive_variables("raw", "url")
+def invite_user(request):
+    with tenant_access(raw_session(request), "access.invite") as principal:
+        if not principal.admin:
+            raise PermissionDenied()
+        groups = [(str(g.pk), g.name) for g in PermissionGroup.objects.filter(active=True)]
+    form = InviteForm(request.POST or None, groups=groups)
+    if request.method == "POST" and form.is_valid():
+        try:
+            raw = issue_invitation(raw_session(request), source=request.META.get("REMOTE_ADDR"), **form.cleaned_data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            if raw:
+                url = request.build_absolute_uri(reverse("accept_invite")) + "#" + raw
+                try:
+                    send_mail("Lời mời ECHURCH.SPACE",
+                              "Chỉ xác nhận lời mời từ Hội Thánh mà bạn biết. Mở liên kết: " + url,
+                              settings.DEFAULT_FROM_EMAIL, [form.cleaned_data["email"]])
+                except (OSError, smtplib.SMTPException):
+                    SecurityEvent.objects.create(action="access.invite_mail", result="failed")
+            return render(request, "accounts/message.html", {"title": "Mời người dùng",
+                "message": "Yêu cầu đã được tiếp nhận. Nếu đủ điều kiện, lời mời sẽ được gửi qua email."})
+    return render(request, "accounts/invite.html", {"form": form})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("token", "password", "confirm_password")
+def accept_invite(request):
+    form = AcceptInviteForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        data = form.cleaned_data
+        try:
+            accept_invitation(data["token"], name=data["name"], password=data["password"],
+                              session_token=raw_session(request))
+        except (ValidationError, PermissionDenied):
+            form.add_error(None, "Lời mời không hợp lệ, hết hạn hoặc tài khoản chưa đủ điều kiện.")
+        else:
+            return render(request, "accounts/message.html", {"title": "Chấp nhận lời mời",
+                "message": "Đã chấp nhận lời mời. Đăng nhập để sử dụng quyền được cấp."})
+    return render(request, "accounts/accept_invite.html", {"form": form})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def invite_revoke(request, invite_id):
+    with tenant_access(raw_session(request), "access.revoke") as principal:
+        if not principal.admin:
+            raise PermissionDenied()
+        invite = Invitation.objects.filter(pk=invite_id, consumed_at__isnull=True,
+                                           revoked_at__isnull=True).first()
+        if not invite:
+            raise PermissionDenied()
+        label = invite.email
+    form = RevokeGrantForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        revoke_invitation(raw_session(request), invite_id, form.cleaned_data["reason"])
+        return redirect("access_overview")
+    return render(request, "accounts/revoke.html", {"form": form, "grant_label": label})
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def group_create(request):
+    raw = raw_session(request)
+    with tenant_access(raw, "access.group") as principal:
+        if not principal.admin:
+            raise PermissionDenied()
+        actions = actor_actions(principal, timezone.now())
+    form = GroupForm(request.POST or None, allowed=actions, creating=True)
+    if request.method == "POST" and form.is_valid():
+        try:
+            create_group(raw, form.cleaned_data["name"], form.cleaned_data["actions"])
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("access_overview")
+    return render(request, "accounts/group.html", {"form": form, "creating": True})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("preview")
+@sensitive_variables("token")
+def group_edit(request, group_id):
+    raw = raw_session(request)
+    with tenant_access(raw, "access.group") as principal:
+        if not principal.admin:
+            raise PermissionDenied()
+        group = editable_group(principal, group_id, timezone.now())
+        state = group_state(group)
+        actions = actor_actions(principal, timezone.now())
+    if request.method == "POST" and request.POST.get("preview"):
+        try:
+            confirm_group(raw, group_id, request.POST["preview"])
+        except ValidationError as exc:
+            form = GroupForm({"name": state["name"], "actions": [p[0] for p in state["permissions"]]}, allowed=actions)
+            form.is_valid()
+            form.add_error(None, exc)
+        else:
+            return redirect("access_overview")
+    else:
+        form = GroupForm(request.POST or None, allowed=actions, initial={
+            "name": state["name"], "actions": [p[0] for p in state["permissions"]]})
+        if request.method == "POST" and form.is_valid():
+            try:
+                token, impacted = preview_group(raw, group_id, **form.cleaned_data)
+            except ValidationError as exc:
+                form.add_error(None, exc)
+            else:
+                return render(request, "accounts/group.html", {
+                    "preview": token, "impacted": impacted, "proposed": form.cleaned_data,
+                })
+    return render(request, "accounts/group.html", {"form": form})
+
+@never_cache
+@require_http_methods(["GET"])
+def platform_home(request):
+    with platform_access(raw_session(request)) as (_, _, actions, _):
+        can_review = "platform.registration.review" in actions
+    return render(request, "accounts/platform_home.html", {"can_review": can_review})
+
+
+@never_cache
+@require_http_methods(["GET"])
+def platform_registrations(request):
+    with platform_access(raw_session(request), "platform.registration.review"):
+        state = request.GET.get("state", "review")
+        if state not in ("review", "activated"):
+            state = "review"
+        cases = Registration.objects.filter(Q(state=Registration.State.REVIEW) | Q(registrationreview__isnull=False)).distinct()
+        cases = cases.filter(state=state)
+        page = Paginator(cases.order_by("created_at", "pk"), 50).get_page(request.GET.get("page"))
+        rows = list(page.object_list)
+    return render(request, "accounts/platform_registrations.html", {"cases": rows, "page": page, "state": state})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def platform_registration_detail(request, request_id):
+    raw = raw_session(request)
+    with platform_access(raw, "platform.registration.review") as (reviewer, _, _, _):
+        case = Registration.objects.filter(request_id=request_id).filter(
+            Q(state=Registration.State.REVIEW) | Q(registrationreview__isnull=False)
+        ).select_related("account").distinct().first()
+        if not case or case.account_id == reviewer.pk:
+            raise PermissionDenied()
+        history = list(case.registrationreview_set.order_by("-created_at"))
+    pending = case.state == Registration.State.REVIEW
+    if request.method == "POST" and not pending:
+        raise PermissionDenied()
+    form = RegistrationReviewForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            review_registration(raw, request_id, **form.cleaned_data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("platform_registrations")
+    return render(request, "accounts/platform_registration.html", {"case": case, "history": history, "form": form, "pending": pending})
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("code")
+@sensitive_variables("raw", "secret", "code", "result")
+def optional_factor(request):
+    raw = raw_session(request)
+    with account_access(raw) as principal:
+        if TotpDevice.objects.filter(account_id=principal.account_id, confirmed_at__isnull=False).exists():
+            return redirect("profile")
+    form = FactorForm(request.POST or None)
+    secret = None
+    if request.method == "POST":
+        if request.POST.get("action") == "start":
+            secret = begin_enrollment(raw)
+            form = FactorForm()
+        elif form.is_valid():
+            result = confirm_enrollment(raw, form.cleaned_data["code"])
+            if result:
+                SecurityEvent.objects.create(action="auth.factor_enroll", result="success")
+                return auth_cookie(render(request, "accounts/recovery.html", {"codes": result.recovery_codes}),
+                                   result.session_token)
+            form.add_error("code", "Mã không hợp lệ hoặc đã hết hạn. Đăng nhập lại nếu cần.")
+    return render(request, "accounts/factor.html", {"state": "setup", "form": form, "secret": secret})

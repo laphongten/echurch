@@ -1,0 +1,2 @@
+{% extends "base.html" %}
+{% block content %}<section class="panel narrow"><h1>Thu hồi quyền</h1><p>{{ grant_label }}</p><p>Quyền từ lần cấp này sẽ mất hiệu lực ngay. Quyền từ nguồn khác không bị thay đổi.</p><form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Xác nhận thu hồi</button></form><p><a href="{% url 'access_overview' %}">Hủy</a></p></section>{% endblock %}

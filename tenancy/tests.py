@@ -120,7 +120,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -314,3 +314,426 @@ class RegistrationTests(TransactionTestCase):
             self.assertContains(client.get("/", secure=True), "HT giao diện")
             self.assertContains(client.get("/settings/access/", secure=True), "Quản trị Hội Thánh")
             self.assertEqual(client.get("/admin/", secure=True).status_code, 404)
+
+    def test_http_reset_rate_limit_single_use_and_session_revocation(self):
+        import re
+        from django.core import mail
+        from django.test import Client, override_settings
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+
+        user = self.pending("fixture-reset")
+        user.set_password("Q7!xN3vyL5mA")
+        user.save(update_fields=["password"])
+        client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+        with self.runtime(), override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            req = begin_registration(user.pk, "Reset HT", "Fixture")
+            activate_registration(req.request_id, user.pk)
+            user.refresh_from_db()
+            now = timezone.now()
+            _, digest = new_token()
+            AuthSession.objects.create(account=user, digest=digest, epoch=user.session_epoch,
+                                       created_at=now, last_seen=now)
+            TotpDevice.objects.create(account=user, encrypted_secret="fixture-only", confirmed_at=now)
+            client.get("/auth/reset/", secure=True)
+            csrf = client.cookies["csrftoken"].value
+            payload = {"email": user.email, "csrfmiddlewaretoken": csrf}
+            self.assertEqual(client.post("/auth/reset/", {"email": user.email}, secure=True).status_code, 403)
+            for _ in range(4):
+                response = client.post("/auth/reset/", payload, secure=True)
+                self.assertContains(response, "Nếu email đủ điều kiện")
+            self.assertEqual(len(mail.outbox), 3)
+            old = re.search(r"#([A-Za-z0-9_-]{43})", mail.outbox[0].body).group(1)
+            raw = re.search(r"#([A-Za-z0-9_-]{43})", mail.outbox[-1].body).group(1)
+            data = {"token": old, "password": "J8!vX5pmL3qW", "confirm_password": "J8!vX5pmL3qW",
+                    "csrfmiddlewaretoken": csrf}
+            self.assertContains(client.post("/auth/reset/confirm/", data, secure=True), "không hợp lệ")
+            data["token"] = raw
+            self.assertContains(client.post("/auth/reset/confirm/", data, secure=True), "Đã đổi mật khẩu")
+            user.refresh_from_db()
+            self.assertTrue(user.check_password(data["password"]))
+            self.assertTrue(AuthSession.objects.filter(account=user, revoked_at__isnull=False).exists())
+            self.assertTrue(TotpDevice.objects.filter(account=user, confirmed_at__isnull=False).exists())
+            self.assertContains(client.post("/auth/reset/confirm/", data, secure=True), "không hợp lệ")
+            unknown = client.post("/auth/reset/", {"email": "unknown@example.com", "csrfmiddlewaretoken": csrf}, secure=True)
+            self.assertContains(unknown, "Nếu email đủ điều kiện")
+            self.assertEqual(len(mail.outbox), 3)
+
+    def test_profile_and_logout_all_require_factor(self):
+        from django.test import Client
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+
+        user = self.pending("fixture-profile")
+        client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+        with self.runtime():
+            req = begin_registration(user.pk, "Profile HT", "Fixture")
+            activate_registration(req.request_id, user.pk)
+            user.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            session = AuthSession.objects.create(account=user, digest=digest, epoch=user.session_epoch,
+                                                 created_at=now, last_seen=now)
+            client.cookies["echurch_auth"] = raw
+            self.assertEqual(client.get("/auth/profile/", secure=True).status_code, 403)
+            TotpDevice.objects.create(account=user, encrypted_secret="fixture-only", confirmed_at=now)
+            session.second_factor_at = now
+            session.save(update_fields=["second_factor_at"])
+            self.assertEqual(client.get("/auth/profile/", secure=True).status_code, 200)
+            csrf = client.cookies["csrftoken"].value
+            self.assertRedirects(client.post("/auth/profile/", {"display_name": "Fixture name", "phone": "",
+                                 "csrfmiddlewaretoken": csrf}, secure=True), "/auth/profile/", fetch_redirect_response=False)
+            user.refresh_from_db()
+            self.assertEqual(user.display_name, "Fixture name")
+            self.assertEqual(client.get("/auth/logout-all/", secure=True).status_code, 405)
+            self.assertRedirects(client.post("/auth/logout-all/", {"csrfmiddlewaretoken": csrf}, secure=True),
+                                 "/auth/login/", fetch_redirect_response=False)
+            client.cookies["echurch_auth"] = raw
+            self.assertEqual(client.get("/auth/profile/", secure=True).status_code, 403)
+
+    def test_grant_and_revoke_preserve_last_admin_and_other_source(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from .grants import create_grant, revoke_grant
+        from .access import tenant_access
+        from .models import AuditEvent
+
+        first = self.pending("fixture-grant-first")
+        other = self.pending("fixture-grant-other")
+        with self.runtime():
+            req = begin_registration(first.pk, "Grant HT", "Fixture")
+            tenant_id = activate_registration(req.request_id, first.pk).tenant_id
+            first.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=first, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=first, digest=digest, epoch=first.session_epoch,
+                                       created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tenant_id):
+                other.active_tenant_id = tenant_id
+                other.account_state = User.State.ACTIVE
+                other.is_active = True
+                other.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member = TenantAccount.objects.create(tenant_id=tenant_id, account=other, active=True)
+                bootstrap = AccessGrant.objects.get()
+                group = PermissionGroup.objects.get()
+                viewer = PermissionGroup.objects.create(tenant_id=tenant_id, name="View")
+                GroupPermission.objects.create(tenant_id=tenant_id, group=viewer, action_code="access.view")
+                business = PermissionGroup.objects.create(tenant_id=tenant_id, name="Business")
+                GroupPermission.objects.create(tenant_id=tenant_id, group=business, action_code="finance.view")
+            with self.assertRaises(ValidationError):
+                revoke_grant(raw, bootstrap.pk, "Last admin")
+            with self.assertRaises(PermissionDenied):
+                create_grant(raw, member.pk, business.pk)
+            with self.assertRaises(PermissionDenied):
+                create_grant(raw, bootstrap.member_id, group.pk)
+            admin_id = create_grant(raw, member.pk, group.pk)
+            view_id = create_grant(raw, member.pk, viewer.pk)
+            with self.assertRaises(ValidationError):
+                create_grant(raw, member.pk, viewer.pk)
+            other_raw, other_digest = new_token()
+            TotpDevice.objects.create(account=other, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=other, digest=other_digest, epoch=other.session_epoch,
+                                       created_at=now, last_seen=now, second_factor_at=now)
+            revoke_grant(raw, admin_id, "Change assignment")
+            with tenant_access(other_raw, "access.view"):
+                pass
+            with self.assertRaises(PermissionDenied):
+                with tenant_access(other_raw, "access.revoke"):
+                    pass
+            revoke_grant(raw, view_id, "End assignment")
+            with self.assertRaises(PermissionDenied):
+                with tenant_access(other_raw, "access.view"):
+                    pass
+            with tenant_transaction(tenant_id):
+                event = AuditEvent.objects.filter(action="access.revoke", object_id=str(admin_id)).get()
+                self.assertIsNone(event.before["revoked_at"])
+                self.assertIsNotNone(event.after["revoked_at"])
+
+    def test_admin_transfer_needs_confirmed_successor_and_cross_tenant_denied(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from .grants import create_grant, revoke_grant
+
+        first = self.pending("fixture-transfer-first")
+        other = self.pending("fixture-transfer-other")
+        foreign = self.pending("fixture-transfer-foreign")
+        with self.runtime():
+            req = begin_registration(first.pk, "Transfer HT", "Fixture")
+            tid = activate_registration(req.request_id, first.pk).tenant_id
+            req2 = begin_registration(foreign.pk, "Foreign HT", "Fixture")
+            fid = activate_registration(req2.request_id, foreign.pk).tenant_id
+            first.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=first, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=first, digest=digest, epoch=first.session_epoch,
+                                       created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(fid):
+                foreign_member = TenantAccount.objects.get()
+                foreign_group = PermissionGroup.objects.get()
+            with tenant_transaction(tid):
+                other.active_tenant_id = tid
+                other.account_state = User.State.ACTIVE
+                other.is_active = True
+                other.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member = TenantAccount.objects.create(tenant_id=tid, account=other, active=True)
+                group = PermissionGroup.objects.get()
+                bootstrap = AccessGrant.objects.get()
+            with self.assertRaises(PermissionDenied):
+                create_grant(raw, foreign_member.pk, group.pk)
+            with self.assertRaises(PermissionDenied):
+                create_grant(raw, member.pk, foreign_group.pk)
+            create_grant(raw, member.pk, group.pk)
+            with self.assertRaises(ValidationError):
+                revoke_grant(raw, bootstrap.pk, "Successor not enrolled")
+            TotpDevice.objects.create(account=other, encrypted_secret="fixture", confirmed_at=now)
+            revoke_grant(raw, bootstrap.pk, "Successor enrolled")
+
+    def test_invite_new_existing_replay_revocation_and_cross_tenant(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from .invitations import issue_invitation, accept_invitation, revoke_invitation
+        from .models import Invitation
+        from .access import tenant_access
+
+        first = self.pending("fixture-invite-admin")
+        foreign = self.pending("fixture-invite-foreign")
+        with self.runtime():
+            req = begin_registration(first.pk, "Invite HT", "Fixture")
+            tid = activate_registration(req.request_id, first.pk).tenant_id
+            req2 = begin_registration(foreign.pk, "Other HT", "Fixture")
+            fid = activate_registration(req2.request_id, foreign.pk).tenant_id
+            first.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=first, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=first, digest=digest, epoch=first.session_epoch,
+                                       created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                group = PermissionGroup.objects.create(tenant_id=tid, name="View")
+                GroupPermission.objects.create(tenant_id=tid, group=group, action_code="access.view")
+                group2 = PermissionGroup.objects.create(tenant_id=tid, name="View second")
+                GroupPermission.objects.create(tenant_id=tid, group=group2, action_code="access.view")
+            target = "invited@example.com"
+            old = issue_invitation(raw, target, group.pk, "fixture-source")
+            token = issue_invitation(raw, target, group.pk, "fixture-source")
+            self.assertEqual(Invitation.objects.count(), 0)
+            with tenant_transaction(fid):
+                self.assertEqual(Invitation.objects.count(), 0)
+            with self.assertRaises(ValidationError):
+                accept_invitation(old, name="Invited", password="J8!vX5pmL3qW")
+            accept_invitation(token, name="Invited", password="J8!vX5pmL3qW")
+            account = User.objects.get(email_normalized=target)
+            self.assertTrue(account.can_use_account)
+            self.assertEqual(account.active_tenant_id, tid)
+            with self.assertRaises(ValidationError):
+                accept_invitation(token, name="Invited", password="J8!vX5pmL3qW")
+            existing_token = issue_invitation(raw, target, group2.pk, "fixture-source")
+            with self.assertRaises(ValidationError):
+                accept_invitation(existing_token, name="Replacement", password="J8!vX5pmL3qW")
+            user_raw, user_digest = new_token()
+            AuthSession.objects.create(account=account, digest=user_digest, epoch=account.session_epoch,
+                                       created_at=now, last_seen=now)
+            accept_invitation(existing_token, session_token=user_raw)
+            self.assertEqual(User.objects.filter(email_normalized=target).count(), 1)
+            with tenant_access(user_raw, "access.view"):
+                pass
+            self.assertIsNone(issue_invitation(raw, target, group2.pk, "fixture-source"))
+            foreign_token = issue_invitation(raw, foreign.email, group.pk, "fixture-source")
+            with self.assertRaises(ValidationError):
+                accept_invitation(foreign_token, name="No transfer", password="J8!vX5pmL3qW")
+            with tenant_transaction(tid):
+                inv = Invitation.objects.get(email=foreign.email)
+            revoke_invitation(raw, inv.pk, "Fixture revoke")
+            with self.assertRaises(ValidationError):
+                accept_invitation(foreign_token, name="No transfer", password="J8!vX5pmL3qW")
+
+    def test_group_preview_and_disable_keep_audit_and_deny_self_edit(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from .grants import create_group, preview_group, confirm_group
+        from .models import AuditEvent, GroupChangePreview
+        from accounts.security import token_digest
+
+        first = self.pending("fixture-group-admin")
+        with self.runtime():
+            req = begin_registration(first.pk, "Group HT", "Fixture")
+            tid = activate_registration(req.request_id, first.pk).tenant_id
+            first.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=first, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=first, digest=digest, epoch=first.session_epoch,
+                                       created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                bootstrap = PermissionGroup.objects.get()
+            with self.assertRaises(PermissionDenied):
+                preview_group(raw, bootstrap.pk, name="Self", actions=["access.view"], reason="Denied")
+            with self.assertRaises(PermissionDenied):
+                create_group(raw, "Forbidden", ["finance.view"])
+            gid = create_group(raw, "Viewer", ["access.view"])
+            token, labels = preview_group(raw, gid, name="Viewer revised", actions=["access.view"], reason="Rename")
+            self.assertEqual(labels, [])
+            with tenant_transaction(tid):
+                preview = GroupChangePreview.objects.get(digest=token_digest(token))
+                self.assertNotEqual(preview.digest, token)
+            with self.assertRaises(ValidationError):
+                confirm_group(raw, gid, token + "invalid")
+            confirm_group(raw, gid, token)
+            with tenant_transaction(tid):
+                self.assertIsNotNone(GroupChangePreview.objects.get(digest=token_digest(token)).consumed_at)
+            with self.assertRaises(ValidationError):
+                confirm_group(raw, gid, token)
+            token, _ = preview_group(raw, gid, name="Viewer revised", actions=[], disable=True, reason="End")
+            confirm_group(raw, gid, token)
+            with tenant_transaction(tid):
+                self.assertFalse(PermissionGroup.objects.get(pk=gid).active)
+                event = AuditEvent.objects.get(action="access.group_edit", object_id=str(gid))
+                self.assertEqual(event.before["name"], "Viewer")
+                self.assertEqual(event.after["name"], "Viewer revised")
+
+    def test_http_invitation_and_group_creation(self):
+        import re
+        from django.core import mail
+        from django.test import Client, override_settings
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+
+        first = self.pending("fixture-web-invite")
+        admin_client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+        recipient = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+        with self.runtime(), override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            req = begin_registration(first.pk, "Web invite HT", "Fixture")
+            tid = activate_registration(req.request_id, first.pk).tenant_id
+            first.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=first, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=first, digest=digest, epoch=first.session_epoch,
+                                       created_at=now, last_seen=now, second_factor_at=now)
+            admin_client.cookies["echurch_auth"] = raw
+            self.assertEqual(admin_client.get("/settings/access/groups/create/", secure=True).status_code, 200)
+            csrf = admin_client.cookies["csrftoken"].value
+            self.assertRedirects(admin_client.post("/settings/access/groups/create/",
+                {"name": "Web viewer", "actions": ["access.view"], "csrfmiddlewaretoken": csrf}, secure=True),
+                "/settings/access/", fetch_redirect_response=False)
+            with tenant_transaction(tid):
+                group_id = PermissionGroup.objects.get(name="Web viewer").pk
+            response = admin_client.post("/settings/access/invite/", {
+                "email": "web-invited@example.com", "group_id": group_id, "csrfmiddlewaretoken": csrf}, secure=True)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(len(mail.outbox), 1)
+            token = re.search(r"#([A-Za-z0-9_-]{43})", mail.outbox[0].body).group(1)
+            recipient.get("/auth/invite/", secure=True)
+            self.assertFalse(User.objects.filter(email_normalized="web-invited@example.com").exists())
+            data = {"token": token, "name": "Recipient", "password": "J8!vX5pmL3qW",
+                    "confirm_password": "J8!vX5pmL3qW", "csrfmiddlewaretoken": recipient.cookies["csrftoken"].value}
+            self.assertContains(recipient.post("/auth/invite/", data, secure=True), "Đã chấp nhận lời mời")
+            self.assertContains(recipient.post("/auth/invite/", data, secure=True), "không hợp lệ")
+            self.assertRedirects(recipient.post("/auth/login/", {"email": "web-invited@example.com",
+                "password": data["password"], "csrfmiddlewaretoken": data["csrfmiddlewaretoken"]}, secure=True),
+                "/", fetch_redirect_response=False)
+            self.assertContains(recipient.get("/settings/access/", secure=True), "Web viewer")
+            self.assertEqual(recipient.get("/settings/access/groups/create/", secure=True).status_code, 403)
+
+    def test_platform_review_only_after_factor_and_evidence(self):
+        from accounts.models import AuthSession, PlatformGrant, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from django.test import Client
+        from .review import review_registration
+        from .models import RegistrationReview, RegistrationEvidence
+
+        original = self.pending("fixture-review-original")
+        applicant = self.pending("fixture-review-applicant")
+        reviewer = self.pending("fixture-review-platform")
+        reviewer.account_state = User.State.ACTIVE
+        reviewer.is_active = True
+        reviewer.save(update_fields=["account_state", "is_active"])
+        with self.runtime():
+            first = begin_registration(original.pk, "Duplicate HT", "Fixture")
+            old_id = activate_registration(first.request_id, original.pk).tenant_id
+            second = begin_registration(applicant.pk, "Duplicate HT", "Fixture")
+            self.assertEqual(activate_registration(second.request_id, applicant.pk).state, Registration.State.REVIEW)
+            now = timezone.now()
+            PlatformGrant.objects.create(account=reviewer, action_code="platform.registration.review", starts_at=now)
+            raw, digest = new_token()
+            session = AuthSession.objects.create(account=reviewer, digest=digest, epoch=reviewer.session_epoch,
+                                                 created_at=now, last_seen=now)
+            client = Client()
+            client.cookies["echurch_auth"] = raw
+            self.assertEqual(client.get("/platform/registrations/", secure=True).status_code, 403)
+            TotpDevice.objects.create(account=reviewer, encrypted_secret="fixture", confirmed_at=now)
+            session.second_factor_at = now
+            session.save(update_fields=["second_factor_at"])
+            self.assertContains(client.get("/platform/registrations/", secure=True), "Duplicate HT")
+            self.assertEqual(client.get("/settings/access/", secure=True).status_code, 403)
+            self.assertEqual(Tenant.objects.count(), 0)
+            with self.assertRaises(ValidationError):
+                review_registration(raw, second.request_id, approve=True, reason="Incomplete")
+            review_registration(raw, second.request_id, approve=False, reason="Fixture pending")
+            self.assertEqual(RegistrationReview.objects.count(), 1)
+            result = review_registration(raw, second.request_id, approve=True, reason="Fixture independent HT",
+                evidence_kind="confirmation", evidence_reference="Fixture reference",
+                independent_channel="Fixture confirmation", verified=True)
+            self.assertNotEqual(result.tenant_id, old_id)
+            self.assertEqual(RegistrationEvidence.objects.count(), 1)
+            self.assertContains(client.get("/platform/registrations/?state=activated", secure=True), "Duplicate HT")
+            self.assertContains(client.get(f"/platform/registrations/{second.request_id}/", secure=True), "Fixture independent HT")
+            applicant.refresh_from_db()
+            self.assertEqual(applicant.active_tenant_id, result.tenant_id)
+            with tenant_transaction(result.tenant_id):
+                self.assertEqual(Fund.objects.count(), 2)
+                self.assertSetEqual(set(GroupPermission.objects.values_list("action_code", flat=True)), set(ADMIN_ACTIONS))
+            self.assertEqual(Tenant.objects.count(), 0)
+            with self.assertRaises(PermissionDenied):
+                review_registration(raw, second.request_id, approve=False, reason="Already handled")
+
+    def test_optional_totp_enrollment_revokes_unfactored_access(self):
+        from cryptography.fernet import Fernet
+        from django.test import Client, override_settings
+        import pyotp
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .grants import create_group, create_grant
+
+        admin = self.pending("fixture-optional-admin")
+        user = self.pending("fixture-optional-user")
+        with self.runtime(), override_settings(ECHURCH_TOTP_KEY=Fernet.generate_key().decode()):
+            req = begin_registration(admin.pk, "Optional HT", "Fixture")
+            tid = activate_registration(req.request_id, admin.pk).tenant_id
+            admin.refresh_from_db()
+            now = timezone.now()
+            admin_raw, admin_digest = new_token()
+            TotpDevice.objects.create(account=admin, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=admin, digest=admin_digest, epoch=admin.session_epoch,
+                                       created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                user.active_tenant_id = tid
+                user.account_state = User.State.ACTIVE
+                user.is_active = True
+                user.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member = TenantAccount.objects.create(tenant_id=tid, account=user, active=True)
+            gid = create_group(admin_raw, "Viewer", ["access.view"])
+            create_grant(admin_raw, member.pk, gid)
+            user_raw, user_digest = new_token()
+            second_raw, second_digest = new_token()
+            for digest in (user_digest, second_digest):
+                AuthSession.objects.create(account=user, digest=digest, epoch=user.session_epoch,
+                                           created_at=now, last_seen=now)
+            client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+            client.cookies["echurch_auth"] = user_raw
+            self.assertContains(client.get("/auth/profile/", secure=True), "Bật xác thực hai bước")
+            csrf = client.cookies["csrftoken"].value
+            result = client.post("/auth/2fa/enroll/", {"action": "start", "csrfmiddlewaretoken": csrf}, secure=True)
+            secret = result.context["secret"]
+            result = client.post("/auth/2fa/enroll/", {"code": pyotp.TOTP(secret).now(), "csrfmiddlewaretoken": csrf}, secure=True)
+            self.assertEqual(len(result.context["codes"]), 10)
+            self.assertContains(client.get("/auth/profile/", secure=True), "Đã bật")
+            client.cookies["echurch_auth"] = second_raw
+            self.assertEqual(client.get("/auth/profile/", secure=True).status_code, 403)

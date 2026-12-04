@@ -10,7 +10,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from .models import AuthChallenge, User
+from .models import AuthChallenge, AuthSession, SecurityEvent, User
 from .security import new_token, token_digest, normalize_email
 
 
@@ -105,5 +105,7 @@ def reset_password(raw, password):
         account=account, purpose=AuthChallenge.Purpose.RESET,
         consumed_at__isnull=True, revoked_at__isnull=True,
     ).update(revoked_at=now)
+    AuthSession.objects.filter(account=account, revoked_at__isnull=True).update(revoked_at=now)
+    SecurityEvent.objects.create(account=account, action='auth.reset', result='success')
     # TOTP and recovery enrollment are not modified by a password reset.
     return account.pk

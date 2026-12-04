@@ -112,9 +112,85 @@ class AuditEvent(models.Model):
     object_id = models.CharField(max_length=100)
     result = models.CharField(max_length=16)
     reason = models.TextField(blank=True)
+    before = models.JSONField(default=dict)
+    after = models.JSONField(default=dict)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["tenant", "id"], name="audit_event_tenant_id_unique"),
+        ]
+
+class InvitationRoute(models.Model):
+    """Global opaque token routing only; no recipient or grant data."""
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    digest = models.CharField(max_length=64, unique=True, editable=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "id"], name="invitation_route_tenant_id_unique"),
+        ]
+
+
+class Invitation(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    route = models.OneToOneField(InvitationRoute, on_delete=models.PROTECT)
+    group = models.ForeignKey(PermissionGroup, on_delete=models.PROTECT)
+    issuer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    email = models.CharField(max_length=254)
+    permission_snapshot = models.JSONField(default=list)
+    admin_snapshot = models.BooleanField(default=False)
+    created_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "id"], name="invitation_tenant_id_unique"),
+            models.CheckConstraint(condition=models.Q(expires_at__gt=models.F("created_at")), name="invitation_valid_interval"),
+        ]
+        indexes = [
+            models.Index(fields=["tenant", "email"], name="invitation_tenant_email_idx"),
+        ]
+
+class GroupChangePreview(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    group = models.ForeignKey(PermissionGroup, on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    digest = models.CharField(max_length=64, unique=True, editable=False)
+    payload = models.JSONField()
+    created_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(expires_at__gt=models.F("created_at")), name="group_preview_valid_interval"),
+        ]
+
+class RegistrationReview(models.Model):
+    """Global platform case audit. No tenant business data or evidence contents."""
+    registration = models.ForeignKey(Registration, on_delete=models.PROTECT)
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    outcome = models.CharField(max_length=16, choices=[("pending", "Chưa đủ căn cứ"), ("approved", "HT mới hợp lệ")])
+    reason = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(outcome__in=["pending", "approved"]), name="registration_review_outcome_valid"),
+        ]
+
+
+class RegistrationEvidence(models.Model):
+    """Private verification reference, separate from the append-only audit."""
+    review = models.OneToOneField(RegistrationReview, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=16, choices=[("appointment", "Văn bản bổ nhiệm/ủy quyền"), ("confirmation", "Xác nhận chính thức HT/giáo hội")])
+    reference = models.TextField()
+    independent_channel = models.TextField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(kind__in=["appointment", "confirmation"]), name="registration_evidence_kind_valid"),
         ]

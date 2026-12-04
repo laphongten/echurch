@@ -106,6 +106,10 @@ def activate_in_scope(request_id, account_id, new_tenant_id):
         registration.state = Registration.State.REVIEW
         registration.save(update_fields=["state"])
         return Activation(registration.state)
+    return _bootstrap(registration, account, new_tenant_id)
+
+
+def _bootstrap(registration, account, new_tenant_id):
     tenant = Tenant.objects.create(
         id=new_tenant_id, name=registration.name, address=registration.address,
     )
