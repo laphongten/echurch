@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from accounts.security import normalize_identity
 from .models import (Person,PersonCapacity,MemberState,PersonVersion,AuditEvent,
-                     BaseAttendance,NewBelieverPeriod)
+                     BaseAttendance,NewBelieverPeriod,CpMembership,BnMembership,SubgroupMembership)
 from .organization import authorized, clean_fields
 from .scope_policy import Scope, permission_tuple_exists
 from .people import (allowed,duplicates,digest_data,encode,phone_key,next_position,close_period,
@@ -57,9 +57,8 @@ def target(principal,unit,person_id):
     person=rows.filter(pk=person_id).first()
     if person is None:
         raise PermissionDenied()
-    # Former official profiles need separate capacity/history handling.
-    if person.member_code is not None or MemberState.objects.filter(person=person).exists():
-        raise ValidationError("Hồ sơ từng là Tín Hữu cần xử lý tại cấp Hội Thánh.")
+    # Former members are still external profiles; preserve their stable code
+    # and required identity fields when updating through the allowed scope.
     return person
 
 
@@ -114,6 +113,8 @@ def prepare_external(principal,unit,person_id,data):
     cleaned=clean_fields(ExternalForm(data,fields=fields),data)
     effective=cleaned.pop("effective_on")
     values={key:cleaned.get(key,getattr(person,key) if person else None if key=="birth_date" else "") for key in FIELDS}
+    if person and person.member_code and (not values["address"] or values["gender"] not in ("male","female")):
+        raise ValidationError("Giữ địa chỉ và giới tính hợp lệ của hồ sơ từng là Tín Hữu.")
     candidates=[(pk,signals) for pk,signals in duplicates(principal.tenant_id,values) if not person or pk!=person.pk]
     seq,head=next_position(person,effective) if person else (1,None)
     if person and not any(getattr(person,k)!=values[k] for k in fields):
@@ -196,8 +197,12 @@ def external_list(raw,params):
         if q:
             rows=rows.filter(normalized_name__contains=normalize_identity(q))
         page=Paginator(rows.order_by("normalized_name","pk").values("pk","full_name","member_code"),50).get_page(params.get("page"))
+        # Materialize under the tenant transaction; templates must not query
+        # RLS-protected records after the tenant context has been released.
+        page.object_list=list(page.object_list)
         return {"page":page,"q":q,"can_promote":can_promote,"can_manage":can_manage,
-                "can_search":allowed(principal,"person.search","identity")}
+                "can_search":allowed(principal,"person.search","identity"),
+                "can_history":allowed(principal,"audit.view","history") and allowed(principal,"person.view","identity")}
 
 
 def promotion_allowed(principal):
@@ -216,12 +221,23 @@ def promotion_meta(raw,person_id):
         person=require_promotion(principal,person_id)
         initial={key:getattr(person,key) for key in ("full_name","gender","birth_date","address","phone","email")}
         initial.update(state="active",effective_on=timezone.localdate())
-        return {"initial":initial,"person_id":person_id,"name":person.full_name,"branches":intake_branches(principal)}
+        return {"initial":initial,"person_id":person_id,"name":person.full_name,"branches":intake_branches(principal),
+                "returning":bool(person.member_code)}
 
 
 def prepare_promotion(principal,person_id,data):
     person=require_promotion(principal,person_id)
+    returning=bool(person.member_code)
+    spiritual=("marital","belief_date","baptism_date","baptism_place","new_believer")
+    if returning and any(data.get(k) for k in spiritual):
+        raise PermissionDenied("Tái tiếp nhận giữ thông tin thuộc linh; chỉnh sửa bằng nghiệp vụ riêng.")
     d=clean_intake(principal,data)
+    if returning:
+        for k in spiritual[:-1]:
+            d[k]=getattr(person,k)
+        d["new_believer"]=NewBelieverPeriod.objects.filter(person=person,valid_to__isnull=True).exists()
+    if MemberState.objects.filter(person=person,valid_to__isnull=True).exists():
+        raise ValidationError("Hồ sơ có trạng thái chính thức chưa kết thúc; cần xử lý dữ liệu nguồn.")
     effective=d["effective_on"]
     seq,head=next_position(person,effective)
     old=PersonCapacity.objects.get(tenant_id=principal.tenant_id,person=person,valid_to__isnull=True)
@@ -250,14 +266,14 @@ def confirm_promotion(raw,person_id,data,token,different=False):
         before={key:encode(getattr(person,key)) for key in keys}
         before["capacity"]="Hồ sơ bổ sung"
         values={key:d[key] for key in keys}
-        values["member_code"]="TH-"+uuid.uuid4().hex.upper()
+        values["member_code"]=person.member_code or "TH-"+uuid.uuid4().hex.upper()
         write_values(person,values)
         close_period(old,effective,seq)
         common={"tenant_id":principal.tenant_id,"person":person,"actor_id":principal.account_id,
                 "valid_from":effective,"from_sequence":seq}
         PersonCapacity.objects.create(**common,kind="official")
         MemberState.objects.create(**common,state=d["state"],reason=d["reason"],note=d["note"])
-        if d["new_believer"]:
+        if d["new_believer"] and not NewBelieverPeriod.objects.filter(person=person,valid_to__isnull=True).exists():
             NewBelieverPeriod.objects.create(**common)
         warning=allocate_initial(principal,person,effective,seq) if d["state"]=="active" else ""
         PersonVersion.objects.create(tenant_id=principal.tenant_id,person=person,actor_id=principal.account_id,
@@ -274,4 +290,93 @@ def confirm_promotion(raw,person_id,data,token,different=False):
         if d["state"]=="deceased":
             from .base_attendance import end_on_death
             end_on_death(principal,person,effective,seq)
+        return person.pk
+
+
+DEMOTE="official-to-external"
+
+
+def demotion_allowed(principal):
+    return all(allowed(principal,a,f) for a,f in (
+        ("person.change_capacity",""),("person.view","identity"),("person.view","state"),
+        ("person.view","state_reason"),("org.view","")))
+
+
+def demotion_target(principal,person_id):
+    from .people import official_query,current_state
+    if not demotion_allowed(principal):
+        raise PermissionDenied()
+    person=official_query(principal).filter(pk=person_id).first()
+    if person is None:
+        raise PermissionDenied()
+    state=current_state(person)
+    if state.state!="inactive":
+        raise ValidationError("Chỉ chuyển tư cách sau khi ghi nhận Ngưng sinh hoạt do chuyển Hội Thánh.")
+    if not BaseAttendance.objects.filter(tenant_id=principal.tenant_id,person=person,unit__active=True,
+                                         valid_to__isnull=True).exists():
+        raise ValidationError("Chỉ chuyển theo luồng này nếu thực tế còn sinh hoạt tại Hội Nhánh/Điểm Nhóm.")
+    return person,state
+
+
+class DemotionForm(forms.Form):
+    effective_on=forms.DateField(label="Ngày hiệu lực",widget=forms.DateInput(attrs={"type":"date"}),initial=timezone.localdate)
+    confirmed=forms.BooleanField(label="Xác nhận đã chuyển Hội Thánh và vẫn sinh hoạt tại cơ sở")
+
+
+def demotion_meta(raw,person_id):
+    with authorized(raw,[]) as (principal,_):
+        person,state=demotion_target(principal,person_id)
+        return {"name":person.full_name,"person_id":person.pk,"reason":state.reason}
+
+
+def prepare_demotion(principal,person_id,data):
+    person,state=demotion_target(principal,person_id)
+    d=clean_fields(DemotionForm(data),data)
+    effective=d["effective_on"]
+    if effective>timezone.localdate():
+        raise ValidationError("Ngày hiệu lực không hợp lệ.")
+    seq,head=next_position(person,effective)
+    old=PersonCapacity.objects.get(tenant_id=principal.tenant_id,person=person,valid_to__isnull=True)
+    cp=CpMembership.objects.filter(tenant_id=principal.tenant_id,person=person,valid_to__isnull=True).select_related("branch").first()
+    bn=list(BnMembership.objects.filter(tenant_id=principal.tenant_id,person=person,valid_to__isnull=True).select_related("department").order_by("pk"))
+    groups=list(SubgroupMembership.objects.filter(tenant_id=principal.tenant_id,person=person,valid_to__isnull=True).order_by("pk"))
+    bases=list(BaseAttendance.objects.filter(tenant_id=principal.tenant_id,person=person,valid_to__isnull=True).order_by("pk").values_list("pk",flat=True))
+    proof={"tenant":principal.tenant_id,"actor":principal.account_id,"person":person.pk,
+           "date":effective.isoformat(),"seq":seq,"head":head,"capacity":old.pk,"state":state.pk,
+           "cp":cp.pk if cp else None,"bn":[row.pk for row in bn],"groups":[row.pk for row in groups],"bases":bases}
+    return person,state,old,cp,bn,groups,effective,seq,proof
+
+
+def preview_demotion(raw,person_id,data):
+    with authorized(raw,[]) as (principal,_):
+        person,state,old,cp,bn,groups,effective,seq,proof=prepare_demotion(principal,person_id,data)
+        return {"token":signing.dumps(proof,salt=DEMOTE),"cp":cp.branch.name if cp else "Ngoài Chi Phái",
+                "departments":[row.department.name for row in bn],"groups":len(groups),"bases":len(proof["bases"])}
+
+
+def confirm_demotion(raw,person_id,data,token):
+    with authorized(raw,[]) as (principal,_):
+        person,state,old,cp,bn,groups,effective,seq,proof=prepare_demotion(principal,person_id,data)
+        check_token(token,DEMOTE,proof)
+        for row in groups+bn:
+            close_period(row,effective,seq)
+        close_period(state,effective,seq)
+        close_period(old,effective,seq)
+        PersonCapacity.objects.create(tenant_id=principal.tenant_id,person=person,kind="external",
+            valid_from=effective,from_sequence=seq,actor_id=principal.account_id)
+        # A capacity change is not an explicit end of the new-believer classification.
+        # Keep it in source; official-only statistics exclude the external interval.
+        PersonVersion.objects.create(tenant_id=principal.tenant_id,person=person,actor_id=principal.account_id,
+            action="person.change_capacity",effective_on=effective,sequence=seq,
+            before={"capacity":"Tín Hữu chính thức","state":state.state},
+            after={"capacity":"Hồ sơ bổ sung","state":None})
+        if cp:
+            from .chi_phai import persist_move
+            persist_move(principal,person,cp,None,effective,seq+1,"cp.transfer",
+                {"old":cp.branch_id,"new":None,"old_name":cp.branch.name,"new_name":"Ngoài Chi Phái"})
+        AuditEvent.objects.create(tenant_id=principal.tenant_id,actor_id=principal.account_id,
+            action="person.change_capacity",object_kind="person",object_id=str(person.pk),result="success",
+            before={"capacity":"official"},after={"capacity":"external","effective_on":effective.isoformat(),
+                "closed_departments":[row.department_id for row in bn],"preserved_base_count":len(proof["bases"]),
+                "review_leadership":True})
         return person.pk

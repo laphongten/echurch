@@ -1711,6 +1711,9 @@ def external_promote_view(request,person_id):
     context=promotion_meta(raw,person_id)
     data={k:v for k,v in request.POST.items() if k not in {"csrfmiddlewaretoken","preview","different_person"}}
     form=PersonForm(data if request.method=="POST" else None,initial=context["initial"],branches=context["branches"])
+    if context["returning"]:
+        for key in ("marital","belief_date","baptism_date","baptism_place","new_believer"):
+            form.fields.pop(key)
     if request.method=="POST" and form.is_valid():
         try:
             if request.POST.get("preview"):
@@ -1721,3 +1724,27 @@ def external_promote_view(request,person_id):
             form.add_error(None,exc)
     context["form"]=form
     return render(request,"people/promote.html",context)
+
+
+@never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+def person_demote_view(request,person_id):
+    from tenancy.external_people import DemotionForm,demotion_meta,preview_demotion,confirm_demotion
+    raw=raw_session(request)
+    try:
+        context=demotion_meta(raw,person_id)
+    except ValidationError as exc:
+        return render(request,"people/demote.html",{"person_id":person_id,"error":exc.messages[0]},status=400)
+    data={k:v for k,v in request.POST.items() if k not in {"csrfmiddlewaretoken","preview"}}
+    form=DemotionForm(data if request.method=="POST" else None)
+    if request.method=="POST" and form.is_valid():
+        try:
+            if request.POST.get("preview"):
+                confirm_demotion(raw,person_id,data,request.POST["preview"])
+                return redirect("people_list")
+            context["preview"]=preview_demotion(raw,person_id,data)
+        except ValidationError as exc:
+            form.add_error(None,exc)
+    context["form"]=form
+    return render(request,"people/demote.html",context)
