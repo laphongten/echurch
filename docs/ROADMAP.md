@@ -29,7 +29,7 @@ Khung kế hoạch: Product Discovery → Business Analysis → Requirements Spe
 | SRS-09 | Thống kê và báo cáo | Định nghĩa chỉ số, thời điểm/kỳ, gia đình, xuất và phạm vi | COMPLETED |
 | SRS-10 | Yêu cầu phi chức năng | Cách ly, bảo mật, dữ liệu, khôi phục, hiệu năng và khả dụng; thông số/chính sách bàn giao thiết kế theo D-096 | COMPLETED |
 | SRS-11 | Kiểm định tổng thể và trình nghiệm thu SRS | Đủ phạm vi/đặc tả, truy vết, xử lý OPEN bắt buộc, kiểm định tập trung và trình nghiệm thu | COMPLETED |
-| ASD-01 | Architecture & System Design MVP | Thiết kế tích hợp, xử lý D-095/D-096, kiểm định và trình nghiệm thu | IN_PROGRESS |
+| ASD-01 | Architecture & System Design MVP | Thiết kế tích hợp, xử lý D-095/D-096, kiểm định và trình nghiệm thu | AWAITING_APPROVAL |
 
 AWAITING_APPROVAL: đã rà soát và trình nghiệm thu, chưa được chủ dự án nghiệm thu task. PARTIAL: đã có một số quy tắc, chưa nghiệm thu task. NOT_STARTED: chưa mở task chính thức, có thể đã thảo luận. Product Discovery đã có định hướng, chưa đánh dấu nghiệm thu riêng. Kế hoạch SRS-01–11 đã duyệt theo D-093; thực hiện liên tục theo phạm vi/điều kiện phụ thuộc, kiểm định task lớn theo AGENTS.md, trình nghiệm thu giai đoạn ở SRS-11. Thiết kế MVP được giao theo D-097; lập trình chưa giao. SETUP-01 là mã khởi tạo quản trị tài liệu, không thay đổi thứ tự BA.
 
@@ -124,12 +124,4 @@ ASD-01 là task lớn thiết kế tích hợp, gồm các subtask liên tục; 
 
 Definition of Done: thiết kế cụ thể đủ làm đầu vào UX/UI và lập kế hoạch phát triển; mô hình dữ liệu, luồng, hợp đồng giao tiếp và kiểm soát quyền có thể kiểm chứng; truy vết tất cả 72 mã, có tiêu chí kiểm định cho các điểm D-095/D-096; chính sách/kiến trúc trọng yếu được chủ dự án duyệt; không có blocker thiết kế, báo cáo và checkpoint đồng bộ, nghiệm thu giai đoạn riêng. Không coi tài liệu thiết kế là code/test đã chạy.
 
-D-098 APPROVED 04/12/2026; .1 đã duyệt, .2–.6 lập thiết kế chi tiết trong phạm vi được giao, .7 trình D-099–D-104 (chưa duyệt), .8 đối chiếu 72 mã/479 TC dự kiến, chưa nghiệm thu. ASD-01 AWAITING_APPROVAL cho nhóm quyết định trọng yếu và chính sách; xem [ARCHITECTURE](ARCHITECTURE.md) và [ASD-01](reports/ASD-01.md). Còn căn cứ quy mô/VPS, phân loại lưu giữ pháp lý và tái kiểm cuối sau duyệt; chưa mở UX/UI/code.
-
-- D-099–D-104 APPROVED ngày 04/12/2026, .7 baseline được duyệt, .8 tái kiểm tài liệu và bổ sung truy vết chi tiết. ASD-01 IN_PROGRESS; chưa trình nghiệm thu vì E-ASD-01 (inventory/capacity/offsite) và E-ASD-02 (áp dụng pháp lý/retention) thiếu bằng chứng. Xem [ASD-01](reports/ASD-01.md) và [ARCHITECTURE](ARCHITECTURE.md). Không mở UX/UI/code/production; các trạng thái D-098 trước đó là lịch sử.
-
-- Tiếp quản E-ASD-01/02 (04/12/2026): baseline VPS lịch sử và đối chiếu capacity, ma trận pháp lý/điều kiện chuyển tiếp đã bổ sung; cả hai PARTIAL, vẫn OPEN bằng chứng hiện hành và xác nhận áp dụng cụ thể. Giữ ASD-01 IN_PROGRESS, D-001–D-104 không đổi; chưa trình D-105, chưa mở UX/UI/code. Chi tiết tại [ASD-01](reports/ASD-01.md).
-
-- Inventory VPS ngày 04/12/2026: xác nhận CPU/RAM/disk/cluster DB và lịch timer từ ảnh terminal; E-ASD-01 PARTIAL (còn kết quả backup, offsite/region/plan/budget và capacity); E-ASD-02 PARTIAL không đổi. ASD-01 IN_PROGRESS, chưa trình D-105. Xem [ASD-01](reports/ASD-01.md).
-
-- Backup 04/12/2026: 3/3 kết quả tiến trình gần nhất success theo ảnh terminal; chưa xác minh nội dung bản sao/restore, offsite/region/plan/budget và capacity. E-ASD-01/02 PARTIAL, ASD-01 IN_PROGRESS, chưa trình D-105. Xem [ASD-01](reports/ASD-01.md).
+- D-098–D-104 APPROVED, hoàn thành thiết kế và truy vết tài liệu. D-105 APPROVED: bỏ khảo sát E-ASD-01/E-ASD-02 làm blocker thiết kế/phát triển; không yêu cầu chủ dự án cung cấp thêm thông tin đó. NFR và tiêu chí kiểm chứng giữ nguyên. Kiểm chứng vận hành ở Testing & Acceptance/Deployment và trước hành động phụ thuộc có rủi ro; không dùng production làm nơi thử nghiệm. ASD-01 AWAITING_APPROVAL, trình nghiệm thu D-106 sau kiểm định cấp tài liệu. UX/UI chỉ mở khi nghiệm thu và giao phạm vi. Xem [ASD-01](reports/ASD-01.md).
