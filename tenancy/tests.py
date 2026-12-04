@@ -653,7 +653,7 @@ class RegistrationTests(TransactionTestCase):
             self.assertContains(recipient.get("/settings/access/", secure=True), "Web viewer")
             self.assertEqual(recipient.get("/settings/access/groups/create/", secure=True).status_code, 403)
             self.assertContains(admin_client.get("/settings/access/", {"grant_status": "effective", "scope": "church"}, secure=True), "Nguồn đang hiệu lực")
-            self.assertContains(admin_client.get("/settings/access/", {"grant_status": "revoked"}, secure=True), "Không có nguồn quyền phù hợp.")
+            self.assertContains(admin_client.get("/settings/access/", {"grant_status": "expired"}, secure=True), "Không có nguồn quyền phù hợp.")
 
     def test_platform_review_only_after_factor_and_evidence(self):
         from accounts.models import AuthSession, PlatformGrant, TotpDevice

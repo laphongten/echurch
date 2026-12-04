@@ -9,7 +9,7 @@ from django.utils import timezone
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.mail import send_mail
 from django.core.paginator import Paginator
-from django.db.models import Q
+from django.db.models import F, Q
 from django.shortcuts import redirect, render
 from django.http import HttpResponse
 from django.urls import reverse
@@ -203,7 +203,7 @@ def access_overview(request):
         members = list(TenantAccount.objects.filter(active=True).select_related("account").order_by("pk"))
         now = timezone.now()
         grant_status = request.GET.get("grant_status", "all")
-        if grant_status not in ("all", "effective", "expired", "scheduled", "revoked"):
+        if grant_status not in ("all", "effective", "expired", "scheduled"):
             grant_status = "all"
         scope_kind = request.GET.get("scope", "")
         if scope_kind not in ("church", "unit", "fund"):
@@ -211,29 +211,30 @@ def access_overview(request):
         grant_query = AccessGrant.objects.select_related("member__account", "group", "scope_unit", "scope_fund")
         if scope_kind:
             grant_query = grant_query.filter(scope_type=scope_kind)
-        if grant_status == "revoked":
-            grant_query = grant_query.filter(revoked_at__isnull=False)
-        else:
-            grant_query = grant_query.filter(revoked_at__isnull=True)
-            if grant_status == "effective":
-                grant_query = grant_query.filter(starts_at__lte=now, group__active=True,
-                    member__active=True, member__account__is_active=True,
-                    member__account__account_state=User.State.ACTIVE).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
-            elif grant_status == "expired":
-                grant_query = grant_query.filter(expires_at__lte=now)
-            elif grant_status == "scheduled":
-                grant_query = grant_query.filter(starts_at__gt=now)
+        # Revoked source history remains behind independent audit permission.
+        grant_query = grant_query.filter(revoked_at__isnull=True)
+        if grant_status == "effective":
+            grant_query = grant_query.filter(starts_at__lte=now, group__active=True,
+                member__active=True, member__account__is_active=True,
+                member__account__account_state=User.State.ACTIVE,
+                member__account__active_tenant_id=principal.tenant_id,
+                member__account__verified_at__isnull=False,
+                member__account__verified_email=F("member__account__email_normalized")
+            ).exclude(member__account__verified_email="").filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
+        elif grant_status == "expired":
+            grant_query = grant_query.filter(expires_at__lte=now)
+        elif grant_status == "scheduled":
+            grant_query = grant_query.filter(starts_at__gt=now)
         grant_page = Paginator(grant_query.order_by("-starts_at", "-pk"), 50).get_page(request.GET.get("grant_page"))
         grants = list(grant_page.object_list)
         grant_page.object_list = grants
         for grant in grants:
-            if grant.revoked_at:
-                grant.display_status = "Đã thu hồi"
-            elif grant.expires_at and grant.expires_at <= now:
+            if grant.expires_at and grant.expires_at <= now:
                 grant.display_status = "Hết hạn"
             elif grant.starts_at > now:
                 grant.display_status = "Chưa đến hạn"
-            elif grant.group.active and grant.member.active and grant.member.account.can_use_account:
+            elif (grant.group.active and grant.member.active and grant.member.account.can_use_account
+                  and grant.member.account.active_tenant_id == principal.tenant_id):
                 grant.display_status = "Nguồn đang hiệu lực"
             else:
                 grant.display_status = "Không hiệu lực"
