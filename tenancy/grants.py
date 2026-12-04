@@ -210,7 +210,7 @@ def editable_group(principal, group_id, now):
         validated_tuples(group.scope_types[0], tuples)
     else:
         allowed_group(principal, group, now)
-    if effective_grants(principal.tenant_id, principal.member_id, now).filter(group=group).exists():
+    if AccessGrant.objects.filter(tenant_id=principal.tenant_id, member_id=principal.member_id, group=group, revoked_at__isnull=True).exists():
         # Do not let a user modify a source of their own effective rights.
         raise PermissionDenied("Không sửa nhóm quyền đang cấp cho chính mình.")
     return group
@@ -320,7 +320,7 @@ def edit_grant_expiry(raw, grant_id, *, expires_at, reason):
         now = timezone.now()
         recheck_admin(principal, "access.edit", now)
         recheck_admin(principal, "access.grant", now)
-        # Only currently effective church-scope grants may be edited.
+        # Only currently effective grants may be edited.
         grant = AccessGrant.objects.filter(tenant_id=principal.tenant_id, pk=grant_id,
             member__active=True, group__active=True,
             starts_at__lte=now, revoked_at__isnull=True).select_related("group", "member__account").first()
@@ -328,7 +328,7 @@ def edit_grant_expiry(raw, grant_id, *, expires_at, reason):
             raise ValidationError("Quyền không còn hiệu lực; phải cấp mới.")
         if grant.member.account_id == principal.account_id or not grant.member.account.can_use_account:
             raise PermissionDenied()
-        allowed_group(principal, grant.group, now)
+        allowed_group(principal, grant.group, now, scope=scope_of_grant(grant))
         if expires_at is not None and (timezone.is_naive(expires_at) or expires_at <= now):
             raise ValidationError("Thời hạn không hợp lệ.")
         if grant.group.church_admin and expires_at is not None and not permanent_admin_exists(principal.tenant_id, now, exclude=grant.pk):

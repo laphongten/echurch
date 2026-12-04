@@ -366,6 +366,7 @@ def grant_revoke(request, grant_id):
         grant = AccessGrant.objects.filter(pk=grant_id, revoked_at__isnull=True).select_related("group", "member__account").first()
         if not grant:
             raise PermissionDenied()
+        allowed_group(principal, grant.group, timezone.now(), scope=scope_of_grant(grant), allow_inactive_scope=True)
         label = grant.group.name + " — " + (grant.member.account.display_name or grant.member.account.email)
     form = RevokeGrantForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
@@ -512,7 +513,7 @@ def group_edit(request, group_id):
                 form.add_error(None, exc)
             else:
                 return render(request, "accounts/group.html", {
-                    "preview": token, "impacted": impacted, "proposed": form.cleaned_data,
+                    "preview": token, "impacted": impacted, "proposed": data,
                 })
     return render(request, "accounts/group.html", {"form": form})
 

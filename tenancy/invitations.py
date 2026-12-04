@@ -98,7 +98,7 @@ def revoke_invitation(raw, invite_id, reason):
                                            revoked_at__isnull=True).select_related("group").first()
         if not invite:
             raise PermissionDenied()
-        allowed_group(principal, invite.group, now, scope=scope_of_grant(invite))
+        allowed_group(principal, invite.group, now, scope=scope_of_grant(invite), allow_inactive_scope=True)
         invite.revoked_at = now
         invite.save(update_fields=["revoked_at"])
         event(invite, principal.account_id, "access.invite_revoke", reason)
