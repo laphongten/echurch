@@ -2805,6 +2805,7 @@ class RegistrationTests(TransactionTestCase):
                 member=TenantAccount.objects.create(tenant_id=tid,account=operator,active=True)
             AuthSession.objects.create(account=operator,digest=op_digest,epoch=operator.session_epoch,created_at=now,last_seen=now)
             rights=[("org.view",""),("org.create",""),("org.update",""),("age.configure",""),("person.create",""),("audit.view","history"),
+                ("person.search","identity"),("bn.supplement",""),
                 ("person.view","identity"),("person.view","contact"),("person.view","spiritual"),("person.view","state"),
                 ("person.view","state_reason"),("person.edit_identity","identity"),("person.edit_contact","contact"),
                 ("person.edit_spiritual","spiritual"),("person.edit_state","state"),("person.edit_state","state_reason")]
@@ -2881,6 +2882,76 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(members(op_raw,adult,{})["page"].paginator.count,1)
             self.assertEqual(members(op_raw,adult,{"state":"deceased"})["page"].paginator.count,1)
             self.assertEqual(members(op_raw,adult,{"branch":"outside"})["page"].paginator.count,1)
+            from .women_members import pick_women, preview_supplement, confirm_supplement
+            from .departments import designate_women
+            from .models import OrganizationUnit
+            women=create_department(op_raw,{"name":"Women fixture","mode":"women"})
+            women2=create_department(op_raw,{"name":"Another women fixture","mode":"women"})
+            manual=create_department(op_raw,{"name":"Manual unrelated fixture","mode":"manual"})
+            with tenant_transaction(tid):
+                self.assertTrue(OrganizationUnit.objects.get(pk=women).women_supplement)
+                self.assertFalse(OrganizationUnit.objects.get(pk=manual).women_supplement)
+            for invalid in (adult,manual):
+                with self.assertRaises(PermissionDenied):
+                    pick_women(op_raw,invalid,"Group member fixture")
+            designate_women(op_raw,manual)
+            self.assertEqual(len(pick_women(op_raw,manual,"Group member fixture")),1)
+            male={**intake,"full_name":"Male supplement fixture","gender":"male","address":"Separate address"}
+            male_pk=confirm_intake(op_raw,male,preview_intake(op_raw,male)["token"])
+            self.assertEqual(pick_women(op_raw,women,"Male supplement fixture"),[])
+            self.assertEqual(pick_women(op_raw,women,"Group member"),[])
+            picked=pick_women(op_raw,women,"Group member fixture")
+            self.assertEqual(len(picked),1)
+            selection=picked[0]["selection"]
+            join={"operation":"join","effective_on":day}
+            leave={"operation":"leave","effective_on":day}
+            wpath=f"/units/departments/{women}/women-members/"
+            self.assertContains(client.get(wpath,secure=True),"Tham gia Phụ Nữ bổ sung")
+            proof=preview_supplement(op_raw,women,selection,join)["token"]
+            with tenant_transaction(tid):
+                self.assertFalse(BnMembership.objects.filter(person_id=group_pk,kind="supplement").exists())
+            self.assertEqual(client.post(wpath,{"stage":"confirm","selection":selection,**join,"preview":proof},secure=True).status_code,302)
+            with self.assertRaises(ValidationError):
+                confirm_supplement(op_raw,women,selection,join,proof)
+            self.assertEqual(pick_women(op_raw,women2,"Group member fixture"),[])
+            with self.assertRaises(PermissionDenied):
+                preview_supplement(op_raw,women2,selection,join)
+            # Correct DOB changes only the age-based primary; supplement stays.
+            changed={"effective_on":day,"full_name":"Group member fixture","gender":"female","birth_date":"2015-01-01"}
+            confirm_edit(op_raw,group_pk,"identity",changed,preview_edit(op_raw,group_pk,"identity",changed)["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(BnMembership.objects.get(person_id=group_pk,kind="primary",valid_to__isnull=True).department_id,child)
+                self.assertEqual(BnMembership.objects.get(person_id=group_pk,kind="supplement",valid_to__isnull=True).department_id,women)
+            changed["birth_date"]="2000-01-01"
+            confirm_edit(op_raw,group_pk,"identity",changed,preview_edit(op_raw,group_pk,"identity",changed)["token"])
+            women_group=create_subgroup(op_raw,women,{"name":"Women manual group","mode":"manual"})
+            move={"group":str(women_group),"effective_on":day}
+            # Separate group management right even at church level.
+            group_right=create_business_group(raw,"Women group fixture","church",[("bn.assign_group","")])
+            group_grant=create_grant(raw,member.pk,group_right)
+            confirm_group(op_raw,women,group_pk,move,preview_group(op_raw,women,group_pk,move)["token"])
+            revoke_grant(raw,group_grant,"Group fixture complete")
+            selection=pick_women(op_raw,women,"Group member fixture")[0]["selection"]
+            proof=preview_supplement(op_raw,women,selection,leave)["token"]
+            self.assertContains(client.get(f"/people/{group_pk}/history/",secure=True),"Women fixture")
+            revoke_grant(raw,grant,"Fixture revoke")
+            with self.assertRaises(PermissionDenied):
+                confirm_supplement(op_raw,women,selection,leave,proof)
+            women_right=create_business_group(raw,"Women scope fixture","unit",[
+                ("org.view",""),("person.view","identity"),("person.view","state"),("person.search","identity"),("bn.supplement","")])
+            women_grant=create_grant(raw,member.pk,women_right,scope=Scope("unit",women))
+            self.assertEqual(client.get(f"/units/departments/{women2}/women-members/",secure=True).status_code,403)
+            confirm_supplement(op_raw,women,selection,leave,preview_supplement(op_raw,women,selection,leave)["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(BnMembership.objects.get(person_id=group_pk,kind="primary",valid_to__isnull=True).department_id,adult)
+                self.assertFalse(BnMembership.objects.filter(person_id=group_pk,kind="supplement",valid_to__isnull=True).exists())
+                self.assertFalse(SubgroupMembership.objects.filter(person_id=group_pk,department_id=women,valid_to__isnull=True).exists())
+            revoke_grant(raw,women_grant,"Women fixture complete")
+            # Male fixture belongs to adult and remains outside the subsequent
+            # subgroup test selection; filter counts below use its active state.
+            grant=create_grant(raw,member.pk,gid)
+            inactive={"effective_on":day,"state":"inactive","reason":"Fixture"}
+            confirm_edit(op_raw,male_pk,"state",inactive,preview_edit(op_raw,male_pk,"state",inactive)["token"])
             revoke_grant(raw,grant,"Fixture revoke")
             unit_group=create_business_group(raw,"BN scoped fixture","unit",[
                 ("org.view",""),("person.view","identity"),("person.view","state"),
