@@ -3422,6 +3422,8 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(list_people(op_raw,"","active",1)["page"].paginator.count,1)
             move(hn,"Attendance member fixture",leave)
             self.assertEqual(list_attendance(op_raw,hn,{"state":"inactive"})["page"].paginator.count,1)
+            self.assertNotContains(client.get(path+"?state=inactive",secure=True),"Private attendance address")
+            self.assertContains(client.get(path+"?state=inactive",secure=True),"Attendance member fixture")
             self.assertEqual(list_attendance(op_raw,dn,{})["page"].paginator.count,1)
             with tenant_transaction(tid):
                 self.assertEqual(MemberState.objects.get(person_id=pk,valid_to__isnull=True).state,"active")
