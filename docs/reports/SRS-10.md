@@ -4,4 +4,8 @@ Căn cứ D-074–080/D-089, AGENTS và ARCHITECTURE; [SRS.md](../SRS.md#srs-10-
 
 - 2/2 NFR-ISO/SEC hiện hành có đặc tả, 28 ca kiểm chứng dự kiến duy nhất. Đã kiểm tra truy vết cách ly, quyền server, giới hạn Quản nhiệm, 2FA, phiên, tệp, log, bảo toàn nghiệp vụ, backup/khôi phục.
 - OPEN-SRS-01/04/05: xác minh đặc biệt, ngưỡng bảo mật/phiên/liên kết, chính sách lưu giữ và giới hạn file, mục tiêu hiệu năng/khả dụng/RPO/RTO. Bảng đề xuất không phải phê duyệt hay cấu hình; thiếu căn cứ quy mô để xác lập SLA. Không chốt công nghệ/chi phí/chính sách pháp lý.
-- AWAITING_APPROVAL; chỉ rà soát độc lập ở SRS-11, không nghiệm thu toàn bộ hoặc triển khai. TC chưa chạy trên ứng dụng.
+- Kết quả tại mốc ban đầu: AWAITING_APPROVAL, chỉ rà soát độc lập ở SRS-11; đã xử lý ở mục cập nhật dưới đây. TC chưa chạy trên ứng dụng.
+
+## Cập nhật sau phê duyệt D-094–D-096
+
+D-095/D-096 đã phê duyệt nguyên tắc và mốc bàn giao; 2/2 NFR, 28 ca dự kiến giữ nguyên. OPEN-SRS-04/05 DEFERRED sang ARCHITECTURE theo D-096, phải chốt thông số/chính sách và tiêu chí đo kiểm trước triển khai tương ứng, đầy đủ trước production. Không duyệt các giá trị dự thảo, SLA, chi phí/công nghệ, không thay đổi hạ tầng. OPEN-SRS-01 resolved nguyên tắc xác minh D-095; hình thức chứng cứ/tiêu chí phát hiện cụ thể bàn giao thiết kế. COMPLETED cấp đặc tả theo điều kiện được duyệt; chưa kiểm thử phần mềm.
