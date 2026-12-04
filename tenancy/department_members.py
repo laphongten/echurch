@@ -165,6 +165,7 @@ def members(raw, department_id, params, *, export=False):
             item = {"id":person.pk,"name":person.full_name,"code":person.member_code,
                     "gender":"Nam" if person.gender=="male" else "Nữ",
                     "age":age_at(person.birth_date,timezone.localdate()),
+                    "state":dict(MemberState._meta.get_field("state").choices)[state],
                     "group":group_info.get(person.pk,("Chưa phân nhóm",""))[0],
                     "can_group":can_manage and state=="active" and group_info.get(person.pk,("",""))[1]!="age",
                     "kind":"Ban chính" if kinds[person.pk]=="primary" else "Phụ Nữ bổ sung"}
@@ -185,7 +186,7 @@ def members(raw, department_id, params, *, export=False):
             from .member_xlsx import member_workbook
             from .models import Tenant
             columns=[("code","Mã Tín Hữu"),("name","Họ tên"),("gender","Giới tính"),("age","Tuổi"),
-                     ("kind","Quan hệ"),("group","Ban con")]
+                     ("kind","Quan hệ"),("group","Ban con"),("state","Trạng thái")]
             if church_org:
                 columns.append(("cp","Chi Phái"))
             if contact:
