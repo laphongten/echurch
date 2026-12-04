@@ -189,6 +189,10 @@ class Invitation(models.Model):
     group = models.ForeignKey(PermissionGroup, on_delete=models.PROTECT)
     issuer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     email = models.CharField(max_length=254)
+    scope_type = models.CharField(max_length=8, choices=[("church", "Hội Thánh"), ("unit", "Đơn vị"), ("fund", "Quỹ")], default="church")
+    scope_unit = models.ForeignKey(OrganizationUnit, on_delete=models.PROTECT, null=True, blank=True)
+    scope_fund = models.ForeignKey("finance.Fund", on_delete=models.PROTECT, null=True, blank=True)
+    grant_expires_at = models.DateTimeField(null=True, blank=True)
     permission_snapshot = models.JSONField(default=list)
     admin_snapshot = models.BooleanField(default=False)
     created_at = models.DateTimeField()
@@ -199,6 +203,7 @@ class Invitation(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["tenant", "id"], name="invitation_tenant_id_unique"),
+            models.CheckConstraint(condition=(models.Q(scope_type="church", scope_unit__isnull=True, scope_fund__isnull=True) | models.Q(scope_type="unit", scope_unit__isnull=False, scope_fund__isnull=True) | models.Q(scope_type="fund", scope_unit__isnull=True, scope_fund__isnull=False)), name="invitation_scope_valid"),
             models.CheckConstraint(condition=models.Q(expires_at__gt=models.F("created_at")), name="invitation_valid_interval"),
         ]
         indexes = [

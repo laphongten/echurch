@@ -1024,3 +1024,48 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 event = AuditEvent.objects.get(action="access.revoke", object_id=str(gid))
                 self.assertEqual(event.before["scope_unit_id"], unit.pk)
+
+    def test_scoped_invitation_and_group_change_invalidates_snapshot(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .models import OrganizationUnit
+        from .grants import create_business_group, preview_group, confirm_group
+        from .invitations import issue_invitation, accept_invitation
+        from .scope_policy import Scope, scoped_access
+        from django.core.exceptions import ValidationError
+        from datetime import timedelta
+        owner = self.pending("scope-invite-owner")
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "Scope invite HT", "Fixture").request_id, owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                unit = OrganizationUnit.objects.create(tenant_id=tid, kind="bn", name="Ban fixture")
+            scope = Scope("unit", unit.pk)
+            gid = create_business_group(raw, "Viewer", "unit", [("person.view", "contact")])
+            stale = issue_invitation(raw, "scoped@example.com", gid, "fixture", scope=scope)
+            preview, _ = preview_group(raw, gid, name="Viewer changed", actions=[], pairs=[("person.view", "identity")], reason="Fixture edit")
+            confirm_group(raw, gid, preview)
+            with self.assertRaises(ValidationError):
+                accept_invitation(stale, name="Fixture", password="J8!vX5pmL3qW")
+            expiry = now + timedelta(days=1)
+            token = issue_invitation(raw, "scoped@example.com", gid, "fixture", scope=scope, grant_expires_at=expiry)
+            accept_invitation(token, name="Fixture", password="J8!vX5pmL3qW")
+            recipient = User.objects.get(email_normalized="scoped@example.com")
+            uraw, udigest = new_token()
+            AuthSession.objects.create(account=recipient, digest=udigest, epoch=recipient.session_epoch, created_at=now, last_seen=now)
+            with scoped_access(uraw, scope, "person.view", "identity", business_guard=lambda _: True):
+                pass
+            with tenant_transaction(tid):
+                grant = AccessGrant.objects.get(member__account=recipient)
+                self.assertEqual(grant.scope_unit_id, unit.pk)
+                self.assertEqual(grant.expires_at, expiry)
+            preview, _ = preview_group(raw, gid, name="Viewer changed", actions=[], pairs=[], disable=True, reason="Fixture stop")
+            confirm_group(raw, gid, preview)
+            with self.assertRaises(PermissionDenied):
+                with scoped_access(uraw, scope, "person.view", "identity", business_guard=lambda _: True):
+                    pass

@@ -83,10 +83,13 @@ class RevokeGrantForm(forms.Form):
 class InviteForm(forms.Form):
     email = forms.EmailField(label="Email người được mời")
     group_id = forms.ChoiceField(label="Nhóm quyền")
+    scope = forms.ChoiceField(label="Phạm vi thực tế", required=False)
+    grant_expires_at = forms.DateTimeField(label="Hạn quyền (không bắt buộc)", required=False, widget=forms.DateTimeInput(attrs={"type": "datetime-local"}))
 
-    def __init__(self, *args, groups=(), **kwargs):
+    def __init__(self, *args, groups=(), scopes=(), **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["group_id"].choices = groups
+        self.fields["scope"].choices = scopes
 
 
 class AcceptInviteForm(forms.Form):
@@ -162,3 +165,15 @@ class BusinessGroupForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.fields["permissions"].choices = [(action + ":" + field, action + (" — " + field if field else ""))
             for action, (_, fields) in CATALOG.items() for field in fields]
+
+class BusinessGroupEditForm(BusinessGroupForm):
+    disable = forms.BooleanField(label="Ngừng nhóm quyền", required=False)
+    reason = forms.CharField(label="Lý do thay đổi", max_length=500)
+
+    def __init__(self, *args, scope_kind, **kwargs):
+        from tenancy.business_permissions import CATALOG
+        super().__init__(*args, **kwargs)
+        self.fields.pop("scope_kind")
+        self.fields["permissions"].required = False
+        self.fields["permissions"].choices = [(action + ":" + field, action + (" — " + field if field else ""))
+            for action, (scopes, fields) in CATALOG.items() if scope_kind in scopes for field in fields]

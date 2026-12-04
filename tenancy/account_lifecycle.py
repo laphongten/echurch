@@ -60,7 +60,7 @@ def disable_account(raw, member_id, reason):
         if not account.can_use_account:
             raise ValidationError("Tài khoản không ở trạng thái hoạt động.")
         for grant in effective_grants(principal.tenant_id, member, now).select_related("group"):
-            allowed_group(principal, grant.group, now, scope=scope_of_grant(grant))
+            allowed_group(principal, grant.group, now, scope=scope_of_grant(grant), allow_inactive_scope=True)
         if not permanent_admin_exists(principal.tenant_id, now, exclude_member=member.pk):
             raise ValidationError("Không thể vô hiệu hóa quản trị viên cuối cùng.")
         for grant in AccessGrant.objects.filter(member=member, revoked_at__isnull=True):

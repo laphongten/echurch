@@ -30,7 +30,7 @@ from tenancy.account_lifecycle import disable_account, reactivate_account
 from .platform import platform_access, platform_state
 
 from .forms import (FactorForm, LoginForm, RegistrationForm, TokenForm, ResetRequestForm,
-                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm, EditGrantForm, AccountReactivateForm, BusinessGroupForm)
+                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm, EditGrantForm, AccountReactivateForm, BusinessGroupForm, BusinessGroupEditForm)
 from .models import AuthChallenge, AuthSession, SecurityEvent, TotpDevice, User
 from .challenges import issue, reset_password
 from .limits import request_limit
@@ -197,7 +197,7 @@ def access_overview(request):
         members = list(TenantAccount.objects.filter(active=True).select_related("account").order_by("pk"))
         grants = list(AccessGrant.objects.filter(revoked_at__isnull=True).select_related("member__account", "group", "scope_unit", "scope_fund"))
         invites = list(Invitation.objects.filter(revoked_at__isnull=True, consumed_at__isnull=True,
-                                                 expires_at__gt=timezone.now()).select_related("group"))
+                                                 expires_at__gt=timezone.now()).select_related("group", "scope_unit", "scope_fund"))
     return render(request, "accounts/access.html", {"church": name, "groups": groups, "grants": grants,
         "members": members, "current_account_id": principal.account_id, "can_edit": principal.admin and {"access.edit", "access.grant"}.issubset(actions),
         "invites": invites, "can_invite": principal.admin and {"access.invite", "access.grant"}.issubset(actions),
@@ -386,10 +386,16 @@ def invite_user(request):
             raise PermissionDenied()
         church_name = Tenant.objects.get(pk=principal.tenant_id).name
         groups = [(str(g.pk), g.name) for g in PermissionGroup.objects.filter(active=True)]
-    form = InviteForm(request.POST or None, groups=groups)
+        scopes = [("", "Hội Thánh")] + [("unit:" + str(u.pk), u.name) for u in OrganizationUnit.objects.filter(active=True)] + [("fund:" + str(f.pk), f.name) for f in Fund.objects.all()]
+    form = InviteForm(request.POST or None, groups=groups, scopes=scopes)
     if request.method == "POST" and form.is_valid():
         try:
-            raw = issue_invitation(raw_session(request), source=request.META.get("REMOTE_ADDR"), **form.cleaned_data)
+            data = dict(form.cleaned_data)
+            chosen = data.pop("scope")
+            if chosen:
+                kind, ident = chosen.split(":", 1)
+                data["scope"] = Scope(kind, int(ident))
+            raw = issue_invitation(raw_session(request), source=request.META.get("REMOTE_ADDR"), **data)
         except ValidationError as exc:
             form.add_error(None, exc)
         else:
@@ -478,21 +484,30 @@ def group_edit(request, group_id):
         group = editable_group(principal, group_id, timezone.now())
         state = group_state(group)
         actions = actor_actions(principal, timezone.now())
+        business = all(p[0] not in ADMIN_ACTIONS for p in state["permissions"])
+        scope_kind = group.scope_types[0]
+    def make_form(data=None):
+        if business:
+            return BusinessGroupEditForm(data, scope_kind=scope_kind, initial={"name": state["name"], "permissions": [p[0] + ":" + p[1] for p in state["permissions"]]})
+        return GroupForm(data, allowed=actions, initial={"name": state["name"], "actions": [p[0] for p in state["permissions"]]})
     if request.method == "POST" and request.POST.get("preview"):
         try:
             confirm_group(raw, group_id, request.POST["preview"])
         except ValidationError as exc:
-            form = GroupForm({"name": state["name"], "actions": [p[0] for p in state["permissions"]]}, allowed=actions)
+            form = make_form({"name": state["name"], "actions": [p[0] for p in state["permissions"]], "permissions": [p[0] + ":" + p[1] for p in state["permissions"]]})
             form.is_valid()
             form.add_error(None, exc)
         else:
             return redirect("access_overview")
     else:
-        form = GroupForm(request.POST or None, allowed=actions, initial={
-            "name": state["name"], "actions": [p[0] for p in state["permissions"]]})
+        form = make_form(request.POST or None)
         if request.method == "POST" and form.is_valid():
             try:
-                token, impacted = preview_group(raw, group_id, **form.cleaned_data)
+                data = dict(form.cleaned_data)
+                if business:
+                    data["pairs"] = [tuple(p.split(":", 1)) for p in data.pop("permissions")]
+                    data["actions"] = []
+                token, impacted = preview_group(raw, group_id, **data)
             except ValidationError as exc:
                 form.add_error(None, exc)
             else:
