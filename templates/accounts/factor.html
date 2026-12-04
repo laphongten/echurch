@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% block content %}<section class="panel narrow"><h1>Xác thực hai bước</h1>
+{% if state == "setup" %}<p>Thiết lập ứng dụng xác thực trước khi sử dụng quyền quản trị.</p><form method="post">{% csrf_token %}<input type="hidden" name="action" value="start"><button type="submit">Tạo mã thiết lập</button></form>{% if secret %}<p>Nhập khóa này vào ứng dụng xác thực:</p><code class="seed">{{ secret }}</code>{% endif %}{% endif %}
+<form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Xác nhận</button></form>
+<form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="secondary">Đăng xuất</button></form></section>{% endblock %}

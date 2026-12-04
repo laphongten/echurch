@@ -1,0 +1,104 @@
+"""Tenant-scope permission enforcement for the DEV-01 foundation.
+
+Uses a server-resolved active tenant, not a URL/form tenant. Unit/fund/field
+rules are not implemented yet: no business actions are exposed by this layer.
+"""
+from contextlib import contextmanager
+from dataclasses import dataclass
+
+from django.core.exceptions import PermissionDenied
+from django.db.models import Q
+from django.utils import timezone
+
+from accounts.models import AuthSession, PlatformGrant, SecurityEvent, TotpDevice, User
+from accounts.sessions import digest_session, valid_session
+
+from .context import tenant_transaction
+from .models import AccessGrant, GroupPermission, Tenant, TenantAccount
+from .registration import ADMIN_ACTIONS
+
+
+@dataclass(frozen=True)
+class Principal:
+    account_id: int
+    tenant_id: int
+    member_id: int
+    admin: bool
+
+
+def deny():
+    raise PermissionDenied("Không có quyền truy cập.")
+
+
+def effective_grants(tenant_id, member, now):
+    return AccessGrant.objects.filter(
+        tenant_id=tenant_id, member=member, group__active=True,
+        revoked_at__isnull=True, starts_at__lte=now,
+    ).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
+
+
+def platform_admin(account, now):
+    return PlatformGrant.objects.filter(
+        account=account, starts_at__lte=now, revoked_at__isnull=True,
+    ).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now)).exists()
+
+
+@contextmanager
+def resolved_session(raw, *, require_factor=True):
+    digest = digest_session(raw)
+    hint = AuthSession.objects.filter(digest=digest).values_list("account_id", "account__active_tenant_id").first() if digest else None
+    if not hint or not hint[1]:
+        deny()
+    account_id, tenant_id = hint
+    with tenant_transaction(tenant_id):
+        account = User.objects.select_for_update().get(pk=account_id)
+        session = AuthSession.objects.select_for_update().filter(account=account, digest=digest).first()
+        if not session or account.active_tenant_id != tenant_id:
+            deny()
+        now = timezone.now()
+        tenant = Tenant.objects.filter(pk=tenant_id, state=Tenant.State.ACTIVE).first()
+        member = TenantAccount.objects.filter(tenant_id=tenant_id, account=account, active=True).first()
+        if not tenant or not member:
+            deny()
+        grants = effective_grants(tenant_id, member, now)
+        admin = grants.filter(group__church_admin=True).exists() or platform_admin(account, now)
+        if not valid_session(session, account, admin=admin, now=now):
+            deny()
+        enrolled = TotpDevice.objects.filter(account=account, confirmed_at__isnull=False).exists()
+        if require_factor and (admin or enrolled) and not session.second_factor_at:
+            deny()
+        yield Principal(account.pk, tenant_id, member.pk, admin), session, grants, enrolled
+
+
+def session_state(raw):
+    with resolved_session(raw, require_factor=False) as (principal, session, _, enrolled):
+        if principal.admin and not enrolled:
+            return "setup"
+        if (principal.admin or enrolled) and not session.second_factor_at:
+            return "otp"
+        return "ready"
+
+
+@contextmanager
+def tenant_access(raw, action, *, field_group=""):
+    actor_id = None
+    try:
+        # Fail closed until the actual business scope/policy is implemented.
+        if action not in ADMIN_ACTIONS or field_group:
+            deny()
+        with resolved_session(raw) as (principal, session, grants, _):
+            actor_id = principal.account_id
+            allowed = GroupPermission.objects.filter(
+                tenant_id=principal.tenant_id, group_id__in=grants.values("group_id"),
+                action_code=action, field_group=field_group,
+            ).exists()
+            if not allowed:
+                deny()
+            session.last_seen = timezone.now()
+            session.save(update_fields=["last_seen"])
+            yield principal
+    except PermissionDenied:
+        # Only fixed event labels; never persist raw session token, request
+        # payload or unauthorized object metadata.
+        SecurityEvent.objects.create(account_id=actor_id, action="access.denied", result="denied")
+        raise

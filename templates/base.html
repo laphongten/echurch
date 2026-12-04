@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{% block title %}eChurch.space{% endblock %}</title>
+{% load static %}
+<link rel="stylesheet" href="{% static 'accounts/site.css' %}">
+</head>
+<body>
+<header><a class="brand" href="{% url 'home' %}">eChurch.space</a>{% if church %}<span>{{ church }}</span><form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">Đăng xuất</button></form>{% endif %}</header>
+<main>{% block content %}{% endblock %}</main>
+</body>
+</html>

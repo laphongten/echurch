@@ -1,0 +1,2 @@
+{% extends "base.html" %}
+{% block content %}<section class="panel"><h1>Tổng quan Hội Thánh</h1><p>{{ church }}</p><p>Tài khoản: {{ account }}</p><a href="{% url 'access_overview' %}">Thiết lập / Phân quyền</a><p>Chỉ hiển thị chức năng đã có quyền và đã triển khai.</p></section>{% endblock %}

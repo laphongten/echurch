@@ -1,0 +1,316 @@
+"""PostgreSQL integration tests; run only in an isolated Django test DB."""
+import uuid
+from contextlib import contextmanager
+
+from django.contrib.auth import get_user_model
+from django.core.exceptions import PermissionDenied
+from django.db import DatabaseError, connection, transaction
+from django.test import TransactionTestCase
+
+from .context import tenant_transaction
+from .models import Tenant, TenantAccount
+
+
+class TenantRLSTests(TransactionTestCase):
+    def setUp(self):
+        super().setUp()
+        self.role = connection.ops.quote_name("echurch_rls_test_" + uuid.uuid4().hex)
+        self.account = get_user_model().objects.create_user(username="fixture-a")
+        self.account_b = get_user_model().objects.create_user(username="fixture-b")
+        with connection.cursor() as cursor:
+            cursor.execute(f"CREATE ROLE {self.role} NOLOGIN NOSUPERUSER NOBYPASSRLS")
+        self.addCleanup(self.drop_role)
+        with connection.cursor() as cursor:
+            cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON tenancy_tenant, tenancy_tenantaccount TO {self.role}")
+            cursor.execute(f"GRANT USAGE, SELECT ON SEQUENCE tenancy_tenant_id_seq, tenancy_tenantaccount_id_seq TO {self.role}")
+        with self.runtime():
+            for pk, account in [(101, self.account), (102, self.account_b)]:
+                with tenant_transaction(pk):
+                    Tenant.objects.create(id=pk, name=f"Fixture {pk}", address="Fixture address")
+                    TenantAccount.objects.create(tenant_id=pk, account=account, active=True)
+
+    def drop_role(self):
+        with connection.cursor() as cursor:
+            cursor.execute("RESET ROLE")
+            cursor.execute(f"DROP OWNED BY {self.role}")
+            cursor.execute(f"DROP ROLE {self.role}")
+
+    @contextmanager
+    def runtime(self):
+        with connection.cursor() as cursor:
+            cursor.execute(f"SET ROLE {self.role}")
+        try:
+            yield
+        finally:
+            with connection.cursor() as cursor:
+                cursor.execute("RESET ROLE")
+
+    def test_scope_reads_and_reused_connection(self):
+        with self.runtime():
+            self.assertEqual(Tenant.objects.count(), 0)
+            with tenant_transaction(101):
+                self.assertEqual(list(Tenant.objects.values_list("id", flat=True)), [101])
+                self.assertEqual(list(TenantAccount.objects.values_list("account_id", flat=True)), [self.account.pk])
+                self.assertFalse(Tenant.objects.filter(pk=102).exists())
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT id FROM tenancy_tenant")
+                    self.assertEqual(cursor.fetchall(), [(101,)])
+            self.assertEqual(Tenant.objects.count(), 0)
+            with tenant_transaction(102):
+                self.assertEqual(list(Tenant.objects.values_list("id", flat=True)), [102])
+            self.assertEqual(TenantAccount.objects.count(), 0)
+
+    def test_invalid_context_denies_raw_reads(self):
+        with self.runtime(), transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('echurch.tenant_id', 'invalid', true)")
+                cursor.execute("SELECT count(*) FROM tenancy_tenant")
+                self.assertEqual(cursor.fetchone()[0], 0)
+
+    def test_cross_tenant_write_is_denied(self):
+        with self.runtime():
+            with tenant_transaction(101):
+                self.assertEqual(Tenant.objects.filter(pk=102).update(name="Denied"), 0)
+            with self.assertRaises(DatabaseError):
+                with tenant_transaction(101):
+                    TenantAccount.objects.create(tenant_id=102, account=self.account)
+            with tenant_transaction(102):
+                self.assertEqual(Tenant.objects.get().name, "Fixture 102")
+
+    def test_nested_scope_and_invalid_id_denied(self):
+        with self.runtime():
+            for value in (None, True, "101", -1, 0):
+                with self.assertRaises(PermissionDenied):
+                    with tenant_transaction(value):
+                        pass
+            with tenant_transaction(101):
+                with self.assertRaises(PermissionDenied):
+                    with tenant_transaction(102):
+                        pass
+                self.assertEqual(Tenant.objects.get().pk, 101)
+
+    def test_context_reset_on_error(self):
+        with self.runtime():
+            with self.assertRaises(RuntimeError):
+                with tenant_transaction(101):
+                    raise RuntimeError("rollback")
+            self.assertEqual(Tenant.objects.count(), 0)
+
+    def test_privileged_role_rejected(self):
+        with self.assertRaises(PermissionDenied):
+            with tenant_transaction(101):
+                pass
+
+from django.db import IntegrityError
+from finance.models import Fund
+from accounts.models import User
+from .models import AccessGrant, GroupPermission, PermissionGroup, Registration
+from .registration import ADMIN_ACTIONS, activate_registration, begin_registration
+from django.utils import timezone
+from unittest.mock import patch
+
+
+class RegistrationTests(TransactionTestCase):
+    def setUp(self):
+        super().setUp()
+        self.role = connection.ops.quote_name("echurch_registration_test_" + uuid.uuid4().hex)
+        with connection.cursor() as cursor:
+            cursor.execute(f"CREATE ROLE {self.role} NOLOGIN NOSUPERUSER NOBYPASSRLS")
+        self.addCleanup(self.drop_role)
+        with connection.cursor() as cursor:
+            cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode TO {self.role}")
+            cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
+
+    def drop_role(self):
+        with connection.cursor() as cursor:
+            cursor.execute("RESET ROLE")
+            cursor.execute(f"DROP OWNED BY {self.role}")
+            cursor.execute(f"DROP ROLE {self.role}")
+
+    @contextmanager
+    def runtime(self):
+        with connection.cursor() as cursor:
+            cursor.execute(f"SET ROLE {self.role}")
+        try:
+            yield
+        finally:
+            with connection.cursor() as cursor:
+                cursor.execute("RESET ROLE")
+
+    def pending(self, username, verified=True):
+        email = username + "@example.com"
+        return User.objects.create_user(
+            username=username, email=email, is_active=False,
+            verified_email=email if verified else "",
+            verified_at=timezone.now() if verified else None,
+        )
+
+    def test_activation_atomic_and_idempotent(self):
+        user = self.pending("fixture-register")
+        with self.runtime():
+            req = begin_registration(user.pk, "HT thử nghiệm", "Địa chỉ A")
+            result = activate_registration(req.request_id, user.pk)
+            again = activate_registration(req.request_id, user.pk)
+            self.assertEqual(result, again)
+            self.assertEqual(result.state, Registration.State.ACTIVATED)
+            with tenant_transaction(result.tenant_id):
+                self.assertEqual(Tenant.objects.get().state, Tenant.State.ACTIVE)
+                self.assertEqual(TenantAccount.objects.count(), 1)
+                self.assertEqual(AccessGrant.objects.count(), 1)
+                self.assertSetEqual(set(GroupPermission.objects.values_list("action_code", flat=True)), set(ADMIN_ACTIONS))
+                self.assertSetEqual(set(Fund.objects.values_list("name", flat=True)), {"Tự Trị", "Xây Dựng"})
+                self.assertFalse(Fund.objects.exclude(opening_amount=0).exists())
+        user.refresh_from_db()
+        self.assertTrue(user.can_use_account)
+
+    def test_duplicate_only_exact_pair_and_flag(self):
+        a = self.pending("fixture-first")
+        b = self.pending("fixture-second")
+        c = self.pending("fixture-third")
+        d = self.pending("fixture-flag")
+        with self.runtime():
+            first = begin_registration(a.pk, "Hội Thánh A", "Địa chỉ A")
+            first_result = activate_registration(first.request_id, a.pk)
+            second = begin_registration(b.pk, "  HỘI THÁNH A ", "Địa  chỉ A")
+            self.assertEqual(activate_registration(second.request_id, b.pk).state, Registration.State.REVIEW)
+            third = begin_registration(c.pk, "Hội Thánh A", "Địa chỉ B")
+            third_result = activate_registration(third.request_id, c.pk)
+            self.assertNotEqual(first_result.tenant_id, third_result.tenant_id)
+            flagged = begin_registration(d.pk, "Hội Thánh C", "Địa chỉ C", security_flag=True)
+            self.assertEqual(activate_registration(flagged.request_id, d.pk).state, Registration.State.REVIEW)
+            with tenant_transaction(third_result.tenant_id):
+                self.assertEqual(Fund.objects.count(), 2)
+        b.refresh_from_db()
+        self.assertIsNone(b.active_tenant_id)
+
+    def test_unverified_and_bootstrap_rollback(self):
+        user = self.pending("fixture-unverified", verified=False)
+        verified = self.pending("fixture-rollback")
+        with self.runtime():
+            req = begin_registration(user.pk, "HT thử", "Địa chỉ")
+            with self.assertRaises(PermissionDenied):
+                activate_registration(req.request_id, user.pk)
+            req2 = begin_registration(verified.pk, "HT khác", "Địa chỉ")
+            with patch("tenancy.registration.Fund.objects.bulk_create", side_effect=RuntimeError("fixture failure")):
+                with self.assertRaises(RuntimeError):
+                    activate_registration(req2.request_id, verified.pk)
+            req2.refresh_from_db()
+            self.assertEqual(req2.state, Registration.State.PENDING)
+            self.assertIsNone(req2.activated_tenant_id)
+        verified.refresh_from_db()
+        self.assertIsNone(verified.active_tenant_id)
+        self.assertFalse(Tenant.objects.exists())
+        self.assertFalse(Fund.objects.exists())
+
+    def test_composite_fk_rejects_cross_tenant_group(self):
+        a = self.pending("fixture-group-a")
+        b = self.pending("fixture-group-b")
+        with self.runtime():
+            ar = begin_registration(a.pk, "A", "A")
+            br = begin_registration(b.pk, "B", "B")
+            aid = activate_registration(ar.request_id, a.pk).tenant_id
+            bid = activate_registration(br.request_id, b.pk).tenant_id
+            with tenant_transaction(bid):
+                other_group_id = PermissionGroup.objects.get().pk
+            with self.assertRaises(IntegrityError):
+                with tenant_transaction(aid):
+                    GroupPermission.objects.create(tenant_id=aid, group_id=other_group_id, action_code="finance.view")
+
+    def test_audit_append_only_and_tenant_scope(self):
+        from .models import AuditEvent
+        user = self.pending("fixture-audit")
+        with self.runtime():
+            req = begin_registration(user.pk, "Audit fixture", "Address")
+            aid = activate_registration(req.request_id, user.pk).tenant_id
+            with tenant_transaction(aid):
+                self.assertEqual(AuditEvent.objects.filter(action="tenant.activate").count(), 1)
+            with self.assertRaises(DatabaseError):
+                with tenant_transaction(aid):
+                    AuditEvent.objects.update(result="modified")
+            self.assertEqual(AuditEvent.objects.count(), 0)
+
+    def test_admin_needs_factor_and_no_business_permissions(self):
+        from accounts.models import AuthSession, TotpDevice, SecurityEvent
+        from accounts.security import new_token
+        from .access import tenant_access, session_state
+
+        user = self.pending("fixture-permissions")
+        with self.runtime():
+            req = begin_registration(user.pk, "Permission fixture", "Address")
+            aid = activate_registration(req.request_id, user.pk).tenant_id
+            user.refresh_from_db()
+            raw, digest = new_token()
+            now = timezone.now()
+            session = AuthSession.objects.create(
+                account=user, digest=digest, epoch=user.session_epoch, created_at=now, last_seen=now,
+            )
+            self.assertEqual(session_state(raw), "setup")
+            with self.assertRaises(PermissionDenied):
+                with tenant_access(raw, "access.view"):
+                    pass
+            TotpDevice.objects.create(account=user, encrypted_secret="test-only-not-a-real-seed", confirmed_at=now)
+            self.assertEqual(session_state(raw), "otp")
+            session.second_factor_at = now
+            session.save(update_fields=["second_factor_at"])
+            with tenant_access(raw, "access.view") as principal:
+                self.assertEqual(principal.tenant_id, aid)
+            with self.assertRaises(PermissionDenied):
+                with tenant_access(raw, "finance.view"):
+                    pass
+            with tenant_transaction(aid):
+                AccessGrant.objects.update(revoked_at=timezone.now())
+            with self.assertRaises(PermissionDenied):
+                with tenant_access(raw, "access.view"):
+                    pass
+            self.assertTrue(SecurityEvent.objects.filter(action="access.denied").exists())
+
+    def test_http_registration_login_2fa_and_dashboard(self):
+        import re
+        from cryptography.fernet import Fernet
+        from django.core import mail
+        from django.test import Client, override_settings
+        import pyotp
+        from accounts.models import AuthSession
+        from accounts.security import token_digest
+
+        client = Client(enforce_csrf_checks=True, HTTP_ORIGIN='https://testserver')
+        with self.runtime(), override_settings(
+            EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+            ECHURCH_TOTP_KEY=Fernet.generate_key().decode(),
+        ):
+            self.assertEqual(client.get("/auth/register/", secure=True).status_code, 200)
+            data = {"church": "HT giao diện", "address": "Địa chỉ fixture", "name": "Fixture User",
+                    "email": "web-fixture@example.com", "phone": "", "password": "Z7!qaLp99VnD"}
+            self.assertEqual(client.post("/auth/register/", data, secure=True).status_code, 403)
+            data["csrfmiddlewaretoken"] = client.cookies["csrftoken"].value
+            self.assertEqual(client.post("/auth/register/", data, secure=True, HTTP_ORIGIN="https://invalid.example").status_code, 403)
+            response = client.post("/auth/register/", data, secure=True)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(len(mail.outbox), 1)
+            raw = re.search(r"#([A-Za-z0-9_-]{43})", mail.outbox[0].body).group(1)
+            self.assertEqual(client.get("/auth/verify/", secure=True).status_code, 200)
+            self.assertEqual(Registration.objects.get().state, Registration.State.PENDING)
+            response = client.post("/auth/verify/", {"token": raw, "csrfmiddlewaretoken": client.cookies["csrftoken"].value}, secure=True)
+            self.assertContains(response, "đã được kích hoạt")
+            self.assertEqual(Registration.objects.get().state, Registration.State.ACTIVATED)
+            response = client.post("/auth/login/", {"email": data["email"], "password": data["password"],
+                                  "csrfmiddlewaretoken": client.cookies["csrftoken"].value}, secure=True)
+            self.assertRedirects(response, "/auth/2fa/", fetch_redirect_response=False)
+            old = client.cookies["echurch_auth"].value
+            self.assertTrue(client.cookies["echurch_auth"]["httponly"])
+            self.assertTrue(client.cookies["echurch_auth"]["secure"])
+            self.assertEqual(client.get("/", secure=True).status_code, 403)
+            response = client.post("/auth/2fa/", {"action": "start", "csrfmiddlewaretoken": client.cookies["csrftoken"].value}, secure=True)
+            secret = response.context["secret"]
+            self.assertTrue(secret)
+            response = client.post("/auth/2fa/", {"code": pyotp.TOTP(secret).now(),
+                                   "csrfmiddlewaretoken": client.cookies["csrftoken"].value}, secure=True)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(len(response.context["codes"]), 10)
+            self.assertNotEqual(client.cookies["echurch_auth"].value, old)
+            self.assertFalse(AuthSession.objects.filter(digest=token_digest(old)).exists())
+            self.assertContains(client.get("/", secure=True), "HT giao diện")
+            self.assertContains(client.get("/settings/access/", secure=True), "Quản trị Hội Thánh")
+            self.assertEqual(client.get("/admin/", secure=True).status_code, 404)
