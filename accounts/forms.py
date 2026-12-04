@@ -93,3 +93,32 @@ class AcceptInviteForm(forms.Form):
     name = forms.CharField(label="Họ tên (tài khoản mới)", max_length=200, required=False)
     password = forms.CharField(label="Mật khẩu (tài khoản mới)", min_length=12, max_length=128,
                                required=False, strip=False, widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
+    confirm_password = forms.CharField(label="Nhập lại mật khẩu (tài khoản mới)", max_length=128,
+                                      required=False, strip=False, widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
+
+    def clean(self):
+        data = super().clean()
+        if data.get("password") != data.get("confirm_password"):
+            self.add_error("confirm_password", "Mật khẩu xác nhận không khớp.")
+        return data
+
+ADMIN_LABELS = {
+    "access.view": "Xem phân quyền", "access.invite": "Mời người dùng",
+    "access.grant": "Cấp quyền", "access.edit": "Sửa quyền",
+    "access.revoke": "Thu hồi quyền", "access.transfer": "Chuyển giao",
+    "access.group": "Thiết lập nhóm quyền",
+}
+
+
+class GroupForm(forms.Form):
+    name = forms.CharField(label="Tên nhóm quyền", max_length=200)
+    actions = forms.MultipleChoiceField(label="Quyền thao tác", widget=forms.CheckboxSelectMultiple, required=False)
+    disable = forms.BooleanField(label="Ngừng nhóm quyền", required=False)
+    reason = forms.CharField(label="Lý do thay đổi", required=False, max_length=500)
+
+    def __init__(self, *args, allowed=(), creating=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["actions"].choices = [(code, label) for code, label in ADMIN_LABELS.items() if code in allowed]
+        if creating:
+            self.fields.pop("disable")
+            self.fields.pop("reason")

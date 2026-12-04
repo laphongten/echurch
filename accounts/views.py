@@ -16,11 +16,12 @@ from tenancy.access import account_access, session_state, tenant_access
 from tenancy.context import require_runtime_role
 from tenancy.models import AccessGrant, Invitation, PermissionGroup, Registration, Tenant, TenantAccount
 from tenancy.invitations import accept_invitation, issue_invitation, revoke_invitation
-from tenancy.grants import create_grant, revoke_grant
+from tenancy.grants import (create_grant, revoke_grant, create_group, preview_group,
+                            confirm_group, actor_actions, group_state, editable_group)
 from tenancy.registration import verify_and_activate
 
 from .forms import (FactorForm, LoginForm, RegistrationForm, TokenForm, ResetRequestForm,
-                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm)
+                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm)
 from .models import AuthChallenge, AuthSession, SecurityEvent, User
 from .challenges import issue, reset_password
 from .limits import request_limit
@@ -179,14 +180,14 @@ def home(request):
 def access_overview(request):
     with tenant_access(raw_session(request), "access.view") as principal:
         name = Tenant.objects.get(pk=principal.tenant_id).name
-        from tenancy.grants import actor_actions
         actions = actor_actions(principal, timezone.now())
-        groups = list(PermissionGroup.objects.filter(active=True).values_list("name", flat=True))
+        groups = list(PermissionGroup.objects.filter(active=True))
         grants = list(AccessGrant.objects.filter(revoked_at__isnull=True).select_related("member__account", "group"))
         invites = list(Invitation.objects.filter(revoked_at__isnull=True, consumed_at__isnull=True,
                                                  expires_at__gt=timezone.now()).select_related("group"))
     return render(request, "accounts/access.html", {"church": name, "groups": groups, "grants": grants,
         "invites": invites, "can_invite": principal.admin and {"access.invite", "access.grant"}.issubset(actions),
+        "can_group": principal.admin and "access.group" in actions,
         "can_grant": principal.admin and "access.grant" in actions,
         "can_revoke": principal.admin and "access.revoke" in actions})
 
@@ -416,3 +417,55 @@ def invite_revoke(request, invite_id):
         revoke_invitation(raw_session(request), invite_id, form.cleaned_data["reason"])
         return redirect("access_overview")
     return render(request, "accounts/revoke.html", {"form": form, "grant_label": label})
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def group_create(request):
+    raw = raw_session(request)
+    with tenant_access(raw, "access.group") as principal:
+        if not principal.admin:
+            raise PermissionDenied()
+        actions = actor_actions(principal, timezone.now())
+    form = GroupForm(request.POST or None, allowed=actions, creating=True)
+    if request.method == "POST" and form.is_valid():
+        try:
+            create_group(raw, form.cleaned_data["name"], form.cleaned_data["actions"])
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("access_overview")
+    return render(request, "accounts/group.html", {"form": form, "creating": True})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def group_edit(request, group_id):
+    raw = raw_session(request)
+    with tenant_access(raw, "access.group") as principal:
+        if not principal.admin:
+            raise PermissionDenied()
+        group = editable_group(principal, group_id, timezone.now())
+        state = group_state(group)
+        actions = actor_actions(principal, timezone.now())
+    if request.method == "POST" and request.POST.get("preview"):
+        try:
+            confirm_group(raw, group_id, request.POST["preview"])
+        except ValidationError as exc:
+            form = GroupForm({"name": state["name"], "actions": [p[0] for p in state["permissions"]]}, allowed=actions)
+            form.is_valid()
+            form.add_error(None, exc)
+        else:
+            return redirect("access_overview")
+    else:
+        form = GroupForm(request.POST or None, allowed=actions, initial={
+            "name": state["name"], "actions": [p[0] for p in state["permissions"]]})
+        if request.method == "POST" and form.is_valid():
+            try:
+                token, impacted = preview_group(raw, group_id, **form.cleaned_data)
+            except ValidationError as exc:
+                form.add_error(None, exc)
+            else:
+                return render(request, "accounts/group.html", {
+                    "preview": token, "impacted": impacted, "proposed": form.cleaned_data,
+                })
+    return render(request, "accounts/group.html", {"form": form})

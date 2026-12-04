@@ -551,3 +551,42 @@ class RegistrationTests(TransactionTestCase):
             revoke_invitation(raw, inv.pk, "Fixture revoke")
             with self.assertRaises(ValidationError):
                 accept_invitation(foreign_token, name="No transfer", password="J8!vX5pmL3qW")
+
+    def test_group_preview_and_disable_keep_audit_and_deny_self_edit(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from .grants import create_group, preview_group, confirm_group
+        from .models import AuditEvent
+
+        first = self.pending("fixture-group-admin")
+        with self.runtime():
+            req = begin_registration(first.pk, "Group HT", "Fixture")
+            tid = activate_registration(req.request_id, first.pk).tenant_id
+            first.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=first, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=first, digest=digest, epoch=first.session_epoch,
+                                       created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                bootstrap = PermissionGroup.objects.get()
+            with self.assertRaises(PermissionDenied):
+                preview_group(raw, bootstrap.pk, name="Self", actions=["access.view"], reason="Denied")
+            with self.assertRaises(PermissionDenied):
+                create_group(raw, "Forbidden", ["finance.view"])
+            gid = create_group(raw, "Viewer", ["access.view"])
+            token, labels = preview_group(raw, gid, name="Viewer revised", actions=["access.view"], reason="Rename")
+            self.assertEqual(labels, [])
+            with self.assertRaises(ValidationError):
+                confirm_group(raw, gid, token + "invalid")
+            confirm_group(raw, gid, token)
+            with self.assertRaises(ValidationError):
+                confirm_group(raw, gid, token)
+            token, _ = preview_group(raw, gid, name="Viewer revised", actions=[], disable=True, reason="End")
+            confirm_group(raw, gid, token)
+            with tenant_transaction(tid):
+                self.assertFalse(PermissionGroup.objects.get(pk=gid).active)
+                event = AuditEvent.objects.get(action="access.group_edit", object_id=str(gid))
+                self.assertEqual(event.before["name"], "Viewer")
+                self.assertEqual(event.after["name"], "Viewer revised")

@@ -49,6 +49,8 @@ def issue_invitation(raw, email, group_id, source):
         now = timezone.now()
         recheck_admin(principal, "access.invite", now)
         recheck_admin(principal, "access.grant", now)
+        if User.objects.filter(pk=principal.account_id, email_normalized=email).exists():
+            raise PermissionDenied("Không tự cấp quyền qua lời mời.")
         group = PermissionGroup.objects.filter(pk=group_id, active=True).first()
         if not group:
             raise PermissionDenied()

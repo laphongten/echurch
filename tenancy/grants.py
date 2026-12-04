@@ -4,6 +4,7 @@ Every mutation rechecks the actor's live permission and the complete permission
 tuple. Tenant row lock serializes administrator mutations in this service.
 """
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core import signing
 from django.utils import timezone
 
 from accounts.models import TotpDevice
@@ -128,3 +129,136 @@ def revoke_grant(raw, grant_id, reason):
         grant.save(update_fields=["revoked_at"])
         record(principal, "access.revoke", grant, before, reason)
         return grant.pk
+
+GROUP_PREVIEW_SALT = "echurch.group.preview"
+
+
+def group_state(group):
+    return {
+        "name": group.name,
+        "active": group.active,
+        "admin": group.church_admin,
+        "permissions": [list(p) for p in GroupPermission.objects.filter(group=group)
+                        .order_by("action_code", "field_group").values_list("action_code", "field_group")],
+    }
+
+
+def group_actions_allowed(principal, actions, now):
+    if not actions or not set(actions).issubset(ADMIN_ACTIONS) or not set(actions).issubset(actor_actions(principal, now)):
+        raise PermissionDenied("Không đủ thẩm quyền thiết lập quyền.")
+    admin = bool(set(actions) - {"access.view"})
+    if admin and not set(ADMIN_ACTIONS).issubset(actor_actions(principal, now)):
+        raise PermissionDenied("Không đủ thẩm quyền thiết lập nhóm quản trị.")
+    return admin
+
+
+def validate_name(name):
+    name = name.strip()
+    if not name or len(name) > 200:
+        raise ValidationError("Tên nhóm quyền không hợp lệ.")
+    return name
+
+
+def create_group(raw, name, actions):
+    name = validate_name(name)
+    with tenant_access(raw, "access.group") as principal:
+        locked_tenant(principal)
+        now = timezone.now()
+        recheck_admin(principal, "access.group", now)
+        admin = group_actions_allowed(principal, actions, now)
+        if PermissionGroup.objects.filter(name__iexact=name, active=True).exists():
+            raise ValidationError("Tên nhóm quyền đã tồn tại.")
+        group = PermissionGroup.objects.create(tenant_id=principal.tenant_id, name=name, church_admin=admin)
+        GroupPermission.objects.bulk_create([
+            GroupPermission(tenant_id=principal.tenant_id, group=group, action_code=action)
+            for action in sorted(set(actions))
+        ])
+        AuditEvent.objects.create(tenant_id=principal.tenant_id, actor_id=principal.account_id,
+            action="access.group_create", object_kind="permission_group", object_id=str(group.pk),
+            result="success", after=group_state(group))
+        return group.pk
+
+
+def editable_group(principal, group_id, now):
+    group = PermissionGroup.objects.filter(pk=group_id, active=True).first()
+    if not group:
+        raise PermissionDenied()
+    allowed_group(principal, group, now)
+    if effective_grants(principal.tenant_id, principal.member_id, now).filter(group=group).exists():
+        # Do not let a user modify a source of their own effective rights.
+        raise PermissionDenied("Không sửa nhóm quyền đang cấp cho chính mình.")
+    return group
+
+
+def impact(group):
+    return AccessGrant.objects.filter(group=group, revoked_at__isnull=True).order_by("pk")
+
+
+def grant_state_list(group):
+    return [{"id": grant.pk, **snapshot(grant)} for grant in impact(group)]
+
+
+def preview_group(raw, group_id, *, name, actions, disable=False, reason):
+    name = validate_name(name)
+    reason = reason.strip()
+    if not reason:
+        raise ValidationError("Cần ghi lý do thay đổi.")
+    with tenant_access(raw, "access.group") as principal:
+        locked_tenant(principal)
+        now = timezone.now()
+        recheck_admin(principal, "access.group", now)
+        group = editable_group(principal, group_id, now)
+        proposed = sorted(set(actions))
+        if not disable:
+            group_actions_allowed(principal, proposed, now)
+        payload = {
+            "tenant": principal.tenant_id, "actor": principal.account_id, "group": group.pk,
+            "before": group_state(group), "grants": grant_state_list(group),
+            "name": name, "actions": proposed, "disable": bool(disable), "reason": reason,
+        }
+        token = signing.dumps(payload, salt=GROUP_PREVIEW_SALT)
+        labels = [g.member.account.display_name or g.member.account.email
+                  for g in impact(group).select_related("member__account")]
+        return token, labels
+
+
+def confirm_group(raw, group_id, token):
+    try:
+        data = signing.loads(token, salt=GROUP_PREVIEW_SALT, max_age=1800)
+    except signing.BadSignature as exc:
+        raise ValidationError("Xem trước đã hết hạn hoặc không hợp lệ.") from exc
+    with tenant_access(raw, "access.group") as principal:
+        locked_tenant(principal)
+        now = timezone.now()
+        recheck_admin(principal, "access.group", now)
+        if (data["tenant"], data["actor"], data["group"]) != (principal.tenant_id, principal.account_id, group_id):
+            raise PermissionDenied()
+        group = editable_group(principal, group_id, now)
+        before = group_state(group)
+        if data["before"] != before or data["grants"] != grant_state_list(group):
+            raise ValidationError("Dữ liệu đã thay đổi. Vui lòng xem trước lại.")
+        if data["disable"]:
+            group.active = False
+            group.save(update_fields=["active"])
+            for grant in impact(group):
+                old = snapshot(grant)
+                grant.revoked_at = now
+                grant.save(update_fields=["revoked_at"])
+                record(principal, "access.revoke", grant, old, data["reason"])
+        else:
+            group.church_admin = group_actions_allowed(principal, data["actions"], now)
+            group.name = validate_name(data["name"])
+            if PermissionGroup.objects.filter(name__iexact=group.name, active=True).exclude(pk=group.pk).exists():
+                raise ValidationError("Tên nhóm quyền đã tồn tại.")
+            group.save(update_fields=["name", "church_admin"])
+            GroupPermission.objects.filter(group=group).delete()
+            GroupPermission.objects.bulk_create([
+                GroupPermission(tenant_id=principal.tenant_id, group=group, action_code=action)
+                for action in data["actions"]
+            ])
+        if not permanent_admin_exists(principal.tenant_id, now):
+            raise ValidationError("Không thể làm mất quản trị viên cuối cùng.")
+        AuditEvent.objects.create(tenant_id=principal.tenant_id, actor_id=principal.account_id,
+            action="access.group_disable" if data["disable"] else "access.group_edit",
+            object_kind="permission_group", object_id=str(group.pk), result="success",
+            reason=data["reason"], before=before, after=group_state(group))
