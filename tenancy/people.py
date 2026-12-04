@@ -17,9 +17,9 @@ from django.db.models import Q
 from django.utils import timezone
 
 from accounts.security import normalize_identity
-from .departments import select_department, select_subgroup
+from .departments import select_department, select_subgroup, version_for
 from .models import (Person, PersonCapacity, MemberState, PersonVersion, NewBelieverPeriod,
-                     BnMembership, SubgroupMembership, AuditEvent)
+                     BnMembership, SubgroupMembership, AuditEvent, OrganizationUnit, Subgroup)
 from .organization import authorized, clean_fields
 from .scope_policy import Scope, permission_tuple_exists
 
@@ -139,7 +139,8 @@ def age_at(birth, effective):
 
 def allocate_initial(principal, person, effective):
     age = age_at(person.birth_date, effective)
-    department = select_department(principal.tenant_id, age)
+    current = version_for(principal.tenant_id, "current")
+    department = select_department(principal.tenant_id, age) if current and effective >= current.effective_on else None
     if department is None:
         return "missing_birth" if age is None else "missing_configuration"
     BnMembership.objects.create(tenant_id=principal.tenant_id, person=person, department_id=department,
@@ -232,4 +233,248 @@ def person_detail(raw, person_id):
             warning = state.state=="active" and not BnMembership.objects.filter(person=p,kind="primary",valid_to__isnull=True).exists()
         else:
             warning = False
-        return {"fields":result,"warning":warning}
+        return {"fields":result,"warning":warning,"person_id":p.pk,
+                "edit_groups": [(key, label) for key, label in EDIT_LABELS.items() if can_edit_group(principal, key)],
+                "can_history": allowed(principal, "audit.view", "history") and any(allowed(principal,"person.view",g) for g in (*FIELDS,"state","state_reason"))}
+
+
+EDIT_LABELS = {"identity":"Nhận dạng", "contact":"Liên hệ", "spiritual":"Thuộc linh / hôn nhân", "state":"Trạng thái"}
+EDIT_ACTIONS = {"identity":"person.edit_identity", "contact":"person.edit_contact", "spiritual":"person.edit_spiritual", "state":"person.edit_state"}
+EDIT_FIELDS = {"identity":("full_name","gender","birth_date"), "contact":FIELDS["contact"],
+               "spiritual":(*FIELDS["spiritual"],"new_believer"), "state":("state","reason","note")}
+
+
+def can_edit_group(principal, group):
+    return (group in EDIT_ACTIONS and allowed(principal, "person.view", group)
+            and allowed(principal, EDIT_ACTIONS[group], group)
+            and (group != "state" or (allowed(principal,"person.view","state_reason")
+                                      and allowed(principal,"person.edit_state","state_reason"))))
+
+
+class PersonEditForm(PersonForm):
+    correction_reason = forms.CharField(label="Căn cứ sửa sai (nếu có)", required=False, max_length=500)
+
+    def __init__(self, *args, group, **kwargs):
+        super().__init__(*args, **kwargs)
+        if group not in EDIT_FIELDS:
+            raise PermissionDenied()
+        self.group = group
+        keep = set(EDIT_FIELDS[group]) | {"effective_on", "correction_reason"}
+        for field in list(self.fields):
+            if field not in keep:
+                del self.fields[field]
+
+    def clean(self):
+        return super().clean()
+
+
+def current_state(person):
+    return MemberState.objects.get(person=person, valid_to__isnull=True)
+
+
+def edit_target(principal, person_id, group):
+    if not can_edit_group(principal, group):
+        raise PermissionDenied()
+    person = official_query(principal).filter(pk=person_id).first()
+    if not person:
+        raise PermissionDenied()
+    return person
+
+
+def edit_values(person, group):
+    if group == "state":
+        state = current_state(person)
+        return {k:getattr(state,k) for k in EDIT_FIELDS[group]}
+    result = {k:getattr(person,k) for k in EDIT_FIELDS[group] if k!="new_believer"}
+    if group == "spiritual":
+        result["new_believer"] = NewBelieverPeriod.objects.filter(person=person,valid_to__isnull=True).exists()
+    return result
+
+
+def edit_form_initial(raw, person_id, group):
+    with authorized(raw, []) as (principal,_):
+        person = edit_target(principal,person_id,group)
+        return edit_values(person,group)
+
+
+def next_position(person, effective):
+    last = PersonVersion.objects.filter(person=person).order_by("-effective_on","-sequence").first()
+    # Append only. Corrections to historical data are recorded as a new
+    # event, not inserted before later events with unreviewed consequences.
+    if last and effective < last.effective_on:
+        raise ValidationError("Ngày hiệu lực trước thay đổi gần nhất. Cần xử lý lịch sử trước.")
+    return (last.sequence+1 if last and effective==last.effective_on else 1), (last.pk if last else None)
+
+
+def close_period(row, effective, sequence):
+    if (effective,sequence) <= (row.valid_from,row.from_sequence):
+        raise ValidationError("Mốc hiệu lực không hợp lệ.")
+    row.valid_to,row.to_sequence = effective,sequence
+    row.save(update_fields=["valid_to","to_sequence"])
+
+
+def allocation_plan(principal, person, birth, effective):
+    old = BnMembership.objects.filter(person=person,kind="primary",valid_to__isnull=True).first()
+    old_group = SubgroupMembership.objects.filter(person=person,department_id=old.department_id,
+        valid_to__isnull=True).select_related("subgroup").first() if old else None
+    age = age_at(birth,effective)
+    current = version_for(principal.tenant_id,"current")
+    # Never apply a configuration retrospectively before its effective date.
+    target = select_department(principal.tenant_id,age) if current and effective>=current.effective_on else None
+    subgroup = select_subgroup(principal.tenant_id,target,age) if target else None
+    if old and target==old.department_id and old_group and old_group.subgroup.mode=="manual":
+        subgroup = old_group.subgroup_id
+    if target and BnMembership.objects.filter(person=person,kind="supplement",department_id=target,valid_to__isnull=True).exists():
+        raise ValidationError("Ban chính dự kiến trùng Ban bổ sung; cần xử lý quan hệ trước.")
+    return {"old":old.department_id if old else None,"new":target,
+        "old_group":old_group.subgroup_id if old_group else None,"new_group":subgroup,
+        "warning":"" if target else ("missing_birth" if age is None else "missing_configuration"),
+        "version":current.pk if current else None}
+
+
+def apply_allocation(principal,person,plan,effective,sequence):
+    old = BnMembership.objects.filter(person=person,kind="primary",valid_to__isnull=True).first()
+    group = SubgroupMembership.objects.filter(person=person,department_id=plan["old"],valid_to__isnull=True).first()
+    if group and (plan["old"]!=plan["new"] or plan["old_group"]!=plan["new_group"]):
+        close_period(group,effective,sequence)
+    common = {"tenant_id":principal.tenant_id,"person":person,"actor_id":principal.account_id,
+              "valid_from":effective,"from_sequence":sequence}
+    if plan["old"]!=plan["new"]:
+        if old:
+            close_period(old,effective,sequence)
+        if plan["new"]:
+            BnMembership.objects.create(**common,department_id=plan["new"],kind="primary")
+    if plan["new_group"] and (plan["old"]!=plan["new"] or plan["old_group"]!=plan["new_group"]):
+        SubgroupMembership.objects.create(**common,department_id=plan["new"],subgroup_id=plan["new_group"])
+
+
+def prepare_edit(principal, person, group, data):
+    d=clean_fields(PersonEditForm(data,group=group),data)
+    effective=d["effective_on"]
+    seq,last=next_position(person,effective)
+    before=edit_values(person,group)
+    after={k:d[k] for k in EDIT_FIELDS[group]}
+    if before==after:
+        raise ValidationError("Không có thay đổi.")
+    state=current_state(person)
+    if group=="state" and state.state=="deceased" and d["state"]!="deceased" and not d["correction_reason"]:
+        raise ValidationError("Sửa trạng thái Qua đời cần căn cứ.")
+    if group=="spiritual" and before["new_believer"] and not after["new_believer"] and after["belief_date"]!=before["belief_date"]:
+        raise ValidationError("Kết thúc phân loại phải giữ ngày tin Chúa.")
+    if group=="identity" and d["gender"]!="female" and BnMembership.objects.filter(person=person,kind="supplement",valid_to__isnull=True).exists():
+        raise ValidationError("Cần xử lý quan hệ Ban bổ sung trước khi thay đổi giới tính.")
+    if group=="identity" and d["birth_date"] and d["birth_date"]>effective:
+        raise ValidationError("Ngày sinh sau ngày hiệu lực.")
+    plan=None
+    if group=="identity" and before["birth_date"]!=after["birth_date"] and state.state=="active":
+        plan=allocation_plan(principal,person,d["birth_date"],effective)
+    if group=="state" and before["state"]!="active" and d["state"]=="active":
+        plan=allocation_plan(principal,person,person.birth_date,effective)
+    # Contact and identity changes can introduce duplicates. Compare
+    # against other rows only; never return their values or identities.
+    candidates=[]
+    if group in ("identity","contact"):
+        identity={k:getattr(person,k) for k in ("full_name","birth_date","address","phone")}
+        identity.update({k:v for k,v in after.items() if k in identity})
+        candidates=[c for c in duplicates(principal.tenant_id,identity) if c[0]!=person.pk]
+    digest=digest_data({"data":d,"before":before,"last":last,"seq":seq,"plan":plan},candidates)
+    proof={"tenant":principal.tenant_id,"actor":principal.account_id,"person":person.pk,"group":group,"digest":digest}
+    return d,before,after,seq,plan,candidates,proof
+
+
+def preview_edit(raw,person_id,group,data):
+    with authorized(raw,[]) as (principal,_):
+        person=edit_target(principal,person_id,group)
+        d,before,after,seq,plan,candidates,proof=prepare_edit(principal,person,group,data)
+        changed = bool(plan and (plan["old"]!=plan["new"] or plan["old_group"]!=plan["new_group"]))
+        labels = []
+        if changed and allowed(principal,"org.view"):
+            for label, key, model in (("Ban chính hiện tại","old",OrganizationUnit),
+                ("Ban chính dự kiến","new",OrganizationUnit),("Ban con hiện tại","old_group",Subgroup),
+                ("Ban con dự kiến","new_group",Subgroup)):
+                name = model.objects.filter(tenant_id=principal.tenant_id,pk=plan[key]).values_list("name",flat=True).first() if plan[key] else None
+                labels.append((label,name or "Chưa phân"))
+        return {"token":signing.dumps(proof,salt="person-edit"),"suspected":bool(candidates),
+            "allocation_changed":changed, "allocation_labels":labels,
+            "allocation_warning":bool(plan and plan["warning"])}
+
+
+def confirm_edit(raw,person_id,group,data,token,verified_distinct=False):
+    with authorized(raw,[]) as (principal,_):
+        person=edit_target(principal,person_id,group)
+        d,before,after,seq,plan,candidates,proof=prepare_edit(principal,person,group,data)
+        try:
+            submitted=signing.loads(token,salt="person-edit",max_age=1800)
+        except signing.BadSignature as exc:
+            raise ValidationError("Xem trước không hợp lệ hoặc hết hạn.") from exc
+        if submitted!=proof:
+            raise ValidationError("Dữ liệu hoặc cấu hình đã đổi. Cần xem trước lại.")
+        if candidates and not verified_distinct:
+            raise ValidationError("Cần xác minh dấu hiệu nghi trùng trước khi lưu.")
+        effective=d["effective_on"]
+        common={"tenant_id":principal.tenant_id,"person":person,"actor_id":principal.account_id,
+                "valid_from":effective,"from_sequence":seq}
+        if group=="state":
+            close_period(current_state(person),effective,seq)
+            MemberState.objects.create(**common,**after)
+            # Inactive/deceased are excluded by state on read. Keep prior
+            # relationships; downstream base/family/deacon services must
+            # apply their specific approved effects when implemented.
+        else:
+            changes={k:v for k,v in after.items() if k!="new_believer"}
+            if "full_name" in changes:
+                changes["normalized_name"]=normalize_identity(changes["full_name"])
+            if "address" in changes:
+                changes["normalized_address"]=normalize_identity(changes["address"])
+            if "phone" in changes:
+                changes["normalized_phone"]=phone_key(changes["phone"])
+            for key,value in changes.items():
+                setattr(person,key,value)
+            person.save(update_fields=list(changes))
+            if group=="spiritual" and before["new_believer"]!=after["new_believer"]:
+                if after["new_believer"]:
+                    NewBelieverPeriod.objects.create(**common)
+                else:
+                    close_period(NewBelieverPeriod.objects.get(person=person,valid_to__isnull=True),effective,seq)
+        if plan:
+            apply_allocation(principal,person,plan,effective,seq)
+        history_after={k:encode(v) for k,v in after.items()}
+        if plan:
+            history_after["allocation"]=plan
+        if d["correction_reason"]:
+            history_after["correction_reason"]=d["correction_reason"]
+        PersonVersion.objects.create(tenant_id=principal.tenant_id,person=person,actor_id=principal.account_id,
+            action="person."+group,effective_on=effective,sequence=seq,
+            before={k:encode(v) for k,v in before.items()},after=history_after)
+        AuditEvent.objects.create(tenant_id=principal.tenant_id,actor_id=principal.account_id,
+            action=EDIT_ACTIONS[group],object_kind="person",object_id=str(person.pk),result="success",
+            before={},after={"sequence":seq,"effective_on":effective.isoformat(),"group":group})
+        return person.pk
+
+
+def person_history(raw,person_id,page):
+    with authorized(raw,[]) as (principal,_):
+        if not allowed(principal,"audit.view","history"):
+            raise PermissionDenied()
+        person=official_query(principal).filter(pk=person_id).first()
+        if not person:
+            raise PermissionDenied()
+        keys=set()
+        for group,fields in FIELDS.items():
+            if allowed(principal,"person.view",group):
+                keys.update(fields)
+                if group=="spiritual":
+                    keys.add("new_believer")
+        if allowed(principal,"person.view","state"):
+            keys.add("state")
+        if allowed(principal,"person.view","state_reason"):
+            keys.update(("reason","note"))
+        if not keys:
+            raise PermissionDenied()
+        rows=PersonVersion.objects.filter(person=person).filter(
+            Q(before__has_any_keys=sorted(keys)) | Q(after__has_any_keys=sorted(keys)))
+        result=Paginator(rows.order_by("-effective_on","-sequence"),50).get_page(page)
+        result.object_list=[{"effective":r.effective_on,"recorded":r.recorded_at,"sequence":r.sequence,
+            "actor":r.actor_id,"fields":[(LABELS[k],r.before.get(k),r.after.get(k)) for k in sorted(keys)
+                if k in r.before or k in r.after]} for r in result.object_list]
+        return result
