@@ -1783,3 +1783,61 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(audit.after["successor_grant_id"], replacement)
             with self.assertRaises(PermissionDenied):
                 confirm_handover(raw, old.pk, token)
+
+
+    def test_concurrent_admin_revocation_preserves_last_admin(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from django.db import connections
+        from django.core.exceptions import ValidationError
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .grants import create_grant, revoke_grant, permanent_admin_exists
+
+        a = self.pending("concurrent-admin-a")
+        b = self.pending("concurrent-admin-b")
+        with self.runtime():
+            tid = activate_registration(begin_registration(a.pk, "Concurrent HT", "Fixture").request_id, a.pk).tenant_id
+            a.refresh_from_db()
+            now = timezone.now()
+            raw_a, digest_a = new_token()
+            raw_b, digest_b = new_token()
+            with tenant_transaction(tid):
+                b.active_tenant_id = tid
+                b.account_state = User.State.ACTIVE
+                b.is_active = True
+                b.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member_b = TenantAccount.objects.create(tenant_id=tid, account=b, active=True)
+                old = AccessGrant.objects.get()
+            for user, digest in ((a, digest_a), (b, digest_b)):
+                TotpDevice.objects.create(account=user, encrypted_secret="fixture", confirmed_at=now)
+                AuthSession.objects.create(account=user, digest=digest, epoch=user.session_epoch,
+                    created_at=now, last_seen=now, second_factor_at=now)
+            second = create_grant(raw_a, member_b.pk, old.group_id)
+
+        barrier = Barrier(2)
+        role = self.role
+
+        def worker(raw, target):
+            db = connections["default"]
+            try:
+                with db.cursor() as cursor:
+                    cursor.execute(f"SET ROLE {role}")
+                    cursor.execute("SET lock_timeout = '5s'")
+                    cursor.execute("SET statement_timeout = '10s'")
+                barrier.wait(timeout=10)
+                try:
+                    revoke_grant(raw, target, "Concurrent fixture")
+                except (PermissionDenied, ValidationError):
+                    return "denied"
+                return "revoked"
+            finally:
+                db.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            one = pool.submit(worker, raw_a, second)
+            two = pool.submit(worker, raw_b, old.pk)
+            self.assertCountEqual([one.result(timeout=20), two.result(timeout=20)], ["revoked", "denied"])
+        with self.runtime(), tenant_transaction(tid):
+            self.assertTrue(permanent_admin_exists(tid, timezone.now()))
+            self.assertEqual(AccessGrant.objects.filter(group_id=old.group_id, revoked_at__isnull=True).count(), 1)

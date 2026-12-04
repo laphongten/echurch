@@ -780,7 +780,9 @@ def _access_audit_fields(kind, payload):
     fields = []
     if kind == "access_grant":
         for key, label in (("member_id", "Mã thành viên"), ("group_id", "Mã nhóm quyền"),
-                           ("scope_unit_id", "Mã đơn vị"), ("scope_fund_id", "Mã quỹ")):
+                           ("scope_unit_id", "Mã đơn vị"), ("scope_fund_id", "Mã quỹ"),
+                           ("successor_grant_id", "Mã nguồn quyền người nhận"),
+                           ("successor_member_id", "Mã người nhận chuyển giao")):
             value = payload.get(key)
             if type(value) is int and value > 0:
                 fields.append((label, value))
