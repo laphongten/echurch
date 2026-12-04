@@ -22,6 +22,7 @@
           <option value="outside" {% if branch == "outside" %}selected{% endif %}>Ngoài Chi Phái</option>
           {% for id,name in branches %}<option value="{{ id }}" {% if branch == id|stringformat:"s" %}selected{% endif %}>{{ name }}</option>{% endfor %}
         </select>
+        {% for name,value in filters.items %}{% if name != "state" and name != "q" and name != "branch" and value %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endif %}{% endfor %}
         <button>Lọc</button>
       </form>
     {% endif %}
@@ -53,9 +54,9 @@
       {% endif %}
       <button name="preview_again" value="1" formnovalidate>{% if preview %}Xem trước lại{% else %}Xem trước{% endif %}</button>
     </form>
-    {% if preview %}<a href="?state={{ state }}&amp;branch={{ branch|urlencode }}&amp;q={{ query|urlencode }}&amp;page={{ page.number }}">Chọn lại Tín Hữu</a>{% else %}
-      {% if page.has_previous %}<a href="?state={{ state }}&amp;branch={{ branch|urlencode }}&amp;q={{ query|urlencode }}&amp;page={{ page.previous_page_number }}">Trang trước</a>{% endif %}
-      {% if page.has_next %}<a href="?state={{ state }}&amp;branch={{ branch|urlencode }}&amp;q={{ query|urlencode }}&amp;page={{ page.next_page_number }}">Trang sau</a>{% endif %}
+    {% if preview %}<a href="?{{ filter_query }}&amp;page={{ page.number }}">Chọn lại Tín Hữu</a>{% else %}
+      {% if page.has_previous %}<a href="?{{ filter_query }}&amp;page={{ page.previous_page_number }}">Trang trước</a>{% endif %}
+      {% if page.has_next %}<a href="?{{ filter_query }}&amp;page={{ page.next_page_number }}">Trang sau</a>{% endif %}
     {% endif %}
   {% endif %}
   <p><a href="{% url 'people_list' %}">Danh sách Tín Hữu</a></p>
