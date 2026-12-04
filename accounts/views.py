@@ -23,7 +23,7 @@ from finance.models import Fund
 from tenancy.scope_policy import Scope, scoped_access, permission_tuple_exists
 from tenancy.registration import ADMIN_ACTIONS
 from tenancy.grants import create_business_group, scope_of_grant, preview_grant_change, confirm_grant_change
-from tenancy.invitations import accept_invitation, issue_invitation, revoke_invitation, transfer_invitation
+from tenancy.invitations import accept_invitation, issue_invitation, revoke_invitation, transfer_invitation, preview_invitation, confirm_invitation
 from tenancy.grants import (create_grant, revoke_grant, create_group, preview_group,
                             confirm_group, actor_actions, group_state, editable_group, edit_grant_expiry, allowed_group)
 from tenancy.registration import verify_and_activate
@@ -402,7 +402,8 @@ def grant_revoke(request, grant_id):
 
 @never_cache
 @require_http_methods(["GET", "POST"])
-@sensitive_variables("raw", "url")
+@sensitive_post_parameters("preview")
+@sensitive_variables("raw", "url", "token")
 def invite_user(request):
     with tenant_access(raw_session(request), "access.invite") as principal:
         if not principal.admin:
@@ -411,14 +412,9 @@ def invite_user(request):
         groups = [(str(g.pk), g.name) for g in PermissionGroup.objects.filter(active=True)]
         scopes = [("", "Hội Thánh")] + [("unit:" + str(u.pk), u.name) for u in OrganizationUnit.objects.filter(active=True)] + [("fund:" + str(f.pk), f.name) for f in Fund.objects.all()]
     form = InviteForm(request.POST or None, groups=groups, scopes=scopes)
-    if request.method == "POST" and form.is_valid():
+    if request.method == "POST" and request.POST.get("preview"):
         try:
-            data = dict(form.cleaned_data)
-            chosen = data.pop("scope")
-            if chosen:
-                kind, ident = chosen.split(":", 1)
-                data["scope"] = Scope(kind, int(ident))
-            raw = issue_invitation(raw_session(request), source=request.META.get("REMOTE_ADDR"), **data)
+            raw, email = confirm_invitation(raw_session(request), request.POST["preview"], request.META.get("REMOTE_ADDR"))
         except ValidationError as exc:
             form.add_error(None, exc)
         else:
@@ -427,24 +423,49 @@ def invite_user(request):
                 try:
                     send_mail("Lời mời ECHURCH.SPACE",
                               "Hội Thánh mời: " + church_name + "\nChỉ xác nhận nếu bạn biết Hội Thánh này. Mở liên kết: " + url,
-                              settings.DEFAULT_FROM_EMAIL, [form.cleaned_data["email"]])
+                              settings.DEFAULT_FROM_EMAIL, [email])
                 except (OSError, smtplib.SMTPException):
                     SecurityEvent.objects.create(action="access.invite_mail", result="failed")
             return render(request, "accounts/message.html", {"title": "Mời người dùng",
                 "message": "Yêu cầu đã được tiếp nhận. Nếu đủ điều kiện, lời mời sẽ được gửi qua email."})
+    elif request.method == "POST" and form.is_valid():
+        try:
+            data = dict(form.cleaned_data)
+            chosen = data.pop("scope")
+            if chosen:
+                kind, ident = chosen.split(":", 1)
+                data["scope"] = Scope(kind, int(ident))
+            token, impact = preview_invitation(raw_session(request), source=request.META.get("REMOTE_ADDR"), **data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return render(request, "accounts/invite.html", {"preview": token, "impact": impact})
     return render(request, "accounts/invite.html", {"form": form})
 
 
 @never_cache
 @require_http_methods(["GET", "POST"])
-@sensitive_post_parameters("token", "password", "confirm_password")
+@sensitive_post_parameters("token", "password", "confirm_password", "preview")
+@sensitive_variables("data", "token")
 def accept_invite(request):
     form = AcceptInviteForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
+    if request.method == "POST" and request.POST.get("preview"):
+        try:
+            transfer_invitation(request.POST.get("token"), raw_session(request), confirmed=True,
+                                preview_token=request.POST["preview"])
+        except (ValidationError, PermissionDenied):
+            form.add_error(None, "Không thể xác nhận chuyển Hội Thánh. Vui lòng mở lại lời mời và xem trước.")
+        else:
+            response = render(request, "accounts/message.html", {"title": "Chuyển Hội Thánh",
+                "message": "Đã chấp nhận lời mời. Đăng nhập lại để sử dụng quyền được cấp."})
+            response.delete_cookie(COOKIE, path="/", samesite="Lax")
+            return response
+    elif request.method == "POST" and form.is_valid():
         data = form.cleaned_data
         try:
             if data["confirm_transfer"]:
-                transfer_invitation(data["token"], raw_session(request), confirmed=True)
+                token, impact = transfer_invitation(data["token"], raw_session(request), confirmed=False, preview=True)
+                return render(request, "accounts/accept_invite.html", {"preview": token, "invite_token": data["token"], "impact": impact})
             else:
                 accept_invitation(data["token"], name=data["name"], password=data["password"],
                                   session_token=raw_session(request))

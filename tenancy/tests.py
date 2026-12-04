@@ -629,7 +629,15 @@ class RegistrationTests(TransactionTestCase):
                 group_id = PermissionGroup.objects.get(name="Web viewer").pk
             response = admin_client.post("/settings/access/invite/", {
                 "email": "web-invited@example.com", "group_id": group_id, "csrfmiddlewaretoken": csrf}, secure=True)
+            self.assertContains(response, "Xem trước lời mời")
+            self.assertEqual(len(mail.outbox), 0)
+            with tenant_transaction(tid):
+                self.assertFalse(Invitation.objects.filter(email="web-invited@example.com").exists())
+            preview = response.context["preview"]
+            response = admin_client.post("/settings/access/invite/", {"preview": preview, "csrfmiddlewaretoken": csrf}, secure=True)
             self.assertEqual(response.status_code, 200)
+            self.assertEqual(len(mail.outbox), 1)
+            admin_client.post("/settings/access/invite/", {"preview": preview, "csrfmiddlewaretoken": csrf}, secure=True)
             self.assertEqual(len(mail.outbox), 1)
             token = re.search(r"#([A-Za-z0-9_-]{43})", mail.outbox[0].body).group(1)
             recipient.get("/auth/invite/", secure=True)
