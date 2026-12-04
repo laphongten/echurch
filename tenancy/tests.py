@@ -2908,12 +2908,18 @@ class RegistrationTests(TransactionTestCase):
             wpath=f"/units/departments/{women}/women-members/"
             self.assertContains(client.get(wpath,secure=True),"Tham gia Phụ Nữ bổ sung")
             proof=preview_supplement(op_raw,women,selection,join)["token"]
+            second_selection=pick_women(op_raw,women2,"Group member fixture")[0]["selection"]
+            second_proof=preview_supplement(op_raw,women2,second_selection,join)["token"]
             with tenant_transaction(tid):
                 self.assertFalse(BnMembership.objects.filter(person_id=group_pk,kind="supplement").exists())
             self.assertEqual(client.post(wpath,{"stage":"confirm","selection":selection,**join,"preview":proof},secure=True).status_code,302)
             with self.assertRaises(ValidationError):
                 confirm_supplement(op_raw,women,selection,join,proof)
             self.assertEqual(pick_women(op_raw,women2,"Group member fixture"),[])
+            with self.assertRaises(ValidationError):
+                confirm_supplement(op_raw,women2,second_selection,join,second_proof)
+            self.assertContains(client.get(f"/people/{group_pk}/",secure=True),"Women fixture")
+            self.assertEqual(members(op_raw,women,{})["page"].paginator.count,1)
             with self.assertRaises(PermissionDenied):
                 preview_supplement(op_raw,women2,selection,join)
             # Correct DOB changes only the age-based primary; supplement stays.
@@ -2941,6 +2947,10 @@ class RegistrationTests(TransactionTestCase):
                 ("org.view",""),("person.view","identity"),("person.view","state"),("person.search","identity"),("bn.supplement","")])
             women_grant=create_grant(raw,member.pk,women_right,scope=Scope("unit",women))
             self.assertEqual(client.get(f"/units/departments/{women2}/women-members/",secure=True).status_code,403)
+            self.assertEqual(client.get(f"/people/{group_pk}/",secure=True).status_code,403)
+            self.assertNotContains(client.get(f"/units/departments/{women}/members/",secure=True),"Private group address")
+            with self.assertRaises(PermissionDenied):
+                designate_women(op_raw,adult)
             confirm_supplement(op_raw,women,selection,leave,preview_supplement(op_raw,women,selection,leave)["token"])
             with tenant_transaction(tid):
                 self.assertEqual(BnMembership.objects.get(person_id=group_pk,kind="primary",valid_to__isnull=True).department_id,adult)
