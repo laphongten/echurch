@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel">
+<h1>Phân bổ Tín Hữu — {{ branch_name }}</h1>
+<p>Chỉ tìm bằng họ tên đầy đủ hoặc mã Tín Hữu. Kết quả không cấp quyền xem hồ sơ ngoài phạm vi.</p>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<form method="post">{% csrf_token %}
+<label for="q">Họ tên đầy đủ hoặc mã Tín Hữu (mỗi dòng một mục, tối đa 50)</label><textarea id="q" name="q" maxlength="12550" rows="3" required></textarea>
+<button name="stage" value="pick">Tìm</button></form>
+{% if matches %}
+<form method="post">{% csrf_token %}
+<fieldset><legend>Chọn Tín Hữu</legend>
+{% for row in matches %}<p><label><input type="checkbox" name="member" value="{{ row.selection }}"> {{ row.name }} — {{ row.code }}</label></p>{% endfor %}
+</fieldset>
+<label for="direction">Thao tác</label><select id="direction" name="direction"><option value="in">Bổ sung vào Chi Phái này</option>{% if can_outbound %}<option value="out">Chuyển từ Chi Phái này ra Ngoài Chi Phái</option>{% endif %}</select>
+<label for="effective_on">Ngày hiệu lực</label><input type="date" id="effective_on" name="effective_on" value="{{ effective }}" required>
+<button name="stage" value="preview">Xem trước</button>
+</form>{% endif %}
+{% if preview %}<h2>Xem trước, chưa lưu</h2>
+<ul>{% for row in preview.rows %}<li>{{ row.name }} — {{ row.code }}: {{ row.old }} → {{ row.new }}</li>{% endfor %}</ul>
+<form method="post">{% csrf_token %}
+{% for value in selected %}<input type="hidden" name="member" value="{{ value }}">{% endfor %}
+<input type="hidden" name="direction" value="{{ direction }}"><input type="hidden" name="effective_on" value="{{ effective }}">
+<input type="hidden" name="preview" value="{{ preview.token }}">
+{% if preview.moving %}<p>Rà soát chức vụ tại Chi Phái cũ. Không tự đổi chức vụ, Ban Ngành hay quyền.</p><label><input type="checkbox" name="confirm" value="yes" required> Xác nhận chuyển khỏi Chi Phái hiện tại</label>{% endif %}
+<button name="stage" value="confirm">Lưu thay đổi</button></form>{% endif %}
+{% if result %}<h2>Kết quả</h2><ul>{% for row in result %}<li>{{ row.name }}: Đã lưu {{ row.old }} → {{ row.new }}</li>{% endfor %}</ul>{% endif %}
+<p><a href="{% url 'home' %}">Tổng quan</a></p>
+</section>
+{% endblock %}

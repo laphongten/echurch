@@ -2798,6 +2798,15 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(PermissionDenied):
                 confirm_move(op_raw, pk2, choice(second), denied["token"])
             self.assertEqual(count("outside"), 1)
+            # A third member belongs to a different active CP.
+            third = create_unit(op_raw, "cp", {"name":"Branch Three"})
+            data["full_name"] = "Third scoped fixture"
+            pk3 = confirm_intake(op_raw, data, preview_intake(op_raw, data)["token"])
+            # Temporarily use a separate church mover grant to establish fixtures.
+            fixture_grant = create_grant(raw, member.pk, mover)
+            initial = preview_move(op_raw, pk3, choice(third))
+            self.assertTrue(confirm_move(op_raw, pk3, choice(third), initial["token"]))
+            revoke_grant(raw, fixture_grant, "Fixture setup complete")
             revoke_grant(raw, base_grant, "Keep CP scope only")
             self.assertEqual(count(second), 1)
             self.assertEqual(list_people(op_raw, "Another", "active", 1)["page"].paginator.count, 0)
@@ -2816,6 +2825,64 @@ class RegistrationTests(TransactionTestCase):
             self.assertIn(("Địa chỉ", "New fixture address"), person_detail(op_raw, pk)["fields"])
             with self.assertRaises(PermissionDenied):
                 preview_edit(op_raw, pk2, "contact", contact)
+            from .chi_phai import pick_members, preview_scoped, confirm_scoped
+            scoped_move_group = create_business_group(raw, "CP scoped mover fixture", "unit", [
+                ("cp.allocate", ""), ("cp.transfer", ""),
+            ])
+            scoped_move_grant = create_grant(raw, member.pk, scoped_move_group, scope=Scope("unit", second))
+            scoped_path = f"/people/chi-phai/scope/{second}/"
+            self.assertContains(client.get(scoped_path, secure=True), "Branch Two")
+            self.assertEqual(client.get(f"/people/chi-phai/scope/{first}/", secure=True).status_code, 403)
+            self.assertEqual(pick_members(op_raw, second, "Another"), [])
+            picked = pick_members(op_raw, second, "Another member fixture")
+            self.assertEqual(len(picked), 1)
+            self.assertEqual(set(picked[0]), {"name", "code", "selection"})
+            multiple = pick_members(op_raw, second, "Fixture member\nAnother member fixture")
+            self.assertEqual({row["name"] for row in multiple}, {"Fixture member", "Another member fixture"})
+            page = client.post(scoped_path, {"stage":"pick", "q":"Another member fixture"}, secure=True)
+            self.assertContains(page, "Another member fixture")
+            self.assertNotContains(page, "New fixture address")
+            self.assertEqual(client.get(f"/people/{pk2}/", secure=True).status_code, 403)
+            selected_cp = [picked[0]["selection"]]
+            inbound = {"direction":"in", "effective_on":day}
+            outbound = {"direction":"out", "effective_on":day}
+            with self.assertRaises(PermissionDenied):
+                preview_scoped(op_raw, second, selected_cp, outbound)
+            page = client.post(scoped_path, {"stage":"preview", "member":selected_cp, **inbound}, secure=True)
+            self.assertContains(page, "Ngoài Chi Phái → Branch Two")
+            preview = page.context["preview"]
+            self.assertEqual(count(second), 1)
+            result = client.post(scoped_path, {"stage":"confirm", "member":selected_cp, **inbound, "preview":preview["token"]}, secure=True)
+            self.assertContains(result, "Đã lưu Ngoài Chi Phái → Branch Two")
+            self.assertEqual(count(second), 2)
+            with self.assertRaises(PermissionDenied):
+                confirm_scoped(op_raw, second, selected_cp, inbound, preview["token"])
+            self.assertContains(client.get(f"/people/{pk2}/", secure=True), "Another member fixture")
+            leave = preview_scoped(op_raw, second, selected_cp, outbound)
+            with self.assertRaises(ValidationError):
+                confirm_scoped(op_raw, second, selected_cp, outbound, leave["token"])
+            self.assertTrue(confirm_scoped(op_raw, second, selected_cp, outbound, leave["token"], True)[0]["saved"])
+            self.assertEqual(client.get(f"/people/{pk2}/", secure=True).status_code, 403)
+            self.assertEqual(client.get(f"/people/{pk3}/", secure=True).status_code, 403)
+            third_pick = pick_members(op_raw, second, "Third scoped fixture")
+            self.assertEqual(len(third_pick), 1)
+            third_selection = [third_pick[0]["selection"]]
+            self.assertEqual(client.get(f"/people/chi-phai/scope/{third}/", secure=True).status_code, 403)
+            move_third = preview_scoped(op_raw, second, third_selection, inbound)
+            self.assertTrue(move_third["moving"])
+            self.assertEqual(move_third["rows"][0]["old"], "Branch Three")
+            with self.assertRaises(ValidationError):
+                confirm_scoped(op_raw, second, third_selection, inbound, move_third["token"])
+            self.assertTrue(confirm_scoped(op_raw, second, third_selection, inbound, move_third["token"], True)[0]["saved"])
+            self.assertEqual(count(second), 2)
+            third_leave = preview_scoped(op_raw, second, third_selection, outbound)
+            self.assertTrue(confirm_scoped(op_raw, second, third_selection, outbound, third_leave["token"], True)[0]["saved"])
+            self.assertEqual(client.get(f"/people/{pk3}/", secure=True).status_code, 403)
+            pending = preview_scoped(op_raw, second, selected_cp, inbound)
+            revoke_grant(raw, scoped_move_grant, "Remove CP move access")
+            with self.assertRaises(PermissionDenied):
+                confirm_scoped(op_raw, second, selected_cp, inbound, pending["token"])
+            self.assertEqual(count(second), 1)
             revoke_grant(raw, scoped_grant, "Remove CP access")
             with self.assertRaises(PermissionDenied):
                 person_detail(op_raw, pk)

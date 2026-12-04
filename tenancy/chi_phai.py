@@ -9,7 +9,9 @@ from django.utils import timezone
 
 from .models import AuditEvent, CpMembership, OrganizationUnit, PersonVersion
 from .organization import authorized, clean_fields
-from .people import allowed, close_period, next_position, official_query
+from .people import allowed, close_period, cp_scope_ids, next_position, official_query
+from accounts.security import normalize_identity
+from django.db.models import Q
 
 SALT = "person-chi-phai-move"
 BULK_SALT = "person-chi-phai-bulk"
@@ -171,6 +173,135 @@ def confirm_bulk(raw, member_ids, data, token, confirmed=False):
             raise ValidationError("Có hồ sơ hoặc quyền đã thay đổi. Chưa lưu thay đổi nào; cần xem trước lại.")
         if not confirmed and any(row["moving"] for row in rows):
             raise ValidationError("Cần xác nhận các trường hợp chuyển khỏi Chi Phái hiện tại.")
+        for plan, row in zip(plans, rows):
+            row["saved"] = persist_move(principal, *plan)
+        return rows
+
+
+# A separate, purpose-limited picker never grants general person access.
+PICK_SALT = "cp-scoped-picker"
+SCOPED_SALT = "cp-scoped-batch"
+
+
+def scoped_branch_options(principal):
+    ids = cp_scope_ids(principal, "org.view") & (
+        cp_scope_ids(principal, "cp.allocate") | cp_scope_ids(principal, "cp.transfer"))
+    return list(active_branches(principal).filter(pk__in=ids).order_by("name", "pk").values_list("pk", "name"))
+
+
+def scoped_branch(principal, branch_id):
+    choices = dict(scoped_branch_options(principal))
+    if branch_id not in choices:
+        raise PermissionDenied()
+    return choices[branch_id]
+
+
+def scoped_meta(raw, branch_id):
+    with authorized(raw, []) as (principal, _):
+        return {"branch_name": scoped_branch(principal, branch_id),
+                "can_outbound": branch_id in cp_scope_ids(principal, "cp.transfer")}
+
+
+def scoped_eligible(principal, branch_id, current, direction):
+    old_id = current.branch_id if current else None
+    if direction == "out":
+        return old_id == branch_id and branch_id in cp_scope_ids(principal, "cp.transfer")
+    if direction != "in" or old_id == branch_id:
+        return False
+    action = "cp.transfer" if current else "cp.allocate"
+    return branch_id in cp_scope_ids(principal, action)
+
+
+def pick_members(raw, branch_id, query):
+    with authorized(raw, []) as (principal, _):
+        scoped_branch(principal, branch_id)
+        terms = [term.strip() for term in query.splitlines() if term.strip()]
+        if not 1 <= len(terms) <= BATCH_LIMIT or any(len(term) > 250 for term in terms):
+            raise ValidationError("Nhập từ 1 đến 50 họ tên đầy đủ hoặc mã Tín Hữu, mỗi dòng một mục.")
+        # Exact lookup only; never enumerate the church directory, count
+        # unreturned matches, or expose contact/spiritual/state data.
+        predicates = Q(pk__in=[])
+        for term in terms:
+            predicates |= Q(normalized_name=normalize_identity(term)) | Q(member_code__iexact=term)
+        rows = official_query(principal).filter(predicates)
+        current = CpMembership.objects.filter(tenant_id=principal.tenant_id, valid_to__isnull=True)
+        eligible = Q(pk__in=[])
+        if branch_id in cp_scope_ids(principal, "cp.allocate"):
+            eligible |= ~Q(pk__in=current.values("person_id"))
+        if branch_id in cp_scope_ids(principal, "cp.transfer"):
+            eligible |= Q(pk__in=current.values("person_id"))
+        rows = list(rows.filter(eligible).order_by("pk").values("pk", "full_name", "member_code")[:BATCH_LIMIT+1])
+        if len(rows) > BATCH_LIMIT:
+            raise ValidationError("Vui lòng dùng mã Tín Hữu để xác định hồ sơ.")
+        return [{"name": row["full_name"], "code": row["member_code"],
+                 "selection": signing.dumps({"tenant": principal.tenant_id, "actor": principal.account_id,
+                     "branch": branch_id, "person": row["pk"]}, salt=PICK_SALT)} for row in rows]
+
+
+def scoped_plans(principal, branch_id, selections, data):
+    branch_name = scoped_branch(principal, branch_id)
+    direction = data.get("direction")
+    if direction not in ("in", "out"):
+        raise ValidationError("Chọn thao tác hợp lệ.")
+    selection_data = {"branch": str(branch_id) if direction == "in" else "",
+                      "effective_on": data.get("effective_on", "")}
+    _, target, effective = move_selection(principal, selection_data)
+    if not 1 <= len(selections) <= BATCH_LIMIT:
+        raise ValidationError(f"Chọn từ 1 đến {BATCH_LIMIT} Tín Hữu.")
+    ids = []
+    for token in selections:
+        try:
+            signed = signing.loads(token, salt=PICK_SALT, max_age=1800)
+        except signing.BadSignature as exc:
+            raise ValidationError("Lựa chọn không hợp lệ hoặc hết hạn.") from exc
+        if not isinstance(signed, dict) or signed.get("tenant") != principal.tenant_id or signed.get("actor") != principal.account_id or signed.get("branch") != branch_id or type(signed.get("person")) is not int:
+            raise PermissionDenied()
+        ids.append(signed["person"])
+    if len(set(ids)) != len(ids):
+        raise ValidationError("Danh sách có hồ sơ trùng.")
+    plans, rows = [], []
+    for pk in sorted(ids):
+        person = official_query(principal).filter(pk=pk).first()
+        if not person:
+            raise PermissionDenied()
+        current = CpMembership.objects.filter(tenant_id=principal.tenant_id, person=person,
+                    valid_to__isnull=True).select_related("branch").first()
+        if not scoped_eligible(principal, branch_id, current, direction):
+            raise PermissionDenied()
+        seq, head = next_position(person, effective)
+        action = "cp.transfer" if current else "cp.allocate"
+        proof = {"tenant": principal.tenant_id, "actor": principal.account_id, "person": pk,
+                 "old": current.branch_id if current else None, "new": target,
+                 "old_name": current.branch.name if current else OUTSIDE,
+                 "new_name": branch_name if target else OUTSIDE,
+                 "interval": current.pk if current else None, "head": head, "date": effective.isoformat()}
+        plans.append((person, current, target, effective, seq, action, proof))
+        rows.append({"name": person.full_name, "code": person.member_code, "old": proof["old_name"],
+                     "new": proof["new_name"], "moving": current is not None})
+    digest = hashlib.sha256(json.dumps([plan[-1] for plan in plans], sort_keys=True).encode()).hexdigest()
+    proof = {"tenant": principal.tenant_id, "actor": principal.account_id,
+             "branch": branch_id, "direction": direction, "digest": digest}
+    return plans, rows, proof
+
+
+def preview_scoped(raw, branch_id, selections, data):
+    with authorized(raw, []) as (principal, _):
+        _, rows, proof = scoped_plans(principal, branch_id, selections, data)
+        return {"rows": rows, "moving": any(row["moving"] for row in rows),
+                "token": signing.dumps(proof, salt=SCOPED_SALT)}
+
+
+def confirm_scoped(raw, branch_id, selections, data, token, confirmed=False):
+    with authorized(raw, []) as (principal, _):
+        plans, rows, proof = scoped_plans(principal, branch_id, selections, data)
+        try:
+            signed = signing.loads(token, salt=SCOPED_SALT, max_age=1800)
+        except signing.BadSignature as exc:
+            raise ValidationError("Xem trước không hợp lệ hoặc hết hạn.") from exc
+        if signed != proof:
+            raise ValidationError("Dữ liệu đã thay đổi; cần xem trước lại.")
+        if any(row["moving"] for row in rows) and not confirmed:
+            raise ValidationError("Cần xác nhận chuyển khỏi Chi Phái hiện tại.")
         for plan, row in zip(plans, rows):
             row["saved"] = persist_move(principal, *plan)
         return rows
