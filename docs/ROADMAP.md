@@ -28,7 +28,8 @@ Khung kế hoạch: Product Discovery → Business Analysis → Requirements Spe
 | SRS-08 | Tài chính | Quỹ, danh mục, giao dịch, khóa, kết chuyển, báo cáo và quyền | COMPLETED |
 | SRS-09 | Thống kê và báo cáo | Định nghĩa chỉ số, thời điểm/kỳ, gia đình, xuất và phạm vi | COMPLETED |
 | SRS-10 | Yêu cầu phi chức năng | Cách ly, bảo mật, dữ liệu, khôi phục, hiệu năng và khả dụng; thông số/chính sách bàn giao thiết kế theo D-096 | COMPLETED |
-| SRS-11 | Kiểm định tổng thể và trình nghiệm thu SRS | Đủ phạm vi/đặc tả, truy vết, xử lý OPEN bắt buộc, kiểm định tập trung và trình nghiệm thu | AWAITING_APPROVAL |
+| SRS-11 | Kiểm định tổng thể và trình nghiệm thu SRS | Đủ phạm vi/đặc tả, truy vết, xử lý OPEN bắt buộc, kiểm định tập trung và trình nghiệm thu | COMPLETED |
+| ASD-01 | Architecture & System Design MVP | Thiết kế tích hợp, xử lý D-095/D-096, kiểm định và trình nghiệm thu | IN_PROGRESS |
 
 AWAITING_APPROVAL: đã rà soát và trình nghiệm thu, chưa được chủ dự án nghiệm thu task. PARTIAL: đã có một số quy tắc, chưa nghiệm thu task. NOT_STARTED: chưa mở task chính thức, có thể đã thảo luận. Product Discovery đã có định hướng, chưa đánh dấu nghiệm thu riêng. Kế hoạch SRS-01–11 đã duyệt theo D-093; thực hiện liên tục theo phạm vi/điều kiện phụ thuộc, kiểm định task lớn theo AGENTS.md, trình nghiệm thu giai đoạn ở SRS-11. Thiết kế/lập trình chưa giao. SETUP-01 là mã khởi tạo quản trị tài liệu, không thay đổi thứ tự BA.
 
@@ -101,3 +102,23 @@ BA có thể phân tích phối hợp giữa các nhóm để giải quyết ph�
 - SRS-10 AWAITING_APPROVAL: 2 NFR, 28 ca dự kiến, OPEN-SRS-01/04/05; [báo cáo SRS-10](reports/SRS-10.md). SRS-11 IN_PROGRESS chỉ kiểm định độc lập, chưa đủ điều kiện nghiệm thu tổng thể.
 - SRS-11 AWAITING_APPROVAL: kiểm định độc lập 72/72 mã và ma trận, 467 TC duy nhất, 93 D duy nhất; [báo cáo SRS-11](reports/SRS-11.md). 8/11 task COMPLETED; SRS-04/10/11 chờ quyết định; chưa chuyển ARCHITECTURE.
 - D-094/D-095/D-096 APPROVED ngày 04/12/2026: SRS-04 và SRS-10 COMPLETED cấp đặc tả; SRS-02/03/09 bổ sung ca dự kiến. SRS-11 tái kiểm 72/72 mã đặc tả/truy vết, 479 mã TC, 96 quyết định, 316 liên kết và 7 đối chiếu bổ sung tại snapshot nguồn; [báo cáo SRS-11](reports/SRS-11.md) trình nghiệm thu. 10/11 task COMPLETED, SRS-11 AWAITING_APPROVAL; đề xuất D-097 chưa có hiệu lực. Không tự mở ARCHITECTURE; giữ các cổng D-095/D-096.
+
+- D-097 ngày 04/12/2026: SRS COMPLETED 11/11, BA MVP giữ COMPLETED; Architecture & System Design IN_PROGRESS theo phạm vi chủ dự án giao. Các ghi nhận SRS trước đây là lịch sử checkpoint. UX/UI, Development Planning, Source Code Development, Testing & Acceptance, Deployment chưa mở.
+
+## Kế hoạch Architecture & System Design MVP (D-097)
+
+ASD-01 là task lớn thiết kế tích hợp, gồm các subtask liên tục; không tạo vòng nghiệm thu riêng cho từng subtask. Đầu vào: SRS đã nghiệm thu, BRD, D-001–D-097, hiện trạng Git. Đầu ra chính thức: ARCHITECTURE.md và [báo cáo ASD-01](reports/ASD-01.md). Phạm vi không gồm UX/UI chi tiết, code, migration, production hoặc BA-05/08.
+
+| Subtask | Đầu ra | Phụ thuộc |
+|---|---|---|
+| ASD-01.1 | Kiến trúc tổng thể, stack, ranh giới module, tenant | SRS-11 |
+| ASD-01.2 | Mô hình dữ liệu logic/vật lý, khóa, hiệu lực, gia đình và cơ cấu | .1 |
+| ASD-01.3 | Xác thực, ma trận thực thi quyền, D-095, cách ly tenant | .1–.2 |
+| ASD-01.4 | Thiết kế nghiệp vụ TH, CP, BN/Tiễn–Đón, Mục vụ/điều hành/cơ sở | .2–.3 |
+| ASD-01.5 | Sổ quỹ, nhất quán, khóa kỳ, kết chuyển | .2–.3 |
+| ASD-01.6 | Giao diện server/API nội bộ, báo cáo/xuất/file, truy vết | .3–.5 |
+| ASD-01.7 | D-096: bảo mật, tải, dung lượng, lưu giữ, RPO/RTO, vận hành | .1–.6; đề xuất độc lập có thể chuẩn bị sớm |
+| ASD-01.8 | Kiểm định tích hợp tài liệu, truy vết 72/72, báo cáo, trình nghiệm thu | .1–.7 và quyết định bắt buộc |
+
+Definition of Done: thiết kế cụ thể đủ làm đầu vào UX/UI và lập kế hoạch phát triển; mô hình dữ liệu, luồng, hợp đồng giao tiếp và kiểm soát quyền có thể kiểm chứng; truy vết tất cả 72 mã, có tiêu chí kiểm định cho các điểm D-095/D-096; chính sách/kiến trúc trọng yếu được chủ dự án duyệt; không có blocker thiết kế, báo cáo và checkpoint đồng bộ, nghiệm thu giai đoạn riêng. Không coi tài liệu thiết kế là code/test đã chạy.
+

@@ -1,6 +1,6 @@
 # Kiến trúc kỹ thuật
 
-Trạng thái: nền tảng mã nguồn đã tồn tại; thiết kế chức năng chưa được nghiệm thu.
+Trạng thái: IN_PROGRESS — thiết kế MVP được giao theo D-097; nền tảng mã nguồn đã tồn tại, thiết kế chưa nghiệm thu.
 
 D-093 nghiệm thu BA MVP và mở Requirements Specification; thiết kế chưa được giao. D-081 nghiệm thu BA-09 cấp nghiệp vụ; D-082–D-089 đã duyệt nghiệp vụ thống kê/báo cáo cơ bản; BA-10 đã nghiệm thu cấp nghiệp vụ theo D-090; D-091/D-092 bổ sung gia đình Tín Hữu và thống kê HT/BN (FR-TH-15/FR-STAT-09); ràng buộc thống kê là đầu vào thiết kế, chưa nghiệm thu kiến trúc. Chưa nghiệm thu thiết kế phân quyền, bảo mật, báo cáo hoặc kiểm thử triển khai.
 
@@ -117,3 +117,51 @@ Không xác lập ERD, database schema, API, domain model, ma trận quyền ho�
 - D-096/NFR-ISO-01/NFR-SEC-01: Phê duyệt bàn giao thông số kỹ thuật bảo mật/xác thực (mật khẩu, thử sai, 2FA/khôi phục, phiên và liên kết), hiệu năng/khả năng chịu tải/khả dụng, sao lưu/khôi phục (RPO/RTO), dung lượng và giới hạn file, chính sách lưu giữ dữ liệu/nhật ký sang Architecture & System Design để xác định có căn cứ quy mô, vận hành và chi phí. Giữ mọi ràng buộc nghiệp vụ và bảo mật D-074–D-080/D-089, NFR-ISO-01/NFR-SEC-01. Bắt buộc có thông số/chính sách được duyệt và tiêu chí đo kiểm trước triển khai chức năng tương ứng, đầy đủ trước production; không coi đã duyệt giá trị cụ thể, SLA, chi phí, công nghệ hay quyền thực thi thiết kế/production. Không bỏ hoặc hạ yêu cầu.
 
 Đây là ràng buộc đầu vào thiết kế, chưa mở giai đoạn thiết kế, chưa chọn schema/API/công nghệ/thông số; cổng phê duyệt và kiểm chứng bắt buộc trước thực thi tương ứng.
+
+## ASD-01 — Thiết kế MVP đang thực hiện (D-097)
+
+Trạng thái IN_PROGRESS. Các ràng buộc BA/SRS ở trên tiếp tục có hiệu lực. Các phương án kỹ thuật dưới đây là thiết kế dự thảo, không phải kiến trúc đã nghiệm thu. Chỉ các yêu cầu nguồn đã duyệt có hiệu lực bắt buộc; lựa chọn nền tảng/cách ly trọng yếu và thông số/chính sách D-095/D-096 cần quyết định chủ dự án.
+
+### ASD-01.1 — Phương án kiến trúc tổng thể (PROPOSED)
+
+Giữ hướng ứng dụng nguyên khối có module, Django 5.2/Python 3.12/PostgreSQL 16 theo nền đã quan sát, server-rendered HTML; HTMX chỉ nếu cần cho tương tác cục bộ, không yêu cầu SPA, không thêm microservices, broker hoặc database từng Ban. Đề xuất Caddy HTTPS → Gunicorn/Django → PostgreSQL, kho file riêng ngoài static/public, tiến trình định kỳ qua systemd timer hoặc scheduler sẵn có trên cùng môi trường; không khẳng định hiện trạng VPS, chưa cài đặt. Development/test tách dữ liệu, secrets và cấu hình khỏi production. Không mở dịch vụ có phí mới.
+
+Ranh giới module logic: accounts/identity (tài khoản toàn hệ thống, xác minh); tenancy/access (HT, phạm vi, nhóm quyền); organization (HT, Mục vụ, CP/BN/HN/DN); people (hồ sơ nguồn, tư cách, gia đình, nhập/hợp nhất); membership (quan hệ CP/BN/cơ sở, tuổi/Tiễn–Đón); leadership (chức vụ/hiệu lực); finance (quỹ/sổ/chứng từ/khóa); reporting (truy vấn từ nguồn); audit/file (dịch vụ nội bộ dùng chung). Đây là ranh giới trách nhiệm, không bắt buộc tạo từng Django app. Module báo cáo chỉ đọc; nghiệp vụ nguồn không gọi báo cáo để quyết định trạng thái; không sao chép nguồn TH/quỹ.
+
+Đề xuất multi-tenant: database/schema chung, tenant_id bắt buộc trên dữ liệu nghiệp vụ; HT là tenant duy nhất, đơn vị là scope. Tenant context được xác định từ phiên đã xác thực và quyền còn hiệu lực, không tin URL/form. Mọi truy vấn, ghi, FK liên tenant, file, job và export kiểm soát tenant; quan hệ dữ liệu có khóa tenant + định danh và ràng buộc cùng tenant tại DB nơi khả thi. Không dùng filter giao diện hoặc UUID như quyền. Django query/service tập trung, mặc định không có tenant thì từ chối; xem xét lớp DB bổ sung trong thiết kế vật lý, không tự coi row-level security đã chọn. Platform Admin tách luồng quản trị nền tảng, không mặc nhiên truy vấn dữ liệu HT. D-014/FR-USR-01–08/NFR-ISO-01. Chốt phương án này cần phê duyệt kiến trúc trọng yếu trước chọn schema vật lý.
+
+### ASD-01.2–.6 — Khung thiết kế logic độc lập với lựa chọn vật lý
+
+- Hồ sơ: Tenant → Person (mã ổn định, tư cách và trạng thái có lịch sử); các hồ sơ chính thức/bổ sung tham chiếu nguồn, không tạo bản sao khi sinh hoạt đa cơ sở. Unit có loại CP/BN/HN/DN; nhóm Ban con chỉ một tầng; cơ cấu nội bộ cơ sở không có CP/BN. Quan hệ CP tối đa một hiện hành hoặc không CP; BN chính tối đa một, Phụ Nữ bổ sung đúng ngoại lệ; nhóm thuộc Ban hiện hành; quan hệ cơ sở nhiều đơn vị, trạng thái riêng. Hiệu lực theo khoảng nửa mở [từ, đến), kiểm tra chồng chéo, ngày hiệu lực nghiệp vụ tách thời gian ghi. Quy tắc xóa/ngừng, hợp nhất và nhập Excel phải kiểm tra tham chiếu, xem trước, xác nhận và lịch sử; không tự gộp. FR-HT, FR-MV, FR-TH, FR-CP, FR-BN.
+- Gia đình: Family (tenant, mã, tên, địa chỉ, khai báo), FamilyMembership (person, family, quan hệ, hiệu lực), FamilyRepresentative (membership, hiệu lực). Mỗi người tối đa một liên kết hiện hành, đại diện thuộc thành viên chính thức cùng tenant; một đại diện hiệu lực trừ chờ chọn D-094. Kiểm tra khai báo Có/Không/Chưa khai báo với số nguyên dương hoặc null khi Có, 0 khi Không, null khi chưa khai báo. Đổi đại diện khóa các quan hệ bị ảnh hưởng, xác nhận quan hệ mới, giữ mã; khi qua đời/mất tư cách xử lý đồng giao dịch, không chặn sự kiện, chờ chọn nếu còn thành viên hợp lệ, kết thúc hiện hành nếu không còn. Không auto tạo/gộp khi import; merge person phải xác nhận xung đột và giữ lịch sử. Thống kê từ tập family_id DISTINCT theo thành viên chính thức đủ điều kiện tại thời điểm, không từ đại diện hoặc cộng Ban. FR-TH-12/15, FR-STAT-09.
+- Quyền: Account, TenantMembership, PermissionGroup, GroupPermission, Grant (actor, tenant, scope, permission nguồn, thời hạn); chức vụ không là grant. Quyết định quyền = danh tính/trạng thái hợp lệ AND tenant đúng AND có grant còn hiệu lực cho thao tác/phạm vi cụ thể AND giới hạn bắt buộc không cấm AND trường được phép. Không tích chéo quyền và scope giữa grant. Lọc hàng trước tổng hợp, projection trường trước trả dữ liệu; kiểm quyền ở service trước mutation và trước xuất/tải; thu hồi/hết hạn hiệu lực ngay, không cache grant lâu không kiểm phiên bản. Quản nhiệm không ghi quỹ HT kể cả kiêm admin. Bảo vệ quản trị cuối cùng bằng giao dịch và khóa phạm vi quyền. FR-USR-01–08, NFR-ISO-01.
+- Tuổi/Tiễn–Đón: cấu hình phiên bản hiệu lực, ngày xét tuổi/cảnh báo/chuyển theo D-049/D-050; snapshot ứng viên, preview lỗi/ngoại lệ, chạy theo tenant và kỳ, khóa quan hệ, kiểm lại quyền/nguồn/cấu hình trước ghi, idempotency theo tenant+kỳ+người+loại chuyển. Không tự chuyển nếu DOB thiếu/chồng chéo/ngoại lệ chưa xử lý; giữ lịch sử và không làm đổi gia đình. Chức vụ/term/assignment tách tư cách/quyền, không tự kết thúc do cảnh báo, kiểm giới hạn theo D-057–062. FR-BN-04–10, FR-BCS, FR-BTS, FR-HN-DN.
+- Tài chính: Fund thuộc HT hoặc đúng một đơn vị; 2 quỹ chính HT, quỹ mùa vụ tạo theo yêu cầu; đơn vị trực thuộc quỹ riêng, không tạo quỹ Ban con/Ngoài CP. Category thuộc fund; Entry có ID, ngày phát sinh, loại, số tiền nguyên VNĐ, trạng thái, actor và lịch sử; opening balance/adjustment/transfer phân biệt thu chi. Transfer nội bộ cùng HT có hai vế liên kết một operation ID, cùng giao dịch DB, kiểm quyền hai phía, khóa theo thứ tự ID, chống gửi trùng; không đồng bộ hỗ trợ giữa đơn vị độc lập. PeriodLock theo fund+tháng; sửa/hủy/mở lại kiểm kỳ và số dư ảnh hưởng, lý do, audit, tái tính, không mất bản gốc; không tự mở khóa/đóng quỹ/điều chuyển. Báo cáo theo sổ hiệu lực, không lưu tổng độc lập làm nguồn. FR-FIN-01–11, FR-STAT-07.
+- Giao tiếp: server-rendered views/forms gọi service nghiệp vụ; hợp đồng chung GET đọc có filter/pagination/field policy; POST mutation có CSRF, validate, kiểm quyền và transaction, kết quả lỗi không lộ ngoài phạm vi, đối chiếu version nếu ghi cạnh tranh. Preview/confirm riêng cho import, merge, chuyển, quyết toán khi SRS yêu cầu; token/idempotency nội bộ gắn tenant, actor, input/version và hết hiệu lực theo chính sách được duyệt. Không mặc định public REST API hoặc tích hợp ngoài MVP. Báo cáo dùng cùng bộ lọc phạm vi/kỳ, khử trùng theo nguồn, phân biệt chưa có/thiếu/ngoài quyền với 0, kiểm quyền file khi tải lại; file ngoài public root, tên lưu ngẫu nhiên, kiểm định loại/nội dung, không cho URL trực tiếp bỏ quyền. FR-STAT-01–09, FR-USR-04/06/08.
+
+### ASD-01.7 — Cổng chính sách và thông số D-095/D-096 (OPEN)
+
+D-095: đề xuất so khớp tên/địa chỉ HT chuẩn hóa để gợi ý ngoại lệ, không tự kết luận trùng từ tên; ghi bằng chứng/kết quả xác minh; khôi phục quản trị chỉ khi đủ căn cứ đại diện HT. Chưa xác định phương pháp đối chiếu cụ thể, tài liệu chứng cứ được chấp nhận, xử lý tranh chấp, người tiếp nhận và thời hạn giữ chứng cứ; cần duyệt chính sách trước thực thi.
+
+D-096: cần xác minh quy mô số HT, người dùng đồng thời, hồ sơ/HT, giao dịch/tháng, dung lượng/tốc độ file, tài nguyên VPS, dung lượng backup, kênh email và chi phí; không giả định như hiện trạng. Đề xuất trình riêng bảng thông số mật khẩu, rate limit, 2FA/khôi phục, phiên và token một lần; thời gian phản hồi p95 cho truy vấn/ghi/xuất với bộ dữ liệu chuẩn; giới hạn upload; retention theo loại dữ liệu, nhật ký và file; RPO/RTO và restore drill; khả dụng và giám sát. Không lựa chọn giá trị cụ thể hoặc SLA khi chưa có căn cứ/duyệt; không lưu dữ liệu thật trong repo. Hướng vận hành: secrets ngoài Git, HTTPS, backup DB + file đồng bộ theo mốc, bản mã hóa ngoài VPS, kiểm khôi phục trên môi trường tách, log không bí mật, kiểm disk/backup/error/service, rollback có backup và migration tương thích. Đây là phương án thiết kế, chưa kiểm VPS/restore/CI.
+
+### ASD-01.8 — Truy vết sơ bộ và tiêu chí kiểm định
+
+| Nhóm SRS | Số mã | Nhóm thiết kế chủ trì |
+|---|---:|---|
+| SRS-02 HT/MV | 9 | .1/.2/.4 |
+| SRS-03 USR | 8 | .3/.7 |
+| SRS-04 TH | 14 | .2/.4 |
+| SRS-05 CP | 3 | .2/.4 |
+| SRS-06 BN | 10 | .2/.4 |
+| SRS-07 điều hành | 6 | .4 |
+| SRS-08 FIN | 11 | .5 |
+| SRS-09 STAT | 9 | .6 |
+| SRS-10 NFR | 2 | .1/.3/.7 |
+
+72/72 mã có nhóm chủ trì sơ bộ theo ma trận SRS; chưa phải truy vết cấp thiết kế từng mã. Kiểm định cuối: đối chiếu từng FR/NFR và TC với mô hình/luồng/quyền/ràng buộc, hai tenant giả lập, concurrent writes, thu hồi giữa phiên, lịch sử và hiệu lực, gia đình, Tiễn–Đón chạy lặp, chuyển quỹ atomic và kỳ khóa, export/tải sau thu hồi, restore và tải theo thông số duyệt. Chưa chạy test. Cần hoàn thiện ERD vật lý, ma trận endpoint/action, trường dữ liệu/index/transaction, phương thức kiểm quyền, D-095/D-096 và tiêu chí đo; trình nghiệm thu sau khi đạt DoD.
+
+### Quyết định trọng yếu chờ phê duyệt
+
+Đề xuất D-098 (chưa ghi APPROVED): duy trì Django/PostgreSQL, ứng dụng nguyên khối module, server-rendered, tenant chung DB/schema có tenant_id/ràng buộc cùng tenant và kiểm quyền phía server, không thêm dịch vụ mới; xác nhận phương án nền để hoàn thiện thiết kế vật lý. Không bao gồm thông số/chính sách D-095/D-096, RLS, chi phí, triển khai hoặc cấp quyền mới. Phương án thay thế: schema/database riêng từng HT, tăng công vận hành/migration/backup và không có yêu cầu SRS bắt buộc; cân nhắc nếu có yêu cầu cách ly vật lý mới. Rủi ro phương án chung là lỗi scope có thể lộ dữ liệu; kiểm soát bằng khóa cùng tenant, service default-deny, kiểm quyền từng đường truy cập và test phủ định; không hạ yêu cầu cách ly.
+

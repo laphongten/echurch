@@ -1,6 +1,6 @@
 # SRS-11 — Kiểm định tổng thể và trình nghiệm thu Requirements Specification
 
-Ngày 04/12/2026. Kết quả kiểm định tài liệu: PASS trong phạm vi SRS MVP được duyệt. Trạng thái SRS-11 / giai đoạn SRS: AWAITING_APPROVAL — trình chủ dự án nghiệm thu, chưa tự ghi quyết định nghiệm thu D-097, chưa mở thiết kế.
+Ngày 04/12/2026. Kết quả kiểm định tài liệu: PASS trong phạm vi SRS MVP được duyệt. Trạng thái SRS-11 / giai đoạn SRS: COMPLETED — chủ dự án nghiệm thu D-097 ngày 04/12/2026.
 
 Căn cứ D-093–D-096, AGENTS.md mục 4.1/7/8/9, [SRS](../SRS.md#srs-11--kiểm-định-tổng-thể-và-điểm-chờ-quyết-định), [BRD](../BRD.md), [DECISIONS](../DECISIONS.md), [ARCHITECTURE](../ARCHITECTURE.md), [ROADMAP](../ROADMAP.md). Snapshot tái kiểm nguồn: `8abaa1bb1e53028f54cc7edf28454c59ef3a8495`. Snapshot trước phê duyệt: `fce7df7fbf1537be7cc5dd514fa26f734d08184f` (báo cáo độc lập trước đó tại cùng đường dẫn trong lịch sử Git).
 
@@ -18,10 +18,10 @@ Căn cứ D-093–D-096, AGENTS.md mục 4.1/7/8/9, [SRS](../SRS.md#srs-11--ki�
 | [SRS-08](SRS-08.md) | 11 | 87 | COMPLETED |
 | [SRS-09](SRS-09.md) | 9 | 81 | COMPLETED |
 | [SRS-10](SRS-10.md) | 2 | 28 | COMPLETED cấp đặc tả, bàn giao D-096 |
-| SRS-11 | Kiểm định | — | AWAITING_APPROVAL |
-| Tổng SRS-02–10 | 72 | 479 | Trình nghiệm thu |
+| SRS-11 | Kiểm định | — | COMPLETED theo D-097 |
+| Tổng SRS-02–10 | 72 | 479 | Đã nghiệm thu SRS |
 
-10/11 task COMPLETED. SRS-11 chờ nghiệm thu giai đoạn, không phải còn một nhóm chức năng chưa đặc tả. 12 ca bổ sung (1 đăng ký, 1 khôi phục, 7 gia đình, 3 thống kê) so với 467 ca tại snapshot trước. Không thay mã FR/NFR hiện hành.
+11/11 task COMPLETED sau D-097; trước nghiệm thu SRS-11 là cổng nghiệm thu giai đoạn. 12 ca bổ sung (1 đăng ký, 1 khôi phục, 7 gia đình, 3 thống kê) so với 467 ca tại snapshot trước. Không thay mã FR/NFR hiện hành.
 
 ## 2. Tái kiểm nguồn và truy vết
 
@@ -50,3 +50,7 @@ D-096 là phê duyệt thời điểm xác định/chốt thông số, không ph
 ## 5. Trình nghiệm thu
 
 Đề nghị nghiệm thu Requirements Specification theo quyết định dự kiến D-097 và cập nhật COMPLETED sau khi chủ dự án phê duyệt. Việc mở ARCHITECTURE, lập kế hoạch và thực thi thiết kế cần phạm vi giao rõ ràng. Không thực hiện test phần mềm, CI, migration, triển khai, sửa hạ tầng hoặc production trong task này. Kết quả PASS là kiểm định tài liệu/truy vết, không phải xác nhận 479 test đã chạy hoặc hệ thống đã vận hành. Không tự ghi D-097 hoặc chuyển giai đoạn.
+
+## 6. Nghiệm thu D-097 và xác minh tiếp quản
+
+Nguồn tiếp quản: 70e1c4f42ac9208f3526eddf809e99d6c4188d69; so sánh snapshot tái kiểm 8abaa1bb1e53028f54cc7edf28454c59ef3a8495 với main: 11 commit chỉ thay ROADMAP, WORKFLOW và báo cáo SRS; không thay AGENTS, BRD, SRS, DECISIONS, ARCHITECTURE. Tái đếm tại main: 72 mục chi tiết duy nhất, 72 mã ma trận chủ trì duy nhất và khớp tập mã chi tiết, 479 TC duy nhất, 96 quyết định liên tục trước D-097, toàn bộ mã D tham chiếu trực tiếp SRS có nguồn. Đối chiếu D-094 với FR-TH-15/FR-STAT-09 và TC gia đình: một liên kết hiện hành, chờ đại diện, giữ lịch sử, không tự tạo/gộp khi nhập, không cộng số chưa tin khi hợp nhất, thống kê theo thành viên hợp lệ. Kế thừa kiểm định link và các kiểm tra đã ghi ở mục 2 trên nguồn chuyên môn không đổi; không tuyên bố chạy lại toàn bộ 316 link hay 479 test. Chủ dự án phê duyệt D-097 và giao thiết kế MVP. Kết luận: COMPLETED cấp tài liệu; không còn blocker nghiệm thu SRS. D-095/D-096 tiếp tục là cổng thiết kế, không tự duyệt chính sách hoặc triển khai. Mục 5 là lịch sử trình nghiệm thu trước quyết định này.

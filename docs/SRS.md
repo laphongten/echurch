@@ -1,6 +1,6 @@
 # Đặc tả yêu cầu phần mềm
 
-Trạng thái: AWAITING_APPROVAL — D-094–D-096 đã phê duyệt, hoàn thiện đặc tả và trình nghiệm thu Requirements Specification; thiết kế chưa được giao. Các thông số bàn giao theo D-096 chưa được phê duyệt giá trị.
+Trạng thái: COMPLETED — Requirements Specification MVP đã nghiệm thu D-097 ngày 04/12/2026; 72 FR/NFR, 479 ca kiểm chứng dự kiến. Thiết kế MVP được giao; thông số/chính sách D-095/D-096 chưa được phê duyệt cụ thể.
 
 BA-09 đã nghiệm thu cấp nghiệp vụ theo D-081 (D-073–D-080 là đầu vào đã duyệt); D-082–D-089 đã duyệt nghiệp vụ thống kê/báo cáo cơ bản; D-091/D-092 bổ sung gia đình Tín Hữu, người đại diện gia đình và thống kê HT/BN; BA-10 đã nghiệm thu cấp nghiệp vụ theo D-090; FR-STAT-01–09 là baseline đầu vào SRS, chưa nghiệm thu SRS. Không coi baseline FR-USR/NFR-SEC là đặc tả hoàn chỉnh hoặc đã kiểm thử triển khai.
 
@@ -794,3 +794,5 @@ Ngày 04/12/2026 — D-094/D-095/D-096 đã được chủ dự án phê duyệt
 - OPEN-SRS-03 resolved ma trận logic theo nguồn.
 - OPEN-SRS-04/05 deferred có điều kiện D-096; thông số/chính sách phải được duyệt trước triển khai tương ứng, đầy đủ trước production. Không coi đã duyệt giá trị, SLA, công nghệ hoặc chi phí.
 - SRS-04/10 hoàn tất đặc tả, SRS-11 trình nghiệm thu toàn bộ Requirements Specification sau tái kiểm. Không nghiệm thu phần mềm, không tự mở ARCHITECTURE.
+
+**Nghiệm thu D-097 (04/12/2026):** 11/11 task SRS COMPLETED; giữ nguyên baseline yêu cầu và ca kiểm chứng, các ghi chú trình nghiệm thu trước đó là lịch sử. Xem [SRS-11](reports/SRS-11.md). Architecture & System Design nhận bàn giao theo phạm vi được giao; chưa nghiệm thu phần mềm, chưa mở lập trình.
