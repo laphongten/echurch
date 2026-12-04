@@ -365,10 +365,11 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
             item = {"pk":pk, "member_code":row["member_code"], "full_name":row["full_name"],
                     "gender":"Nam" if row["gender"]=="male" else "Nữ",
                     "age":age, "state":dict(MemberState._meta.get_field("state").choices)[state],
-                    "branch_name":branch_names.get(cp_id, "Ngoài Chi Phái" if cp_id is None and church_org and church_list else None),
-                    "departments":", ".join(bn_names.get(pk, [])) or None}
+                    "branch_name":branch_names.get(cp_id, "Ngoài Chi Phái" if cp_id is None and church_org and church_list else "Ngoài phạm vi"),
+                    "departments":", ".join(bn_names.get(pk, [])) or (
+                        "Chưa phân Ban" if church_org else "Chưa có Ban được phép xem")}
             if contact_church or cp_id in contact_units:
-                item.update(address=row["address"], phone=row["phone"])
+                item.update(address=row["address"] or "Chưa khai báo", phone=row["phone"] or "Chưa khai báo")
             if spiritual_church or cp_id in spiritual_units:
                 item["new_believer"] = "Có" if pk in believer_ids else "Không"
             projected.append(item)
