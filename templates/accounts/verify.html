@@ -1,3 +1,3 @@
 {% extends "base.html" %}
 {% load static %}
-{% block content %}<section class="panel narrow"><h1>Xác minh email</h1><p>Chỉ xác nhận nếu chính bạn đã đăng ký.</p><form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Xác minh và kích hoạt</button></form></section><script src="{% static 'accounts/verify.js' %}" defer></script>{% endblock %}
+{% block content %}<section class="panel narrow"><h1>Xác minh email</h1><p>Chỉ xác nhận nếu chính bạn đã đăng ký.</p><form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Xác minh và kích hoạt</button></form><p>Nếu liên kết đã hết hạn, hãy <a href="{% url 'register' %}">gửi lại đăng ký bằng thông tin ban đầu</a>. Nếu đang chờ xác minh ngoại lệ, liên hệ người có thẩm quyền; không đăng ký trùng Hội Thánh.</p></section><script src="{% static 'accounts/verify.js' %}" defer></script>{% endblock %}

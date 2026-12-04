@@ -39,3 +39,5 @@ header :focus-visible { outline-color: var(--color-background); }
 input[type="checkbox"], input[type="radio"] { display: inline-block; width: auto; min-height: 0; margin-right: 8px; accent-color: var(--color-primary); }
 textarea { display: block; width: 100%; padding: 8px; font: inherit; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 4px; }
 select { display: block; width: 100%; min-height: 44px; padding: 8px; font: inherit; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 4px; }
+
+#password-visibility { margin-right: 8px; margin-bottom: 8px; }
