@@ -1,4 +1,4 @@
-# Tầm nhìn, phạm vi sản phẩm và yêu cầu nghiệp vụ — baseline nghiệp vụ MVP đã nghiệm thu từng task; chờ nghiệm thu giai đoạn
+# Tầm nhìn, phạm vi sản phẩm và yêu cầu nghiệp vụ — baseline nghiệp vụ MVP đã nghiệm thu giai đoạn theo D-093
 
 ## Tổng quan sản phẩm
 
@@ -977,3 +977,5 @@ Bổ sung chỉ tiêu gia đình và người chưa tin Chúa theo [D-091/D-092]
 - Mỗi chỉ tiêu lấy từ tập mã gia đình duy nhất có ít nhất một Tín Hữu thuộc phạm vi/bộ lọc thống kê tương ứng; HT sử dụng nguồn trực tiếp, BN sử dụng quan hệ Ban viên có hiệu lực, không cộng dồn các Ban thành tổng HT. Cùng gia đình có nhiều Ban viên trong một Ban chỉ tính một lần; có thể tính ở từng Ban khác nhau, kể cả Phụ Nữ bổ sung, nhưng toàn HT chỉ một lần. Tổng người chưa tin Chúa cộng số lượng đã khai báo của từng gia đình duy nhất; Có nhưng thiếu số lượng vẫn tính gia đình Có, không cộng số người chưa biết. Không cộng vào tổng Tín Hữu chính thức hoặc suy diễn danh tính.
 - CP/Ngoài CP/HN/DN hỗ trợ danh sách và số gia đình theo quan hệ nguồn, không tạo quan hệ đơn vị mới; không cộng số gia đình các đơn vị thành tổng HT. Chỉ tiêu chi tiết người chưa tin Chúa bắt buộc tại HT và BN; không mặc định mở quyền hoặc chỉ tiêu nhạy cảm tại đơn vị khác. Có thể đối chiếu số Tín Hữu liên kết/chưa liên kết gia đình theo quyền; không biến người chưa liên kết thành một gia đình giả định.
 - Ví dụ giả lập: gia đình G1 có ba Ban viên thuộc ba Ban khác nhau, khai 2 người chưa tin Chúa; mỗi Ban có G1 tính 1 gia đình/2 người đã khai báo; tổng HT vẫn 1 gia đình/2 người. Nếu hai Ban viên cùng Ban, Ban đó vẫn chỉ tính G1 một lần. Thống kê theo bộ lọc/trạng thái/hiệu lực nguồn D-082–D-086; chi tiết mặc định, phạm vi lịch sử, biểu mẫu, ma trận quyền và kiểm chứng thuộc SRS. Tổng quan HT/BN bổ sung các chỉ tiêu theo D-089, không mở báo cáo nâng cao.
+
+**Nghiệm thu giai đoạn BA MVP (D-093 — 04/12/2026):** 8/8 BA MVP COMPLETED, bao gồm bổ sung D-091/D-092; [báo cáo BA MVP](reports/BA-MVP.md). Kế hoạch SRS-01–11 được duyệt; đặc tả tại SRS, không tự bổ sung hoặc thay đổi nghiệp vụ; BA-05/08 sau MVP.
