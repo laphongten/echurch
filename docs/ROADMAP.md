@@ -158,3 +158,5 @@ DEV-01–05 là task lớn theo đầu ra tích hợp; thực thi liên tục th
 - DEV-01: triển khai nền auth/tenant và luồng web đầu tiên, PR #1 merge 7fc59f0 sau CI 28 test PASS (head dcd75f8), xem [DEV-01](reports/DEV-01.md). IN_PROGRESS, chưa đủ DoD; DEV-02–05 NOT_STARTED. Không nghiệm thu phần mềm hoặc production.
 
 - DEV-01 checkpoint bổ sung 04/12/2026: PR #4 merge 9a0f126, CI 37 test PASS; hoàn thiện thêm tự phục vụ tài khoản, lời mời, nhóm/quyền cấp HT, preview và đăng ký ngoại lệ. Còn scope/transfer/recovery đặc biệt và các điều kiện DoD khác tại [DEV-01](reports/DEV-01.md). Giữ IN_PROGRESS, DEV-02–05 NOT_STARTED; không đổi phạm vi hoặc mốc nghiệm thu.
+
+- DEV-01 checkpoint bổ sung 04/12/2026: PR #5 merge fb01c95, CI 41 test PASS và migration upgrade fixture PASS; cơ cấu rỗng, scope FK/RLS và kiểm tuple, sửa hạn grant, vòng đời tài khoản và chuyển HT có xác nhận. Còn scoped grant administration, recovery đặc biệt và các điều kiện DoD tại [DEV-01](reports/DEV-01.md). Giữ IN_PROGRESS, DEV-02–05 NOT_STARTED theo phụ thuộc, không đổi phạm vi.

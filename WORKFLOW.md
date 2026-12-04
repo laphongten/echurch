@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-01 — Nền tảng, tài khoản, tenant và quyền |
 | Roadmap Task | DEV-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-01 — hoàn thiện scope HT/đơn vị/quỹ/trường và FK ghép, model cơ cấu nền, chỉnh quyền/chuyển HT/vô hiệu hóa/kích hoạt lại, khôi phục quản trị đặc biệt, audit/retention, kiểm migration nâng cấp và DoD; xem DEV-01 |
+| Resume Task | DEV-01 — hoàn thiện quản trị grant theo unit/fund/field và thẩm quyền cấp, chuyển giao quản trị/recovery đặc biệt và chứng cứ private, audit/expiry/retention, hoàn thiện U01/U02/U09 và đối chiếu DoD; xem DEV-01 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-02 — sau DEV-01 đạt DoD, tự tiếp tục theo D-108 |
@@ -60,3 +60,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - D-110 APPROVED, thay D-109: theme #025245/#34C4AC/#FFFFFF, nền website trắng thuần. Áp dụng UX-01 và CSS chung cho tất cả màn hình. DEV-01 tiếp tục checkpoint hiện hành, không đổi phạm vi hoặc trạng thái.
 
 - DEV-01 tiếp quản theo D-108, theme D-110: PR #4 merge tại 9a0f126; CI run 47284190080, head ca11464, 37 test PASS, system/migration check và migrate PASS. Đã thêm reset/change password, hồ sơ tự phục vụ/logout all, mời mới/tái sử dụng tài khoản cùng HT, cấp/thu hồi quyền HT, bảo vệ admin cuối, quản lý nhóm và preview một lần, platform review đăng ký ngoại lệ, 2FA tự chọn. Chưa đạt DoD: scope đơn vị/quỹ/trường, cơ cấu nền, grant edit/transfer/vô hiệu hóa/kích hoạt lại, recovery đặc biệt, evidence file/retention và audit đầy đủ, migration upgrade và đối chiếu TC còn thiếu. DEV-01 IN_PROGRESS; DEV-02–05 NOT_STARTED theo phụ thuộc. Không deploy hoặc thay đổi nghiệp vụ/chi phí. [DEV-01](docs/reports/DEV-01.md).
+
+- DEV-01 tiếp quản 04/12/2026: PR #5 merge tại fb01c95, CI run 47287168667 head 5a81847, 41 test PASS và kiểm migration nâng cấp từ accounts 0001/tenancy 0008 + finance 0001 với fixture giữ dữ liệu PASS. Thêm cơ cấu trống Mục vụ/BCS/BTS khi khởi tạo, unit/fund/grant scope FK ghép, FORCE RLS, tuple action/scope/field và wrapper xác thực, sửa hạn quyền, vô hiệu hóa/kích hoạt lại bằng quyền mới, chuyển HT theo lời mời xác nhận trong transaction và thu hồi phiên/quyền HT cũ. Còn quản trị scoped grant và policy nghiệp vụ cụ thể, recovery đặc biệt/evidence, audit/expiry/retention, UI/kiểm chứng DoD; DEV-01 IN_PROGRESS, DEV-02–05 NOT_STARTED. Không mở rộng MVP, không deploy/chi phí. [DEV-01](docs/reports/DEV-01.md).
