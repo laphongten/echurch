@@ -8,13 +8,13 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 |---|---|
 | Nhánh nguồn chính thức | `main` |
 | Giai đoạn ROADMAP | Source Code Development |
-| Active Task | DEV-01 — Nền tảng, tài khoản, tenant và quyền |
-| Roadmap Task | DEV-01 |
-| Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-01 — hoàn tất rà soát UI U01/U02/U09, bảo mật/retention D-104 còn lại, phân định kiểm chứng tích hợp và kiểm định DoD theo DP-01; xem DEV-01 |
+| Active Task | DEV-02 — Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt |
+| Roadmap Task | DEV-02 |
+| Trạng thái Roadmap Task | NOT_STARTED |
+| Resume Task | DEV-02 — khởi tạo hồ sơ HT/đơn vị theo DP-01, tiếp tục person/gia đình/quan hệ, private file chung và ảnh tài khoản bàn giao từ DEV-01; đọc nguồn trước thực thi |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
-| Task kế tiếp dự kiến | DEV-02 — sau DEV-01 đạt DoD, tự tiếp tục theo D-108 |
+| Task kế tiếp dự kiến | DEV-03 — sau DEV-02 đạt DoD, tự tiếp tục theo D-108 |
 | Mốc kiểm định | Theo [ROADMAP Development Planning](docs/ROADMAP.md#kế-hoạch-development-planning-và-implementation-mvp-d-107), [DP-01](docs/reports/DP-01.md) và AGENTS.md |
 
 ## 2. Phạm vi và căn cứ
@@ -80,3 +80,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-01 tiếp quản 04/12/2026: PR #13 merge 391e523, CI 47322449550 head 86b2ad2, 59 test PASS; thêm audit actor verify/login/2FA/logout, sự kiện từ chối, lọc cookie/POST/META/locals trong diagnostics, hướng dẫn 2FA và profile. 90 TC vẫn 44 PASS/46 NOT_RUN, cập nhật bằng chứng phần hiện hành; còn D-100/D-101/D-104, kiểm log/diagnostics đầy đủ, UI và DoD. DEV-01 IN_PROGRESS, DEV-02–05 NOT_STARTED. Không deploy/chi phí/dữ liệu thật. [DEV-01](docs/reports/DEV-01.md).
 
 - DEV-01 tiếp quản 04/12/2026: PR #14 merge ca84798, CI 47323508699 head a8224ec, 63 test PASS; tự phát hiện verify lặp bất thường trên pending account, gắn review flag, kiểm source limit/chống spoof header, append-only audit. 90 TC vẫn 44 PASS/46 NOT_RUN; còn rà soát UI/retention/diagnostics, phân định tích hợp và DoD. DEV-01 IN_PROGRESS, DEV-02–05 NOT_STARTED; không deploy/chi phí/dữ liệu thật. [DEV-01](docs/reports/DEV-01.md).
+
+- DEV-01 hoàn thành kỹ thuật 04/12/2026: PR #15 merge f797b68, CI 47324937222 head 4debb3f, 64/64 test PASS; U09 phân trang/403, U01 last_login sau đủ yếu tố, U02 metadata totals, diagnostics và recovery append-only. Kiểm định 5 tiêu chí DoD nền tảng DP-01 đạt; DEV-01 COMPLETED, 44 TC PASS/46 NOT_RUN giữ kiểm chứng tích hợp, ảnh tài khoản nối dịch vụ tệp DEV-02, TA/DEP không mở. DEV-02 NOT_STARTED (đủ điều kiện khởi động theo D-108), DEV-03–05 NOT_STARTED. Không deploy/chi phí/dữ liệu thật. [DEV-01](docs/reports/DEV-01.md).
