@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-01 — Nền tảng, tài khoản, tenant và quyền |
 | Roadmap Task | DEV-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-01 — tiếp tục review/khôi phục đặc biệt, invite/reset UI, quản trị grant và scope unit/fund/field, hoàn thiện audit/session và kiểm định DoD; xem DEV-01 |
+| Resume Task | DEV-01 — hoàn thiện scope HT/đơn vị/quỹ/trường và FK ghép, model cơ cấu nền, chỉnh quyền/chuyển HT/vô hiệu hóa/kích hoạt lại, khôi phục quản trị đặc biệt, audit/retention, kiểm migration nâng cấp và DoD; xem DEV-01 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-02 — sau DEV-01 đạt DoD, tự tiếp tục theo D-108 |
@@ -58,3 +58,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - D-109: áp dụng palette chủ dự án (#3E503C/#7F886A/#F3ECDB/#FF6F3D) vào UX-01 và CSS chung; các màn hình tiếp theo dùng biến màu thống nhất. Không mở lại UX-01, không đổi phạm vi hay trạng thái DEV-01–05. DEV-01 tiếp tục theo checkpoint hiện hành.
 
 - D-110 APPROVED, thay D-109: theme #025245/#34C4AC/#FFFFFF, nền website trắng thuần. Áp dụng UX-01 và CSS chung cho tất cả màn hình. DEV-01 tiếp tục checkpoint hiện hành, không đổi phạm vi hoặc trạng thái.
+
+- DEV-01 tiếp quản theo D-108, theme D-110: PR #4 merge tại 9a0f126; CI run 47284190080, head ca11464, 37 test PASS, system/migration check và migrate PASS. Đã thêm reset/change password, hồ sơ tự phục vụ/logout all, mời mới/tái sử dụng tài khoản cùng HT, cấp/thu hồi quyền HT, bảo vệ admin cuối, quản lý nhóm và preview một lần, platform review đăng ký ngoại lệ, 2FA tự chọn. Chưa đạt DoD: scope đơn vị/quỹ/trường, cơ cấu nền, grant edit/transfer/vô hiệu hóa/kích hoạt lại, recovery đặc biệt, evidence file/retention và audit đầy đủ, migration upgrade và đối chiếu TC còn thiếu. DEV-01 IN_PROGRESS; DEV-02–05 NOT_STARTED theo phụ thuộc. Không deploy hoặc thay đổi nghiệp vụ/chi phí. [DEV-01](docs/reports/DEV-01.md).
