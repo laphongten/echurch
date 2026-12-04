@@ -4,12 +4,13 @@ Every mutation rechecks the actor's live permission and the complete permission
 tuple. Tenant row lock serializes administrator mutations in this service.
 """
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.core import signing
+from datetime import timedelta
+from accounts.security import new_token, token_digest
 from django.utils import timezone
 
 from accounts.models import TotpDevice
 from .access import tenant_access, effective_grants
-from .models import AccessGrant, AuditEvent, GroupPermission, PermissionGroup, Tenant, TenantAccount
+from .models import AccessGrant, AuditEvent, GroupChangePreview, GroupPermission, PermissionGroup, Tenant, TenantAccount
 from .registration import ADMIN_ACTIONS
 
 
@@ -38,6 +39,8 @@ def allowed_group(principal, group, now):
         field or action not in ADMIN_ACTIONS or action not in actions for action, field in tuples
     ):
         raise PermissionDenied("Không đủ thẩm quyền cấp nhóm quyền này.")
+    if any(action != "access.view" for action, field in tuples) and not group.church_admin:
+        raise PermissionDenied("Nhóm quản trị cần xác thực hai bước.")
     if group.church_admin and not set(ADMIN_ACTIONS).issubset(actions):
         raise PermissionDenied("Không đủ thẩm quyền quản trị.")
     return tuples
@@ -130,9 +133,6 @@ def revoke_grant(raw, grant_id, reason):
         record(principal, "access.revoke", grant, before, reason)
         return grant.pk
 
-GROUP_PREVIEW_SALT = "echurch.group.preview"
-
-
 def group_state(group):
     return {
         "name": group.name,
@@ -216,21 +216,28 @@ def preview_group(raw, group_id, *, name, actions, disable=False, reason):
             "before": group_state(group), "grants": grant_state_list(group),
             "name": name, "actions": proposed, "disable": bool(disable), "reason": reason,
         }
-        token = signing.dumps(payload, salt=GROUP_PREVIEW_SALT)
+        token, digest = new_token()
+        GroupChangePreview.objects.create(tenant_id=principal.tenant_id, group=group, actor_id=principal.account_id,
+            digest=digest, payload=payload, created_at=now, expires_at=now + timedelta(minutes=30))
         labels = [g.member.account.display_name or g.member.account.email
                   for g in impact(group).select_related("member__account")]
         return token, labels
 
 
 def confirm_group(raw, group_id, token):
-    try:
-        data = signing.loads(token, salt=GROUP_PREVIEW_SALT, max_age=1800)
-    except signing.BadSignature as exc:
-        raise ValidationError("Xem trước đã hết hạn hoặc không hợp lệ.") from exc
+    if not isinstance(token, str) or len(token) != 43 or not token.isascii():
+        raise ValidationError("Xem trước đã hết hạn hoặc không hợp lệ.")
     with tenant_access(raw, "access.group") as principal:
         locked_tenant(principal)
         now = timezone.now()
         recheck_admin(principal, "access.group", now)
+        preview = GroupChangePreview.objects.select_for_update().filter(
+            tenant_id=principal.tenant_id, group_id=group_id, actor_id=principal.account_id,
+            digest=token_digest(token), consumed_at__isnull=True, expires_at__gt=now,
+        ).first()
+        if not preview:
+            raise ValidationError("Xem trước đã hết hạn hoặc không hợp lệ.")
+        data = preview.payload
         if (data["tenant"], data["actor"], data["group"]) != (principal.tenant_id, principal.account_id, group_id):
             raise PermissionDenied()
         group = editable_group(principal, group_id, now)
@@ -262,3 +269,5 @@ def confirm_group(raw, group_id, token):
             action="access.group_disable" if data["disable"] else "access.group_edit",
             object_kind="permission_group", object_id=str(group.pk), result="success",
             reason=data["reason"], before=before, after=group_state(group))
+        preview.consumed_at = now
+        preview.save(update_fields=["consumed_at"])

@@ -385,7 +385,7 @@ def invite_user(request):
 
 @never_cache
 @require_http_methods(["GET", "POST"])
-@sensitive_post_parameters("token", "password")
+@sensitive_post_parameters("token", "password", "confirm_password")
 def accept_invite(request):
     form = AcceptInviteForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
@@ -439,6 +439,8 @@ def group_create(request):
 
 @never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("preview")
+@sensitive_variables("token")
 def group_edit(request, group_id):
     raw = raw_session(request)
     with tenant_access(raw, "access.group") as principal:

@@ -120,7 +120,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -557,7 +557,8 @@ class RegistrationTests(TransactionTestCase):
         from accounts.security import new_token
         from django.core.exceptions import ValidationError
         from .grants import create_group, preview_group, confirm_group
-        from .models import AuditEvent
+        from .models import AuditEvent, GroupChangePreview
+        from accounts.security import token_digest
 
         first = self.pending("fixture-group-admin")
         with self.runtime():
@@ -578,9 +579,14 @@ class RegistrationTests(TransactionTestCase):
             gid = create_group(raw, "Viewer", ["access.view"])
             token, labels = preview_group(raw, gid, name="Viewer revised", actions=["access.view"], reason="Rename")
             self.assertEqual(labels, [])
+            with tenant_transaction(tid):
+                preview = GroupChangePreview.objects.get(digest=token_digest(token))
+                self.assertNotEqual(preview.digest, token)
             with self.assertRaises(ValidationError):
                 confirm_group(raw, gid, token + "invalid")
             confirm_group(raw, gid, token)
+            with tenant_transaction(tid):
+                self.assertIsNotNone(GroupChangePreview.objects.get(digest=token_digest(token)).consumed_at)
             with self.assertRaises(ValidationError):
                 confirm_group(raw, gid, token)
             token, _ = preview_group(raw, gid, name="Viewer revised", actions=[], disable=True, reason="End")
@@ -590,3 +596,47 @@ class RegistrationTests(TransactionTestCase):
                 event = AuditEvent.objects.get(action="access.group_edit", object_id=str(gid))
                 self.assertEqual(event.before["name"], "Viewer")
                 self.assertEqual(event.after["name"], "Viewer revised")
+
+    def test_http_invitation_and_group_creation(self):
+        import re
+        from django.core import mail
+        from django.test import Client, override_settings
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+
+        first = self.pending("fixture-web-invite")
+        admin_client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+        recipient = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+        with self.runtime(), override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            req = begin_registration(first.pk, "Web invite HT", "Fixture")
+            tid = activate_registration(req.request_id, first.pk).tenant_id
+            first.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=first, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=first, digest=digest, epoch=first.session_epoch,
+                                       created_at=now, last_seen=now, second_factor_at=now)
+            admin_client.cookies["echurch_auth"] = raw
+            self.assertEqual(admin_client.get("/settings/access/groups/create/", secure=True).status_code, 200)
+            csrf = admin_client.cookies["csrftoken"].value
+            self.assertRedirects(admin_client.post("/settings/access/groups/create/",
+                {"name": "Web viewer", "actions": ["access.view"], "csrfmiddlewaretoken": csrf}, secure=True),
+                "/settings/access/", fetch_redirect_response=False)
+            with tenant_transaction(tid):
+                group_id = PermissionGroup.objects.get(name="Web viewer").pk
+            response = admin_client.post("/settings/access/invite/", {
+                "email": "web-invited@example.com", "group_id": group_id, "csrfmiddlewaretoken": csrf}, secure=True)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(len(mail.outbox), 1)
+            token = re.search(r"#([A-Za-z0-9_-]{43})", mail.outbox[0].body).group(1)
+            recipient.get("/auth/invite/", secure=True)
+            self.assertFalse(User.objects.filter(email_normalized="web-invited@example.com").exists())
+            data = {"token": token, "name": "Recipient", "password": "J8!vX5pmL3qW",
+                    "confirm_password": "J8!vX5pmL3qW", "csrfmiddlewaretoken": recipient.cookies["csrftoken"].value}
+            self.assertContains(recipient.post("/auth/invite/", data, secure=True), "Đã chấp nhận lời mời")
+            self.assertContains(recipient.post("/auth/invite/", data, secure=True), "không hợp lệ")
+            self.assertRedirects(recipient.post("/auth/login/", {"email": "web-invited@example.com",
+                "password": data["password"], "csrfmiddlewaretoken": data["csrfmiddlewaretoken"]}, secure=True),
+                "/", fetch_redirect_response=False)
+            self.assertContains(recipient.get("/settings/access/", secure=True), "Web viewer")
+            self.assertEqual(recipient.get("/settings/access/groups/create/", secure=True).status_code, 403)
