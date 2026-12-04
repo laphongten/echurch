@@ -112,6 +112,8 @@ class AuditEvent(models.Model):
     object_id = models.CharField(max_length=100)
     result = models.CharField(max_length=16)
     reason = models.TextField(blank=True)
+    before = models.JSONField(default=dict)
+    after = models.JSONField(default=dict)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

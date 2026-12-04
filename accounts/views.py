@@ -14,17 +14,18 @@ from django.views.decorators.debug import sensitive_post_parameters, sensitive_v
 
 from tenancy.access import account_access, session_state, tenant_access
 from tenancy.context import require_runtime_role
-from tenancy.models import PermissionGroup, Registration, Tenant
+from tenancy.models import AccessGrant, PermissionGroup, Registration, Tenant, TenantAccount
+from tenancy.grants import create_grant, revoke_grant
 from tenancy.registration import verify_and_activate
 
 from .forms import (FactorForm, LoginForm, RegistrationForm, TokenForm, ResetRequestForm,
-                    NewPasswordForm, ProfileForm, ChangePasswordForm)
+                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm)
 from .models import AuthChallenge, AuthSession, SecurityEvent, User
 from .challenges import issue, reset_password
 from .limits import request_limit
 from .security import normalize_email
 from .registration import register_account
-from .sessions import login_password, logout, logout_all
+from .sessions import login_password, logout
 from .totp import begin_enrollment, confirm_enrollment, verify_second_factor
 
 COOKIE = "echurch_auth"
@@ -177,8 +178,13 @@ def home(request):
 def access_overview(request):
     with tenant_access(raw_session(request), "access.view") as principal:
         name = Tenant.objects.get(pk=principal.tenant_id).name
+        from tenancy.grants import actor_actions
+        actions = actor_actions(principal, timezone.now())
         groups = list(PermissionGroup.objects.filter(active=True).values_list("name", flat=True))
-    return render(request, "accounts/access.html", {"church": name, "groups": groups})
+        grants = list(AccessGrant.objects.filter(revoked_at__isnull=True).select_related("member__account", "group"))
+    return render(request, "accounts/access.html", {"church": name, "groups": groups, "grants": grants,
+        "can_grant": principal.admin and "access.grant" in actions,
+        "can_revoke": principal.admin and "access.revoke" in actions})
 
 RESET_MESSAGE = "Nếu email đủ điều kiện, hướng dẫn đặt lại mật khẩu sẽ được gửi đến email đó."
 
@@ -190,7 +196,11 @@ def request_reset(request):
     form = ResetRequestForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         require_runtime_role()
-        email = normalize_email(form.cleaned_data["email"])
+        try:
+            email = normalize_email(form.cleaned_data["email"])
+        except ValidationError:
+            form.add_error("email", "Email không hợp lệ.")
+            return render(request, "accounts/reset_request.html", {"form": form})
         source = request.META.get("REMOTE_ADDR")
         if not source:
             raise PermissionDenied()
@@ -296,3 +306,46 @@ def sign_out_all(request):
     response = redirect("login")
     response.delete_cookie(COOKIE, path="/", samesite="Lax")
     return response
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def grant_existing(request):
+    raw = raw_session(request)
+    with tenant_access(raw, "access.grant") as principal:
+        if not principal.admin:
+            raise PermissionDenied()
+        members = [(str(m.pk), m.account.display_name or m.account.email)
+                   for m in TenantAccount.objects.filter(active=True).exclude(account_id=principal.account_id)
+                   .select_related("account") if m.account.can_use_account]
+        groups = [(str(g.pk), g.name) for g in PermissionGroup.objects.filter(active=True)]
+    form = ExistingGrantForm(request.POST or None, members=members, groups=groups)
+    if request.method == "POST" and form.is_valid():
+        try:
+            create_grant(raw, **form.cleaned_data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("access_overview")
+    return render(request, "accounts/grant.html", {"form": form})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def grant_revoke(request, grant_id):
+    raw = raw_session(request)
+    with tenant_access(raw, "access.revoke") as principal:
+        if not principal.admin:
+            raise PermissionDenied()
+        grant = AccessGrant.objects.filter(pk=grant_id, revoked_at__isnull=True).select_related("group", "member__account").first()
+        if not grant:
+            raise PermissionDenied()
+        label = grant.group.name + " — " + (grant.member.account.display_name or grant.member.account.email)
+    form = RevokeGrantForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            revoke_grant(raw, grant_id, form.cleaned_data["reason"])
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("access_overview")
+    return render(request, "accounts/revoke.html", {"form": form, "grant_label": label})

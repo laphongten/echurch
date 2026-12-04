@@ -390,3 +390,63 @@ class RegistrationTests(TransactionTestCase):
                                  "/auth/login/", fetch_redirect_response=False)
             client.cookies["echurch_auth"] = raw
             self.assertEqual(client.get("/auth/profile/", secure=True).status_code, 403)
+
+    def test_grant_and_revoke_preserve_last_admin_and_other_source(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from .grants import create_grant, revoke_grant
+        from .access import tenant_access
+        from .models import AuditEvent
+
+        first = self.pending("fixture-grant-first")
+        other = self.pending("fixture-grant-other")
+        with self.runtime():
+            req = begin_registration(first.pk, "Grant HT", "Fixture")
+            tenant_id = activate_registration(req.request_id, first.pk).tenant_id
+            first.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=first, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=first, digest=digest, epoch=first.session_epoch,
+                                       created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tenant_id):
+                other.active_tenant_id = tenant_id
+                other.account_state = User.State.ACTIVE
+                other.is_active = True
+                other.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member = TenantAccount.objects.create(tenant_id=tenant_id, account=other, active=True)
+                bootstrap = AccessGrant.objects.get()
+                group = PermissionGroup.objects.get()
+                viewer = PermissionGroup.objects.create(tenant_id=tenant_id, name="View")
+                GroupPermission.objects.create(tenant_id=tenant_id, group=viewer, action_code="access.view")
+                business = PermissionGroup.objects.create(tenant_id=tenant_id, name="Business")
+                GroupPermission.objects.create(tenant_id=tenant_id, group=business, action_code="finance.view")
+            with self.assertRaises(ValidationError):
+                revoke_grant(raw, bootstrap.pk, "Last admin")
+            with self.assertRaises(PermissionDenied):
+                create_grant(raw, member.pk, business.pk)
+            with self.assertRaises(PermissionDenied):
+                create_grant(raw, bootstrap.member_id, group.pk)
+            admin_id = create_grant(raw, member.pk, group.pk)
+            view_id = create_grant(raw, member.pk, viewer.pk)
+            with self.assertRaises(ValidationError):
+                create_grant(raw, member.pk, viewer.pk)
+            other_raw, other_digest = new_token()
+            TotpDevice.objects.create(account=other, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=other, digest=other_digest, epoch=other.session_epoch,
+                                       created_at=now, last_seen=now, second_factor_at=now)
+            revoke_grant(raw, admin_id, "Change assignment")
+            with tenant_access(other_raw, "access.view"):
+                pass
+            with self.assertRaises(PermissionDenied):
+                with tenant_access(other_raw, "access.revoke"):
+                    pass
+            revoke_grant(raw, view_id, "End assignment")
+            with self.assertRaises(PermissionDenied):
+                with tenant_access(other_raw, "access.view"):
+                    pass
+            with tenant_transaction(tenant_id):
+                event = AuditEvent.objects.filter(action="access.revoke", object_id=str(admin_id)).get()
+                self.assertIsNone(event.before["revoked_at"])
+                self.assertIsNotNone(event.after["revoked_at"])

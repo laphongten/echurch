@@ -16,4 +16,6 @@ urlpatterns = [
     path("auth/profile/", views.profile, name="profile"),
     path("auth/password/", views.change_password, name="change_password"),
     path("settings/access/", views.access_overview, name="access_overview"),
+    path("settings/access/grant/", views.grant_existing, name="grant_existing"),
+    path("settings/access/grants/<int:grant_id>/revoke/", views.grant_revoke, name="grant_revoke"),
 ]

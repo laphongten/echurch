@@ -61,3 +61,19 @@ class ChangePasswordForm(forms.Form):
         if data.get("password") != data.get("confirm_password"):
             self.add_error("confirm_password", "Mật khẩu xác nhận không khớp.")
         return data
+
+class ExistingGrantForm(forms.Form):
+    member_id = forms.ChoiceField(label="Tài khoản hiện có")
+    group_id = forms.ChoiceField(label="Nhóm quyền")
+    expires_at = forms.DateTimeField(label="Hạn dùng (không bắt buộc)", required=False,
+                                     widget=forms.DateTimeInput(attrs={"type": "datetime-local"}))
+    reason = forms.CharField(label="Ghi chú nhiệm vụ", required=False, max_length=500)
+
+    def __init__(self, *args, members=(), groups=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["member_id"].choices = members
+        self.fields["group_id"].choices = groups
+
+
+class RevokeGrantForm(forms.Form):
+    reason = forms.CharField(label="Lý do thu hồi", max_length=500, widget=forms.Textarea)
