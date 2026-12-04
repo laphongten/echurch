@@ -1,6 +1,6 @@
 # Business Analysis MVP — Kiểm định tổng thể và bàn giao Requirements Specification
 
-Ngày: 04/12/2026. Kết quả kiểm định cấp BA: PASS trong phạm vi rà soát; 8/8 task MVP COMPLETED theo quyết định nghiệm thu riêng. Mốc chuyển giai đoạn: AWAITING_APPROVAL — đề nghị chủ dự án xác nhận nghiệm thu giai đoạn BA MVP và giao thực thi SRS; D-091/D-092 đã ghi nhận bổ sung nghiệp vụ gia đình, chưa nghiệm thu giai đoạn, chưa mở SRS.
+Ngày: 04/12/2026. Kết quả kiểm định cấp BA: PASS trong phạm vi rà soát; 8/8 BA MVP COMPLETED, nghiệm thu giai đoạn theo D-093 (bao gồm D-091/D-092). Requirements Specification IN_PROGRESS, kế hoạch SRS-01–11 đã được chủ dự án phê duyệt.
 
 ## 1. Phạm vi và căn cứ
 
@@ -58,3 +58,7 @@ Nguồn gốc `3c564cd6fe3ef48363fd099e2b71e3225e3f5158`. Chủ dự án duyệt
 Kiểm tra trước lưu: 12/12 đối chiếu và logic giả lập đạt (92 quyết định liên tục duy nhất; 70 FR/NFR giữ nguyên; D-091 lịch sử giữ nội dung, D-092 thay thuật ngữ; BRD người đại diện là Tín Hữu cùng HT; SRS từ chối người không đủ điều kiện; Thống kê không đổi khi thay đại diện; Quyền và lịch sử; MVP, baseline, tiêu chí roadmap và báo cáo cập nhật; 8 BA completed, giai đoạn chưa nghiệm thu; Không thay AGENTS, BA-06/07 và SETUP; Giả lập vợ đại diện hợp lệ, chồng không có hồ sơ, sai tenant và chưa liên kết bị từ chối; Giả lập đổi đại diện giữ 1 gia đình/1 người chưa tin Chúa, từng Ban không đếm trùng). 92 quyết định, 70 FR/NFR, 8/8 BA COMPLETED. Không mở SRS, mốc BA MVP vẫn AWAITING_APPROVAL. Kiểm tra logic không thay kiểm thử ứng dụng. Các chi tiết nhiều quan hệ gia đình, hiệu lực/chuyển đại diện khi qua đời hoặc chuyển đi, nhập/hợp nhất, ma trận quyền và thiết kế vẫn bàn giao SRS; quyết định nghiệp vụ chưa chốt không tự suy diễn.
 
 Kiểm tra liên kết nội bộ trước lưu: 437/437 hợp lệ trong 17 tài liệu nguồn/báo cáo đã đọc.
+
+## 8. Nghiệm thu giai đoạn BA MVP — D-093
+
+Chủ dự án phê duyệt nghiệm thu toàn bộ BA MVP, kế hoạch SRS và giao thực hiện liên tục toàn bộ các tác vụ đặc tả trong nghiệp vụ đã duyệt theo Auto-Approval ngày 04/12/2026. D-091 và D-092 đã được dùng cho gia đình, nên ghi mã kế tiếp D-093, không ghi đè quyết định. BA MVP COMPLETED; SRS IN_PROGRESS, xem [ROADMAP](../ROADMAP.md#kế-hoạch-srs-đã-duyệt-d-093), [SRS](../SRS.md). Giữ mọi bằng chứng cũ, các điểm OPEN cần quyết định ở SRS, BA-05/08 sau MVP. Không nghiệm thu SRS, thiết kế hoặc phần mềm.
