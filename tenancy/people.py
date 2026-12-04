@@ -13,13 +13,13 @@ from django import forms
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Q, Max
+from django.db.models import Q
 from django.utils import timezone
 
 from accounts.security import normalize_identity
 from .departments import select_department, select_subgroup, version_for
 from .models import (Person, PersonCapacity, MemberState, PersonVersion, NewBelieverPeriod,
-                     BnMembership, SubgroupMembership, AuditEvent)
+                     BnMembership, SubgroupMembership, AuditEvent, OrganizationUnit, Subgroup)
 from .organization import authorized, clean_fields
 from .scope_policy import Scope, permission_tuple_exists
 
@@ -139,7 +139,8 @@ def age_at(birth, effective):
 
 def allocate_initial(principal, person, effective):
     age = age_at(person.birth_date, effective)
-    department = select_department(principal.tenant_id, age)
+    current = version_for(principal.tenant_id, "current")
+    department = select_department(principal.tenant_id, age) if current and effective >= current.effective_on else None
     if department is None:
         return "missing_birth" if age is None else "missing_configuration"
     BnMembership.objects.create(tenant_id=principal.tenant_id, person=person, department_id=department,
@@ -385,8 +386,16 @@ def preview_edit(raw,person_id,group,data):
     with authorized(raw,[]) as (principal,_):
         person=edit_target(principal,person_id,group)
         d,before,after,seq,plan,candidates,proof=prepare_edit(principal,person,group,data)
+        changed = bool(plan and (plan["old"]!=plan["new"] or plan["old_group"]!=plan["new_group"]))
+        labels = []
+        if changed and allowed(principal,"org.view"):
+            for label, key, model in (("Ban chính hiện tại","old",OrganizationUnit),
+                ("Ban chính dự kiến","new",OrganizationUnit),("Ban con hiện tại","old_group",Subgroup),
+                ("Ban con dự kiến","new_group",Subgroup)):
+                name = model.objects.filter(tenant_id=principal.tenant_id,pk=plan[key]).values_list("name",flat=True).first() if plan[key] else None
+                labels.append((label,name or "Chưa phân"))
         return {"token":signing.dumps(proof,salt="person-edit"),"suspected":bool(candidates),
-            "allocation_changed":bool(plan and (plan["old"]!=plan["new"] or plan["old_group"]!=plan["new_group"])),
+            "allocation_changed":changed, "allocation_labels":labels,
             "allocation_warning":bool(plan and plan["warning"])}
 
 

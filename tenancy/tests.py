@@ -2617,6 +2617,13 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(BnMembership.objects.get(person_id=pk,valid_to__isnull=True).department_id,adult)
             edit("identity",{"full_name":"Edit person fixture","gender":"female","birth_date":"2015-01-01"})
             edit("state",{"state":"active"})
+            dob={"effective_on":day,"full_name":"Edit person fixture","gender":"female","birth_date":"2000-01-01"}
+            proposed=preview_edit(op_raw,pk,"identity",dob)
+            self.assertTrue(proposed["allocation_changed"])
+            self.assertIn(("Ban chính dự kiến","Adult fixture"),proposed["allocation_labels"])
+            with tenant_transaction(tid):
+                self.assertEqual(BnMembership.objects.get(person_id=pk,valid_to__isnull=True).department_id,child)
+            # Preview alone cannot mutate the corrected DOB or allocation.
             contact={"effective_on":day,"address":"New fixture address","phone":"0100000000","email":""}
             token=preview_edit(op_raw,pk,"contact",contact)["token"]
             edit("spiritual",{"belief_date":"2025-01-01","baptism_date":"2025-02-01","new_believer":True})
@@ -2630,6 +2637,11 @@ class RegistrationTests(TransactionTestCase):
                 self.assertTrue(NewBelieverPeriod.objects.filter(person_id=pk,valid_to__isnull=True).exists())
                 self.assertEqual(MemberState.objects.filter(person_id=pk).count(),3)
                 self.assertEqual(list(PersonVersion.objects.filter(person_id=pk).order_by("sequence").values_list("sequence",flat=True)),list(range(1,7)))
+            with self.assertRaises(ValidationError):
+                confirm_edit(op_raw,pk,"identity",dob,proposed["token"])
+            edit("identity",{"full_name":"Edit person fixture","gender":"female","birth_date":"2000-01-01"})
+            with tenant_transaction(tid):
+                self.assertEqual(BnMembership.objects.get(person_id=pk,valid_to__isnull=True).department_id,adult)
             edit("spiritual",{"belief_date":"2025-01-01","baptism_date":"2025-02-01","new_believer":False})
             edit("state",{"state":"deceased"})
             with self.assertRaises(ValidationError):
