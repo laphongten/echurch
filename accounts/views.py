@@ -201,11 +201,47 @@ def access_overview(request):
         actions = actor_actions(principal, timezone.now())
         groups = list(PermissionGroup.objects.filter(active=True))
         members = list(TenantAccount.objects.filter(active=True).select_related("account").order_by("pk"))
-        grants = list(AccessGrant.objects.filter(revoked_at__isnull=True).select_related("member__account", "group", "scope_unit", "scope_fund"))
+        now = timezone.now()
+        grant_status = request.GET.get("grant_status", "all")
+        if grant_status not in ("all", "effective", "expired", "scheduled", "revoked"):
+            grant_status = "all"
+        scope_kind = request.GET.get("scope", "")
+        if scope_kind not in ("church", "unit", "fund"):
+            scope_kind = ""
+        grant_query = AccessGrant.objects.select_related("member__account", "group", "scope_unit", "scope_fund")
+        if scope_kind:
+            grant_query = grant_query.filter(scope_type=scope_kind)
+        if grant_status == "revoked":
+            grant_query = grant_query.filter(revoked_at__isnull=False)
+        else:
+            grant_query = grant_query.filter(revoked_at__isnull=True)
+            if grant_status == "effective":
+                grant_query = grant_query.filter(starts_at__lte=now, group__active=True,
+                    member__active=True, member__account__is_active=True,
+                    member__account__account_state=User.State.ACTIVE).filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
+            elif grant_status == "expired":
+                grant_query = grant_query.filter(expires_at__lte=now)
+            elif grant_status == "scheduled":
+                grant_query = grant_query.filter(starts_at__gt=now)
+        grant_page = Paginator(grant_query.order_by("-starts_at", "-pk"), 50).get_page(request.GET.get("grant_page"))
+        grants = list(grant_page.object_list)
+        grant_page.object_list = grants
+        for grant in grants:
+            if grant.revoked_at:
+                grant.display_status = "Đã thu hồi"
+            elif grant.expires_at and grant.expires_at <= now:
+                grant.display_status = "Hết hạn"
+            elif grant.starts_at > now:
+                grant.display_status = "Chưa đến hạn"
+            elif grant.group.active and grant.member.active and grant.member.account.can_use_account:
+                grant.display_status = "Nguồn đang hiệu lực"
+            else:
+                grant.display_status = "Không hiệu lực"
         invites = list(Invitation.objects.filter(revoked_at__isnull=True, consumed_at__isnull=True,
                                                  expires_at__gt=timezone.now()).select_related("group", "scope_unit", "scope_fund"))
     return render(request, "accounts/access.html", {"church": name, "groups": groups, "grants": grants,
-        "members": members, "current_account_id": principal.account_id, "can_edit": principal.admin and {"access.edit", "access.grant"}.issubset(actions),
+        "members": members, "grant_page": grant_page, "grant_status": grant_status, "scope_kind": scope_kind,
+        "current_account_id": principal.account_id, "can_edit": principal.admin and {"access.edit", "access.grant"}.issubset(actions),
         "invites": invites, "can_invite": principal.admin and {"access.invite", "access.grant"}.issubset(actions),
         "can_group": principal.admin and "access.group" in actions,
         "can_business_group": principal.admin and set(ADMIN_ACTIONS).issubset(actions),
@@ -598,9 +634,13 @@ def platform_registrations(request):
             state = "review"
         cases = Registration.objects.filter(Q(state=Registration.State.REVIEW) | Q(registrationreview__isnull=False)).distinct()
         cases = cases.filter(state=state)
+        search = request.GET.get("q", "").strip()[:200]
+        if search:
+            cases = cases.filter(Q(name__icontains=search) | Q(address__icontains=search))
         page = Paginator(cases.order_by("created_at", "pk"), 50).get_page(request.GET.get("page"))
         rows = list(page.object_list)
-    return render(request, "accounts/platform_registrations.html", {"cases": rows, "page": page, "state": state})
+        page.object_list = rows
+    return render(request, "accounts/platform_registrations.html", {"cases": rows, "page": page, "state": state, "search": search})
 
 
 @never_cache
@@ -877,10 +917,14 @@ def platform_recovery_list(request):
     with platform_access(raw_session(request)) as (_, _, actions, _):
         if not {"recovery.review", "tenant.suspend"} & actions:
             raise PermissionDenied()
-        page = Paginator(Registration.objects.filter(state=Registration.State.ACTIVATED)
-                         .order_by("name", "pk"), 50).get_page(request.GET.get("page"))
+        cases = Registration.objects.filter(state=Registration.State.ACTIVATED)
+        search = request.GET.get("q", "").strip()[:200]
+        if search:
+            cases = cases.filter(Q(name__icontains=search) | Q(address__icontains=search))
+        page = Paginator(cases.order_by("name", "pk"), 50).get_page(request.GET.get("page"))
         rows = list(page.object_list)
-    return render(request, "accounts/platform_recovery_list.html", {"cases": rows, "page": page})
+        page.object_list = rows
+    return render(request, "accounts/platform_recovery_list.html", {"cases": rows, "page": page, "search": search})
 
 
 @never_cache

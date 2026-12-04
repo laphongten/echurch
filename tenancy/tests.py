@@ -652,6 +652,8 @@ class RegistrationTests(TransactionTestCase):
                 "/", fetch_redirect_response=False)
             self.assertContains(recipient.get("/settings/access/", secure=True), "Web viewer")
             self.assertEqual(recipient.get("/settings/access/groups/create/", secure=True).status_code, 403)
+            self.assertContains(admin_client.get("/settings/access/", {"grant_status": "effective", "scope": "church"}, secure=True), "Nguồn đang hiệu lực")
+            self.assertContains(admin_client.get("/settings/access/", {"grant_status": "revoked"}, secure=True), "Không có nguồn quyền phù hợp.")
 
     def test_platform_review_only_after_factor_and_evidence(self):
         from accounts.models import AuthSession, PlatformGrant, TotpDevice
@@ -684,6 +686,9 @@ class RegistrationTests(TransactionTestCase):
             session.second_factor_at = now
             session.save(update_fields=["second_factor_at"])
             self.assertContains(client.get("/platform/registrations/", secure=True), "Duplicate HT")
+            self.assertContains(client.get("/platform/registrations/", {"q": "Duplicate"}, secure=True), "Duplicate HT")
+            self.assertNotContains(client.get("/platform/registrations/", {"q": "No match fixture"}, secure=True), "Duplicate HT")
+            self.assertEqual(client.get("/platform/recovery/", {"q": "Duplicate"}, secure=True).status_code, 403)
             self.assertEqual(client.get("/settings/access/", secure=True).status_code, 403)
             self.assertEqual(Tenant.objects.count(), 0)
             with self.assertRaises(ValidationError):
