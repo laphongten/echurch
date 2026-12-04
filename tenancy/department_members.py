@@ -10,7 +10,7 @@ from django.utils import timezone
 from accounts.security import normalize_identity
 from .departments import require_department
 from .models import (BnMembership, SubgroupMembership, Subgroup, MemberState,
-                     NewBelieverPeriod, PersonVersion, AuditEvent, CpMembership)
+                     NewBelieverPeriod, PersonVersion, AuditEvent, CpMembership, OrganizationUnit)
 from .organization import authorized, clean_fields
 from .people import (allowed, official_query, age_at, parse_age_bound, birth_cutoff,
                      next_position, close_period, current_state)
@@ -99,17 +99,30 @@ def members(raw, department_id, params):
                 raise ValidationError("Phân loại không hợp lệ.")
             ids = believers.values("person_id")
             rows = rows.filter(pk__in=ids) if new=="yes" else rows.exclude(pk__in=ids)
+        church_org = scope.kind=="church"
+        cp_filter = params.get("branch","")
+        cp_options = list(OrganizationUnit.objects.filter(tenant_id=principal.tenant_id,kind="cp").order_by("name","pk").values_list("pk","name")) if church_org else []
+        if cp_filter:
+            if not church_org:
+                raise PermissionDenied()
+            cp_rows = CpMembership.objects.filter(tenant_id=principal.tenant_id,valid_to__isnull=True)
+            if cp_filter=="outside":
+                rows = rows.exclude(pk__in=cp_rows.values("person_id"))
+            else:
+                known = {str(pk):pk for pk,_ in cp_options}
+                if cp_filter not in known:
+                    raise PermissionDenied()
+                rows = rows.filter(pk__in=cp_rows.filter(branch_id=known[cp_filter]).values("person_id"))
         page = Paginator(rows.order_by("normalized_name","pk"),50).get_page(params.get("page"))
         people = list(page.object_list)
         ids = [person.pk for person in people]
-        group_names = dict(current_groups.filter(person_id__in=ids).values_list("person_id","subgroup__name"))
+        group_info = {pid:(name,mode) for pid,name,mode in current_groups.filter(person_id__in=ids).values_list("person_id","subgroup__name","subgroup__mode")}
         kinds = dict(relationships.filter(person_id__in=ids).values_list("person_id","kind"))
         believer_ids = set(believers.filter(person_id__in=ids).values_list("person_id",flat=True)) if spiritual else set()
         contact = has("person.view","contact")
         reason = has("person.view","state_reason")
         state_notes = {r.person_id:r for r in states.filter(person_id__in=ids)} if reason else {}
         # Unit rights do not imply access to the names of unrelated CPs.
-        church_org = scope.kind=="church"
         cp_names = dict(CpMembership.objects.filter(tenant_id=principal.tenant_id,person_id__in=ids,
                         valid_to__isnull=True).values_list("person_id","branch__name")) if church_org else {}
         can_manage = member_scope(principal,unit,manage=True) is not None
@@ -118,7 +131,8 @@ def members(raw, department_id, params):
             item = {"id":person.pk,"name":person.full_name,"code":person.member_code,
                     "gender":"Nam" if person.gender=="male" else "Nữ",
                     "age":age_at(person.birth_date,timezone.localdate()),
-                    "group":group_names.get(person.pk,"Chưa phân nhóm"),
+                    "group":group_info.get(person.pk,("Chưa phân nhóm",""))[0],
+                    "can_group":can_manage and state=="active" and group_info.get(person.pk,("",""))[1]!="age",
                     "kind":"Ban chính" if kinds[person.pk]=="primary" else "Phụ Nữ bổ sung"}
             if church_org:
                 item["cp"] = cp_names.get(person.pk,"Ngoài Chi Phái")
@@ -131,8 +145,8 @@ def members(raw, department_id, params):
                 item.update(reason=note.reason,note=note.note,since=note.valid_from)
             projected.append(item)
         page.object_list = projected
-        filters={"state":state,"group":group,"q":q,"gender":gender,"age_min":low,"age_max":high,"new_believer":new}
-        return {"page":page,"department_id":unit.pk,"name":unit.name,"groups":groups,"filters":filters,
+        filters={"state":state,"group":group,"q":q,"gender":gender,"age_min":low,"age_max":high,"new_believer":new,"branch":cp_filter}
+        return {"page":page,"department_id":unit.pk,"name":unit.name,"groups":groups,"filters":filters,"cp_options":cp_options,
                 "filter_query":urlencode({k:v for k,v in filters.items() if v}),
                 "can_search":search,"can_filter_spiritual":can_filter_spiritual,"show_contact":contact,
                 "show_spiritual":spiritual,"show_reason":reason,"show_cp":church_org,
