@@ -9,6 +9,7 @@ from zipfile import ZipFile, BadZipFile
 
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import DatabaseError, transaction
 from django.utils import timezone
 
 from accounts.security import normalize_identity
@@ -179,6 +180,10 @@ def parse_xlsx(data):
                     errors.append("Nhập ô dạng văn bản; điện thoại cần giữ số 0.")
             if typ == "d" and key in DATES:
                 value = value.split("T")[0]
+            elif typ == "b" and key == "new_believer" and value in ("0","1"):
+                value = "Có" if value == "1" else "Không"
+            elif typ in ("d","b"):
+                errors.append("Kiểu dữ liệu không đúng cột.")
             values[col] = value.strip()
         if number == 1:
             if errors or [values.get(chr(65+i),"") for i in range(len(COLUMNS))] != [label for _,label in COLUMNS]:
@@ -275,9 +280,15 @@ def confirm_import(raw,data,token,selected,verified):
         ids,checks = numbers(selected),numbers(verified)
         if not ids or not ids.issubset(plans) or not checks.issubset(ids) or any(plans[n][1] and n not in checks for n in ids):
             raise ValidationError("Chỉ nhập dòng hợp lệ; cần xác minh từng dòng nghi trùng.")
-        for number in sorted(ids):
-            cleaned,suspected = plans[number]
-            persist_intake(principal,cleaned,suspected)
+        # A savepoint rolls back the whole selected batch on write failure.
+        # Do not return a success count for any row from a rolled-back batch.
+        try:
+            with transaction.atomic():
+                for number in sorted(ids):
+                    cleaned,suspected = plans[number]
+                    persist_intake(principal,cleaned,suspected)
+        except DatabaseError as exc:
+            raise ValidationError("Lỗi lưu dữ liệu. Không có dòng nào trong lần xác nhận được nhập.") from exc
         for row in rows:
             row["saved"] = row["number"] in ids
         AuditEvent.objects.create(tenant_id=principal.tenant_id,actor_id=principal.account_id,
