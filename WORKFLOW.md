@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-01 — Nền tảng, tài khoản, tenant và quyền |
 | Roadmap Task | DEV-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-01 — kiểm baseline, triển khai và kiểm định nền tenant/auth theo DP-01 |
+| Resume Task | DEV-01 — tiếp tục review/khôi phục đặc biệt, invite/reset UI, quản trị grant và scope unit/fund/field, hoàn thiện audit/session và kiểm định DoD; xem DEV-01 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-02 — sau DEV-01 đạt DoD, tự tiếp tục theo D-108 |
@@ -52,3 +52,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - D-107 APPROVED ngày 04/12/2026: UX-01 COMPLETED, chốt U11 bốn mục Thiết lập; Development Planning được giao. DP-01 đã lập 5 nhóm DEV-01–05, thứ tự phụ thuộc, DoD, kiểm định và ma trận 72/72, 479 TC dự kiến, từ hiện trạng Django/PostgreSQL/CI; AWAITING_APPROVAL D-108. Không code, không chạy CI/test phần mềm, không đổi VPS/chi phí. [DP-01](docs/reports/DP-01.md). DEV-01–05, TA-01, DEP-01 NOT_STARTED.
 
 - D-108 APPROVED: DP-01 COMPLETED, chính thức giao code DEV-01–05. DEV-01 IN_PROGRESS. CI baseline commit 6170b81 đã success (run 47275235552); chưa có kiểm thử chức năng mới. Không deploy.
+
+- DEV-01 checkpoint: 7 commit code trên dev/dev-01 đã merge PR #1 vào main tại 7fc59f0 (tree trùng head đã kiểm thử dcd75f8); CI 47278508833 completed/success, 28 test PASS sau sửa fixture HTTPS CSRF, migration check/migrate/system check PASS. Có luồng đăng ký → verify email test → tạo HT/hai quỹ → login → 2FA → tổng quan và xem nhóm quyền. [DEV-01](docs/reports/DEV-01.md). DEV-01 vẫn IN_PROGRESS: còn review/khôi phục đặc biệt, mời/reset UI, quản trị grant đầy đủ, scope unit/fund/field, audit/session và kiểm định DoD; không coi 28 test là 90 TC hoặc 479 TC đã đạt. DEV-02–05 vẫn chưa bắt đầu theo phụ thuộc, quyền D-108 còn hiệu lực, không xin duyệt lại. Không deploy/VPS/chi phí/dữ liệu thật.
