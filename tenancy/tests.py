@@ -289,6 +289,11 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(client.post("/auth/register/", data, secure=True).status_code, 403)
             data["csrfmiddlewaretoken"] = client.cookies["csrftoken"].value
             self.assertEqual(client.post("/auth/register/", data, secure=True, HTTP_ORIGIN="https://invalid.example").status_code, 403)
+            missing = {**data, "address": "  "}
+            self.assertContains(client.post("/auth/register/", missing, secure=True), 'id_address_error')
+            self.assertFalse(Registration.objects.exists())
+            self.assertFalse(User.objects.filter(email_normalized=data["email"]).exists())
+            self.assertEqual(len(mail.outbox), 0)
             response = client.post("/auth/register/", data, secure=True)
             self.assertEqual(response.status_code, 200)
             self.assertEqual(len(mail.outbox), 1)
@@ -523,6 +528,11 @@ class RegistrationTests(TransactionTestCase):
                 GroupPermission.objects.create(tenant_id=tid, group=group2, action_code="access.view")
             target = "invited@example.com"
             old = issue_invitation(raw, target, group.pk, "fixture-source")
+            with tenant_transaction(tid):
+                expiry = Invitation.objects.get(email=target).expires_at
+            with patch("django.utils.timezone.now", return_value=expiry), self.assertRaises(ValidationError):
+                accept_invitation(old, name="Fixture", password="J8!vX5pmL3qW")
+            self.assertFalse(User.objects.filter(email_normalized=target).exists())
             token = issue_invitation(raw, target, group.pk, "fixture-source")
             self.assertEqual(Invitation.objects.count(), 0)
             with tenant_transaction(fid):
@@ -665,6 +675,9 @@ class RegistrationTests(TransactionTestCase):
 
         original = self.pending("fixture-review-original")
         applicant = self.pending("fixture-review-applicant")
+        synthetic_password = "Fixture-only-A6!q39x"
+        applicant.set_password(synthetic_password)
+        applicant.save(update_fields=["password"])
         reviewer = self.pending("fixture-review-platform")
         reviewer.account_state = User.State.ACTIVE
         reviewer.is_active = True
@@ -704,7 +717,19 @@ class RegistrationTests(TransactionTestCase):
             self.assertContains(client.get(f"/platform/registrations/{second.request_id}/", secure=True), "Fixture independent HT")
             applicant.refresh_from_db()
             self.assertEqual(applicant.active_tenant_id, result.tenant_id)
+            self.assertNotEqual(applicant.password, synthetic_password)
+            self.assertTrue(applicant.check_password(synthetic_password))
+            from accounts.models import SecurityEvent
+            from .models import AuditEvent
+            review_rows = list(RegistrationReview.objects.values()) + list(RegistrationEvidence.objects.values())
+            security_rows = list(SecurityEvent.objects.values())
+            for value in (synthetic_password, applicant.password):
+                self.assertNotIn(value, repr(review_rows + security_rows))
+                self.assertNotContains(client.get(f"/platform/registrations/{second.request_id}/", secure=True), value)
             with tenant_transaction(result.tenant_id):
+                self.assertTrue(AuditEvent.objects.filter(action="tenant.activate").exists())
+                for value in (synthetic_password, applicant.password):
+                    self.assertNotIn(value, repr(list(AuditEvent.objects.values())))
                 self.assertEqual(Fund.objects.count(), 2)
                 self.assertSetEqual(set(GroupPermission.objects.values_list("action_code", flat=True)), set(ADMIN_ACTIONS))
             self.assertEqual(Tenant.objects.count(), 0)
@@ -1400,6 +1425,9 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(ValidationError):
                 issue_recovery_enrollment(raw, req.request_id, email=admin.email, source="fixture-source", **kwargs)
             first = issue_recovery_enrollment(raw, req.request_id, email=email, source="fixture-source", **kwargs)
+            expires = RecoveryEnrollment.objects.get(digest=token_digest(first)).expires_at
+            with patch("django.utils.timezone.now", return_value=expires), self.assertRaises(ValidationError):
+                accept_recovery_enrollment(first, name="Fixture", password="J8!vX5pmL3qW")
             self.assertFalse(User.objects.filter(email_normalized=email).exists())
             client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
             client.cookies["echurch_auth"] = raw
@@ -1998,3 +2026,108 @@ class RegistrationTests(TransactionTestCase):
             disable_account(raw, tm.pk, "Fixture authorized")
             target.refresh_from_db()
             self.assertFalse(target.can_use_account)
+
+
+    def test_group_disable_preview_warns_and_preserves_independent_grant(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.test import Client
+        from .grants import create_group, create_grant, preview_group, confirm_group
+        from .access import tenant_access
+        from .models import AuditEvent
+
+        owner = self.pending("fixture-group-owner")
+        viewer = self.pending("fixture-group-viewer")
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "Group disable fixture", "Fixture").request_id, owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            viewer_raw, viewer_digest = new_token()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                viewer.active_tenant_id = tid
+                viewer.account_state = User.State.ACTIVE
+                viewer.is_active = True
+                viewer.display_name = "Affected fixture viewer"
+                viewer.save(update_fields=["active_tenant", "account_state", "is_active", "display_name"])
+                member = TenantAccount.objects.create(tenant_id=tid, account=viewer, active=True)
+            AuthSession.objects.create(account=viewer, digest=viewer_digest, epoch=viewer.session_epoch,
+                created_at=now, last_seen=now)
+            gid = create_group(raw, "Disable source", ["access.view"])
+            independent_gid = create_group(raw, "Independent source", ["access.view"])
+            grant = create_grant(raw, member.pk, gid)
+            independent = create_grant(raw, member.pk, independent_gid)
+            token, labels = preview_group(raw, gid, name="Disable source", actions=[], disable=True, reason="Fixture end")
+            self.assertEqual(labels, ["Affected fixture viewer"])
+            with tenant_transaction(tid):
+                self.assertTrue(PermissionGroup.objects.get(pk=gid).active)
+                self.assertIsNone(AccessGrant.objects.get(pk=grant).revoked_at)
+            confirm_group(raw, gid, token)
+            with tenant_access(viewer_raw, "access.view"):
+                pass
+            with tenant_transaction(tid):
+                self.assertIsNotNone(AccessGrant.objects.get(pk=grant).revoked_at)
+                self.assertIsNone(AccessGrant.objects.get(pk=independent).revoked_at)
+                event = AuditEvent.objects.get(action="access.group_disable", object_id=str(gid))
+                self.assertTrue(event.before["active"])
+                self.assertFalse(event.after["active"])
+
+    def test_expiry_boundary_and_last_permanent_admin(self):
+        from datetime import timedelta
+        from django.core.exceptions import ValidationError
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .grants import create_group, create_grant, edit_grant_expiry
+        from .access import tenant_access
+        from .maintenance import expired_grant_events
+
+        owner = self.pending("fixture-expiry-owner")
+        temporary = self.pending("fixture-expiry-temp")
+        viewer = self.pending("fixture-expiry-viewer")
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "Expiry fixture", "Fixture").request_id, owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            expiry = now + timedelta(minutes=5)
+            tokens = {}
+            with tenant_transaction(tid):
+                old = AccessGrant.objects.get()
+                for user in (temporary, viewer):
+                    user.active_tenant_id = tid
+                    user.account_state = User.State.ACTIVE
+                    user.is_active = True
+                    user.save(update_fields=["active_tenant", "account_state", "is_active"])
+                    TenantAccount.objects.create(tenant_id=tid, account=user, active=True)
+                tm = TenantAccount.objects.get(account=temporary)
+                vm = TenantAccount.objects.get(account=viewer)
+            for user in (owner, temporary, viewer):
+                raw, digest = new_token()
+                if user != viewer:
+                    TotpDevice.objects.create(account=user, encrypted_secret="fixture", confirmed_at=now)
+                AuthSession.objects.create(account=user, digest=digest, epoch=user.session_epoch,
+                    created_at=now, last_seen=now, second_factor_at=now if user != viewer else None)
+                tokens[user.pk] = raw
+            create_grant(tokens[owner.pk], tm.pk, old.group_id, expires_at=expiry)
+            with self.assertRaises(ValidationError):
+                edit_grant_expiry(tokens[temporary.pk], old.pk, expires_at=expiry, reason="Fixture last admin")
+            with tenant_transaction(tid):
+                self.assertIsNone(AccessGrant.objects.get(pk=old.pk).expires_at)
+            gid = create_group(tokens[owner.pk], "Viewer expiring", ["access.view"])
+            create_grant(tokens[owner.pk], vm.pk, gid, expires_at=expiry)
+            with patch("django.utils.timezone.now", return_value=expiry - timedelta(microseconds=1)):
+                with tenant_access(tokens[viewer.pk], "access.view"):
+                    pass
+            with patch("django.utils.timezone.now", return_value=expiry):
+                with self.assertRaises(PermissionDenied):
+                    with tenant_access(tokens[viewer.pk], "access.view"):
+                        pass
+                with self.assertRaises(PermissionDenied):
+                    with tenant_access(tokens[temporary.pk], "access.revoke"):
+                        pass
+                with tenant_access(tokens[owner.pk], "access.revoke"):
+                    pass
+            self.assertEqual(expired_grant_events(tid, now=expiry), 2)
+            self.assertEqual(expired_grant_events(tid, now=expiry), 0)
