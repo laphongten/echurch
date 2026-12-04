@@ -10,9 +10,9 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Giai đoạn ROADMAP | Architecture & System Design |
 | Active Task | ASD-01 — Architecture & System Design MVP |
 | Roadmap Task | ASD-01 |
-| Trạng thái Roadmap Task | AWAITING_APPROVAL |
-| Resume Task | ASD-01.7 — quyết định D-099–D-104; xác nhận điều kiện quy mô/hạ tầng/lưu giữ; sau đó đồng bộ và tái kiểm .8 trước trình nghiệm thu |
-| Phạm vi được giao | ASD-01.1–.8 theo D-097/D-098; thiết kế MVP, xử lý D-095/D-096, kiểm định và trình nghiệm thu; Auto-Approval trong quyền |
+| Trạng thái Roadmap Task | IN_PROGRESS |
+| Resume Task | ASD-01.8 — bổ sung bằng chứng E-ASD-01 inventory/capacity/offsite và E-ASD-02 áp dụng pháp lý/retention; tái kiểm phần ảnh hưởng, chỉ trình nghiệm thu nếu đạt DoD |
+| Phạm vi được giao | ASD-01.1–.8 theo D-097/D-098/D-099–D-104; thiết kế MVP, xử lý D-095/D-096, kiểm định và trình nghiệm thu; Auto-Approval trong quyền |
 | Ngoài phạm vi | Nghiệp vụ mới chưa duyệt, BA-05/08, UX/UI chi tiết, code, production, toàn ROADMAP |
 | Task kế tiếp dự kiến | UX/UI Design — chỉ sau nghiệm thu ASD và giao phạm vi |
 | Mốc kiểm định | Theo [ROADMAP ASD](docs/ROADMAP.md#kế-hoạch-architecture--system-design-mvp-d-097) và AGENTS.md |
@@ -46,3 +46,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - ASD-01 IN_PROGRESS: kế hoạch và nhóm thiết kế tại [ROADMAP](docs/ROADMAP.md), phương án tại [ARCHITECTURE](docs/ARCHITECTURE.md), [báo cáo ASD-01](docs/reports/ASD-01.md). Đã lập phương án tổng thể, khung logic dữ liệu/gia đình/quyền/điều hành/tài chính/báo cáo, truy vết nhóm; chưa thiết kế vật lý đầy đủ. D-098 dự kiến chờ phê duyệt kiến trúc trọng yếu; D-095/D-096 chờ đề xuất chi tiết và phê duyệt chính sách/thông số. Tiếp tục phần độc lập trong quyền; không tự đánh dấu COMPLETED, không code, deploy hoặc mở UX/UI.
 
 - D-098 APPROVED ngày 04/12/2026: giữ nền Django/PostgreSQL, modular monolith, shared DB/schema, tenant_id/FK và quyền server; không bao gồm RLS/chính sách/chi phí. .2–.6 đã lập thiết kế vật lý, flow, quyền, sổ quỹ, route và reporting; .7 có 6 đề xuất D-099–D-104 chưa duyệt; .8 truy vết 72 mã/479 TC dự kiến, chưa chạy phần mềm. ASD-01 AWAITING_APPROVAL; xem [ARCHITECTURE](docs/ARCHITECTURE.md), [ASD-01](docs/reports/ASD-01.md). Còn xác nhận khả năng VPS/quy mô, pháp lý retention và tái kiểm sau phê duyệt; không mở UX/UI/code/production.
+
+- D-099–D-104 APPROVED ngày 04/12/2026: RLS, xác minh, bảo mật, tải/file, backup, lưu giữ. Đồng bộ DECISIONS/ARCHITECTURE/SRS/ROADMAP/WORKFLOW và báo cáo; tái kiểm định tài liệu theo 72 FR/NFR và 479 TC dự kiến, làm rõ RLS/transaction và truy vết từng yêu cầu. E-ASD-01/E-ASD-02 chưa đủ bằng chứng; ASD-01 IN_PROGRESS, chưa trình nghiệm thu, không mở UX/UI/code. Xem [ASD-01](docs/reports/ASD-01.md), [ARCHITECTURE](docs/ARCHITECTURE.md). Không yêu cầu phê duyệt lại 6 quyết định; cần bằng chứng đúng phạm vi.
