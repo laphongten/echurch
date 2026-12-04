@@ -1180,3 +1180,88 @@ def organization_unit_detail(request, unit_id):
             update_unit(raw, unit_id, form.cleaned_data)
             return redirect("organization_unit_detail", unit_id=unit_id)
     return render(request, "organization/unit_form.html", {"form": form, "detail": detail})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def department_create(request):
+    from tenancy.departments import DepartmentForm, create_department
+    from tenancy.organization import authorized
+    raw = raw_session(request)
+    with authorized(raw, ["org.create"]):
+        pass
+    form = DepartmentForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            ident = create_department(raw, {k: v for k, v in request.POST.items() if k != "csrfmiddlewaretoken"})
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("department_detail", department_id=ident)
+    return render(request, "organization/department_form.html", {"form": form, "heading": "Thành lập Ban Ngành"})
+
+
+@never_cache
+@require_http_methods(["GET"])
+def department_detail_view(request, department_id):
+    from tenancy.departments import department_detail
+    return render(request, "organization/department.html", {"detail": department_detail(raw_session(request), department_id)})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def subgroup_create(request, department_id):
+    from tenancy.departments import DepartmentForm, create_subgroup, department_detail
+    raw = raw_session(request)
+    detail = department_detail(raw, department_id)
+    if not detail["can_manage"]:
+        raise PermissionDenied()
+    form = DepartmentForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            create_subgroup(raw, department_id, {k: v for k, v in request.POST.items() if k != "csrfmiddlewaretoken"})
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("department_detail", department_id=department_id)
+    return render(request, "organization/department_form.html", {"form": form, "heading": "Thêm Ban con"})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def department_age(request, department_id, subgroup_id=None):
+    from tenancy.departments import AgeForm, configure_age, department_detail
+    raw = raw_session(request)
+    detail = department_detail(raw, department_id)
+    if not detail["can_configure"]:
+        raise PermissionDenied()
+    target = detail
+    if subgroup_id is not None:
+        target = next((g for g in detail["groups"] if g["id"] == subgroup_id), None)
+    if not target or target["mode"] != "age":
+        raise PermissionDenied()
+    form = AgeForm(request.POST or None, initial=target["draft"] or target["current"])
+    if request.method == "POST" and form.is_valid():
+        try:
+            configure_age(raw, department_id, {k: v for k, v in request.POST.items() if k != "csrfmiddlewaretoken"}, subgroup_id)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("department_detail", department_id=department_id)
+    return render(request, "organization/department_form.html", {"form": form, "heading": "Cấu hình tuổi dự kiến"})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def age_overview(request):
+    from tenancy.departments import overview, confirm_initial
+    raw = raw_session(request)
+    error = ""
+    if request.method == "POST":
+        try:
+            confirm_initial(raw, request.POST.get("snapshot", ""))
+        except ValidationError:
+            error = "Cấu hình không hợp lệ, đã thay đổi hoặc chưa đến kỳ áp dụng."
+        else:
+            return redirect("age_overview")
+    return render(request, "organization/age_overview.html", {"data": overview(raw), "error": error})

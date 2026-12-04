@@ -1,0 +1,223 @@
+"""Department and age configuration. No membership or period activation here."""
+import hashlib
+import json
+
+from django import forms
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db.models import Max
+from django.utils import timezone
+
+from finance.models import Fund
+from .models import AgeRule, AgeRuleVersion, AuditEvent, OrganizationUnit, Subgroup
+from .organization import authorized, can, clean_fields, audit
+
+
+class DepartmentForm(forms.Form):
+    name = forms.CharField(label="Tên Ban Ngành", max_length=250)
+    mode = forms.ChoiceField(label="Phân loại", choices=[("age", "Theo tuổi"), ("manual", "Không theo tuổi")])
+    min_age = forms.IntegerField(label="Tuổi tối thiểu", min_value=0, max_value=2147483647, required=False)
+    max_age = forms.IntegerField(label="Tuổi tối đa (để trống nếu không giới hạn)", min_value=0, max_value=2147483647, required=False)
+
+    def clean(self):
+        data = super().clean()
+        mode, low, high = data.get("mode"), data.get("min_age"), data.get("max_age")
+        if mode == "age" and (low is None or (high is not None and high < low)):
+            raise ValidationError("Khoảng tuổi không hợp lệ.")
+        if mode == "manual" and (low is not None or high is not None):
+            raise ValidationError("Ban không theo tuổi không nhập khoảng tuổi.")
+        return data
+
+
+class AgeForm(forms.Form):
+    min_age = forms.IntegerField(label="Tuổi tối thiểu", min_value=0, max_value=2147483647)
+    max_age = forms.IntegerField(label="Tuổi tối đa (để trống nếu không giới hạn)", min_value=0, max_value=2147483647, required=False)
+
+    def clean(self):
+        data = super().clean()
+        if data.get("min_age") is not None and data.get("max_age") is not None and data["max_age"] < data["min_age"]:
+            raise ValidationError("Khoảng tuổi không hợp lệ.")
+        return data
+
+
+def version_for(tenant_id, state):
+    return AgeRuleVersion.objects.filter(tenant_id=tenant_id, state=state).first()
+
+
+def draft_for(tenant_id):
+    draft = version_for(tenant_id, "draft")
+    if draft:
+        return draft
+    number = (AgeRuleVersion.objects.filter(tenant_id=tenant_id).aggregate(last=Max("number"))["last"] or 0) + 1
+    draft = AgeRuleVersion.objects.create(tenant_id=tenant_id, state="draft", number=number)
+    current = version_for(tenant_id, "current")
+    if current:
+        AgeRule.objects.bulk_create([AgeRule(tenant_id=tenant_id, version=draft,
+            department_id=r.department_id, subgroup_id=r.subgroup_id, min_age=r.min_age, max_age=r.max_age)
+            for r in AgeRule.objects.filter(version=current)])
+    return draft
+
+
+def interval(rule):
+    return {"min_age": rule.min_age, "max_age": rule.max_age} if rule else None
+
+
+def save_draft_rule(principal, department, subgroup, data):
+    draft = draft_for(principal.tenant_id)
+    old = AgeRule.objects.filter(version=draft, department=department, subgroup=subgroup).first()
+    before = interval(old)
+    rule, _ = AgeRule.objects.update_or_create(tenant_id=principal.tenant_id, version=draft,
+        department=department, subgroup=subgroup, defaults={"min_age": data["min_age"], "max_age": data["max_age"]})
+    AuditEvent.objects.create(tenant_id=principal.tenant_id, actor_id=principal.account_id,
+        action="age.configure", object_kind="age_rule", object_id=str(rule.pk), result="success",
+        before=before or {}, after={"version": draft.number, "department_id": department.pk,
+            "subgroup_id": subgroup.pk if subgroup else None, **interval(rule)})
+
+
+def create_department(raw, data):
+    with authorized(raw, ["org.create"]) as (principal, _):
+        cleaned = clean_fields(DepartmentForm(data), data)
+        if cleaned["mode"] == "age" and not can(principal, "age.configure"):
+            raise PermissionDenied()
+        department = OrganizationUnit.objects.create(tenant_id=principal.tenant_id, kind="bn",
+            name=cleaned["name"], department_mode=cleaned["mode"])
+        Fund.objects.create(tenant_id=principal.tenant_id, unit=department, kind=Fund.Kind.UNIT, name="Quỹ " + department.name)
+        audit(principal, "org.create", department, {}, {"kind": "bn", "name": department.name, "mode": department.department_mode})
+        if department.department_mode == "age":
+            save_draft_rule(principal, department, None, cleaned)
+        return department.pk
+
+
+def require_department(unit):
+    if unit.kind != "bn" or unit.department_mode not in ("age", "manual"):
+        raise PermissionDenied()
+
+
+def create_subgroup(raw, department_id, data):
+    with authorized(raw, ["org.view", "org.update"], unit_id=department_id) as (principal, unit):
+        require_department(unit)
+        cleaned = clean_fields(DepartmentForm(data), data)
+        if cleaned["mode"] == "age" and not can(principal, "age.configure"):
+            raise PermissionDenied()
+        subgroup = Subgroup.objects.create(tenant_id=principal.tenant_id, department=unit,
+            name=cleaned["name"], mode=cleaned["mode"])
+        AuditEvent.objects.create(tenant_id=principal.tenant_id, actor_id=principal.account_id,
+            action="org.subgroup_create", object_kind="subgroup", object_id=str(subgroup.pk), result="success",
+            before={}, after={"department_id": unit.pk, "name": subgroup.name, "mode": subgroup.mode})
+        if subgroup.mode == "age":
+            save_draft_rule(principal, unit, subgroup, cleaned)
+        return subgroup.pk
+
+
+def configure_age(raw, department_id, data, subgroup_id=None):
+    # Age configuration always requires church-level authority, even for a subgroup.
+    with authorized(raw, ["org.view", "age.configure"], unit_id=department_id) as (principal, unit):
+        require_department(unit)
+        subgroup = None
+        if subgroup_id is not None:
+            subgroup = Subgroup.objects.filter(pk=subgroup_id, department=unit, active=True, mode="age").first()
+            if not subgroup:
+                raise PermissionDenied()
+        elif unit.department_mode != "age":
+            raise PermissionDenied()
+        cleaned = clean_fields(AgeForm(data), data)
+        save_draft_rule(principal, unit, subgroup, cleaned)
+
+
+def coverage(tenant_id, version):
+    """Return completeness of a specific version; never infer a gap is a match."""
+    if not version:
+        return False
+    bands = list(AgeRule.objects.filter(tenant_id=tenant_id, version=version, subgroup__isnull=True)
+        .select_related("department").order_by("min_age", "pk"))
+    if not bands or any(r.department.kind != "bn" or not r.department.active or r.department.department_mode != "age" for r in bands):
+        return False
+    # A new future department must not invalidate a previously active version.
+    # Draft completeness additionally requires every currently configured age department.
+    if version.state == "draft":
+        expected = set(OrganizationUnit.objects.filter(tenant_id=tenant_id, kind="bn", active=True,
+            department_mode="age").values_list("pk", flat=True))
+        if expected != {r.department_id for r in bands}:
+            return False
+    next_age = 0
+    for i, band in enumerate(bands):
+        if band.min_age != next_age:
+            return False
+        if band.max_age is None:
+            return i == len(bands) - 1
+        next_age = band.max_age + 1
+    return False
+
+
+def select_department(tenant_id, age):
+    """Internal allocator for later membership service; current configuration only."""
+    if type(age) is not int or age < 0:
+        return None
+    current = version_for(tenant_id, "current")
+    if not coverage(tenant_id, current):
+        return None
+    from django.db.models import Q
+    return AgeRule.objects.filter(tenant_id=tenant_id, version=current, subgroup__isnull=True,
+        min_age__lte=age).filter(Q(max_age__isnull=True) | Q(max_age__gte=age)).values_list("department_id", flat=True).first()
+
+
+def select_subgroup(tenant_id, department_id, age):
+    """Only one matching active age subgroup may be selected; ambiguity is not resolved arbitrarily."""
+    if type(age) is not int or age < 0:
+        return None
+    current = version_for(tenant_id, "current")
+    if not current:
+        return None
+    from django.db.models import Q
+    matches = list(AgeRule.objects.filter(tenant_id=tenant_id, version=current, department_id=department_id,
+        department__active=True, department__kind="bn", subgroup__active=True, subgroup__mode="age",
+        min_age__lte=age).filter(Q(max_age__isnull=True) | Q(max_age__gte=age)).values_list("subgroup_id", flat=True)[:2])
+    return matches[0] if len(matches) == 1 else None
+
+
+def version_snapshot(tenant_id, version):
+    if not version:
+        return []
+    return list(AgeRule.objects.filter(tenant_id=tenant_id, version=version).order_by("department_id", "subgroup_id", "pk")
+        .values("department_id", "subgroup_id", "min_age", "max_age"))
+
+
+def overview(raw):
+    with authorized(raw, ["org.view", "age.configure"]) as (principal, _):
+        current, draft = (version_for(principal.tenant_id, state) for state in ("current", "draft"))
+        rows = version_snapshot(principal.tenant_id, draft)
+        token = hashlib.sha256(json.dumps([draft.pk if draft else None, rows], sort_keys=True).encode()).hexdigest()
+        return {"current": version_snapshot(principal.tenant_id, current), "draft": rows,
+            "valid": coverage(principal.tenant_id, draft), "initial": current is None, "snapshot": token}
+
+
+def confirm_initial(raw, snapshot):
+    with authorized(raw, ["org.view", "age.configure"]) as (principal, _):
+        # No promotion of an existing current version here. Subsequent
+        # promotion requires person-impact preview and the DEV-03 period job.
+        if version_for(principal.tenant_id, "current"):
+            raise ValidationError("Cấu hình kỳ sau chưa được phép áp dụng ngay.")
+        draft = version_for(principal.tenant_id, "draft")
+        rows = version_snapshot(principal.tenant_id, draft)
+        expected = hashlib.sha256(json.dumps([draft.pk if draft else None, rows], sort_keys=True).encode()).hexdigest()
+        if snapshot != expected or not coverage(principal.tenant_id, draft):
+            raise ValidationError("Cấu hình đã thay đổi hoặc chưa phủ đủ độ tuổi.")
+        draft.state, draft.effective_on = "current", timezone.localdate()
+        draft.save(update_fields=["state", "effective_on"])
+        AuditEvent.objects.create(tenant_id=principal.tenant_id, actor_id=principal.account_id,
+            action="age.initial_confirm", object_kind="age_version", object_id=str(draft.pk), result="success",
+            before={"state": "draft"}, after={"state": "current", "version": draft.number})
+
+
+def department_detail(raw, department_id):
+    with authorized(raw, ["org.view"], unit_id=department_id) as (principal, unit):
+        require_department(unit)
+        current, draft = (version_for(principal.tenant_id, state) for state in ("current", "draft"))
+        rules = AgeRule.objects.filter(department=unit, version__in=[v.pk for v in (current, draft) if v])
+        rows = {(r.version_id, r.subgroup_id): interval(r) for r in rules}
+        groups = [{"id": g.pk, "name": g.name, "mode": g.mode,
+            "current": rows.get((current.pk if current else None, g.pk)),
+            "draft": rows.get((draft.pk if draft else None, g.pk))}
+            for g in Subgroup.objects.filter(department=unit, active=True).order_by("name", "pk")]
+        return {"id": unit.pk, "name": unit.name, "mode": unit.department_mode,
+            "current": rows.get((current.pk if current else None, None)), "draft": rows.get((draft.pk if draft else None, None)),
+            "groups": groups, "can_manage": can(principal, "org.update", unit), "can_configure": can(principal, "age.configure")}

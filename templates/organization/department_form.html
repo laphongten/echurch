@@ -1,0 +1,2 @@
+{% extends "base.html" %}
+{% block content %}<section class="panel narrow"><h1>{{ heading }}</h1><p>Chỉ cấu hình tuổi ở cấp Hội Thánh. Khoảng tuổi mới lưu dự kiến, chưa tự chuyển Ban viên.</p><form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Lưu</button></form><p><a href="{% url 'organization_units' %}">Danh sách đơn vị</a></p></section>{% endblock %}
