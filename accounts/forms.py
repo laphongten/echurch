@@ -234,3 +234,12 @@ class EvidenceDispositionForm(forms.Form):
         ("release", "Bỏ giữ sau rà soát"), ("close", "Xác nhận đóng hồ sơ")])
     reason = forms.CharField(label="Lý do và kết quả rà soát", max_length=500, widget=forms.Textarea)
     resolved = forms.BooleanField(label="Đã giải quyết tranh chấp và rà soát nghĩa vụ giữ chứng cứ", required=False)
+
+
+class HandoverForm(forms.Form):
+    successor_id = forms.TypedChoiceField(label="Người nhận đã được cấp quyền", coerce=int)
+    reason = forms.CharField(label="Lý do chuyển giao", max_length=500, widget=forms.Textarea)
+
+    def __init__(self, *args, members=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["successor_id"].choices = members

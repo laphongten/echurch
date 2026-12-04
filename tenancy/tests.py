@@ -1715,3 +1715,71 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 self.assertIsNotNone(Invitation.objects.get(pk=first_id).revoked_at)
                 self.assertIsNone(Invitation.objects.get(pk=second_id).revoked_at)
+
+
+    def test_handover_requires_prepared_successor_and_keeps_independent_sources(self):
+        from django.test import Client
+        from django.core.exceptions import ValidationError
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .grants import create_group, create_grant, preview_handover, confirm_handover, revoke_grant
+        from .models import AuditEvent
+
+        owner = self.pending("handover-owner")
+        successor = self.pending("handover-successor")
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "Handover HT", "Fixture").request_id, owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                successor.active_tenant_id = tid
+                successor.account_state = User.State.ACTIVE
+                successor.is_active = True
+                successor.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member = TenantAccount.objects.create(tenant_id=tid, account=successor, active=True)
+                owner_member = TenantAccount.objects.get(account=owner)
+                old = AccessGrant.objects.get(member=owner_member)
+            with self.assertRaises(ValidationError):
+                preview_handover(raw, old.pk, member.pk, "Fixture")
+            replacement = create_grant(raw, member.pk, old.group_id)
+            with self.assertRaises(ValidationError):
+                preview_handover(raw, old.pk, member.pk, "Fixture")
+            TotpDevice.objects.create(account=successor, encrypted_secret="fixture", confirmed_at=now)
+            token, _ = preview_handover(raw, old.pk, member.pk, "Fixture")
+            revoke_grant(raw, replacement, "Fixture changed")
+            with self.assertRaises(ValidationError):
+                confirm_handover(raw, old.pk, token)
+            replacement = create_grant(raw, member.pk, old.group_id)
+            with tenant_transaction(tid):
+                # Independent viewer grant remains with the outgoing account.
+                group = PermissionGroup.objects.create(tenant_id=tid, name="Independent viewer")
+                GroupPermission.objects.create(tenant_id=tid, group=group, action_code="access.view")
+                independent = AccessGrant.objects.create(tenant_id=tid, group=group, member=owner_member,
+                    issuer=owner, starts_at=now)
+            client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+            client.cookies["echurch_auth"] = raw
+            url = f"/settings/access/grants/{old.pk}/handover/"
+            self.assertEqual(client.get(url, secure=True).status_code, 200)
+            csrf = client.cookies["csrftoken"].value
+            response = client.post(url, {"successor_id": member.pk, "reason": "Fixture transfer",
+                "csrfmiddlewaretoken": csrf}, secure=True)
+            self.assertContains(response, "Xem trước chuyển giao")
+            token = response.context["preview"]
+            with tenant_transaction(tid):
+                self.assertIsNone(AccessGrant.objects.get(pk=old.pk).revoked_at)
+            with self.assertRaises(ValidationError):
+                confirm_handover(raw, independent.pk, token)
+            self.assertRedirects(client.post(url, {"preview": token, "csrfmiddlewaretoken": csrf},
+                secure=True), "/", fetch_redirect_response=False)
+            with tenant_transaction(tid):
+                self.assertIsNotNone(AccessGrant.objects.get(pk=old.pk).revoked_at)
+                self.assertIsNone(AccessGrant.objects.get(pk=replacement).revoked_at)
+                self.assertIsNone(AccessGrant.objects.get(pk=independent.pk).revoked_at)
+                audit = AuditEvent.objects.get(action="access.handover")
+                self.assertEqual(audit.after["successor_grant_id"], replacement)
+            with self.assertRaises(PermissionDenied):
+                confirm_handover(raw, old.pk, token)
