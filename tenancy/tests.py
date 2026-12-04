@@ -893,3 +893,79 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(PermissionDenied):
                 with scoped_access(raw, scope, "person.view", "contact", business_guard=lambda _: True):
                     pass
+
+    def test_explicit_cross_church_transfer_keeps_history_and_blocks_last_admin(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from .grants import create_group, create_grant
+        from .invitations import issue_invitation, transfer_invitation
+        from .access import tenant_access
+        from .models import AuditEvent, Invitation
+
+        a = self.pending("transfer-admin-a")
+        b = self.pending("transfer-admin-b")
+        user = self.pending("transfer-member")
+        with self.runtime():
+            aid = activate_registration(begin_registration(a.pk, "Transfer A", "A").request_id, a.pk).tenant_id
+            bid = activate_registration(begin_registration(b.pk, "Transfer B", "B").request_id, b.pk).tenant_id
+            now = timezone.now()
+            tokens = []
+            for admin in (a, b):
+                admin.refresh_from_db()
+                raw, digest = new_token()
+                TotpDevice.objects.create(account=admin, encrypted_secret="fixture", confirmed_at=now)
+                AuthSession.objects.create(account=admin, digest=digest, epoch=admin.session_epoch,
+                    created_at=now, last_seen=now, second_factor_at=now)
+                tokens.append(raw)
+            ar, br = tokens
+            with tenant_transaction(aid):
+                user.active_tenant_id = aid
+                user.account_state = User.State.ACTIVE
+                user.is_active = True
+                user.save(update_fields=["active_tenant", "account_state", "is_active"])
+                old_member = TenantAccount.objects.create(tenant_id=aid, account=user, active=True)
+                first_grant = AccessGrant.objects.get()
+            gid = create_group(ar, "Old viewer", ["access.view"])
+            old_grant = create_grant(ar, old_member.pk, gid)
+            new_gid = create_group(br, "New viewer", ["access.view"])
+            raw, digest = new_token()
+            AuthSession.objects.create(account=user, digest=digest, epoch=user.session_epoch,
+                created_at=now, last_seen=now)
+            token = issue_invitation(br, user.email, new_gid, "fixture-transfer")
+            with self.assertRaises(ValidationError):
+                transfer_invitation(token, raw, confirmed=False)
+            with tenant_transaction(aid):
+                self.assertTrue(TenantAccount.objects.get(pk=old_member.pk).active)
+                self.assertIsNone(AccessGrant.objects.get(pk=old_grant).revoked_at)
+            blocked = issue_invitation(br, a.email, new_gid, "fixture-transfer")
+            with self.assertRaises(ValidationError):
+                transfer_invitation(blocked, ar, confirmed=True)
+            with tenant_transaction(aid):
+                self.assertIsNone(AccessGrant.objects.get(pk=first_grant.pk).revoked_at)
+            transfer_invitation(token, raw, confirmed=True)
+            user.refresh_from_db()
+            self.assertEqual(user.active_tenant_id, bid)
+            self.assertEqual(user.session_epoch, 1)
+            with self.assertRaises(PermissionDenied):
+                with tenant_access(raw, "access.view"):
+                    pass
+            with tenant_transaction(aid):
+                self.assertFalse(TenantAccount.objects.get(pk=old_member.pk).active)
+                self.assertIsNotNone(AccessGrant.objects.get(pk=old_grant).revoked_at)
+                self.assertTrue(AuditEvent.objects.filter(action="access.transfer_out").exists())
+                self.assertEqual(Fund.objects.count(), 2)
+            with tenant_transaction(bid):
+                member = TenantAccount.objects.get(account=user)
+                self.assertTrue(member.active)
+                self.assertEqual(AccessGrant.objects.get(member=member).group_id, new_gid)
+                self.assertTrue(Invitation.objects.filter(email=user.email, consumed_at__isnull=False).exists())
+                self.assertTrue(AuditEvent.objects.filter(action="access.transfer_in").exists())
+                self.assertEqual(Fund.objects.count(), 2)
+            fresh, fresh_digest = new_token()
+            AuthSession.objects.create(account=user, digest=fresh_digest, epoch=user.session_epoch,
+                created_at=now, last_seen=now)
+            with tenant_access(fresh, "access.view") as principal:
+                self.assertEqual(principal.tenant_id, bid)
+            with self.assertRaises(ValidationError):
+                transfer_invitation(token, fresh, confirmed=True)

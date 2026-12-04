@@ -1,24 +1,24 @@
 """One-time email invitations. The opaque routing table contains only digests.
 
 A token proves mailbox possession for a new account. Existing accounts must
-also have a fully authenticated session in the same tenant. A transfer or
-recovery from another tenant is deliberately not performed by this operation.
+also have a fully authenticated session in the same tenant. A transfer requires a separate, explicit, authenticated operation.
 """
 from datetime import timedelta
 import uuid
 
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 
 from accounts.limits import request_limit
-from accounts.models import TotpDevice, User
+from accounts.models import AuthChallenge, AuthSession, TotpDevice, User
+from accounts.sessions import digest_session, valid_session
 from accounts.security import new_token, normalize_email, token_digest
 
-from .access import Principal, account_access, effective_grants, tenant_access
+from .access import Principal, account_access, effective_grants, tenant_access, platform_admin
 from .context import require_runtime_role, tenant_transaction
-from .grants import allowed_group, locked_tenant, recheck_admin, record
+from .grants import allowed_group, locked_tenant, recheck_admin, record, permanent_admin_exists, snapshot as grant_snapshot
 from .models import AccessGrant, AuditEvent, Invitation, InvitationRoute, PermissionGroup, Tenant, TenantAccount
 
 
@@ -177,3 +177,105 @@ def accept_invitation(raw, *, name="", password="", session_token=None):
             raise invalid() from exc
         member = TenantAccount.objects.create(tenant_id=route.tenant_id, account=account, active=True)
         complete(invite, actor, now, account, member)
+
+def transfer_invitation(raw, session_token, *, confirmed):
+    """D-079: authenticated user explicitly accepts a new church invitation.
+
+    Both contexts are derived from server records, not request IDs. Lock both
+    tenant rows in ascending ID order, then account/session; use only these two
+    RLS contexts in this transaction. No business data is copied or read.
+    """
+    if confirmed is not True:
+        raise invalid()
+    require_runtime_role()
+    route = route_for(raw)
+    digest = digest_session(session_token)
+    hint = AuthSession.objects.filter(digest=digest).values_list(
+        "account_id", "account__active_tenant_id"
+    ).first() if digest else None
+    if not hint or not hint[1] or hint[1] == route.tenant_id:
+        raise invalid()
+    account_id, old_id = hint
+    new_id = route.tenant_id
+    if connection.in_atomic_block or not connection.get_autocommit():
+        raise PermissionDenied()
+
+    def select_context(tenant_id):
+        if tenant_id not in (old_id, new_id):
+            raise PermissionDenied()
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT set_config('echurch.tenant_id', %s, true)", [str(tenant_id)])
+
+    with transaction.atomic():
+        require_runtime_role()
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT current_setting('echurch.tenant_id', true)")
+            if cursor.fetchone()[0]:
+                raise PermissionDenied()
+        for tenant_id in sorted((old_id, new_id)):
+            select_context(tenant_id)
+            if not Tenant.objects.select_for_update().filter(pk=tenant_id, state=Tenant.State.ACTIVE).first():
+                raise invalid()
+        select_context(old_id)
+        account = User.objects.select_for_update().get(pk=account_id)
+        session = AuthSession.objects.select_for_update().filter(account=account, digest=digest).first()
+        member = TenantAccount.objects.filter(tenant_id=old_id, account=account, active=True).first()
+        if not session or not member or account.active_tenant_id != old_id:
+            raise invalid()
+        now = timezone.now()
+        grants = effective_grants(old_id, member, now)
+        admin = grants.filter(scope_type="church", group__scope_types__contains=["church"],
+                              group__church_admin=True).exists()
+        is_admin = admin or platform_admin(account, now)
+        enrolled = TotpDevice.objects.filter(account=account, confirmed_at__isnull=False).exists()
+        if not valid_session(session, account, admin=is_admin, now=now):
+            raise invalid()
+        if (is_admin and not enrolled) or ((is_admin or enrolled) and not session.second_factor_at):
+            raise invalid()
+        if admin and not permanent_admin_exists(old_id, now, exclude_member=member.pk):
+            raise ValidationError("Cần chuyển giao quản trị Hội Thánh cũ trước khi chuyển.")
+        # Validate the new invitation and issuer before changing anything.
+        select_context(new_id)
+        invite, issuer, now = validate_invitation(route)
+        if invite.email != account.email_normalized:
+            raise invalid()
+        new_member = TenantAccount.objects.filter(account=account, tenant_id=new_id).first()
+        if new_member and (new_member.active or AccessGrant.objects.filter(member=new_member,
+                                        revoked_at__isnull=True).exists()):
+            raise invalid()
+        select_context(old_id)
+        principal = Principal(account.pk, old_id, member.pk, admin)
+        for grant in AccessGrant.objects.filter(member=member, revoked_at__isnull=True):
+            before = grant_snapshot(grant)
+            grant.revoked_at = now
+            grant.save(update_fields=["revoked_at"])
+            record(principal, "access.revoke", grant, before, "Người dùng xác nhận chuyển Hội Thánh")
+        for old_invite in Invitation.objects.filter(email=account.email_normalized,
+                revoked_at__isnull=True, consumed_at__isnull=True):
+            old_invite.revoked_at = now
+            old_invite.save(update_fields=["revoked_at"])
+            event(old_invite, account.pk, "access.invite_revoke", "Chuyển Hội Thánh")
+        member.active = False
+        member.save(update_fields=["active"])
+        AuditEvent.objects.create(tenant_id=old_id, actor=account, action="access.transfer_out",
+            object_kind="tenant_account", object_id=str(member.pk), result="success",
+            reason="Người dùng xác nhận chuyển Hội Thánh", before={"active": True}, after={"active": False})
+        select_context(new_id)
+        if new_member:
+            new_member.active = True
+            new_member.save(update_fields=["active"])
+        else:
+            new_member = TenantAccount.objects.create(tenant_id=new_id, account=account, active=True)
+        account.active_tenant_id = new_id
+        account.session_epoch += 1
+        account.save(update_fields=["active_tenant", "session_epoch"])
+        AuthSession.objects.filter(account=account, revoked_at__isnull=True).update(revoked_at=now)
+        AuthChallenge.objects.filter(account=account, revoked_at__isnull=True,
+                                    consumed_at__isnull=True).update(revoked_at=now)
+        complete(invite, issuer, now, account, new_member)
+        AuditEvent.objects.create(tenant_id=new_id, actor=account, action="access.transfer_in",
+            object_kind="tenant_account", object_id=str(new_member.pk), result="success",
+            reason="Người dùng xác nhận chuyển Hội Thánh", after={"active": True})
+        # Context is transaction-local; clear it explicitly at end as well.
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT set_config('echurch.tenant_id', '', true)")

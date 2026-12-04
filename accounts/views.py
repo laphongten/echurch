@@ -17,7 +17,7 @@ from django.views.decorators.debug import sensitive_post_parameters, sensitive_v
 from tenancy.access import account_access, session_state, tenant_access
 from tenancy.context import require_runtime_role
 from tenancy.models import AccessGrant, Invitation, PermissionGroup, Registration, Tenant, TenantAccount
-from tenancy.invitations import accept_invitation, issue_invitation, revoke_invitation
+from tenancy.invitations import accept_invitation, issue_invitation, revoke_invitation, transfer_invitation
 from tenancy.grants import (create_grant, revoke_grant, create_group, preview_group,
                             confirm_group, actor_actions, group_state, editable_group, edit_grant_expiry, allowed_group)
 from tenancy.registration import verify_and_activate
@@ -373,6 +373,7 @@ def invite_user(request):
     with tenant_access(raw_session(request), "access.invite") as principal:
         if not principal.admin:
             raise PermissionDenied()
+        church_name = Tenant.objects.get(pk=principal.tenant_id).name
         groups = [(str(g.pk), g.name) for g in PermissionGroup.objects.filter(active=True)]
     form = InviteForm(request.POST or None, groups=groups)
     if request.method == "POST" and form.is_valid():
@@ -385,7 +386,7 @@ def invite_user(request):
                 url = request.build_absolute_uri(reverse("accept_invite")) + "#" + raw
                 try:
                     send_mail("Lời mời ECHURCH.SPACE",
-                              "Chỉ xác nhận lời mời từ Hội Thánh mà bạn biết. Mở liên kết: " + url,
+                              "Hội Thánh mời: " + church_name + "\nChỉ xác nhận nếu bạn biết Hội Thánh này. Mở liên kết: " + url,
                               settings.DEFAULT_FROM_EMAIL, [form.cleaned_data["email"]])
                 except (OSError, smtplib.SMTPException):
                     SecurityEvent.objects.create(action="access.invite_mail", result="failed")
@@ -402,13 +403,19 @@ def accept_invite(request):
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
         try:
-            accept_invitation(data["token"], name=data["name"], password=data["password"],
-                              session_token=raw_session(request))
+            if data["confirm_transfer"]:
+                transfer_invitation(data["token"], raw_session(request), confirmed=True)
+            else:
+                accept_invitation(data["token"], name=data["name"], password=data["password"],
+                                  session_token=raw_session(request))
         except (ValidationError, PermissionDenied):
             form.add_error(None, "Lời mời không hợp lệ, hết hạn hoặc tài khoản chưa đủ điều kiện.")
         else:
-            return render(request, "accounts/message.html", {"title": "Chấp nhận lời mời",
+            response = render(request, "accounts/message.html", {"title": "Chấp nhận lời mời",
                 "message": "Đã chấp nhận lời mời. Đăng nhập để sử dụng quyền được cấp."})
+            if data["confirm_transfer"]:
+                response.delete_cookie(COOKIE, path="/", samesite="Lax")
+            return response
     return render(request, "accounts/accept_invite.html", {"form": form})
 
 

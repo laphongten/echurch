@@ -88,6 +88,7 @@ class InviteForm(forms.Form):
 
 
 class AcceptInviteForm(forms.Form):
+    confirm_transfer = forms.BooleanField(label="Tôi xác nhận chuyển sang Hội Thánh mời, thu hồi toàn bộ quyền ở Hội Thánh cũ và đăng nhập lại", required=False)
     token = forms.CharField(label="Mã lời mời", min_length=43, max_length=43,
                             widget=forms.PasswordInput(attrs={"autocomplete": "one-time-code"}))
     name = forms.CharField(label="Họ tên (tài khoản mới)", max_length=200, required=False)
