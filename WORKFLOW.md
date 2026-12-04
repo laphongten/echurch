@@ -8,13 +8,13 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 |---|---|
 | Nhánh nguồn chính thức | `main` |
 | Giai đoạn ROADMAP | Requirements Specification — SRS |
-| Active Task | SRS-06 — Ban Ngành và Tiễn–Đón (phần độc lập) |
-| Roadmap Task | SRS-06 |
+| Active Task | SRS-07 — Nhân sự điều hành (phần độc lập) |
+| Roadmap Task | SRS-07 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | SRS-06 — FR-BN-01–10 |
+| Resume Task | SRS-07 — FR-BCS, FR-BTS, FR-HN-DN |
 | Phạm vi được giao | SRS-01–11 theo D-093; đặc tả MVP đã duyệt, kiểm định và báo cáo |
 | Ngoài phạm vi | Nghiệp vụ mới chưa duyệt, BA-05/08, thiết kế, code, production, toàn ROADMAP |
-| Task kế tiếp dự kiến | SRS-07 — Nhân sự điều hành |
+| Task kế tiếp dự kiến | SRS-08 — Tài chính |
 | Mốc kiểm định | Theo [ROADMAP SRS](docs/ROADMAP.md#kế-hoạch-srs-đã-duyệt-d-093) và AGENTS.md |
 
 ## 2. Phạm vi và căn cứ
@@ -34,3 +34,4 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - SRS-03 COMPLETED phần chức năng đã duyệt: 8/8 mã, ma trận quyền, 50 ca kiểm chứng dự kiến; [báo cáo SRS-03](docs/reports/SRS-03.md). OPEN-SRS-01/04 tiếp nhận SRS-10/11, không chốt thông số. SRS-04 tiếp tục.
 - SRS-04 AWAITING_APPROVAL: 14 mã có đặc tả phần đã duyệt, 71 ca dự kiến; [báo cáo SRS-04](docs/reports/SRS-04.md). OPEN-SRS-02 về nhiều quan hệ gia đình, đại diện qua đời/chuyển đi/chuyển tư cách, nhập/hợp nhất xung đột chưa chốt. Tiếp tục SRS-05 phần độc lập, không tự hoàn tất SRS-04.
 - SRS-05 COMPLETED: 3 mã, 21 ca dự kiến; [báo cáo SRS-05](docs/reports/SRS-05.md). SRS-06 tiếp tục phần độc lập, giữ SRS-04 OPEN.
+- SRS-06 COMPLETED: 10 mã, 59 ca dự kiến; [báo cáo SRS-06](docs/reports/SRS-06.md). SRS-07 tiếp tục phần độc lập.
