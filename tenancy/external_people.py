@@ -120,6 +120,7 @@ def prepare_external(principal,unit,person_id,data):
         raise ValidationError("Không có thay đổi.")
     proof={"tenant":principal.tenant_id,"actor":principal.account_id,"unit":unit.pk if unit else None,
            "person":person_id,"head":head,"seq":seq,"date":effective.isoformat(),
+           "scope":scope.kind,"fields":fields,
            "digest":digest_data(values,candidates)}
     return person,values,candidates,effective,seq,proof,scope
 
@@ -184,13 +185,19 @@ def confirm_external(raw,unit_id,person_id,data,token,different=False):
 
 def external_list(raw,params):
     with authorized(raw,[]) as (principal,_):
-        require_external(principal,None)
+        can_manage=external_scope(principal,None) is not None
+        can_promote=promotion_allowed(principal)
+        if not can_manage and not can_promote:
+            raise PermissionDenied()
         q=params.get("q","").strip()[:250]
+        if q and not allowed(principal,"person.search","identity"):
+            raise PermissionDenied()
         rows=external_rows(principal)
         if q:
             rows=rows.filter(normalized_name__contains=normalize_identity(q))
         page=Paginator(rows.order_by("normalized_name","pk").values("pk","full_name","member_code"),50).get_page(params.get("page"))
-        return {"page":page,"q":q,"can_promote":promotion_allowed(principal)}
+        return {"page":page,"q":q,"can_promote":can_promote,"can_manage":can_manage,
+                "can_search":allowed(principal,"person.search","identity")}
 
 
 def promotion_allowed(principal):
