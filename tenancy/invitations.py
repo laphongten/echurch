@@ -3,7 +3,7 @@
 A token proves mailbox possession for a new account. Existing accounts must
 also have a fully authenticated session in the same tenant. A transfer requires a separate, explicit, authenticated operation.
 """
-from datetime import timedelta
+from datetime import datetime, timedelta
 import uuid
 
 from django.contrib.auth.password_validation import validate_password
@@ -18,9 +18,9 @@ from accounts.security import new_token, normalize_email, token_digest
 
 from .access import Principal, account_access, effective_grants, tenant_access, platform_admin
 from .context import require_runtime_role, tenant_transaction
-from .grants import allowed_group, locked_tenant, recheck_admin, record, permanent_admin_exists, snapshot as grant_snapshot, scope_of_grant, grant_scope_values
+from .grants import allowed_group, locked_tenant, recheck_admin, record, permanent_admin_exists, snapshot as grant_snapshot, scope_of_grant, grant_scope_values, group_state
 from .scope_policy import Scope, resolve_scope
-from .models import AccessGrant, AuditEvent, Invitation, InvitationRoute, PermissionGroup, Tenant, TenantAccount
+from .models import AccessGrant, AuditEvent, Invitation, InvitationRoute, PermissionGroup, Tenant, TenantAccount, GroupChangePreview
 
 
 INVALID = "Lời mời không hợp lệ, hết hạn hoặc tài khoản chưa đủ điều kiện."
@@ -42,49 +42,68 @@ def event(invite, actor_id, action, reason=""):
 
 
 def issue_invitation(raw, email, group_id, source, *, scope=None, grant_expires_at=None):
+    with tenant_access(raw, "access.invite") as principal:
+        return _issue_locked(principal, email, group_id, source, scope=scope, grant_expires_at=grant_expires_at)
+
+
+def _issue_locked(principal, email, group_id, source, *, scope=None, grant_expires_at=None, preview=False, expected=None):
     email = normalize_email(email)
     if not source:
         raise PermissionDenied()
-    with tenant_access(raw, "access.invite") as principal:
-        locked_tenant(principal)
-        now = timezone.now()
-        recheck_admin(principal, "access.invite", now)
-        recheck_admin(principal, "access.grant", now)
-        if User.objects.filter(pk=principal.account_id, email_normalized=email).exists():
-            raise PermissionDenied("Không tự cấp quyền qua lời mời.")
-        group = PermissionGroup.objects.filter(pk=group_id, active=True).first()
-        if not group:
-            raise PermissionDenied()
-        scope = scope or Scope('church', principal.tenant_id)
-        resolve_scope(principal, scope)
-        tuples = allowed_group(principal, group, now, scope=scope)
-        if grant_expires_at is not None and (timezone.is_naive(grant_expires_at) or grant_expires_at <= now):
-            raise ValidationError('Thời hạn không hợp lệ.')
-        if group.church_admin and grant_expires_at and not permanent_admin_exists(principal.tenant_id, now):
-            raise ValidationError('Cần quản trị viên không hết hạn.')
-        scope_values = grant_scope_values(scope)
+    locked_tenant(principal)
+    now = timezone.now()
+    recheck_admin(principal, "access.invite", now)
+    recheck_admin(principal, "access.grant", now)
+    if User.objects.filter(pk=principal.account_id, email_normalized=email).exists():
+        raise PermissionDenied("Không tự cấp quyền qua lời mời.")
+    group = PermissionGroup.objects.filter(pk=group_id, active=True).first()
+    if not group:
+        raise PermissionDenied()
+    scope = scope or Scope('church', principal.tenant_id)
+    target = resolve_scope(principal, scope)
+    tuples = allowed_group(principal, group, now, scope=scope)
+    if grant_expires_at is not None and (timezone.is_naive(grant_expires_at) or grant_expires_at <= now):
+        raise ValidationError('Thời hạn không hợp lệ.')
+    if group.church_admin and grant_expires_at and not permanent_admin_exists(principal.tenant_id, now):
+        raise ValidationError('Cần quản trị viên không hết hạn.')
+    scope_values = grant_scope_values(scope)
+    if preview or expected is not None:
+        state = {
+            "group": group_state(group), "scope": [scope.kind, scope.object_id, target.name],
+            "pending": list(Invitation.objects.filter(email=email, group=group, **scope_values,
+                revoked_at__isnull=True, consumed_at__isnull=True).order_by("pk").values_list("pk", flat=True)),
+        }
+        if preview:
+            token = _save_preview(principal.tenant_id, principal.account_id, group, "invite", state, {
+                "email": email, "group_id": group.pk, "scope": [scope.kind, scope.object_id],
+                "grant_expires_at": grant_expires_at.isoformat() if grant_expires_at else None,
+            }, now)
+            return token, {"email": email, "group": group.name, "scope": target.name,
+                "permissions": snapshot(tuples), "expiry": grant_expires_at, "reissued": len(state["pending"])}
+        if state != expected:
+            raise ValidationError("Dữ liệu đã thay đổi. Vui lòng xem trước lại.")
 
-        def operation():
-            # Reissue revokes the previous source for the same recipient/group.
-            previous = Invitation.objects.filter(email=email, group=group, **scope_values,
-                revoked_at__isnull=True, consumed_at__isnull=True)
-            for old in previous:
-                old.revoked_at = now
-                old.save(update_fields=["revoked_at"])
-                event(old, principal.account_id, "access.invite_revoke", "Cấp lại lời mời")
-            token, digest = new_token()
-            route = InvitationRoute.objects.create(tenant_id=principal.tenant_id, digest=digest)
-            invite = Invitation.objects.create(
-                tenant_id=principal.tenant_id, route=route, group=group,
-                issuer_id=principal.account_id, email=email,
-                permission_snapshot=snapshot(tuples), admin_snapshot=group.church_admin,
-                grant_expires_at=grant_expires_at, **scope_values,
-                created_at=now, expires_at=now + timedelta(hours=48),
-            )
-            event(invite, principal.account_id, "access.invite")
-            return token
+    def operation():
+        # Reissue revokes the previous source for the same recipient/group.
+        previous = Invitation.objects.filter(email=email, group=group, **scope_values,
+            revoked_at__isnull=True, consumed_at__isnull=True)
+        for old in previous:
+            old.revoked_at = now
+            old.save(update_fields=["revoked_at"])
+            event(old, principal.account_id, "access.invite_revoke", "Cấp lại lời mời")
+        token, digest = new_token()
+        route = InvitationRoute.objects.create(tenant_id=principal.tenant_id, digest=digest)
+        invite = Invitation.objects.create(
+            tenant_id=principal.tenant_id, route=route, group=group,
+            issuer_id=principal.account_id, email=email,
+            permission_snapshot=snapshot(tuples), admin_snapshot=group.church_admin,
+            grant_expires_at=grant_expires_at, **scope_values,
+            created_at=now, expires_at=now + timedelta(hours=48),
+        )
+        event(invite, principal.account_id, "access.invite")
+        return token
 
-        return request_limit("invite", email, source, operation)
+    return request_limit("invite", email, source, operation)
 
 
 def revoke_invitation(raw, invite_id, reason):
@@ -190,14 +209,14 @@ def accept_invitation(raw, *, name="", password="", session_token=None):
         member = TenantAccount.objects.create(tenant_id=route.tenant_id, account=account, active=True)
         complete(invite, actor, now, account, member)
 
-def transfer_invitation(raw, session_token, *, confirmed):
+def transfer_invitation(raw, session_token, *, confirmed, preview=False, preview_token=None):
     """D-079: authenticated user explicitly accepts a new church invitation.
 
     Both contexts are derived from server records, not request IDs. Lock both
     tenant rows in ascending ID order, then account/session; use only these two
     RLS contexts in this transaction. No business data is copied or read.
     """
-    if confirmed is not True:
+    if not preview and confirmed is not True:
         raise invalid()
     require_runtime_role()
     route = route_for(raw)
@@ -246,6 +265,13 @@ def transfer_invitation(raw, session_token, *, confirmed):
             raise invalid()
         if admin and not permanent_admin_exists(old_id, now, exclude_member=member.pk):
             raise ValidationError("Cần chuyển giao quản trị Hội Thánh cũ trước khi chuyển.")
+        old_name = Tenant.objects.get(pk=old_id).name
+        old_sources = [{"id": grant.pk, **grant_snapshot(grant),
+                        "group": group_state(grant.group)}
+                       for grant in AccessGrant.objects.filter(member=member, revoked_at__isnull=True)
+                           .select_related("group").order_by("pk")]
+        old_pending = list(Invitation.objects.filter(email=account.email_normalized,
+            revoked_at__isnull=True, consumed_at__isnull=True).order_by("pk").values_list("pk", flat=True))
         # Validate the new invitation and issuer before changing anything.
         select_context(new_id)
         invite, issuer, now = validate_invitation(route)
@@ -255,6 +281,25 @@ def transfer_invitation(raw, session_token, *, confirmed):
         if new_member and (new_member.active or AccessGrant.objects.filter(member=new_member,
                                         revoked_at__isnull=True).exists()):
             raise invalid()
+        if preview or preview_token is not None:
+            new_name = Tenant.objects.get(pk=new_id).name
+            state = {"old": old_id, "new": new_id, "old_name": old_name, "new_name": new_name,
+                "account_epoch": account.session_epoch, "old_member": member.pk, "old_sources": old_sources,
+                "old_pending": old_pending, "invite": invite.pk, "new_member": new_member.pk if new_member else None,
+                "new_group": group_state(invite.group), "new_scope": [invite.scope_type, invite.scope_unit_id, invite.scope_fund_id],
+                "grant_expiry": invite.grant_expires_at.isoformat() if invite.grant_expires_at else None}
+            if preview:
+                token = _save_preview(new_id, account.pk, invite.group, "transfer", state, {}, now)
+                return token, {"old_church": old_name, "new_church": new_name,
+                    "old_groups": [source["group"]["name"] for source in old_sources],
+                    "pending": len(old_pending), "new_group": invite.group.name,
+                    "new_scope": resolve_scope(issuer, scope_of_grant(invite)).name,
+                    "permissions": invite.permission_snapshot, "expiry": invite.grant_expires_at}
+            confirmation = _load_preview(new_id, account.pk, "transfer", preview_token, now)
+            if confirmation.payload["state"] != state:
+                raise ValidationError("Dữ liệu đã thay đổi. Vui lòng xem trước lại.")
+            confirmation.consumed_at = now
+            confirmation.save(update_fields=["consumed_at"])
         select_context(old_id)
         principal = Principal(account.pk, old_id, member.pk, admin)
         for grant in AccessGrant.objects.filter(member=member, revoked_at__isnull=True):
@@ -291,3 +336,44 @@ def transfer_invitation(raw, session_token, *, confirmed):
         # Context is transaction-local; clear it explicitly at end as well.
         with connection.cursor() as cursor:
             cursor.execute("SELECT set_config('echurch.tenant_id', '', true)")
+
+
+def _save_preview(tenant_id, account_id, group, operation, state, data, now):
+    token, digest = new_token()
+    GroupChangePreview.objects.create(tenant_id=tenant_id, actor_id=account_id, group=group,
+        digest=digest, payload={"operation": operation, "state": state, "data": data},
+        created_at=now, expires_at=now + timedelta(minutes=30))
+    return token
+
+
+def _load_preview(tenant_id, account_id, operation, token, now):
+    if not isinstance(token, str) or len(token) != 43 or not token.isascii():
+        raise ValidationError("Xem trước không hợp lệ hoặc đã hết hạn.")
+    preview = GroupChangePreview.objects.select_for_update().filter(
+        tenant_id=tenant_id, actor_id=account_id, digest=token_digest(token),
+        consumed_at__isnull=True, expires_at__gt=now).first()
+    if not preview or preview.payload.get("operation") != operation:
+        raise ValidationError("Xem trước không hợp lệ hoặc đã hết hạn.")
+    return preview
+
+
+def preview_invitation(raw, email, group_id, source, *, scope=None, grant_expires_at=None):
+    with tenant_access(raw, "access.invite") as principal:
+        return _issue_locked(principal, email, group_id, source, scope=scope,
+                             grant_expires_at=grant_expires_at, preview=True)
+
+
+def confirm_invitation(raw, token, source):
+    with tenant_access(raw, "access.invite") as principal:
+        locked_tenant(principal)
+        now = timezone.now()
+        preview = _load_preview(principal.tenant_id, principal.account_id, "invite", token, now)
+        data = dict(preview.payload["data"])
+        email = data["email"]
+        data["scope"] = Scope(*data["scope"])
+        if data["grant_expires_at"]:
+            data["grant_expires_at"] = datetime.fromisoformat(data["grant_expires_at"])
+        result = _issue_locked(principal, source=source, expected=preview.payload["state"], **data)
+        preview.consumed_at = now
+        preview.save(update_fields=["consumed_at"])
+        return result, email

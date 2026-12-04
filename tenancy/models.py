@@ -175,7 +175,7 @@ class AuditEvent(models.Model):
 class InvitationRoute(models.Model):
     """Global opaque token routing only; no recipient or grant data."""
     tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
-    digest = models.CharField(max_length=64, unique=True, editable=False)
+    digest = models.CharField(max_length=64, unique=True, editable=False, null=True, blank=True)
 
     class Meta:
         constraints = [
@@ -212,9 +212,9 @@ class Invitation(models.Model):
 
 class GroupChangePreview(models.Model):
     tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
-    group = models.ForeignKey(PermissionGroup, on_delete=models.PROTECT)
+    group = models.ForeignKey(PermissionGroup, on_delete=models.PROTECT, null=True, blank=True)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
-    digest = models.CharField(max_length=64, unique=True, editable=False)
+    digest = models.CharField(max_length=64, unique=True, editable=False, null=True, blank=True)
     payload = models.JSONField()
     created_at = models.DateTimeField()
     expires_at = models.DateTimeField()

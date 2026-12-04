@@ -66,7 +66,9 @@ def locked_challenge(raw, purpose):
     if account_id is None:
         raise invalid()
     account = User.objects.select_for_update().get(pk=account_id)
-    challenge = AuthChallenge.objects.select_for_update().get(digest=digest, purpose=purpose, account=account)
+    challenge = AuthChallenge.objects.select_for_update().filter(digest=digest, purpose=purpose, account=account).first()
+    if challenge is None:
+        raise invalid()
     now = timezone.now()
     if (
         challenge.consumed_at or challenge.revoked_at or challenge.expires_at <= now

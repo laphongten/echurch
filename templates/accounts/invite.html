@@ -1,2 +1,5 @@
 {% extends "base.html" %}
-{% block content %}<section class="panel narrow"><h1>Mời người dùng</h1><p>Lời mời có hiệu lực 48 giờ và chỉ dùng một lần. Người dùng tự đặt mật khẩu.</p><form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Gửi lời mời</button></form><p><a href="{% url 'access_overview' %}">Hủy</a></p></section>{% endblock %}
+{% block content %}<section class="panel narrow"><h1>Mời người dùng</h1><p>Lời mời có hiệu lực 48 giờ và chỉ dùng một lần. Người dùng tự đặt mật khẩu.</p>
+{% if preview %}<h2>Xem trước lời mời</h2><dl><dt>Email</dt><dd>{{ impact.email }}</dd><dt>Nhóm quyền</dt><dd>{{ impact.group }}</dd><dt>Phạm vi</dt><dd>{{ impact.scope }}</dd><dt>Hạn quyền</dt><dd>{{ impact.expiry|default:"Không hết hạn" }}</dd><dt>Quyền thao tác / trường</dt><dd><ul>{% for pair in impact.permissions %}<li>{{ pair.0 }}{% if pair.1 %} — {{ pair.1 }}{% endif %}</li>{% endfor %}</ul></dd><dt>Lời mời cũ sẽ thu hồi</dt><dd>{{ impact.reissued }}</dd></dl>
+<form method="post">{% csrf_token %}<input type="hidden" name="preview" value="{{ preview }}"><button type="submit">Xác nhận gửi lời mời</button></form>
+{% else %}<form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Xem trước</button></form>{% endif %}<p><a href="{% url 'access_overview' %}">Hủy</a></p></section>{% endblock %}

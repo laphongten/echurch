@@ -157,3 +157,6 @@ SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
 EMAIL_BACKEND = os.environ.get("ECHURCH_EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend")
 DEFAULT_FROM_EMAIL = os.environ.get("ECHURCH_FROM_EMAIL", "webmaster@localhost")
+
+# D-104: default off; enable only in an explicitly authorized environment.
+ECHURCH_ALLOW_TOKEN_REDACTION = os.environ.get("ECHURCH_ALLOW_TOKEN_REDACTION", "0") == "1"
