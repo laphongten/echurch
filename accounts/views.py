@@ -1324,3 +1324,32 @@ def person_create(request):
         except ValidationError as exc:
             form.add_error(None,exc)
     return render(request,"people/create.html",{"form":form,"preview":preview})
+
+
+@never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+def person_edit(request,person_id,group):
+    from tenancy.people import PersonEditForm, edit_form_initial, preview_edit, confirm_edit, EDIT_LABELS
+    raw=raw_session(request)
+    initial=edit_form_initial(raw,person_id,group)
+    data={k:v for k,v in request.POST.items() if k not in {"csrfmiddlewaretoken","preview","different_person"}}
+    form=PersonEditForm(data if request.method=="POST" else None,group=group,initial=initial)
+    preview=None
+    if request.method=="POST" and form.is_valid():
+        try:
+            if request.POST.get("preview"):
+                confirm_edit(raw,person_id,group,data,request.POST["preview"],request.POST.get("different_person")=="yes")
+                return redirect("person_detail",person_id=person_id)
+            preview=preview_edit(raw,person_id,group,data)
+        except ValidationError as exc:
+            form.add_error(None,exc)
+    return render(request,"people/edit.html",{"form":form,"preview":preview,"heading":EDIT_LABELS[group],"person_id":person_id})
+
+
+@never_cache
+@require_http_methods(["GET"])
+def person_history_view(request,person_id):
+    from tenancy.people import person_history
+    page=person_history(raw_session(request),person_id,request.GET.get("page"))
+    return render(request,"people/history.html",{"page":page,"person_id":person_id})

@@ -2561,3 +2561,90 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(Person.objects.count(),0)
             revoke_grant(raw,grant,"Fixture revoke")
             self.assertEqual(client.get("/people/",secure=True).status_code,403)
+
+
+    def test_person_edits_state_and_history_projection(self):
+        from django.core.exceptions import ValidationError
+        from django.test import Client
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .grants import create_business_group, create_grant, revoke_grant
+        from .departments import create_department, overview, confirm_initial
+        from .people import preview_intake, confirm_intake, preview_edit, confirm_edit, person_history, list_people
+        from .models import Person, MemberState, PersonVersion, NewBelieverPeriod, BnMembership
+        owner, operator = [self.pending("person-edit-fixture-"+x) for x in ("owner","operator")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Edit fixture","Fixture").request_id,owner.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            day=timezone.localdate().isoformat()
+            raw,digest=new_token()
+            op_raw,op_digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(tid):
+                operator.active_tenant_id=tid
+                operator.account_state=User.State.ACTIVE
+                operator.is_active=True
+                operator.save(update_fields=["active_tenant","account_state","is_active"])
+                member=TenantAccount.objects.create(tenant_id=tid,account=operator,active=True)
+            AuthSession.objects.create(account=operator,digest=op_digest,epoch=operator.session_epoch,created_at=now,last_seen=now)
+            rights=[("org.view",""),("org.create",""),("age.configure",""),("person.create",""),("audit.view","history"),
+                ("person.view","identity"),("person.view","contact"),("person.view","spiritual"),("person.view","state"),
+                ("person.view","state_reason"),("person.edit_identity","identity"),("person.edit_contact","contact"),
+                ("person.edit_spiritual","spiritual"),("person.edit_state","state"),("person.edit_state","state_reason")]
+            gid=create_business_group(raw,"Editor fixture","church",rights)
+            grant=create_grant(raw,member.pk,gid)
+            child=create_department(op_raw,{"name":"Child fixture","mode":"age","min_age":0,"max_age":15})
+            adult=create_department(op_raw,{"name":"Adult fixture","mode":"age","min_age":16})
+            confirm_initial(op_raw,overview(op_raw)["snapshot"])
+            intake={"full_name":"Edit person fixture","gender":"female","address":"Old fixture address","state":"active",
+                "birth_date":"2000-01-01","belief_date":"2025-01-01","new_believer":True,"effective_on":day}
+            pk=confirm_intake(op_raw,intake,preview_intake(op_raw,intake)["token"])
+            with tenant_transaction(tid):
+                code=Person.objects.get(pk=pk).member_code
+                self.assertEqual(BnMembership.objects.get(person_id=pk,valid_to__isnull=True).department_id,adult)
+            def edit(group,data):
+                data={"effective_on":day,**data}
+                token=preview_edit(op_raw,pk,group,data)["token"]
+                return confirm_edit(op_raw,pk,group,data,token)
+            with self.assertRaises(ValidationError):
+                edit("state",{"state":"inactive"})
+            edit("state",{"state":"inactive","reason":"Fixture reason"})
+            self.assertEqual(list_people(op_raw,"","active",1)["page"].paginator.count,0)
+            self.assertEqual(list_people(op_raw,"","inactive",1)["page"].paginator.count,1)
+            with tenant_transaction(tid):
+                self.assertEqual(BnMembership.objects.get(person_id=pk,valid_to__isnull=True).department_id,adult)
+            edit("identity",{"full_name":"Edit person fixture","gender":"female","birth_date":"2015-01-01"})
+            edit("state",{"state":"active"})
+            contact={"effective_on":day,"address":"New fixture address","phone":"0100000000","email":""}
+            token=preview_edit(op_raw,pk,"contact",contact)["token"]
+            edit("spiritual",{"belief_date":"2025-01-01","baptism_date":"2025-02-01","new_believer":True})
+            with self.assertRaises(ValidationError):
+                confirm_edit(op_raw,pk,"contact",contact,token)
+            edit("contact",{"address":"New fixture address","phone":"0100000000"})
+            with tenant_transaction(tid):
+                self.assertEqual(Person.objects.get(pk=pk).member_code,code)
+                self.assertEqual(BnMembership.objects.get(person_id=pk,valid_to__isnull=True).department_id,child)
+                self.assertEqual(BnMembership.objects.filter(person_id=pk).count(),2)
+                self.assertTrue(NewBelieverPeriod.objects.filter(person_id=pk,valid_to__isnull=True).exists())
+                self.assertEqual(MemberState.objects.filter(person_id=pk).count(),3)
+                self.assertEqual(list(PersonVersion.objects.filter(person_id=pk).order_by("sequence").values_list("sequence",flat=True)),list(range(1,7)))
+            edit("spiritual",{"belief_date":"2025-01-01","baptism_date":"2025-02-01","new_believer":False})
+            edit("state",{"state":"deceased"})
+            with self.assertRaises(ValidationError):
+                edit("state",{"state":"active"})
+            with tenant_transaction(tid):
+                self.assertFalse(NewBelieverPeriod.objects.filter(person_id=pk,valid_to__isnull=True).exists())
+                self.assertEqual(str(Person.objects.get(pk=pk).belief_date),"2025-01-01")
+            client=Client()
+            client.cookies["echurch_auth"]=op_raw
+            self.assertContains(client.get(f"/people/{pk}/history/",secure=True),"New fixture address")
+            self.assertContains(client.get(f"/people/{pk}/edit/contact/",secure=True),"New fixture address")
+            revoke_grant(raw,grant,"Fixture revoke")
+            narrow=create_business_group(raw,"History identity fixture","church",[("audit.view","history"),("person.view","identity")])
+            create_grant(raw,member.pk,narrow)
+            self.assertNotContains(client.get(f"/people/{pk}/history/",secure=True),"New fixture address")
+            self.assertNotContains(client.get(f"/people/{pk}/history/",secure=True),"Fixture reason")
+            self.assertEqual(client.get(f"/people/{pk}/edit/contact/",secure=True).status_code,403)
+            self.assertEqual(client.get(f"/people/{pk}/edit/state/",secure=True).status_code,403)
