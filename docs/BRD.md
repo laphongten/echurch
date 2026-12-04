@@ -205,17 +205,30 @@ Nguồn hồ sơ ở Mục vụ và Hội Nhánh/Điểm Nhóm không đồng nh
 
 ### Hồ sơ Tín Hữu (D-029)
 
-**APPROVED:** mỗi Tín Hữu có một hồ sơ chính thức duy nhất trong Hội Thánh theo D-017; các đơn vị sử dụng chung hồ sơ, không nhập lặp thông tin cá nhân. Hồ sơ gồm ba nhóm thông tin:
+**APPROVED:** mỗi Tín Hữu có một hồ sơ chính thức duy nhất trong Hội Thánh theo D-017; các đơn vị sử dụng chung hồ sơ, không nhập lặp thông tin cá nhân. Hồ sơ gồm ba nhóm thông tin gốc theo D-029 và nhóm Gia đình tùy chọn theo D-091:
 
 | Nhóm | Thông tin quản lý |
 |---|---|
 | Thông tin cá nhân | Họ tên, ảnh, giới tính, ngày sinh, địa chỉ, điện thoại, email, tình trạng hôn nhân |
 | Thông tin thuộc linh | Ngày tin Chúa (ngày cầu nguyện tin Chúa), ngày Báp-tem, nơi Báp-tem; phân loại Tín Hữu mới tin Chúa (D-036) |
 | Thông tin sinh hoạt | Chi Phái, Ban Ngành, Hội Nhánh, Điểm Nhóm, chức vụ, trạng thái sinh hoạt |
+| Thông tin gia đình (D-091) | Liên kết gia đình, chủ hộ, quan hệ với chủ hộ, khai báo tùy chọn gia đình có người chưa tin Chúa và số lượng dùng chung |
 
 APPROVED (D-030): không quản lý trường nghề nghiệp trong hồ sơ Tín Hữu; các nội dung khác của D-029 giữ nguyên.
 
 Thông tin sinh hoạt và chức vụ lấy từ nghiệp vụ quản lý tương ứng, không nhập lặp trong hồ sơ cá nhân. Giữ nguyên cách ly dữ liệu Hội Thánh, quyền theo phạm vi BA-09, phân biệt tư cách Tín Hữu và quan hệ sinh hoạt theo D-020/D-027. Trường bắt buộc/tùy chọn, mã Tín Hữu, phân loại mới tin Chúa và nguyên tắc nhập/cập nhật/chống trùng theo D-036; định dạng và điều kiện nhập liệu chi tiết thuộc SRS. Quy tắc trạng thái theo D-031/D-037, quan hệ sinh hoạt theo D-035; bảo toàn lịch sử theo D-038.
+
+### Quản lý gia đình (D-091)
+
+**APPROVED — bổ sung BA-02 trong MVP, không tạo phân hệ độc lập.** Mỗi gia đình dùng chung một hồ sơ trong phạm vi Hội Thánh, có mã ổn định, tên, địa chỉ, một chủ hộ tại một thời điểm và danh sách thành viên liên kết hồ sơ Tín Hữu hiện có; không giới hạn số thành viên. Khai báo gia đình không bắt buộc. Quan hệ mỗi thành viên với chủ hộ: Chủ hộ, Vợ, Chồng, Con, Cháu, Ông, Bà, Cha, Mẹ, Khác. Từ bất kỳ Tín Hữu nào đã liên kết, truy xuất ngược gia đình, chủ hộ, quan hệ và những hồ sơ liên quan theo quyền, không phải tìm chủ hộ trước. Không nhân bản hồ sơ cá nhân hoặc tự tạo tư cách Tín Hữu, tài khoản, chức vụ hay quan hệ sinh hoạt.
+
+- Chỉ liên kết thành viên là Tín Hữu chính thức cùng Hội Thánh; không lập hồ sơ, tên, tuổi, giới tính hay thông tin cá nhân của người chưa tin Chúa chỉ vì quan hệ gia đình. Không thay đổi nghiệp vụ người sinh hoạt bên ngoài D-035. Không truy cập chéo Hội Thánh.
+- Thông tin gia đình có người chưa tin Chúa là tùy chọn: Có, Không hoặc Chưa khai báo. Khi Có, có thể khai báo số nguyên dương (tùy chọn); Không tương ứng 0; Chưa khai báo hoặc Có nhưng thiếu số lượng không suy diễn số người bằng 0. Lưu một lần tại gia đình, hiển thị trong hồ sơ từng Tín Hữu liên kết theo quyền; cập nhật đồng bộ, không nhập lặp. Không cộng người chưa tin Chúa vào tổng Tín Hữu.
+- Tra cứu/danh sách gia đình cấp HT, CP/Ngoài CP, BN, HN/DN dựa trên quan hệ sinh hoạt có hiệu lực của từng thành viên trong phạm vi và bộ lọc tương ứng D-032/D-033/D-035/D-082–D-086; gia đình có thể xuất hiện ở nhiều đơn vị, không phân CP/BN/HN/DN độc lập cho hộ, không tự chuyển các thành viên theo chủ hộ, không tạo CP/BN nội bộ HN/DN. Chuyển CP/BN/Tiễn–Đón hoặc thay đổi quan hệ cơ sở không làm mất liên kết gia đình.
+- Cho phép thay chủ hộ, cập nhật quan hệ, tạo gia đình mới/chuyển thành viên khi kết hôn hoặc tách hộ; bảo toàn lịch sử khi thay đổi, ngưng sinh hoạt, qua đời, hợp nhất theo D-038. Không tự xóa hoặc tự đổi tư cách/chức vụ/quyền. Chi tiết điều kiện hiệu lực, xử lý chủ hộ qua đời/chuyển đi, trường hợp nhiều quan hệ gia đình, nhập liệu và hợp nhất xung đột bàn giao SRS; không tự quyết quy tắc nghiệp vụ chưa chốt.
+- Phân quyền D-074/D-076/D-080: cấp HT quản lý nguồn theo quyền; đơn vị tra cứu gia đình và hồ sơ thành viên chỉ theo phạm vi/trường/thao tác được phép. Không mở quyền xem hồ sơ người thân ngoài phạm vi, không lộ thông tin qua tìm/chọn, số liệu, xuất hay lịch sử. Quyền xem, sửa, xuất và lịch sử tách theo BA-09; ma trận chi tiết thuộc SRS. Dữ liệu phục vụ chứng đạo/thăm viếng sau MVP, không mở phân hệ mới.
+
+Thống kê xem [BA-10 — Gia đình](#thống-kê-gia-đình-d-091).
 
 ### Trạng thái và quá trình sinh hoạt Tín Hữu (D-031)
 
@@ -294,6 +307,8 @@ Ghi nhận ngày bắt đầu sinh hoạt, ngày ngưng sinh hoạt và ghi chú
 Không xóa hồ sơ chỉ vì kết thúc sinh hoạt. Người phụ trách cơ sở chỉ được truy cập thông tin trong phạm vi quyền đã cấp (BA-09). Thống kê từng cơ sở theo danh sách người đang sinh hoạt, phân biệt Tín Hữu chính thức của Hội Thánh chủ quản và người bên ngoài; không cộng người ngoài vào tổng Tín Hữu chính thức, không đếm trùng người chính thức do tham gia nhiều cơ sở (BA-10). Người đã chuyển Hội Thánh khác nếu tiếp tục sinh hoạt với tư cách người ngoài được thống kê theo tư cách này, không tính thêm như Tín Hữu chính thức đang sinh hoạt của Hội Thánh chủ quản.
 
 **APPROVED (D-036):** nhận diện/chống trùng và tái sử dụng hồ sơ chính thức, hồ sơ bổ sung, hồ sơ phục vụ Mục vụ theo mục dưới. **APPROVED (D-038):** bảo toàn lịch sử theo mục tương ứng. **APPROVED (D-061):** nhân sự phụ trách cơ sở. **APPROVED (D-086):** tiêu chí thống kê cơ sở và tổng hợp cấp HT. **APPROVED (D-076):** quyền xem/sửa hồ sơ. Điều kiện chuyển đổi hồ sơ, định dạng trường và luồng chức năng chi tiết thuộc SRS. Không tự động chuyển tư cách hoặc cấp quyền, không mở rộng phạm vi cơ sở ngoài D-034.
+
+**Bổ sung D-091:** HN/DN tra cứu gia đình qua Tín Hữu liên kết đang thuộc phạm vi, không tạo CP/BN nội bộ, không tự tiếp nhận người ngoài thành Tín Hữu; xem [Quản lý gia đình](#quản-lý-gia-đình-d-091).
 
 ### Nhập liệu, cập nhật và chống trùng hồ sơ (D-036)
 
@@ -395,6 +410,8 @@ Cảnh báo không phải kết luận cùng một người. Người có quyề
 - Ngoài Chi Phái là nhóm phân loại tự động theo D-033, do Hội Thánh trực tiếp quản lý, dùng chung danh sách, thống kê và chức năng phân bổ/chuyển với Chi Phái; không phải Chi Phái thực sự, không có Ban Điều Hành hoặc tài chính riêng, không tính vào số lượng Chi Phái. Tự cập nhật khi Tín Hữu vào/rời Chi Phái, giữ Ban Ngành và lịch sử.
 - Thống kê số Tín Hữu đang sinh hoạt theo từng Chi Phái và Ngoài Chi Phái từ danh sách tương ứng; tổng theo các nhóm này không đếm trùng vì mỗi người tối đa một Chi Phái. Không đồng nhất tổng đang sinh hoạt với tổng Tín Hữu chính thức theo mọi trạng thái; các chỉ số và tiêu chí thống kê theo D-084. Không phê duyệt thêm phân hệ thăm viếng hoặc mở rộng phạm vi dữ liệu cá nhân.
 
+**Bổ sung D-091:** truy xuất gia đình theo thành viên CP/Ngoài CP, không tự gán CP theo chủ hộ; xem [BA-02](#quản-lý-gia-đình-d-091).
+
 ### Cơ cấu chức danh Ban Điều Hành Chi Phái (D-043)
 
 **APPROVED (D-043, làm rõ D-062):** Ban Điều Hành Chi Phái thông thường có hai người: **Trưởng Chi Phái** và **Thủ quỹ** (hai chức danh cơ bản theo D-043). Hội Thánh có thể bổ sung chức danh và nhân sự theo tình hình từng CP; không áp đặt số người tối thiểu hoặc tối đa, không bắt buộc bổ nhiệm đủ hai người. Giữ giới hạn từng chức danh và kiêm nhiệm theo D-060.
@@ -481,6 +498,8 @@ Chỉ cho phép xóa Chi Phái tạo nhầm và chưa phát sinh dữ liệu ngh
 - Mặc định danh sách Đang sinh hoạt; chỉ tính người Đang sinh hoạt có quan hệ tương ứng vào số Ban viên đang sinh hoạt. Ngưng sinh hoạt và Qua đời không tính vào số đang sinh hoạt, vẫn tra cứu được theo trạng thái, quan hệ tương ứng và phạm vi quyền; bảo toàn hồ sơ, quan hệ và lịch sử, phân biệt hiện hành với lịch sử. Khi trở lại Đang sinh hoạt, dùng hồ sơ cũ và tự xác định Ban chính phù hợp tại thời điểm trở lại theo D-049. Không tạo trạng thái mới.
 - Phục vụ thăm viếng/chăm sóc bằng bộ lọc ngay trong danh sách Ban viên để nhận diện Tín Hữu mới tin Chúa và Tín Hữu Ngưng sinh hoạt. Ban Điều Hành có thể xem thông tin liên hệ, địa chỉ, ngày ngưng sinh hoạt, nguyên nhân và ghi chú liên quan trong phạm vi quyền được cấp. Không tạo danh sách/phân hệ thăm viếng và chăm sóc riêng trong MVP; tích hợp sau MVP từ dữ liệu nguồn theo D-036/D-038, không nhập lại hồ sơ.
 - **APPROVED (D-076/D-080):** quyền theo trường, xem/sửa/xuất và lịch sử. **APPROVED (D-085):** chỉ số thống kê. **OPEN — bàn giao:** trường, tìm kiếm/bộ lọc, luồng và kiểm chứng chi tiết SRS. Không tự cấp quyền, thay đổi trạng thái hoặc chức vụ, mở rộng quan hệ thành viên hay phạm vi MVP.
+
+**Bổ sung D-091:** truy xuất gia đình từ Ban viên theo quyền; Tiễn–Đón không đổi liên kết hộ; thống kê gia đình và người chưa tin Chúa theo [BA-10](#thống-kê-gia-đình-d-091).
 
 ### Cơ cấu và quản lý Ban Điều Hành Ban Ngành (D-052)
 
@@ -802,6 +821,8 @@ Trách nhiệm tại đơn vị trực thuộc, nếu có người được phâ
 - Quyền xuất Excel tách quyền xem; chỉ xuất hồ sơ và trường được phép truy cập. Lịch sử theo quyền và phạm vi từng đơn vị, không mặc nhiên xem lịch sử đơn vị khác hoặc hồ sơ hiện tại của người đã chuyển khỏi đơn vị; giữ tra cứu lịch sử liên quan theo D-038/D-042/D-051. Không sửa/xóa lịch sử qua nghiệp vụ thông thường. Kiểm soát phía server cho danh sách, chi tiết, tìm kiếm, đối chiếu, nhập/xuất và lịch sử theo D-074. Không mở phân hệ Thăm viếng và Chăm sóc trong MVP.
 - **APPROVED (D-077):** quyền tổ chức/điều hành. **APPROVED (D-078):** quyền tài chính/giám sát. **APPROVED (D-079):** cấp/thu hồi/chuyển giao. **APPROVED (D-080):** bảo mật/lịch sử. **APPROVED (D-082–D-089):** thống kê BA-10. **OPEN — bàn giao:** đặc tả chi tiết trường, luồng, điều kiện và kiểm chứng SRS/ARCHITECTURE.
 
+**Bổ sung D-091:** quyền gia đình theo [BA-02](#quản-lý-gia-đình-d-091), không mở rộng quyền hồ sơ nguồn D-076; truy xuất ngược, tổng hợp, trường nhạy cảm, tìm/chọn, cập nhật và xuất đều phải kiểm tra phạm vi và quyền.
+
 ### Quyền quản lý cơ cấu tổ chức và điều hành (D-077)
 
 **APPROVED:** phân định quyền quản lý cơ cấu cấp Hội Thánh và quản lý nội bộ đơn vị trực thuộc theo D-073–D-076. Hội Thánh quyết định cơ cấu; đơn vị quản lý nội bộ trong phạm vi được giao, không tự thay đổi cơ cấu chung. Bảng dưới đây là giới hạn có thể cấp quyền, không phải quyền tự động.
@@ -936,3 +957,11 @@ Mẫu là nhóm quyền tham khảo tùy chỉnh theo D-074, không phải loạ
 **APPROVED:** Báo cáo tổng quan HT tập hợp chỉ số D-083–D-088: TH, CP/Ngoài CP, BN/Ban con/Tiễn–Đón, HN/DN, điều hành, tài chính chính HT và bảng theo dõi đơn vị độc lập, cảnh báo nghiệp vụ theo quyền; đơn vị chỉ nhóm liên quan, không hardcode cơ cấu, không nhập lại số liệu. Mặc định hiện tại với chỉ số thời điểm, tài chính tháng hiện tại đến ngày thống kê theo D-088; lọc theo thời điểm/kỳ/phạm vi từng chỉ số, ghi loại số, ngày/kỳ, phạm vi, phân biệt thiếu/chưa có/ngoài quyền với 0, chỉ dùng lịch sử đủ căn cứ; không cộng chồng lấn/gộp quỹ. Tổng quan và chi tiết cùng định nghĩa/phạm vi/thời điểm. Quyền xem tổng hợp, danh sách/chi tiết/trường nhạy cảm/lịch sử và xuất tách riêng; chỉ xuất khi có cả quyền xem và xuất tương ứng, không mở chi tiết qua bấm chỉ số, tìm/lọc, đối chiếu tổng/chênh lệch hoặc tải trực tiếp trái quyền; không tiết lộ dữ liệu hạn chế qua tổng, lọc, suy luận, không gắn nhãn đầy đủ cho phạm vi một phần. Platform Admin/Church Admin/chức vụ không mặc nhiên có quyền nghiệp vụ; kiểm tra tenant và quyền hiệu lực phía server trên mọi đường truy cập kể cả file tạo trước, thu hồi/hết hạn chặn truy cập hệ thống ngay, không thể thu hồi file đã tải về thiết bị. Xem web, xuất Excel danh sách/thống kê cơ bản theo quyền; tài chính web/Excel/PDF/in theo D-070; không mặc định PDF/in phi tài chính hoặc email tự động. File xuất chỉ số/trường/phạm vi/kỳ được phép, nhất quán nguồn và bộ lọc tại thời điểm xuất, ghi HT/đơn vị, kỳ/thời điểm dữ liệu, thời điểm xuất, phạm vi và tình trạng khóa tài chính nếu có; lịch sử xuất D-080 ghi người/thời gian/phạm vi/loại/kết quả, không ghi bí mật hoặc dữ liệu nhạy cảm thừa. Không mở báo cáo tùy biến nâng cao, gửi tự động, dự báo, xếp hạng. Bàn giao SRS định nghĩa chỉ số, trường, bộ lọc, mẫu/xuất, quyền và tiêu chí kiểm chứng; ARCHITECTURE truy vấn/hiệu lực lịch sử, chống trùng, nhất quán tài chính, kiểm soát tenant/trường/file, nhật ký, hiệu năng và kiểm thử; UX/UI sau đặc tả theo ROADMAP. Giữ D-019/D-064–D-080/D-082–D-088, không chốt giải pháp kỹ thuật, thiết kế giao diện hoặc triển khai tại BA.
 
 **Bàn giao BA-10:** COMPLETED theo D-090; 8/8 nhóm D-082–D-089 đã duyệt, kiểm định tập trung và nghiệm thu cấp BA, xem [báo cáo BA-10](reports/BA-10.md). Các nội dung đặc tả, thiết kế, triển khai, kiểm thử phần mềm, thông số bảo mật/thời hạn lưu nhật ký/chính sách dữ liệu trước production còn OPEN; BA-05/08 và báo cáo nâng cao giữ sau MVP.
+
+### Thống kê gia đình (D-091)
+
+**APPROVED — bổ sung BA-10:** HT và BN có sáu chỉ tiêu: tổng số gia đình; số gia đình Có người chưa tin Chúa; số gia đình Không; số gia đình Chưa khai báo; tổng số người chưa tin Chúa đã khai báo; tỷ lệ gia đình Có người chưa tin Chúa trên tổng số gia đình trong phạm vi (không có mẫu số thì không tính tỷ lệ). Báo riêng số gia đình Có nhưng chưa khai số lượng để không nhầm tổng đã khai báo với tổng thực tế. Không suy diễn dữ liệu thiếu là 0; giữ D-082/D-089 về phạm vi, thời điểm, quyền xem/xuất, bảo mật và dữ liệu thiếu.
+
+- Mỗi chỉ tiêu lấy từ tập mã gia đình duy nhất có ít nhất một Tín Hữu thuộc phạm vi/bộ lọc thống kê tương ứng; HT sử dụng nguồn trực tiếp, BN sử dụng quan hệ Ban viên có hiệu lực, không cộng dồn các Ban thành tổng HT. Cùng gia đình có nhiều Ban viên trong một Ban chỉ tính một lần; có thể tính ở từng Ban khác nhau, kể cả Phụ Nữ bổ sung, nhưng toàn HT chỉ một lần. Tổng người chưa tin Chúa cộng số lượng đã khai báo của từng gia đình duy nhất; Có nhưng thiếu số lượng vẫn tính gia đình Có, không cộng số người chưa biết. Không cộng vào tổng Tín Hữu chính thức hoặc suy diễn danh tính.
+- CP/Ngoài CP/HN/DN hỗ trợ danh sách và số gia đình theo quan hệ nguồn, không tạo quan hệ đơn vị mới; không cộng số gia đình các đơn vị thành tổng HT. Chỉ tiêu chi tiết người chưa tin Chúa bắt buộc tại HT và BN; không mặc định mở quyền hoặc chỉ tiêu nhạy cảm tại đơn vị khác. Có thể đối chiếu số Tín Hữu liên kết/chưa liên kết gia đình theo quyền; không biến người chưa liên kết thành một gia đình giả định.
+- Ví dụ giả lập: gia đình G1 có ba Ban viên thuộc ba Ban khác nhau, khai 2 người chưa tin Chúa; mỗi Ban có G1 tính 1 gia đình/2 người đã khai báo; tổng HT vẫn 1 gia đình/2 người. Nếu hai Ban viên cùng Ban, Ban đó vẫn chỉ tính G1 một lần. Thống kê theo bộ lọc/trạng thái/hiệu lực nguồn D-082–D-086; chi tiết mặc định, phạm vi lịch sử, biểu mẫu, ma trận quyền và kiểm chứng thuộc SRS. Tổng quan HT/BN bổ sung các chỉ tiêu theo D-089, không mở báo cáo nâng cao.

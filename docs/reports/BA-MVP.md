@@ -33,12 +33,20 @@ Chủ dự án giao nghiệm thu BA-10, lưu D-090, cập nhật COMPLETED và k
 
 Đề xuất trình tự đặc tả theo phụ thuộc ROADMAP, chưa phê duyệt task ID/lịch phát triển mới:
 1. Chuẩn hóa danh mục yêu cầu và ma trận truy vết BRD/DECISIONS → SRS; mỗi yêu cầu có mã duy nhất, tác nhân, tiền/hậu điều kiện, dữ liệu, luồng chính/ngoại lệ, quyền, tiêu chí nghiệm thu; giữ mã cũ, không tái sử dụng FR-TH-03.
-2. Nền tảng HT, đăng ký/khởi tạo, quản trị và quyền/tenant; Mục vụ, thông tin HT, cơ sở, nhân sự điều hành cần thiết. Đặc tả rõ các yêu cầu quản lý thông tin HT và thao tác CP thành lập/phân bổ/chuyển/ngừng/xóa đã có nghiệp vụ nhưng cần kiểm tra độ bao phủ mã yêu cầu chi tiết; baseline 68 mã không mặc nhiên đầy đủ.
-3. Hồ sơ Tín Hữu, người ngoài, quan hệ, nhập Excel, chống trùng và lịch sử; Chi Phái, Ban Ngành/Ban con, tuổi/Tiễn–Đón; điều hành và chuyển giao. Kiểm tra tác động giữa trạng thái, quan hệ và chức vụ; quyền thao tác và nhóm trường.
+2. Nền tảng HT, đăng ký/khởi tạo, quản trị và quyền/tenant; Mục vụ, thông tin HT, cơ sở, nhân sự điều hành cần thiết. Đặc tả rõ các yêu cầu quản lý thông tin HT và thao tác CP thành lập/phân bổ/chuyển/ngừng/xóa đã có nghiệp vụ nhưng cần kiểm tra độ bao phủ mã yêu cầu chi tiết; baseline 70 mã sau D-091 (68 trước bổ sung) không mặc nhiên đầy đủ.
+3. Hồ sơ Tín Hữu, gia đình D-091, người ngoài, quan hệ, nhập Excel, chống trùng và lịch sử; Chi Phái, Ban Ngành/Ban con, tuổi/Tiễn–Đón; điều hành và chuyển giao. Kiểm tra tác động giữa trạng thái, quan hệ và chức vụ; quyền thao tác và nhóm trường.
 4. Tài chính theo quỹ, giao dịch, kỳ khóa/mở, quyết toán và báo cáo; thống kê theo thời điểm/kỳ, không cộng người/quỹ sai, xuất Excel/PDF/in theo đúng phạm vi, kiểm tra quyền xem/xuất riêng.
 5. Yêu cầu phi chức năng và tiêu chí kiểm thử: cách ly tenant, bảo mật/2FA, thu hồi quyền, nhật ký và file, tính toàn vẹn và nhất quán, sao lưu/khôi phục, hiệu năng và khả dụng. Những thông số, thời hạn lưu nhật ký, chính sách dữ liệu cần quyết định trước production; không đặt giá trị chưa được duyệt.
 6. Kiểm định tập trung SRS theo AGENTS.md, đối chiếu toàn bộ phạm vi đã duyệt, lập báo cáo nghiệm thu; bàn giao thiết kế và UX/UI theo ROADMAP. Chỉ lập trình chức năng khi đặc tả và thiết kế tương ứng đủ điều kiện. Chưa duyệt schema/API, công nghệ mới, thời gian hay chi phí phát triển.
 
 ## 5. Kết luận
 
-8/8 task nghiệp vụ MVP đã nghiệm thu riêng; kiểm định tổng thể đạt trong phạm vi nguồn và quy tắc đã kiểm tra, không phát hiện blocker nghiệp vụ ngăn chuyển sang SRS. Các khoảng trống đặc tả/thiết kế và chính sách nêu trên vẫn OPEN đúng giai đoạn. Đề nghị chủ dự án nghiệm thu mốc BA MVP và giao thực hiện Requirements Specification — SRS. Chưa có quyết định D-091; không tự mở giai đoạn hoặc coi ROADMAP hoàn chỉnh đã được duyệt.
+8/8 task nghiệp vụ MVP đã nghiệm thu riêng; kiểm định tổng thể đạt trong phạm vi nguồn và quy tắc đã kiểm tra, không phát hiện blocker nghiệp vụ ngăn chuyển sang SRS. Các khoảng trống đặc tả/thiết kế và chính sách nêu trên vẫn OPEN đúng giai đoạn. Đề nghị chủ dự án nghiệm thu mốc BA MVP và giao thực hiện Requirements Specification — SRS. Kết luận tại lần kiểm định trước D-091; chưa có quyết định nghiệm thu cả giai đoạn, không tự mở SRS hoặc coi ROADMAP hoàn chỉnh đã được duyệt.
+
+## 6. Kiểm định bổ sung D-091 — 04/12/2026
+
+Căn cứ chủ dự án phê duyệt và giao cập nhật nguồn. Phạm vi: BA-02 bổ sung gia đình, BA-01/03/04 tra cứu theo đơn vị, BA-09 quyền, BA-10 thống kê HT/BN; giữ các nghiệm thu và nghiệp vụ khác. Nguồn [BRD gia đình](../BRD.md#quản-lý-gia-đình-d-091), [thống kê](../BRD.md#thống-kê-gia-đình-d-091), D-091, FR-TH-15/FR-STAT-09; không mở SRS, thiết kế hoặc lập trình.
+
+Kiểm tra trước lưu trên nguồn gốc `7b970cf0acfdfd7d9ef685879a2e67696391c3a5`: 11/11 kiểm tra phạm vi đạt (D-091 duy nhất và 91 mã quyết định; Hai mã baseline mới, không trùng, giữ mã cũ; BRD hai nhóm nghiệp vụ và liên kết hồ sơ; Quyền và tenant; Không hồ sơ người chưa tin Chúa, giữ tư cách; 8 BA giữ COMPLETED, BA MVP chưa nghiệm thu; Không thay đổi AGENTS, không file mới; Giả lập HT khử trùng, có thiếu số, chưa khai báo; Giả lập cùng Ban nhiều người; Giả lập nhiều Ban và Phụ Nữ; Giả lập không có mẫu số). Dữ liệu giả lập chỉ kiểm tra logic đếm, không thay kiểm thử ứng dụng. 91 quyết định, thêm hai FR baseline; giữ mã cũ và 8/8 BA COMPLETED. Thông tin chưa biết không suy thành 0, không nhân bản hồ sơ/đếm người chưa tin Chúa vào TH, không mở quyền. Bàn giao SRS chi tiết điều kiện chủ hộ/hiệu lực, nhiều quan hệ, nhập/hợp nhất, quyền, trường, bộ lọc, lịch sử và kiểm chứng; không chốt nghiệp vụ mới chưa duyệt.
+
+Kết luận kiểm định bổ sung cấp tài liệu: đạt phạm vi kiểm tra nêu trên; mốc BA MVP vẫn AWAITING_APPROVAL, chưa nghiệm thu giai đoạn. Không kiểm thử phần mềm, migration, CI hay production.

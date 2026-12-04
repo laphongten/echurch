@@ -8,15 +8,15 @@ Khung kế hoạch: Product Discovery → Business Analysis → Requirements Spe
 |---|---|---|---|---|
 | SETUP-01 | Khởi tạo bộ tài liệu nguồn | Nền tảng quản trị đã thực hiện | COMPLETED |
 | BA-01 | Cơ cấu tổ chức Hội Thánh | Giai đoạn 1 (MVP): HT/Mục vụ/CP/BN/Hội Nhánh/Điểm Nhóm (cơ sở không có CP/BN nội bộ theo D-034), vị trí BCS/BTS (BA-06); Ban Chuyên Trách chuyển BA-05 | COMPLETED |
-| BA-02 | Quản lý tín hữu | MVP, gồm danh sách người sinh hoạt Hội Nhánh/Điểm Nhóm theo D-020/D-034 | COMPLETED |
-| BA-03 | Quản lý Chi Phái | MVP | COMPLETED |
-| BA-04 | Quản lý Ban Ngành | MVP, gồm quản trị và tài chính độc lập (phối hợp BA-07/09) | COMPLETED |
+| BA-02 | Quản lý tín hữu | MVP, gồm gia đình D-091 và danh sách người sinh hoạt Hội Nhánh/Điểm Nhóm theo D-020/D-034 | COMPLETED |
+| BA-03 | Quản lý Chi Phái | MVP, tra cứu gia đình theo D-091 | COMPLETED |
+| BA-04 | Quản lý Ban Ngành | MVP, gồm quản trị và tài chính độc lập (phối hợp BA-07/09), tra cứu gia đình D-091 | COMPLETED |
 | BA-05 | Quản lý Ban Chuyên Trách | Giai đoạn 2 — sau MVP | NOT_STARTED |
 | BA-06 | Ban Chấp Sự, Ban Trị Sự — điều hành cấp Hội Thánh | MVP nền tảng, ở mức cần thiết | COMPLETED |
 | BA-07 | Tài chính | MVP: HT/CP/BN/Hội Nhánh/Điểm Nhóm; cơ sở dùng chung khuôn khổ tài chính HT, dữ liệu riêng (D-034); tài chính Ban Chuyên Trách giai đoạn 2 | COMPLETED |
 | BA-08 | Cơ Đốc Giáo Dục | Giai đoạn 2 — sau MVP | PARTIAL |
-| BA-09 | Người dùng và quyền hạn | MVP nền tảng | COMPLETED |
-| BA-10 | Thống kê và báo cáo | MVP cơ bản, gồm cơ sở; nâng cao giai đoạn 2 | COMPLETED |
+| BA-09 | Người dùng và quyền hạn | MVP nền tảng, quyền gia đình D-091 | COMPLETED |
+| BA-10 | Thống kê và báo cáo | MVP cơ bản, gồm cơ sở, gia đình/người chưa tin Chúa cấp HT/BN D-091; nâng cao giai đoạn 2 | COMPLETED |
 
 AWAITING_APPROVAL: đã rà soát và trình nghiệm thu, chưa được chủ dự án nghiệm thu task. PARTIAL: đã có một số quy tắc, chưa nghiệm thu task. NOT_STARTED: chưa mở task chính thức, có thể đã thảo luận. Product Discovery đã có định hướng, chưa đánh dấu nghiệm thu riêng. Các task SRS/thiết kế/lập trình chi tiết chưa lập; 8/8 BA MVP đã nghiệm thu riêng, chờ nghiệm thu mốc BA MVP và giao SRS. SETUP-01 là mã khởi tạo quản trị tài liệu, không thay đổi thứ tự BA.
 
@@ -56,5 +56,7 @@ BA có thể phân tích phối hợp giữa các nhóm để giải quyết ph�
 - Nền tảng trước khi khởi tạo tài liệu: commit c1aef413bebf6220c644b6b1052862e05cb89277 có Django, accounts, config và CI. Không xác nhận kết quả test hay trạng thái VPS từ việc đọc mã.
 - SETUP-01: tại mốc khởi tạo đã ghi và đọc lại 9 tài liệu gốc + 1 báo cáo trên main; commit khởi tạo 743d3f70f9d8c23d3435826b1ebf1be384e6102b chỉ chứa 10 file tài liệu. Không kiểm thử ứng dụng vì không sửa mã; CI/VPS chưa xác minh. Cơ cấu nguồn hiện hành là 7 file theo D-012; xem bảng trạng thái và báo cáo SETUP-01.
 - Business Analysis: trạng thái từng task lấy từ bảng kế hoạch trên; các yêu cầu đã trao đổi hoặc chốt một phần xem BRD và DECISIONS. D-019–D-021 ghi nhận nghiệp vụ; D-022 chốt phạm vi hai giai đoạn; D-023–D-027 hoàn thiện nghiệp vụ nền tảng BA-01. BA-01 đã được chủ dự án nghiệm thu ngày 01/12/2026 theo D-028, xem [báo cáo BA-01](reports/BA-01.md); D-034 điều chỉnh phạm vi cơ sở sau nghiệm thu, không mở lại BA-01; BA-02 COMPLETED theo D-039, xem [báo cáo BA-02](reports/BA-02.md); BA-03 COMPLETED theo D-047, xem [báo cáo BA-03](reports/BA-03.md); BA-04 COMPLETED theo D-056, tám nhóm D-048–D-055 đã duyệt và kiểm định, xem [báo cáo BA-04](reports/BA-04.md); BA-06 COMPLETED theo D-063: sáu nhóm D-057–D-062 đã duyệt, kiểm định và nghiệm thu, xem [báo cáo BA-06](reports/BA-06.md); BA-07 COMPLETED theo D-072: tám nhóm D-064–D-071 đã duyệt, kiểm định và nghiệm thu, xem [báo cáo BA-07](reports/BA-07.md); BA-09 COMPLETED theo D-081 ngày 04/12/2026: 8/8 nhóm D-073–D-080 đã duyệt, kiểm định tập trung và nghiệm thu, xem [báo cáo BA-09](reports/BA-09.md); BA-10 COMPLETED theo D-090: 8/8 nhóm D-082–D-089 đã duyệt, kiểm định tập trung và nghiệm thu; xem [báo cáo BA-10](reports/BA-10.md). 8/8 task BA thuộc MVP đã nghiệm thu riêng; BA-05 NOT_STARTED, BA-08 PARTIAL sau MVP. Kiểm định tổng thể BA MVP đạt trong phạm vi rà soát nguồn và quy tắc, xem [báo cáo BA MVP](reports/BA-MVP.md); chờ chủ dự án nghiệm thu mốc giai đoạn và giao SRS, chưa mở SRS. ROADMAP chưa được chủ dự án review và phê duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
-- SRS: 68 mã FR/NFR baseline từ nghiệp vụ MVP đã duyệt; chưa hoàn thiện đặc tả, chưa mở hoặc nghiệm thu SRS. Đầu vào và thứ tự đề xuất xem [bàn giao BA MVP](reports/BA-MVP.md#4-bàn-giao-requirements-specification). Thiết kế chi tiết và triển khai các phân hệ: chưa xác nhận hoàn thành.
+- SRS: 70 mã FR/NFR baseline (68 trước bổ sung D-091, thêm FR-TH-15/FR-STAT-09) từ nghiệp vụ MVP đã duyệt; chưa hoàn thiện đặc tả, chưa mở hoặc nghiệm thu SRS. Đầu vào và thứ tự đề xuất xem [bàn giao BA MVP](reports/BA-MVP.md#4-bàn-giao-requirements-specification). Thiết kế chi tiết và triển khai các phân hệ: chưa xác nhận hoàn thành.
 - Điều hướng công việc: xem WORKFLOW.md. Báo cáo chi tiết: [SETUP-01](reports/SETUP-01.md).
+
+- Bổ sung D-091 ngày 04/12/2026: gia đình thuộc BA-02, phối hợp BA-01/03/04/09/10, tiêu chí hoàn thành bổ sung theo [BRD](BRD.md#quản-lý-gia-đình-d-091) và [thống kê](BRD.md#thống-kê-gia-đình-d-091); giữ nghiệm thu các task đã có, cập nhật và kiểm định phạm vi bổ sung trước nghiệm thu BA MVP. Không mở SRS; xem [BA MVP](reports/BA-MVP.md).
