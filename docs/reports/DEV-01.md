@@ -45,3 +45,7 @@ IN_PROGRESS theo D-108. Nguồn [DP-01](DP-01.md), [SRS](../SRS.md), [ARCHITECTU
 ## Điều chỉnh màu giao diện theo D-109
 
 Chỉ chỉnh site.css hiện hữu và tài liệu thiết kế: palette xanh rêu/olive/kem/cam, biến CSS tập trung, chữ tối trên cam, màu trung tính và lỗi bổ trợ, không đổi template/route/service/schema/dependency. Tính tương phản sRGB: primary/cream 7,38:1, primary/white 8,69:1, text/accent 5,65:1, secondary/white 3,73:1, secondary/cream 3,17:1; không dùng olive làm chữ thường. Chưa kiểm thử hiển thị trình duyệt; kiểm hồi quy CI theo PR. DEV-01 IN_PROGRESS, các phần chức năng còn lại không thay đổi.
+
+## Theme D-110 thay thế D-109
+
+Đổi CSS chung và UX-01 theo palette chủ dự án: teal đậm #025245, xanh ngọc #34C4AC, nền và bề mặt #FFFFFF; màu chữ #172B28, viền #72847F và lỗi #A52121 chỉ bổ trợ. Kiểm tương phản sRGB 9,15:1 (teal đậm/trắng), 6,82:1 (chữ/xanh ngọc), 3,95:1 (viền/trắng). Không dùng nền kem/xanh nhạt. Không đổi template, route, service, schema hay dependency. Kiểm hồi quy theo PR; chưa kiểm hiển thị trình duyệt. DEV-01 IN_PROGRESS, giữ phạm vi.
