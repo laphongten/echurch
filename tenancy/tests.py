@@ -314,3 +314,79 @@ class RegistrationTests(TransactionTestCase):
             self.assertContains(client.get("/", secure=True), "HT giao diện")
             self.assertContains(client.get("/settings/access/", secure=True), "Quản trị Hội Thánh")
             self.assertEqual(client.get("/admin/", secure=True).status_code, 404)
+
+    def test_http_reset_rate_limit_single_use_and_session_revocation(self):
+        import re
+        from django.core import mail
+        from django.test import Client, override_settings
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+
+        user = self.pending("fixture-reset")
+        user.set_password("Q7!xN3vyL5mA")
+        user.save(update_fields=["password"])
+        client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+        with self.runtime(), override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            req = begin_registration(user.pk, "Reset HT", "Fixture")
+            activate_registration(req.request_id, user.pk)
+            user.refresh_from_db()
+            now = timezone.now()
+            _, digest = new_token()
+            AuthSession.objects.create(account=user, digest=digest, epoch=user.session_epoch,
+                                       created_at=now, last_seen=now)
+            TotpDevice.objects.create(account=user, encrypted_secret="fixture-only", confirmed_at=now)
+            client.get("/auth/reset/", secure=True)
+            csrf = client.cookies["csrftoken"].value
+            payload = {"email": user.email, "csrfmiddlewaretoken": csrf}
+            self.assertEqual(client.post("/auth/reset/", {"email": user.email}, secure=True).status_code, 403)
+            for _ in range(4):
+                response = client.post("/auth/reset/", payload, secure=True)
+                self.assertContains(response, "Nếu email đủ điều kiện")
+            self.assertEqual(len(mail.outbox), 3)
+            old = re.search(r"#([A-Za-z0-9_-]{43})", mail.outbox[0].body).group(1)
+            raw = re.search(r"#([A-Za-z0-9_-]{43})", mail.outbox[-1].body).group(1)
+            data = {"token": old, "password": "J8!vX5pmL3qW", "confirm_password": "J8!vX5pmL3qW",
+                    "csrfmiddlewaretoken": csrf}
+            self.assertContains(client.post("/auth/reset/confirm/", data, secure=True), "không hợp lệ")
+            data["token"] = raw
+            self.assertContains(client.post("/auth/reset/confirm/", data, secure=True), "Đã đổi mật khẩu")
+            user.refresh_from_db()
+            self.assertTrue(user.check_password(data["password"]))
+            self.assertTrue(AuthSession.objects.filter(account=user, revoked_at__isnull=False).exists())
+            self.assertTrue(TotpDevice.objects.filter(account=user, confirmed_at__isnull=False).exists())
+            self.assertContains(client.post("/auth/reset/confirm/", data, secure=True), "không hợp lệ")
+            unknown = client.post("/auth/reset/", {"email": "unknown@example.com", "csrfmiddlewaretoken": csrf}, secure=True)
+            self.assertContains(unknown, "Nếu email đủ điều kiện")
+            self.assertEqual(len(mail.outbox), 3)
+
+    def test_profile_and_logout_all_require_factor(self):
+        from django.test import Client
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+
+        user = self.pending("fixture-profile")
+        client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+        with self.runtime():
+            req = begin_registration(user.pk, "Profile HT", "Fixture")
+            activate_registration(req.request_id, user.pk)
+            user.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            session = AuthSession.objects.create(account=user, digest=digest, epoch=user.session_epoch,
+                                                 created_at=now, last_seen=now)
+            client.cookies["echurch_auth"] = raw
+            self.assertEqual(client.get("/auth/profile/", secure=True).status_code, 403)
+            TotpDevice.objects.create(account=user, encrypted_secret="fixture-only", confirmed_at=now)
+            session.second_factor_at = now
+            session.save(update_fields=["second_factor_at"])
+            self.assertEqual(client.get("/auth/profile/", secure=True).status_code, 200)
+            csrf = client.cookies["csrftoken"].value
+            self.assertRedirects(client.post("/auth/profile/", {"display_name": "Fixture name", "phone": "",
+                                 "csrfmiddlewaretoken": csrf}, secure=True), "/auth/profile/", fetch_redirect_response=False)
+            user.refresh_from_db()
+            self.assertEqual(user.display_name, "Fixture name")
+            self.assertEqual(client.get("/auth/logout-all/", secure=True).status_code, 405)
+            self.assertRedirects(client.post("/auth/logout-all/", {"csrfmiddlewaretoken": csrf}, secure=True),
+                                 "/auth/login/", fetch_redirect_response=False)
+            client.cookies["echurch_auth"] = raw
+            self.assertEqual(client.get("/auth/profile/", secure=True).status_code, 403)

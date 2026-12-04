@@ -23,3 +23,41 @@ class TokenForm(forms.Form):
 
 class FactorForm(forms.Form):
     code = forms.CharField(label="Mã xác thực hoặc mã khôi phục", max_length=32, widget=forms.PasswordInput(attrs={"autocomplete": "one-time-code"}))
+
+class ResetRequestForm(forms.Form):
+    email = forms.EmailField(label="Email")
+
+
+class NewPasswordForm(forms.Form):
+    token = forms.CharField(label="Mã đặt lại mật khẩu", min_length=43, max_length=43,
+                            widget=forms.PasswordInput(attrs={"autocomplete": "one-time-code"}))
+    password = forms.CharField(label="Mật khẩu mới", min_length=12, max_length=128, strip=False,
+                               widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
+    confirm_password = forms.CharField(label="Nhập lại mật khẩu mới", max_length=128, strip=False,
+                                       widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
+
+    def clean(self):
+        data = super().clean()
+        if data.get("password") != data.get("confirm_password"):
+            self.add_error("confirm_password", "Mật khẩu xác nhận không khớp.")
+        return data
+
+
+class ProfileForm(forms.Form):
+    display_name = forms.CharField(label="Họ và tên", max_length=200)
+    phone = forms.CharField(label="Điện thoại", max_length=50, required=False)
+
+
+class ChangePasswordForm(forms.Form):
+    current_password = forms.CharField(label="Mật khẩu hiện tại", max_length=128, strip=False,
+                                      widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}))
+    password = forms.CharField(label="Mật khẩu mới", min_length=12, max_length=128, strip=False,
+                               widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
+    confirm_password = forms.CharField(label="Nhập lại mật khẩu mới", max_length=128, strip=False,
+                                       widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
+
+    def clean(self):
+        data = super().clean()
+        if data.get("password") != data.get("confirm_password"):
+            self.add_error("confirm_password", "Mật khẩu xác nhận không khớp.")
+        return data
