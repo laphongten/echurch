@@ -3491,19 +3491,27 @@ class RegistrationTests(TransactionTestCase):
                 self.assertIsNone(Person.objects.get(pk=new_pk).member_code)
             revoke_grant(raw,ext_grant,"External fixture restrict")
             church_grant=create_grant(raw,member.pk,church_group)
-            promote_group=create_business_group(raw,"Promote fixture","church",[("person.external_manage",""),("person.change_capacity",""),("cp.allocate","")])
+            promote_group=create_business_group(raw,"Promote fixture","church",[("person.external_manage",""),("person.change_capacity",""),("cp.allocate",""),
+                ("age.configure",""),("person.view","spiritual"),("person.edit_spiritual","spiritual")])
             promote_grant=create_grant(raw,member.pk,promote_group)
             move(dn,"New external fixture",join)
-            official={"full_name":"New external fixture","gender":"female","address":"External address fixture","phone":"0123456789","effective_on":day,"state":"active","branch":str(cp)}
+            from .departments import create_department, create_subgroup, overview, confirm_initial
+            from .models import BnMembership, SubgroupMembership, NewBelieverPeriod
+            dept=create_department(op_raw,{"name":"Capacity age fixture","mode":"age","min_age":0})
+            subgroup=create_subgroup(op_raw,dept,{"name":"Capacity subgroup fixture","mode":"age","min_age":0})
+            confirm_initial(op_raw,overview(op_raw)["snapshot"])
+            official={"full_name":"New external fixture","gender":"female","address":"External address fixture","phone":"0123456789","effective_on":day,"state":"active","branch":str(cp),
+                      "birth_date":"2000-01-01"}
+            first_intake={**official,"belief_date":"2025-01-01","new_believer":"on"}
             with self.assertRaises(ValidationError):
                 preview_promotion(op_raw,new_pk,{**official,"address":""})
-            proof=preview_promotion(op_raw,new_pk,official)["token"]
+            proof=preview_promotion(op_raw,new_pk,first_intake)["token"]
             revoke_grant(raw,promote_grant,"Fixture revoke before promotion")
             with self.assertRaises(PermissionDenied):
-                confirm_promotion(op_raw,new_pk,official,proof)
+                confirm_promotion(op_raw,new_pk,first_intake,proof)
             promote_grant=create_grant(raw,member.pk,promote_group)
             self.assertContains(client.get(f"/people/external/{new_pk}/promote/",secure=True),"Tiếp nhận Tín Hữu chính thức")
-            self.assertEqual(confirm_promotion(op_raw,new_pk,official,preview_promotion(op_raw,new_pk,official)["token"]),new_pk)
+            self.assertEqual(confirm_promotion(op_raw,new_pk,first_intake,preview_promotion(op_raw,new_pk,first_intake)["token"]),new_pk)
             with tenant_transaction(tid):
                 self.assertTrue(Person.objects.get(pk=new_pk).member_code.startswith("TH-"))
                 self.assertEqual(PersonCapacity.objects.filter(person_id=new_pk).count(),2)
@@ -3520,6 +3528,8 @@ class RegistrationTests(TransactionTestCase):
                 preview_demotion(op_raw,new_pk,demote)
             with tenant_transaction(tid):
                 original_code=Person.objects.get(pk=new_pk).member_code
+                self.assertEqual(BnMembership.objects.get(person_id=new_pk,valid_to__isnull=True).department_id,dept)
+                self.assertEqual(SubgroupMembership.objects.get(person_id=new_pk,valid_to__isnull=True).subgroup_id,subgroup)
             inactive={"state":"inactive","reason":"Chuyển Hội Thánh khác","effective_on":day}
             confirm_edit(op_raw,new_pk,"state",inactive,preview_edit(op_raw,new_pk,"state",inactive)["token"])
             self.assertEqual(list_people(op_raw,"","inactive",1)["page"].paginator.count,1)
@@ -3541,11 +3551,16 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(PersonCapacity.objects.get(person_id=new_pk,valid_to__isnull=True).kind,"external")
                 self.assertFalse(MemberState.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
                 self.assertFalse(CpMembership.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
+                self.assertFalse(BnMembership.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
+                self.assertFalse(SubgroupMembership.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
+                self.assertEqual(NewBelieverPeriod.objects.filter(person_id=new_pk,valid_to__isnull=True).count(),1)
                 self.assertEqual(BaseAttendance.objects.filter(person_id=new_pk,valid_to__isnull=True).count(),2)
             self.assertEqual(list_people(op_raw,"","inactive",1)["page"].paginator.count,0)
             self.assertEqual(list_attendance(op_raw,dn,{"capacity":"external"})["page"].paginator.count,1)
             self.assertContains(client.get(f"/people/{new_pk}/history/",secure=True),"Hồ sơ bổ sung")
             self.assertContains(client.get("/people/external/",secure=True),"Tái tiếp nhận")
+            with self.assertRaises(PermissionDenied):
+                preview_promotion(op_raw,new_pk,{**official,"belief_date":"2024-01-01"})
             proof=preview_promotion(op_raw,new_pk,official)["token"]
             self.assertEqual(confirm_promotion(op_raw,new_pk,official,proof),new_pk)
             with tenant_transaction(tid):
@@ -3553,6 +3568,10 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(PersonCapacity.objects.filter(person_id=new_pk).count(),4)
                 self.assertEqual(MemberState.objects.get(person_id=new_pk,valid_to__isnull=True).state,"active")
                 self.assertEqual(CpMembership.objects.filter(person_id=new_pk).count(),2)
+                self.assertEqual(BnMembership.objects.filter(person_id=new_pk).count(),2)
+                self.assertEqual(SubgroupMembership.objects.filter(person_id=new_pk).count(),2)
+                self.assertEqual(NewBelieverPeriod.objects.filter(person_id=new_pk).count(),1)
+                self.assertEqual(Person.objects.get(pk=new_pk).belief_date.isoformat(),"2025-01-01")
                 self.assertEqual(BaseAttendance.objects.filter(person_id=new_pk,valid_to__isnull=True).count(),2)
                 self.assertEqual(PersonVersion.objects.filter(person_id=new_pk,action="person.change_capacity").count(),3)
             revoke_grant(raw,promote_grant,"Promotion fixture done")
