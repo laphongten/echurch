@@ -222,3 +222,15 @@ class RecoveryEnrollmentForm(forms.Form):
         if data.get("password") != data.get("confirm_password"):
             self.add_error("confirm_password", "Mật khẩu xác nhận không khớp.")
         return data
+
+
+class EvidenceUploadForm(forms.Form):
+    attachment = forms.FileField(label="Ảnh căn cứ PNG/JPEG (tối đa 10 MiB)",
+        widget=forms.ClearableFileInput(attrs={"accept": "image/png,image/jpeg"}))
+
+
+class EvidenceDispositionForm(forms.Form):
+    operation = forms.ChoiceField(label="Thao tác", choices=[("hold", "Giữ chứng cứ"),
+        ("release", "Bỏ giữ sau rà soát"), ("close", "Xác nhận đóng hồ sơ")])
+    reason = forms.CharField(label="Lý do và kết quả rà soát", max_length=500, widget=forms.Textarea)
+    resolved = forms.BooleanField(label="Đã giải quyết tranh chấp và rà soát nghĩa vụ giữ chứng cứ", required=False)

@@ -247,6 +247,10 @@ class RegistrationEvidence(models.Model):
     reference = models.TextField()
     independent_channel = models.TextField()
     hold = models.BooleanField(default=False)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    storage_key = models.UUIDField(null=True, blank=True, unique=True, editable=False)
+    file_digest = models.CharField(max_length=64, blank=True, editable=False)
+    file_size = models.PositiveIntegerField(default=0, editable=False)
 
     class Meta:
         constraints = [
@@ -276,6 +280,10 @@ class RecoveryEvidence(models.Model):
     reference = models.TextField()
     independent_channel = models.TextField()
     hold = models.BooleanField(default=False)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    storage_key = models.UUIDField(null=True, blank=True, unique=True, editable=False)
+    file_digest = models.CharField(max_length=64, blank=True, editable=False)
+    file_size = models.PositiveIntegerField(default=0, editable=False)
 
     class Meta:
         constraints = [
@@ -301,4 +309,25 @@ class RecoveryEnrollment(models.Model):
             models.CheckConstraint(condition=models.Q(consumed_at__isnull=True, account__isnull=True) |
                 models.Q(consumed_at__isnull=False, account__isnull=False, revoked_at__isnull=True),
                 name="recovery_enrollment_consumption_valid"),
+        ]
+
+
+class EvidenceAction(models.Model):
+    """Append-only platform evidence audit; never stores file bytes or credentials."""
+    registration_evidence = models.ForeignKey(RegistrationEvidence, null=True, blank=True, on_delete=models.PROTECT)
+    recovery_evidence = models.ForeignKey(RecoveryEvidence, null=True, blank=True, on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    action = models.CharField(max_length=16, choices=[("upload", "Lưu tệp"), ("download", "Tải tệp"),
+        ("hold", "Giữ chứng cứ"), ("release", "Bỏ giữ chứng cứ"), ("close", "Đóng hồ sơ")])
+    reason = models.CharField(max_length=500, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=(
+                models.Q(registration_evidence__isnull=False, recovery_evidence__isnull=True) |
+                models.Q(registration_evidence__isnull=True, recovery_evidence__isnull=False)),
+                name="evidence_action_one_owner"),
+            models.CheckConstraint(condition=models.Q(action__in=["upload", "download", "hold", "release", "close"]),
+                name="evidence_action_valid"),
         ]

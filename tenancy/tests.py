@@ -120,7 +120,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -1518,3 +1518,95 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(ValidationError):
                 accept_invitation(old_token, name="Fixture", password="J8!vX5pmL3qW")
             accept_invitation(live_token, name="Fixture", password="J8!vX5pmL3qW")
+
+
+    def test_private_evidence_review_permissions_integrity_and_hold(self):
+        from datetime import timedelta
+        from io import BytesIO
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        import os
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.core.exceptions import ValidationError
+        from django.test import Client, override_settings
+        from accounts.models import AuthSession, TotpDevice, PlatformGrant
+        from accounts.security import new_token
+        from .models import RegistrationReview, RegistrationEvidence, EvidenceAction
+        from .review import review_registration
+        from .evidence import upload_evidence, download_evidence, set_disposition
+        from .maintenance import retention_inventory
+
+        owner = self.pending("evidence-owner")
+        applicant = self.pending("evidence-applicant")
+        reviewer = self.pending("evidence-reviewer")
+        reviewer.account_state = User.State.ACTIVE
+        reviewer.is_active = True
+        reviewer.save(update_fields=["account_state", "is_active"])
+        with TemporaryDirectory() as root, self.runtime(), override_settings(ECHURCH_EVIDENCE_ROOT=root):
+            first = begin_registration(owner.pk, "Evidence HT", "Fixture")
+            activate_registration(first.request_id, owner.pk)
+            second = begin_registration(applicant.pk, "Evidence HT", "Fixture")
+            self.assertEqual(activate_registration(second.request_id, applicant.pk).state, Registration.State.REVIEW)
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=reviewer, encrypted_secret="fixture", confirmed_at=now)
+            session = AuthSession.objects.create(account=reviewer, digest=digest, epoch=reviewer.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            platform_grant = PlatformGrant.objects.create(account=reviewer, action_code="platform.registration.review", starts_at=now)
+            review_registration(raw, second.request_id, approve=False, reason="Fixture pending",
+                evidence_kind="confirmation", evidence_reference="Fixture", independent_channel="Fixture", unresolved_dispute=True)
+            evidence = RegistrationEvidence.objects.get(review__registration=second)
+            self.assertTrue(evidence.hold)
+            with self.assertRaises(ValidationError):
+                set_disposition(raw, "registration", second.request_id, evidence.pk, operation="close", reason="Fixture", resolved=True)
+            source = BytesIO()
+            Image.new("RGB", (20, 20), "white").save(source, format="PNG")
+            def file():
+                return SimpleUploadedFile("fixture.png", source.getvalue(), content_type="image/png")
+            with self.assertRaises(PermissionDenied):
+                upload_evidence(raw, "registration", first.request_id, evidence.pk, file())
+            with self.assertRaises(ValidationError):
+                upload_evidence(raw, "registration", second.request_id, evidence.pk,
+                    SimpleUploadedFile("fixture.png", b"<script>fixture</script>", content_type="image/png"))
+            self.assertEqual(list(Path(root).iterdir()), [])
+            client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+            client.cookies["echurch_auth"] = raw
+            url = f"/platform/evidence/registration/{second.request_id}/{evidence.pk}/"
+            self.assertContains(client.get(url, secure=True), "Chứng cứ xác minh riêng tư")
+            csrf = client.cookies["csrftoken"].value
+            self.assertRedirects(client.post(url, {"action": "upload", "attachment": file(), "csrfmiddlewaretoken": csrf},
+                secure=True), url, fetch_redirect_response=False)
+            evidence.refresh_from_db()
+            self.assertIsNotNone(evidence.storage_key)
+            location = Path(root) / (evidence.storage_key.hex + ".png")
+            self.assertEqual(os.stat(location).st_mode & 0o777, 0o600)
+            response = client.get(url + "download/", secure=True)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response["Content-Disposition"], 'attachment; filename="evidence.png"')
+            self.assertIn("no-store", response["Cache-Control"])
+            self.assertEqual(response.content, location.read_bytes())
+            with self.assertRaises(ValidationError):
+                upload_evidence(raw, "registration", second.request_id, evidence.pk, file())
+            original = location.read_bytes()
+            location.write_bytes(b"X" * len(original))
+            self.assertEqual(client.get(url + "download/", secure=True).status_code, 403)
+            location.write_bytes(original)
+            with self.assertRaises(ValidationError):
+                set_disposition(raw, "registration", second.request_id, evidence.pk, operation="release", reason="Fixture")
+            set_disposition(raw, "registration", second.request_id, evidence.pk, operation="release", reason="Fixture resolved", resolved=True)
+            self.assertEqual(retention_inventory(now=now+timedelta(days=100))["registration_evidence_review"], 0)
+            review_registration(raw, second.request_id, approve=True, reason="Fixture verified", evidence_kind="confirmation",
+                evidence_reference="Fixture", independent_channel="Fixture", verified=True)
+            set_disposition(raw, "registration", second.request_id, evidence.pk, operation="close", reason="Fixture resolved", resolved=True)
+            evidence.refresh_from_db()
+            self.assertEqual(retention_inventory(now=evidence.closed_at+timedelta(days=89))["registration_evidence_review"], 0)
+            self.assertEqual(retention_inventory(now=evidence.closed_at+timedelta(days=90))["registration_evidence_review"], 1)
+            set_disposition(raw, "registration", second.request_id, evidence.pk, operation="hold", reason="Fixture legal hold")
+            self.assertEqual(retention_inventory(now=evidence.closed_at+timedelta(days=100))["registration_evidence_review"], 0)
+            self.assertTrue(location.exists())
+            self.assertEqual(EvidenceAction.objects.filter(registration_evidence=evidence, action="upload").count(), 1)
+            self.assertEqual(EvidenceAction.objects.filter(registration_evidence=evidence, action="download").count(), 1)
+            platform_grant.revoked_at = timezone.now()
+            platform_grant.save(update_fields=["revoked_at"])
+            self.assertEqual(client.get(url + "download/", secure=True).status_code, 403)

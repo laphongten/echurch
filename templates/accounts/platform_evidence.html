@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel narrow">
+<h1>Chứng cứ xác minh riêng tư</h1>
+<p>Chỉ bổ sung ảnh căn cứ đại diện tối thiểu. Không tải CCCD, mật khẩu, mã xác thực hoặc hồ sơ tín hữu. Ảnh được chuẩn hóa PNG, không giữ bản gốc; không dùng để tự cấp quyền.</p>
+<p>Trạng thái: {% if evidence.closed_at %}Đã đóng {{ evidence.closed_at|date:"d/m/Y H:i" }}{% else %}Chưa đóng{% endif %}. {% if evidence.hold %}Đang giữ chứng cứ{% else %}Không giữ theo tranh chấp{% endif %}.</p>
+{% if evidence.has_file %}<p><a href="{% url 'platform_evidence_download' evidence.kind evidence.request_id evidence.id %}">Tải ảnh chứng cứ</a> ({{ evidence.size|filesizeformat }})</p>
+{% elif not evidence.closed_at %}<form method="post" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="action" value="upload">{{ upload_form.as_p }}<button type="submit">Lưu ảnh chứng cứ</button></form>{% endif %}
+<h2>Lưu giữ và đóng hồ sơ</h2><p>Không tự xóa chứng cứ. Chỉ đóng sau khi giải quyết vụ việc và không còn yêu cầu giữ; xem xét thời hạn 90 ngày từ ngày đóng.</p>
+<form method="post">{% csrf_token %}{{ disposition.as_p }}<button type="submit">Xác nhận</button></form>
+<h2>Lịch sử xử lý</h2><ul>{% for event in evidence.history %}<li>{{ event.created_at|date:"d/m/Y H:i" }} — {{ event.action }} — Tài khoản #{{ event.actor_id }}{% if event.reason %} — {{ event.reason }}{% endif %}</li>{% empty %}<li>Chưa có thao tác.</li>{% endfor %}</ul>
+{% if evidence.kind == "registration" %}<a href="{% url 'platform_registration_detail' evidence.request_id %}">Quay lại</a>{% else %}<a href="{% url 'platform_recovery_detail' evidence.request_id %}">Quay lại</a>{% endif %}
+</section>{% endblock %}

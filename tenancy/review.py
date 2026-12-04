@@ -23,8 +23,11 @@ def review_registration(raw, request_id, *, approve, reason, evidence_kind="", e
     independent_channel = independent_channel.strip()
     if not reason or len(reason) > 1000:
         raise ValidationError("Cần ghi rõ lý do và kết quả xác minh.")
-    if approve and (not verified or unresolved_dispute or evidence_kind not in {"appointment", "confirmation"}
-                    or not evidence_reference or not independent_channel):
+    has_evidence = bool(evidence_kind or evidence_reference or independent_channel)
+    valid_evidence = evidence_kind in {"appointment", "confirmation"} and evidence_reference and independent_channel
+    if has_evidence and not valid_evidence:
+        raise ValidationError("Cần đủ loại, tham chiếu và kênh đối chiếu của căn cứ.")
+    if approve and (not verified or unresolved_dispute or not valid_evidence):
         raise ValidationError("Chưa đủ căn cứ xác minh Hội Thánh mới hợp lệ.")
     if len(evidence_reference) > 500 or len(independent_channel) > 500:
         raise ValidationError("Chỉ ghi tham chiếu tối thiểu cần thiết.")
@@ -46,8 +49,9 @@ def review_registration(raw, request_id, *, approve, reason, evidence_kind="", e
                 cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [key])
             review = RegistrationReview.objects.create(registration=registration, reviewer=reviewer,
                 outcome="approved" if approve else "pending", reason=reason)
-            if approve:
+            if valid_evidence:
                 RegistrationEvidence.objects.create(review=review, kind=evidence_kind,
-                    reference=evidence_reference, independent_channel=independent_channel)
+                    reference=evidence_reference, independent_channel=independent_channel, hold=unresolved_dispute)
+            if approve:
                 return _bootstrap(registration, applicant, new_id)
             return Activation(Registration.State.REVIEW)

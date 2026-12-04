@@ -160,3 +160,6 @@ DEFAULT_FROM_EMAIL = os.environ.get("ECHURCH_FROM_EMAIL", "webmaster@localhost")
 
 # D-104: default off; enable only in an explicitly authorized environment.
 ECHURCH_ALLOW_TOKEN_REDACTION = os.environ.get("ECHURCH_ALLOW_TOKEN_REDACTION", "0") == "1"
+
+# D-100: must be an existing service-owned private directory outside repo/static.
+ECHURCH_EVIDENCE_ROOT = os.environ.get("ECHURCH_EVIDENCE_ROOT", "")
