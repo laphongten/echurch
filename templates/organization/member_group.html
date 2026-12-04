@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block content %}
+<section class="panel narrow"><h1>Phân Ban con thủ công</h1><p>{{ person }} — {{ name }}. Hiện tại: {{ current }}</p>
+<p>Chỉ thay đổi nhóm thủ công, không chuyển Ban chính hoặc nhóm theo tuổi.</p>{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<form method="post">{% csrf_token %}
+<label>Ban con <select name="group"><option value="">Chưa phân nhóm</option>{% for id,name in groups %}<option value="{{ id }}" {% if data.group == id|stringformat:"s" %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></label>
+<label>Ngày hiệu lực <input name="effective_on" type="date" value="{{ data.effective_on }}" required></label>
+{% if preview %}<p>Xem trước: {{ preview.before }} → {{ preview.after }}</p><p>Rà soát chức vụ liên quan; không tự thay đổi chức vụ hoặc quyền.</p><input type="hidden" name="preview" value="{{ preview.token }}"><button>Xác nhận</button>{% else %}<button>Xem trước</button>{% endif %}</form>
+<p><a href="{% url 'department_members' department_id %}">Danh sách Ban viên</a></p></section>{% endblock %}
