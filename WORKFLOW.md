@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-01 — Nền tảng, tài khoản, tenant và quyền |
 | Roadmap Task | DEV-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-01 — rà soát bảo mật log/credential, U01/U02/U09 và D-100/D-104; phân loại các TC phụ thuộc module sau, kiểm định DoD theo DP-01; xem DEV-01 |
+| Resume Task | DEV-01 — rà soát bảo mật còn thiếu (log/exception/export), D-100/D-101/D-104 và UI U01/U02/U09; phân định kiểm chứng nền tảng và phụ thuộc module, kiểm định DoD theo DP-01; xem DEV-01 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-02 — sau DEV-01 đạt DoD, tự tiếp tục theo D-108 |
@@ -76,3 +76,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-01 tiếp quản 04/12/2026: PR #11 merge 1d79bbc, CI run 47320395785 head 4033246, 56 test PASS; concurrency đăng ký trùng, invite/preview một lần, thẩm quyền disable đối với quyền tương lai/lời mời, tìm case U02, lọc hiệu lực/phạm vi U09. Ma trận 90 TC lần đầu trong DEV-01: 36 PASS phần hiện hành, 54 NOT_RUN hoặc thiếu tích hợp; chưa đạt DoD. DEV-01 IN_PROGRESS, DEV-02–05 NOT_STARTED; không deploy/chi phí/dữ liệu thật. [DEV-01](docs/reports/DEV-01.md).
 
 - DEV-01 tiếp quản 04/12/2026: PR #12 merge 129bb2a, CI run 47321471730 head ece3add, 58 test PASS; kiểm expiry invite/recovery/grant, admin vĩnh viễn cuối, nhóm ngừng giữ nguồn độc lập, thiếu địa chỉ và audit mật khẩu, U01 hiện/ẩn password và hướng dẫn hết hạn. 90 TC: 44 PASS phần hiện hành, 46 NOT_RUN. Còn rà soát log/credential, UI và DoD; TC nghiệp vụ phụ thuộc DEV-02–05, kiểm vận hành theo D-105 ở TA-01/DEP-01. DEV-01 IN_PROGRESS; DEV-02–05 NOT_STARTED. Không deploy/chi phí/dữ liệu thật. [DEV-01](docs/reports/DEV-01.md).
+
+- DEV-01 tiếp quản 04/12/2026: PR #13 merge 391e523, CI 47322449550 head 86b2ad2, 59 test PASS; thêm audit actor verify/login/2FA/logout, sự kiện từ chối, lọc cookie/POST/META/locals trong diagnostics, hướng dẫn 2FA và profile. 90 TC vẫn 44 PASS/46 NOT_RUN, cập nhật bằng chứng phần hiện hành; còn D-100/D-101/D-104, kiểm log/diagnostics đầy đủ, UI và DoD. DEV-01 IN_PROGRESS, DEV-02–05 NOT_STARTED. Không deploy/chi phí/dữ liệu thật. [DEV-01](docs/reports/DEV-01.md).
