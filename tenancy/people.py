@@ -23,7 +23,7 @@ from .models import (Person, PersonCapacity, MemberState, PersonVersion, NewBeli
                      BnMembership, SubgroupMembership, CpMembership, AuditEvent, OrganizationUnit, Subgroup)
 from .organization import authorized, clean_fields, visible_units
 from .access import effective_grants
-from .models import GroupPermission
+from .models import GroupPermission, Tenant
 from .scope_policy import Scope, permission_tuple_exists
 
 FIELDS = {
@@ -246,13 +246,30 @@ def birth_cutoff(today, age):
         return today.replace(year=year, day=28)
 
 
-def list_people(raw, query, state, page, branch="", *, gender="", age_min="", age_max="", department="", new_believer=""):
+EXPORT_LIMIT = 20000
+
+
+def export_permissions(principal, church_list, scoped):
+    required = ("", "identity", "state")
+    church = church_list and all(allowed(principal, "report.export", field) for field in required)
+    units = scoped.intersection(*(cp_scope_ids(principal, "report.export", field) for field in required))
+    return church, units
+
+
+def list_people(raw, query, state, page, branch="", *, gender="", age_min="", age_max="", department="", new_believer="", _export=False):
 
     with authorized(raw, []) as (principal, _):
         church_list = all(allowed(principal, "person.view", f) for f in ("identity", "state"))
         scoped = cp_list_scopes(principal)
         if not church_list and not scoped:
             raise PermissionDenied()
+        export_church, export_units = export_permissions(principal, church_list, scoped)
+        can_export = bool(export_church or export_units)
+        if _export:
+            if not can_export:
+                raise PermissionDenied()
+            # Restrict the base row set before any filters or counts.
+            church_list, scoped = export_church, export_units
         if state not in ("active", "inactive", "deceased"):
             state = "active"
         current = CpMembership.objects.filter(tenant_id=principal.tenant_id, valid_to__isnull=True)
@@ -303,6 +320,9 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
 
         identity_filter = field_filter("identity")
         spiritual_filter = field_filter("spiritual")
+        if _export:
+            spiritual_filter = (spiritual_filter[0] and allowed(principal, "report.export", "spiritual"),
+                                spiritual_filter[1] & cp_scope_ids(principal, "report.export", "spiritual"))
         if gender or age_min or age_max:
             rows = restrict(rows, identity_filter)
             if gender and gender not in ("male", "female"):
@@ -342,9 +362,16 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
 
         # Project only the current page. Use batch queries, not per-person
         # lookups, and never return unprojected contact or spiritual values.
-        result = Paginator(rows.order_by("normalized_name", "pk").values(
-            "pk", "member_code", "full_name", "gender", "birth_date", "address", "phone"), 50).get_page(page)
-        raw_rows = list(result.object_list)
+        values = rows.order_by("normalized_name", "pk").values(
+            "pk", "member_code", "full_name", "gender", "birth_date", "address", "phone")
+        if _export:
+            raw_rows = list(values[:EXPORT_LIMIT + 1])
+            if len(raw_rows) > EXPORT_LIMIT:
+                raise ValidationError("Danh sách vượt 20.000 dòng. Hãy thu hẹp bộ lọc.")
+            result = None
+        else:
+            result = Paginator(values, 50).get_page(page)
+            raw_rows = list(result.object_list)
         ids = [row["pk"] for row in raw_rows]
         branch_by_person = dict(current.filter(person_id__in=ids).values_list("person_id", "branch_id"))
         branch_names = dict(branches)
@@ -352,6 +379,11 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
         contact_units = cp_scope_ids(principal, "person.view", "contact")
         spiritual_church = allowed(principal, "person.view", "spiritual")
         spiritual_units = cp_scope_ids(principal, "person.view", "spiritual")
+        if _export:
+            contact_church = export_church and contact_church and allowed(principal, "report.export", "contact")
+            contact_units &= export_units & cp_scope_ids(principal, "report.export", "contact")
+            spiritual_church = export_church and spiritual_church and allowed(principal, "report.export", "spiritual")
+            spiritual_units &= export_units & cp_scope_ids(principal, "report.export", "spiritual")
         believer_ids = set(believer_rows.filter(person_id__in=ids).values_list("person_id", flat=True))
         bn_names = {}
         for pid, did in bn.filter(person_id__in=ids).order_by("kind", "department_id").values_list("person_id", "department_id"):
@@ -373,15 +405,46 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
             if spiritual_church or cp_id in spiritual_units:
                 item["new_believer"] = "Có" if pk in believer_ids else "Không"
             projected.append(item)
-        result.object_list = projected
+        if result is not None:
+            result.object_list = projected
         filters = {"state":state, "q":query, "branch":branch, "gender":gender, "age_min":age_min,
                    "age_max":age_max, "department":department, "new_believer":new_believer}
         filter_query = urlencode({k:v for k,v in filters.items() if v != ""})
+        if _export:
+            from .member_xlsx import member_workbook
+            columns = [("member_code", "Mã Tín Hữu"), ("full_name", "Họ tên"),
+                       ("gender", "Giới tính"), ("age", "Tuổi"), ("state", "Trạng thái"),
+                       ("branch_name", "Chi Phái"), ("departments", "Ban Ngành")]
+            if contact_church or export_units & contact_units:
+                columns.extend((("address", "Địa chỉ"), ("phone", "Điện thoại")))
+            if spiritual_church or export_units & spiritual_units:
+                columns.append(("new_believer", "Mới tin Chúa"))
+            scope_label = ("Toàn Hội Thánh theo bộ lọc" if export_church
+                           else "Phạm vi Chi Phái được cấp quyền (một phần)")
+            branch_label = dict(branches).get(int(branch), "") if branch.isdecimal() else (
+                "Ngoài Chi Phái" if branch == "outside" else "Tất cả trong phạm vi")
+            # No raw filter text or member details in audit metadata.
+            safe_filters = {key: value for key, value in filters.items() if key != "q" and value != ""}
+            meta = [("Hội Thánh", Tenant.objects.get(pk=principal.tenant_id).name),
+                    ("Phạm vi", scope_label), ("Chi Phái", branch_label),
+                    ("Thời điểm xuất", timezone.localtime().isoformat()),
+                    ("Trạng thái", dict(MemberState._meta.get_field("state").choices)[state]),
+                    ("Bộ lọc", filter_query), ("Số dòng", len(projected)),
+                    ("Lưu ý", "Ô trống: thiếu dữ liệu hoặc không được phép xuất; không gồm chức vụ.")]
+            data = member_workbook(columns, projected, meta)
+            if len(data) > 20 * 1024 * 1024:
+                raise ValidationError("File vượt 20 MiB. Hãy thu hẹp bộ lọc.")
+            AuditEvent.objects.create(tenant_id=principal.tenant_id, actor_id=principal.account_id,
+                action="report.export", object_kind="person_list", object_id=str(principal.tenant_id),
+                result="success", after={"format":"xlsx", "scope":"church" if export_church else "partial",
+                    "cp_ids":sorted(export_units) if not export_church else [], "filters":safe_filters,
+                    "has_query":bool(query), "rows":len(projected), "fields":[key for key, _ in columns]})
+            return data
         return {"page":result, "state":state, "query":query, "can_search":search,
                 "can_create":church_list and allowed(principal,"person.create"),
                 "can_org":bool(branches) or (church_list and church_org), "branches":branches, "branch":branch,
                 "can_outside":church_list and church_org, "partial_scope":not church_list,
-                "filters":filters, "filter_query":filter_query, "departments":departments,
+                "filters":filters, "filter_query":filter_query, "departments":departments, "can_export":can_export,
                 "can_filter_identity":bool(identity_filter[0] or identity_filter[1]),
                 "can_filter_spiritual":bool(spiritual_filter[0] or spiritual_filter[1]),
                 "show_contact":bool(contact_church or scoped & contact_units),
