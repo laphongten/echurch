@@ -532,6 +532,11 @@ def person_detail(raw, person_id):
             cp = CpMembership.objects.filter(person=p, valid_to__isnull=True).select_related("branch").first()
             result.append(("Chi Phái", cp.branch.name if cp else "Ngoài Chi Phái"))
             can_branch = allowed(principal, "org.view") and allowed(principal, "person.view", "identity") and allowed(principal, "cp.transfer" if cp else "cp.allocate")
+        if allowed(principal,"org.view") and allowed(principal,"person.view","identity"):
+            departments = dict(BnMembership.objects.filter(tenant_id=principal.tenant_id,person=p,
+                               valid_to__isnull=True).values_list("kind","department__name"))
+            result.append(("Ban chính",departments.get("primary","Chưa phân Ban chính")))
+            result.append(("Phụ Nữ bổ sung",departments.get("supplement","Không tham gia")))
         return {"fields":result,"warning":warning,"person_id":p.pk, "can_branch":can_branch,
                 "edit_groups": [(key, label) for key, label in EDIT_LABELS.items() if can_edit_group(principal, key, p)],
                 "can_history": bool(church_history_keys(principal) or cp_history_periods(principal,p.pk))}
