@@ -12,6 +12,7 @@ TENANT_TABLES = (
     "tenancy_tenant", "tenancy_tenantaccount", "tenancy_permissiongroup",
     "tenancy_grouppermission", "tenancy_accessgrant", "finance_fund", "tenancy_auditevent",
     "tenancy_invitation", "tenancy_groupchangepreview",
+    "tenancy_organizationunit", "tenancy_churchstructure",
 )
 
 

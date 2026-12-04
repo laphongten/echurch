@@ -15,7 +15,7 @@ from accounts.security import normalize_identity
 from finance.models import Fund
 
 from .context import require_runtime_role, tenant_transaction
-from .models import AccessGrant, AuditEvent, GroupPermission, PermissionGroup, Registration, Tenant, TenantAccount
+from .models import AccessGrant, AuditEvent, ChurchStructure, GroupPermission, PermissionGroup, Registration, Tenant, TenantAccount
 
 ADMIN_ACTIONS = ("access.view", "access.invite", "access.grant", "access.edit",
                  "access.revoke", "access.transfer", "access.group")
@@ -121,8 +121,10 @@ def _bootstrap(registration, account, new_tenant_id):
     AccessGrant.objects.create(
         tenant=tenant, member=member, group=group, issuer=account, starts_at=timezone.now(),
     )
+    ChurchStructure.objects.bulk_create([ChurchStructure(tenant=tenant, kind=kind) for kind in ChurchStructure.Kind.values])
     Fund.objects.bulk_create([
-        Fund(tenant=tenant, kind=kind, name=label) for kind, label in Fund.Kind.choices
+        Fund(tenant=tenant, kind=kind, name=kind.label)
+        for kind in (Fund.Kind.SELF_SUPPORT, Fund.Kind.CONSTRUCTION)
     ])
     AuditEvent.objects.create(tenant=tenant, actor=account, action='tenant.activate', object_kind='tenant', object_id=str(tenant.pk), result='success')
     tenant.state = Tenant.State.ACTIVE

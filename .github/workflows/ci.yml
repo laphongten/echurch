@@ -62,8 +62,56 @@ jobs:
       - name: Check migrations
         run: python manage.py makemigrations --check --dry-run
 
+      - name: Upgrade legacy accounts and activated church fixtures
+        run: |
+          python manage.py migrate accounts 0001 --noinput
+          python manage.py shell <<'PY'
+          from django.db import connection
+          from django.db.migrations.executor import MigrationExecutor
+          apps = MigrationExecutor(connection).loader.project_state([("accounts", "0001_initial")]).apps
+          apps.get_model("accounts", "User").objects.create(username="ci-legacy-fixture", email="CI-Legacy@example.com")
+          PY
+          python manage.py migrate tenancy 0008 --noinput
+          python manage.py migrate finance 0001 --noinput
+          python manage.py shell <<'PY'
+          from django.db import connection
+          from django.db.migrations.executor import MigrationExecutor
+          from django.utils import timezone
+          apps = MigrationExecutor(connection).loader.project_state([("tenancy", "0008_registration_review"), ("finance", "0001_initial"), ("accounts", "0005_platform_security_event")]).apps
+          User = apps.get_model("accounts", "User")
+          legacy = User.objects.get(username="ci-legacy-fixture")
+          assert legacy.email_normalized == "ci-legacy@example.com" and legacy.account_state == "pending"
+          Tenant = apps.get_model("tenancy", "Tenant")
+          tenant = Tenant.objects.create(name="CI fixture", address="Fixture address", state="active")
+          owner = User.objects.create(username="ci-owner-fixture", email="ci-owner@example.com", email_normalized="ci-owner@example.com", verified_email="ci-owner@example.com", verified_at=timezone.now(), account_state="active", active_tenant_id=tenant.pk)
+          apps.get_model("tenancy", "Registration").objects.create(account_id=owner.pk, name=tenant.name, address=tenant.address, normalized_name="ci fixture", normalized_address="fixture address", state="activated", activated_tenant_id=tenant.pk)
+          member = apps.get_model("tenancy", "TenantAccount").objects.create(tenant_id=tenant.pk, account_id=owner.pk, active=True)
+          group = apps.get_model("tenancy", "PermissionGroup").objects.create(tenant_id=tenant.pk, name="CI group", church_admin=True)
+          apps.get_model("tenancy", "AccessGrant").objects.create(tenant_id=tenant.pk, member_id=member.pk, group_id=group.pk, issuer_id=owner.pk, starts_at=timezone.now())
+          Fund = apps.get_model("finance", "Fund")
+          Fund.objects.create(tenant_id=tenant.pk, kind="self_support", name="Tự Trị", opening_amount=123)
+          Fund.objects.create(tenant_id=tenant.pk, kind="construction", name="Xây Dựng")
+          PY
       - name: Apply migrations
         run: python manage.py migrate --noinput
+      - name: Verify legacy migration data preservation
+        run: |
+          python manage.py shell <<'PY'
+          from accounts.models import User
+          from tenancy.models import Tenant, ChurchStructure, OrganizationUnit, AccessGrant
+          from finance.models import Fund
+          legacy = User.objects.get(username="ci-legacy-fixture")
+          assert legacy.email_normalized == "ci-legacy@example.com" and legacy.account_state == "pending"
+          tenant = Tenant.objects.get(name="CI fixture")
+          assert set(ChurchStructure.objects.filter(tenant=tenant).values_list("kind", flat=True)) == {"ministry", "bcs", "bts"}
+          assert not OrganizationUnit.objects.filter(tenant=tenant).exists()
+          grant = AccessGrant.objects.get(tenant=tenant)
+          assert grant.scope_type == "church" and grant.scope_unit_id is None and grant.scope_fund_id is None
+          assert grant.group.scope_types == ["church"]
+          assert Fund.objects.filter(tenant=tenant).count() == 2
+          assert Fund.objects.get(tenant=tenant, kind="self_support").opening_amount == 123
+          print("Legacy migration fixtures preserved")
+          PY
 
       - name: Run tests
         run: python manage.py test --noinput

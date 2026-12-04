@@ -1,8 +1,4 @@
-"""Tenant-scope permission enforcement for the DEV-01 foundation.
-
-Uses a server-resolved active tenant, not a URL/form tenant. Unit/fund/field
-rules are not implemented yet: no business actions are exposed by this layer.
-"""
+"""Account authentication and tenant-scope administration; business scope policy is separate."""
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -51,17 +47,21 @@ def resolved_session(raw, *, require_factor=True):
         deny()
     account_id, tenant_id = hint
     with tenant_transaction(tenant_id):
+        # Serialize tenant authorization and grant mutations before account locks.
+        # Recheck membership and account state after acquiring the lock.
+        tenant = Tenant.objects.select_for_update().filter(pk=tenant_id, state=Tenant.State.ACTIVE).first()
+        if not tenant:
+            deny()
         account = User.objects.select_for_update().get(pk=account_id)
         session = AuthSession.objects.select_for_update().filter(account=account, digest=digest).first()
         if not session or account.active_tenant_id != tenant_id:
             deny()
         now = timezone.now()
-        tenant = Tenant.objects.filter(pk=tenant_id, state=Tenant.State.ACTIVE).first()
         member = TenantAccount.objects.filter(tenant_id=tenant_id, account=account, active=True).first()
-        if not tenant or not member:
+        if not member:
             deny()
         grants = effective_grants(tenant_id, member, now)
-        admin = grants.filter(group__church_admin=True).exists() or platform_admin(account, now)
+        admin = grants.filter(scope_type="church", group__scope_types__contains=["church"], group__church_admin=True).exists() or platform_admin(account, now)
         if not valid_session(session, account, admin=admin, now=now):
             deny()
         enrolled = TotpDevice.objects.filter(account=account, confirmed_at__isnull=False).exists()
@@ -89,7 +89,7 @@ def tenant_access(raw, action, *, field_group=""):
         with resolved_session(raw) as (principal, session, grants, _):
             actor_id = principal.account_id
             allowed = GroupPermission.objects.filter(
-                tenant_id=principal.tenant_id, group_id__in=grants.values("group_id"),
+                tenant_id=principal.tenant_id, group_id__in=grants.filter(scope_type="church", group__scope_types__contains=["church"]).values("group_id"),
                 action_code=action, field_group=field_group,
             ).exists()
             if not allowed:

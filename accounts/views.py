@@ -17,15 +17,16 @@ from django.views.decorators.debug import sensitive_post_parameters, sensitive_v
 from tenancy.access import account_access, session_state, tenant_access
 from tenancy.context import require_runtime_role
 from tenancy.models import AccessGrant, Invitation, PermissionGroup, Registration, Tenant, TenantAccount
-from tenancy.invitations import accept_invitation, issue_invitation, revoke_invitation
+from tenancy.invitations import accept_invitation, issue_invitation, revoke_invitation, transfer_invitation
 from tenancy.grants import (create_grant, revoke_grant, create_group, preview_group,
-                            confirm_group, actor_actions, group_state, editable_group)
+                            confirm_group, actor_actions, group_state, editable_group, edit_grant_expiry, allowed_group)
 from tenancy.registration import verify_and_activate
 from tenancy.review import review_registration
+from tenancy.account_lifecycle import disable_account, reactivate_account
 from .platform import platform_access, platform_state
 
 from .forms import (FactorForm, LoginForm, RegistrationForm, TokenForm, ResetRequestForm,
-                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm)
+                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm, EditGrantForm, AccountReactivateForm)
 from .models import AuthChallenge, AuthSession, SecurityEvent, TotpDevice, User
 from .challenges import issue, reset_password
 from .limits import request_limit
@@ -189,10 +190,12 @@ def access_overview(request):
         name = Tenant.objects.get(pk=principal.tenant_id).name
         actions = actor_actions(principal, timezone.now())
         groups = list(PermissionGroup.objects.filter(active=True))
+        members = list(TenantAccount.objects.filter(active=True).select_related("account").order_by("pk"))
         grants = list(AccessGrant.objects.filter(revoked_at__isnull=True).select_related("member__account", "group"))
         invites = list(Invitation.objects.filter(revoked_at__isnull=True, consumed_at__isnull=True,
                                                  expires_at__gt=timezone.now()).select_related("group"))
     return render(request, "accounts/access.html", {"church": name, "groups": groups, "grants": grants,
+        "members": members, "current_account_id": principal.account_id, "can_edit": principal.admin and {"access.edit", "access.grant"}.issubset(actions),
         "invites": invites, "can_invite": principal.admin and {"access.invite", "access.grant"}.issubset(actions),
         "can_group": principal.admin and "access.group" in actions,
         "can_grant": principal.admin and "access.grant" in actions,
@@ -349,7 +352,7 @@ def grant_revoke(request, grant_id):
     with tenant_access(raw, "access.revoke") as principal:
         if not principal.admin:
             raise PermissionDenied()
-        grant = AccessGrant.objects.filter(pk=grant_id, revoked_at__isnull=True).select_related("group", "member__account").first()
+        grant = AccessGrant.objects.filter(pk=grant_id, scope_type="church", revoked_at__isnull=True).select_related("group", "member__account").first()
         if not grant:
             raise PermissionDenied()
         label = grant.group.name + " — " + (grant.member.account.display_name or grant.member.account.email)
@@ -370,6 +373,7 @@ def invite_user(request):
     with tenant_access(raw_session(request), "access.invite") as principal:
         if not principal.admin:
             raise PermissionDenied()
+        church_name = Tenant.objects.get(pk=principal.tenant_id).name
         groups = [(str(g.pk), g.name) for g in PermissionGroup.objects.filter(active=True)]
     form = InviteForm(request.POST or None, groups=groups)
     if request.method == "POST" and form.is_valid():
@@ -382,7 +386,7 @@ def invite_user(request):
                 url = request.build_absolute_uri(reverse("accept_invite")) + "#" + raw
                 try:
                     send_mail("Lời mời ECHURCH.SPACE",
-                              "Chỉ xác nhận lời mời từ Hội Thánh mà bạn biết. Mở liên kết: " + url,
+                              "Hội Thánh mời: " + church_name + "\nChỉ xác nhận nếu bạn biết Hội Thánh này. Mở liên kết: " + url,
                               settings.DEFAULT_FROM_EMAIL, [form.cleaned_data["email"]])
                 except (OSError, smtplib.SMTPException):
                     SecurityEvent.objects.create(action="access.invite_mail", result="failed")
@@ -399,13 +403,19 @@ def accept_invite(request):
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
         try:
-            accept_invitation(data["token"], name=data["name"], password=data["password"],
-                              session_token=raw_session(request))
+            if data["confirm_transfer"]:
+                transfer_invitation(data["token"], raw_session(request), confirmed=True)
+            else:
+                accept_invitation(data["token"], name=data["name"], password=data["password"],
+                                  session_token=raw_session(request))
         except (ValidationError, PermissionDenied):
             form.add_error(None, "Lời mời không hợp lệ, hết hạn hoặc tài khoản chưa đủ điều kiện.")
         else:
-            return render(request, "accounts/message.html", {"title": "Chấp nhận lời mời",
+            response = render(request, "accounts/message.html", {"title": "Chấp nhận lời mời",
                 "message": "Đã chấp nhận lời mời. Đăng nhập để sử dụng quyền được cấp."})
+            if data["confirm_transfer"]:
+                response.delete_cookie(COOKIE, path="/", samesite="Lax")
+            return response
     return render(request, "accounts/accept_invite.html", {"form": form})
 
 
@@ -549,3 +559,76 @@ def optional_factor(request):
                                    result.session_token)
             form.add_error("code", "Mã không hợp lệ hoặc đã hết hạn. Đăng nhập lại nếu cần.")
     return render(request, "accounts/factor.html", {"state": "setup", "form": form, "secret": secret})
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def grant_edit(request, grant_id):
+    raw = raw_session(request)
+    with tenant_access(raw, "access.edit") as principal:
+        if not principal.admin:
+            raise PermissionDenied()
+        grant = AccessGrant.objects.filter(pk=grant_id, scope_type="church", revoked_at__isnull=True).select_related("group", "member__account").first()
+        if not grant or grant.member.account_id == principal.account_id:
+            raise PermissionDenied()
+        allowed_group(principal, grant.group, timezone.now())
+        label = grant.group.name + " — " + (grant.member.account.display_name or grant.member.account.email)
+        initial = {"expires_at": grant.expires_at}
+    form = EditGrantForm(request.POST or None, initial=initial)
+    if request.method == "POST" and form.is_valid():
+        try:
+            edit_grant_expiry(raw, grant_id, **form.cleaned_data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("access_overview")
+    return render(request, "accounts/account_mutation.html", {"form": form, "heading": "Sửa hạn quyền", "target": label,
+        "notice": "Chỉ thay đổi hạn dùng của nguồn quyền này. Không thay đổi quyền độc lập khác."})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def member_disable(request, member_id):
+    raw = raw_session(request)
+    with tenant_access(raw, "access.revoke") as principal:
+        member = TenantAccount.objects.filter(pk=member_id, active=True).select_related("account").first()
+        if not principal.admin or not member or member.account_id == principal.account_id:
+            raise PermissionDenied()
+        label = member.account.display_name or member.account.email
+    form = RevokeGrantForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            disable_account(raw, member_id, form.cleaned_data["reason"])
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("access_overview")
+    return render(request, "accounts/account_mutation.html", {"form": form, "heading": "Vô hiệu hóa tài khoản", "target": label,
+        "notice": "Chấm dứt các phiên và nguồn quyền cũ, giữ lịch sử. Kích hoạt lại phải cấp quyền mới sau rà soát."})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def member_reactivate(request, member_id):
+    raw = raw_session(request)
+    with tenant_access(raw, "access.edit") as principal:
+        member = TenantAccount.objects.filter(pk=member_id, active=True).select_related("account").first()
+        if not principal.admin or not member or member.account_id == principal.account_id:
+            raise PermissionDenied()
+        label = member.account.display_name or member.account.email
+        groups = []
+        for group in PermissionGroup.objects.filter(active=True):
+            try:
+                allowed_group(principal, group, timezone.now())
+            except PermissionDenied:
+                continue
+            groups.append((str(group.pk), group.name))
+    form = AccountReactivateForm(request.POST or None, groups=groups)
+    if request.method == "POST" and form.is_valid():
+        try:
+            reactivate_account(raw, member_id, **form.cleaned_data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("access_overview")
+    return render(request, "accounts/account_mutation.html", {"form": form, "heading": "Kích hoạt lại tài khoản", "target": label,
+        "notice": "Chọn nhóm quyền cấp mới. Không phục hồi quyền cũ đã hết hạn hoặc bị thu hồi."})

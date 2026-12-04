@@ -3,6 +3,7 @@ import uuid
 
 from django.conf import settings
 from django.db import models
+from django.contrib.postgres.fields import ArrayField
 
 
 class Tenant(models.Model):
@@ -33,6 +34,45 @@ class TenantAccount(models.Model):
             models.UniqueConstraint(fields=["account"], condition=models.Q(active=True), name="tenant_account_one_active"),
         ]
 
+
+class OrganizationUnit(models.Model):
+    """Only actual CP/BN/HN/DN; no parent or virtual unit."""
+    class Kind(models.TextChoices):
+        CP = "cp", "Chi Phái"
+        BN = "bn", "Ban Ngành"
+        HN = "hn", "Hội Nhánh"
+        DN = "dn", "Điểm Nhóm"
+
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=4, choices=Kind.choices)
+    name = models.TextField()
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "id"], name="org_unit_tenant_id_unique"),
+            models.CheckConstraint(condition=models.Q(kind__in=["cp", "bn", "hn", "dn"]), name="org_unit_kind_valid"),
+        ]
+
+
+class ChurchStructure(models.Model):
+    """Empty institutional containers; office holders are separate."""
+    class Kind(models.TextChoices):
+        MINISTRY = "ministry", "Mục vụ"
+        BCS = "bcs", "Ban Chấp Sự"
+        BTS = "bts", "Ban Trị Sự"
+
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=8, choices=Kind.choices)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "id"], name="church_structure_tenant_id_unique"),
+            models.UniqueConstraint(fields=["tenant", "kind"], name="church_structure_kind_unique"),
+            models.CheckConstraint(condition=models.Q(kind__in=["ministry", "bcs", "bts"]), name="church_structure_kind_valid"),
+        ]
+
+
 class Registration(models.Model):
     """Global registration metadata; never contains congregant or ledger data."""
     class State(models.TextChoices):
@@ -62,15 +102,22 @@ class Registration(models.Model):
         ]
 
 
+def default_scope_types():
+    return ['church']
+
+
 class PermissionGroup(models.Model):
     tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
     name = models.TextField()
     active = models.BooleanField(default=True)
     church_admin = models.BooleanField(default=False)
+    scope_types = ArrayField(models.CharField(max_length=8, choices=[("church", "Hội Thánh"),("unit", "Đơn vị"),("fund", "Quỹ")]), default=default_scope_types)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["tenant", "id"], name="permission_group_tenant_id_unique"),
+            models.CheckConstraint(condition=models.Q(scope_types__contained_by=["church", "unit", "fund"]) & ~models.Q(scope_types=[]), name="permission_group_scope_valid"),
+            models.CheckConstraint(condition=models.Q(church_admin=False) | models.Q(scope_types=["church"]), name="permission_group_admin_scope"),
         ]
 
 
@@ -88,10 +135,13 @@ class GroupPermission(models.Model):
 
 
 class AccessGrant(models.Model):
-    """Initial tenant-scope group grant; unit/fund grants are not yet exposed."""
+    """One independent grant source with an exact, typed scope."""
     tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
     member = models.ForeignKey(TenantAccount, on_delete=models.PROTECT)
     group = models.ForeignKey(PermissionGroup, on_delete=models.PROTECT)
+    scope_type = models.CharField(max_length=8, choices=[("church", "Hội Thánh"),("unit", "Đơn vị"),("fund", "Quỹ")], default="church")
+    scope_unit = models.ForeignKey(OrganizationUnit, on_delete=models.PROTECT, null=True, blank=True)
+    scope_fund = models.ForeignKey("finance.Fund", on_delete=models.PROTECT, null=True, blank=True)
     issuer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     starts_at = models.DateTimeField()
     expires_at = models.DateTimeField(null=True, blank=True)
@@ -101,6 +151,7 @@ class AccessGrant(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["tenant", "id"], name="access_grant_tenant_id_unique"),
+            models.CheckConstraint(condition=(models.Q(scope_type="church", scope_unit__isnull=True, scope_fund__isnull=True) | models.Q(scope_type="unit", scope_unit__isnull=False, scope_fund__isnull=True) | models.Q(scope_type="fund", scope_unit__isnull=True, scope_fund__isnull=False)), name="access_grant_scope_valid"),
             models.CheckConstraint(condition=models.Q(expires_at__isnull=True) | models.Q(expires_at__gt=models.F("starts_at")), name="access_grant_valid_interval"),
         ]
 
@@ -167,6 +218,7 @@ class GroupChangePreview(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(condition=models.Q(expires_at__gt=models.F("created_at")), name="group_preview_valid_interval"),
+            models.UniqueConstraint(fields=["tenant", "id"], name="group_preview_tenant_id_unique"),
         ]
 
 class RegistrationReview(models.Model):
