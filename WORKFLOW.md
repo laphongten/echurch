@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-01 — Nền tảng, tài khoản, tenant và quyền |
 | Roadmap Task | DEV-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-01 — thẩm quyền quản trị chi tiết/chuyển giao quyền, U01/U02/U09, concurrency và đối chiếu TC/DoD; evidence PDF/retention disposal cần kiểm chứng/giới hạn theo D-100/D-104; xem DEV-01 |
+| Resume Task | DEV-01 — rà soát thẩm quyền quản trị còn lại, U01/U02/U09, concurrency còn lại và đối chiếu TC/DoD; evidence PDF/retention disposal cần kiểm chứng/giới hạn theo D-100/D-104; chuyển giao tài chính kiểm chứng DEV-04; xem DEV-01 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-02 — sau DEV-01 đạt DoD, tự tiếp tục theo D-108 |
@@ -70,3 +70,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-01 tiếp quản 04/12/2026: PR #8 merge b594aea, CI run 47294664924 head a88f143, 48 test PASS, migration mới/nâng cấp fixture PASS; preview một lần cho gửi lời mời, chuyển HT, vô hiệu hóa/kích hoạt lại tài khoản; lệnh access_maintenance kiểm kê mặc định chỉ đọc, ghi audit hết hạn và redaction token quá hạn 7 ngày có điều kiện cấu hình, không xóa hàng/lịch sử. Còn private evidence/hold/đóng case, thu hồi lời mời, thẩm quyền chi tiết, UI, concurrency và đối chiếu TC/DoD. DEV-01 IN_PROGRESS, DEV-02–05 NOT_STARTED. Không deploy, chi phí hoặc dữ liệu thật. [DEV-01](docs/reports/DEV-01.md).
 
 - DEV-01 tiếp quản 04/12/2026: PR #9 merge 71672f9, CI run 47299516930 head ddb0113, 51 test PASS, migration và nâng cấp fixture PASS; lưu ảnh chứng cứ private theo quyền review riêng, kiểm tra nội dung PNG/JPEG, hold/đóng hồ sơ có audit, kiểm kê 90 ngày và tệp mồ côi 7 ngày, preview thu hồi lời mời. Không hỗ trợ PDF chứng cứ trong checkpoint này; không tự xóa chứng cứ/log, chưa cấu hình kho thật. Còn thẩm quyền quản trị chi tiết/chuyển giao quyền, U01/U02/U09, concurrency, ma trận TC/DoD và retention chưa kiểm chứng đủ. DEV-01 IN_PROGRESS, DEV-02–05 NOT_STARTED; không deploy/chi phí/dữ liệu thật. [DEV-01](docs/reports/DEV-01.md).
+
+- DEV-01 tiếp quản 04/12/2026: PR #10 merge 1af7375, CI run 47319312063 head 635e530, 53 test PASS, migration/legacy fixture PASS; chuyển giao quyền HT/đơn vị có người nhận đã được cấp đúng nguồn quyền và đủ điều kiện, preview một lần, kiểm live authority/2FA và audit, giữ nguồn độc lập; kiểm thử concurrent revoke trên hai kết nối PostgreSQL bảo vệ admin cuối. Còn rà soát thẩm quyền chi tiết, U01/U02/U09, concurrency còn lại, ma trận TC/DoD, PDF/retention; bàn giao tài chính phụ thuộc DEV-04. DEV-01 IN_PROGRESS, DEV-02–05 NOT_STARTED. Không deploy/chi phí/dữ liệu thật. [DEV-01](docs/reports/DEV-01.md).
