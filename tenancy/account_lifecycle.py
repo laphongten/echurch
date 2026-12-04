@@ -10,7 +10,7 @@ from accounts.models import AuthChallenge, AuthSession, PlatformGrant, User
 from django.db.models import Q
 
 from .access import tenant_access, effective_grants
-from .grants import allowed_group, locked_tenant, permanent_admin_exists, recheck_admin, record, snapshot
+from .grants import allowed_group, locked_tenant, permanent_admin_exists, recheck_admin, record, snapshot, scope_of_grant
 from .models import AccessGrant, AuditEvent, Invitation, PermissionGroup, TenantAccount
 
 
@@ -60,9 +60,7 @@ def disable_account(raw, member_id, reason):
         if not account.can_use_account:
             raise ValidationError("Tài khoản không ở trạng thái hoạt động.")
         for grant in effective_grants(principal.tenant_id, member, now).select_related("group"):
-            if grant.scope_type != "church":
-                raise PermissionDenied("Chưa hỗ trợ thu hồi nguồn quyền đơn vị/quỹ tại thao tác này.")
-            allowed_group(principal, grant.group, now)
+            allowed_group(principal, grant.group, now, scope=scope_of_grant(grant), allow_inactive_scope=True)
         if not permanent_admin_exists(principal.tenant_id, now, exclude_member=member.pk):
             raise ValidationError("Không thể vô hiệu hóa quản trị viên cuối cùng.")
         for grant in AccessGrant.objects.filter(member=member, revoked_at__isnull=True):

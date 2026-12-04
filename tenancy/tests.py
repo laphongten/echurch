@@ -120,7 +120,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -969,3 +969,240 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(principal.tenant_id, bid)
             with self.assertRaises(ValidationError):
                 transfer_invitation(token, fresh, confirmed=True)
+
+    def test_business_group_and_scoped_grants_require_delegation_not_usage(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .models import OrganizationUnit, AuditEvent
+        from .grants import create_business_group, create_grant, revoke_grant, edit_grant_expiry
+        from .scope_policy import Scope, scoped_access
+        from django.core.exceptions import ValidationError
+        from datetime import timedelta
+        owner = self.pending("business-owner")
+        recipient = self.pending("business-recipient")
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "Business HT", "Fixture").request_id, owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                recipient.active_tenant_id = tid
+                recipient.account_state = User.State.ACTIVE
+                recipient.is_active = True
+                recipient.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member = TenantAccount.objects.create(tenant_id=tid, account=recipient, active=True)
+                unit = OrganizationUnit.objects.create(tenant_id=tid, kind="cp", name="CP test")
+                other = OrganizationUnit.objects.create(tenant_id=tid, kind="cp", name="CP other")
+                owner_member = TenantAccount.objects.get(account=owner)
+            group = create_business_group(raw, "Contact view", "unit", [("person.view", "contact")])
+            scope = Scope("unit", unit.pk)
+            with self.assertRaises(PermissionDenied):
+                with scoped_access(raw, scope, "person.view", "contact", business_guard=lambda _: True):
+                    pass
+            with self.assertRaises(PermissionDenied):
+                create_grant(raw, owner_member.pk, group, scope=scope)
+            with self.assertRaises(PermissionDenied):
+                create_business_group(raw, "Invalid", "unit", [("person.edit_identity", "identity")])
+            gid = create_grant(raw, member.pk, group, scope=scope)
+            user_raw, user_digest = new_token()
+            AuthSession.objects.create(account=recipient, digest=user_digest, epoch=recipient.session_epoch,
+                created_at=now, last_seen=now)
+            with scoped_access(user_raw, scope, "person.view", "contact", business_guard=lambda _: True):
+                pass
+            for target, field in [(Scope("unit", other.pk), "contact"), (scope, "spiritual")]:
+                with self.assertRaises(PermissionDenied):
+                    with scoped_access(user_raw, target, "person.view", field, business_guard=lambda _: True):
+                        pass
+            edit_grant_expiry(raw, gid, expires_at=now + timedelta(days=1), reason="Fixture expiry")
+            revoke_grant(raw, gid, "Fixture revoke")
+            with self.assertRaises(PermissionDenied):
+                with scoped_access(user_raw, scope, "person.view", "contact", business_guard=lambda _: True):
+                    pass
+            with tenant_transaction(tid):
+                event = AuditEvent.objects.get(action="access.revoke", object_id=str(gid))
+                self.assertEqual(event.before["scope_unit_id"], unit.pk)
+
+    def test_scoped_invitation_and_group_change_invalidates_snapshot(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .models import OrganizationUnit
+        from .grants import create_business_group, preview_group, confirm_group
+        from .invitations import issue_invitation, accept_invitation
+        from .scope_policy import Scope, scoped_access
+        from django.core.exceptions import ValidationError
+        from datetime import timedelta
+        owner = self.pending("scope-invite-owner")
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "Scope invite HT", "Fixture").request_id, owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                unit = OrganizationUnit.objects.create(tenant_id=tid, kind="bn", name="Ban fixture")
+            scope = Scope("unit", unit.pk)
+            gid = create_business_group(raw, "Viewer", "unit", [("person.view", "contact")])
+            stale = issue_invitation(raw, "scoped@example.com", gid, "fixture", scope=scope)
+            preview, _ = preview_group(raw, gid, name="Viewer changed", actions=[], pairs=[("person.view", "identity")], reason="Fixture edit")
+            confirm_group(raw, gid, preview)
+            with self.assertRaises(ValidationError):
+                accept_invitation(stale, name="Fixture", password="J8!vX5pmL3qW")
+            expiry = now + timedelta(days=1)
+            token = issue_invitation(raw, "scoped@example.com", gid, "fixture", scope=scope, grant_expires_at=expiry)
+            accept_invitation(token, name="Fixture", password="J8!vX5pmL3qW")
+            recipient = User.objects.get(email_normalized="scoped@example.com")
+            uraw, udigest = new_token()
+            AuthSession.objects.create(account=recipient, digest=udigest, epoch=recipient.session_epoch, created_at=now, last_seen=now)
+            with scoped_access(uraw, scope, "person.view", "identity", business_guard=lambda _: True):
+                pass
+            with tenant_transaction(tid):
+                grant = AccessGrant.objects.get(member__account=recipient)
+                self.assertEqual(grant.scope_unit_id, unit.pk)
+                self.assertEqual(grant.expires_at, expiry)
+            preview, _ = preview_group(raw, gid, name="Viewer changed", actions=[], pairs=[], disable=True, reason="Fixture stop")
+            confirm_group(raw, gid, preview)
+            with self.assertRaises(PermissionDenied):
+                with scoped_access(uraw, scope, "person.view", "identity", business_guard=lambda _: True):
+                    pass
+
+    def test_exceptional_recovery_blocks_compromised_admin_and_restores_only_admin_rights(self):
+        from accounts.models import AuthSession, TotpDevice, PlatformGrant
+        from accounts.security import new_token
+        from .models import RecoveryCase, RecoveryEvidence
+        from .recovery import process_recovery
+        from .access import tenant_access
+        from .scope_policy import Scope, scoped_access
+        from django.core.exceptions import ValidationError
+
+        admin = self.pending("recovery-admin")
+        replacement = self.pending("recovery-replacement")
+        reviewer = self.pending("recovery-reviewer")
+        reviewer.account_state = User.State.ACTIVE
+        reviewer.is_active = True
+        reviewer.save(update_fields=["account_state", "is_active"])
+        with self.runtime():
+            req = begin_registration(admin.pk, "Recovery HT", "Fixture")
+            tid = activate_registration(req.request_id, admin.pk).tenant_id
+            admin.refresh_from_db()
+            with tenant_transaction(tid):
+                replacement.active_tenant_id = tid
+                replacement.account_state = User.State.ACTIVE
+                replacement.is_active = True
+                replacement.save(update_fields=["active_tenant", "account_state", "is_active"])
+                TenantAccount.objects.create(tenant_id=tid, account=replacement, active=True)
+            now = timezone.now()
+            tokens = {}
+            for user in (admin, replacement, reviewer):
+                TotpDevice.objects.create(account=user, encrypted_secret="fixture", confirmed_at=now)
+                raw, digest = new_token()
+                AuthSession.objects.create(account=user, digest=digest, epoch=user.session_epoch,
+                    created_at=now, last_seen=now, second_factor_at=now)
+                tokens[user.pk] = raw
+            for action in ("tenant.suspend", "recovery.review"):
+                PlatformGrant.objects.create(account=reviewer, action_code=action, starts_at=now)
+            kwargs = {"reason": "Fixture verified", "evidence_kind": "confirmation", "evidence_reference": "Fixture ref",
+                      "independent_channel": "Fixture independent", "verified": True}
+            with self.assertRaises(ValidationError):
+                process_recovery(tokens[reviewer.pk], req.request_id, email=replacement.email, operation="restore", **kwargs)
+            with self.assertRaises(ValidationError):
+                process_recovery(tokens[reviewer.pk], req.request_id, email=admin.email, operation="block", unresolved_dispute=True, **kwargs)
+            with self.assertRaises(PermissionDenied):
+                process_recovery(tokens[admin.pk], req.request_id, email=admin.email, operation="block", **kwargs)
+            process_recovery(tokens[reviewer.pk], req.request_id, email=admin.email, operation="block", **kwargs)
+            admin.refresh_from_db()
+            self.assertFalse(admin.can_use_account)
+            with self.assertRaises(PermissionDenied):
+                with tenant_access(tokens[admin.pk], "access.view"):
+                    pass
+            process_recovery(tokens[reviewer.pk], req.request_id, email=replacement.email, operation="restore", **kwargs)
+            self.assertEqual(RecoveryCase.objects.count(), 2)
+            self.assertEqual(RecoveryEvidence.objects.count(), 2)
+            replacement.refresh_from_db()
+            self.assertEqual(replacement.session_epoch, 1)
+            with self.assertRaises(PermissionDenied):
+                with tenant_access(tokens[replacement.pk], "access.view"):
+                    pass
+            raw, digest = new_token()
+            session = AuthSession.objects.create(account=replacement, digest=digest, epoch=replacement.session_epoch,
+                created_at=now, last_seen=now)
+            with self.assertRaises(PermissionDenied):
+                with tenant_access(raw, "access.view"):
+                    pass
+            session.second_factor_at = now
+            session.save(update_fields=["second_factor_at"])
+            with tenant_access(raw, "access.view"):
+                pass
+            with tenant_transaction(tid):
+                fund = Fund.objects.filter(kind="self_support").get()
+                active = AccessGrant.objects.filter(member__account=replacement, revoked_at__isnull=True).get()
+                self.assertSetEqual(set(GroupPermission.objects.filter(group=active.group).values_list("action_code", flat=True)), set(ADMIN_ACTIONS))
+            with self.assertRaises(PermissionDenied):
+                with scoped_access(raw, Scope("fund", fund.pk), "finance.view", business_guard=lambda _: True):
+                    pass
+            self.assertEqual(Tenant.objects.count(), 0)
+
+    def test_expiry_audit_and_retention_inventory_are_non_destructive(self):
+        from datetime import timedelta
+        from django.test import Client
+        from accounts.models import AuthSession, TotpDevice, AuthChallenge, SecurityEvent
+        from accounts.security import new_token
+        from .grants import create_business_group, create_grant
+        from .scope_policy import Scope
+        from .maintenance import expired_grant_events, retention_inventory
+        from .models import AuditEvent, RegistrationReview, RegistrationEvidence
+
+        owner = self.pending("audit-owner")
+        reader = self.pending("audit-reader")
+        with self.runtime():
+            req = begin_registration(owner.pk, "Audit HT", "Fixture")
+            tid = activate_registration(req.request_id, owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                reader.active_tenant_id = tid
+                reader.account_state = User.State.ACTIVE
+                reader.is_active = True
+                reader.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member = TenantAccount.objects.create(tenant_id=tid, account=reader, active=True)
+                AuditEvent.objects.create(tenant_id=tid, action="finance.create", object_kind="fixture",
+                    object_id="999", result="success")
+            client = Client()
+            client.cookies["echurch_auth"] = raw
+            self.assertEqual(client.get("/settings/access/audit/", secure=True).status_code, 403)
+            gid = create_business_group(raw, "Audit viewer", "church", [("audit.view", "access")])
+            grant = create_grant(raw, member.pk, gid, expires_at=now + timedelta(days=1), scope=Scope("church", tid))
+            reader_raw, reader_digest = new_token()
+            AuthSession.objects.create(account=reader, digest=reader_digest, epoch=reader.session_epoch,
+                created_at=now, last_seen=now)
+            client.cookies["echurch_auth"] = reader_raw
+            response = client.get("/settings/access/audit/", secure=True)
+            self.assertContains(response, "access.grant")
+            self.assertNotContains(response, "finance.create")
+            self.assertEqual(expired_grant_events(tid, now=now + timedelta(days=2)), 1)
+            self.assertEqual(expired_grant_events(tid, now=now + timedelta(days=2)), 0)
+            with tenant_transaction(tid):
+                self.assertEqual(AuditEvent.objects.filter(action="access.expired", object_id=str(grant)).count(), 1)
+                self.assertIsNone(AccessGrant.objects.get(pk=grant).revoked_at)
+            # No production cleanup; only counts from approved cutoffs.
+            _, token_digest_value = new_token()
+            challenge = AuthChallenge.objects.create(account=reader, purpose="reset", digest=token_digest_value,
+                email_snapshot=reader.email, expires_at=now - timedelta(days=8))
+            event = SecurityEvent.objects.create(account=reader, action="fixture", result="success")
+            review = RegistrationReview.objects.create(registration=req, reviewer=owner, outcome="approved", reason="Fixture")
+            evidence = RegistrationEvidence.objects.create(review=review, kind="confirmation", reference="Fixture", independent_channel="Fixture", hold=True)
+            counts = retention_inventory(now=now + timedelta(days=400))
+            self.assertGreaterEqual(counts["auth_challenge_review"], 1)
+            self.assertGreaterEqual(counts["security_log_review"], 1)
+            self.assertEqual(counts["registration_evidence_review"], 0)
+            self.assertTrue(AuthChallenge.objects.filter(pk=challenge.pk).exists())
+            self.assertTrue(SecurityEvent.objects.filter(pk=event.pk).exists())
+            self.assertTrue(RegistrationEvidence.objects.filter(pk=evidence.pk).exists())

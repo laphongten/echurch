@@ -65,14 +65,16 @@ class ChangePasswordForm(forms.Form):
 class ExistingGrantForm(forms.Form):
     member_id = forms.ChoiceField(label="Tài khoản hiện có")
     group_id = forms.ChoiceField(label="Nhóm quyền")
+    scope = forms.ChoiceField(label="Phạm vi thực tế", required=False)
     expires_at = forms.DateTimeField(label="Hạn dùng (không bắt buộc)", required=False,
                                      widget=forms.DateTimeInput(attrs={"type": "datetime-local"}))
     reason = forms.CharField(label="Ghi chú nhiệm vụ", required=False, max_length=500)
 
-    def __init__(self, *args, members=(), groups=(), **kwargs):
+    def __init__(self, *args, members=(), groups=(), scopes=(), **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["member_id"].choices = members
         self.fields["group_id"].choices = groups
+        self.fields["scope"].choices = scopes
 
 
 class RevokeGrantForm(forms.Form):
@@ -81,10 +83,13 @@ class RevokeGrantForm(forms.Form):
 class InviteForm(forms.Form):
     email = forms.EmailField(label="Email người được mời")
     group_id = forms.ChoiceField(label="Nhóm quyền")
+    scope = forms.ChoiceField(label="Phạm vi thực tế", required=False)
+    grant_expires_at = forms.DateTimeField(label="Hạn quyền (không bắt buộc)", required=False, widget=forms.DateTimeInput(attrs={"type": "datetime-local"}))
 
-    def __init__(self, *args, groups=(), **kwargs):
+    def __init__(self, *args, groups=(), scopes=(), **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["group_id"].choices = groups
+        self.fields["scope"].choices = scopes
 
 
 class AcceptInviteForm(forms.Form):
@@ -149,3 +154,37 @@ class AccountReactivateForm(forms.Form):
     def __init__(self, *args, groups=(), **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["group_ids"].choices = groups
+
+class BusinessGroupForm(forms.Form):
+    name = forms.CharField(label="Tên nhóm quyền", max_length=200)
+    scope_kind = forms.ChoiceField(label="Loại phạm vi", choices=[("church", "Hội Thánh"), ("unit", "Đơn vị"), ("fund", "Quỹ")])
+    permissions = forms.MultipleChoiceField(label="Thao tác và trường", widget=forms.CheckboxSelectMultiple)
+
+    def __init__(self, *args, **kwargs):
+        from tenancy.business_permissions import CATALOG
+        super().__init__(*args, **kwargs)
+        self.fields["permissions"].choices = [(action + ":" + field, action + (" — " + field if field else ""))
+            for action, (_, fields) in CATALOG.items() for field in fields]
+
+class BusinessGroupEditForm(BusinessGroupForm):
+    disable = forms.BooleanField(label="Ngừng nhóm quyền", required=False)
+    reason = forms.CharField(label="Lý do thay đổi", max_length=500)
+
+    def __init__(self, *args, scope_kind, **kwargs):
+        from tenancy.business_permissions import CATALOG
+        super().__init__(*args, **kwargs)
+        self.fields.pop("scope_kind")
+        self.fields["permissions"].required = False
+        self.fields["permissions"].choices = [(action + ":" + field, action + (" — " + field if field else ""))
+            for action, (scopes, fields) in CATALOG.items() if scope_kind in scopes for field in fields]
+
+class RecoveryReviewForm(forms.Form):
+    email = forms.EmailField(label="Email tài khoản quản trị bị ảnh hưởng hoặc người nhận quyền")
+    operation = forms.ChoiceField(label="Thao tác", choices=[("block", "Chặn quản trị bị ảnh hưởng"), ("restore", "Cấp lại quyền quản trị khi không còn người đủ điều kiện")])
+    reason = forms.CharField(label="Lý do và kết quả xác minh", max_length=1000, widget=forms.Textarea)
+    evidence_kind = forms.ChoiceField(label="Loại căn cứ", choices=[("appointment", "Văn bản bổ nhiệm/ủy quyền"), ("confirmation", "Xác nhận HT/giáo hội")])
+    evidence_reference = forms.CharField(label="Tham chiếu căn cứ tối thiểu", max_length=500)
+    independent_channel = forms.CharField(label="Kênh liên hệ độc lập đã đối chiếu", max_length=500)
+    verified = forms.BooleanField(label="Đã xác minh email, thẩm quyền và căn cứ qua kênh độc lập")
+    unresolved_dispute = forms.BooleanField(label="Còn tranh chấp chưa giải quyết", required=False)
+    hold = forms.BooleanField(label="Cần giữ chứng cứ do vụ việc đang được xử lý", required=False)

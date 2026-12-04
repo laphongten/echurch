@@ -12,6 +12,8 @@ from accounts.models import TotpDevice
 from .access import tenant_access, effective_grants
 from .models import AccessGrant, AuditEvent, GroupChangePreview, GroupPermission, PermissionGroup, Tenant, TenantAccount
 from .registration import ADMIN_ACTIONS
+from .scope_policy import Scope, resolve_scope
+from .business_permissions import validated_tuples
 
 
 def locked_tenant(principal):
@@ -32,9 +34,19 @@ def recheck_admin(principal, action, now):
         raise PermissionDenied("Không đủ thẩm quyền.")
 
 
-def allowed_group(principal, group, now):
+def allowed_group(principal, group, now, *, scope=None, allow_inactive_scope=False):
     tuples = set(GroupPermission.objects.filter(group=group).values_list("action_code", "field_group"))
     actions = actor_actions(principal, now)
+    if scope is not None and not group.church_admin and tuples and all(action not in ADMIN_ACTIONS for action, _ in tuples):
+        # Full account administration authority is distinct from business use.
+        # Partial account administrators cannot delegate these business tuples.
+        if not principal.admin or not group.active or not set(ADMIN_ACTIONS).issubset(actions) or scope.kind not in group.scope_types:
+            raise PermissionDenied("Không đủ thẩm quyền cấp quyền nghiệp vụ.")
+        if not allow_inactive_scope:
+            resolve_scope(principal, scope)
+        return validated_tuples(scope.kind, tuples)
+    if scope is not None and scope.kind != "church":
+        raise PermissionDenied()
     if not principal.admin or not group.active or group.scope_types != ["church"] or not tuples or any(
         field or action not in ADMIN_ACTIONS or action not in actions for action, field in tuples
     ):
@@ -86,7 +98,7 @@ def record(principal, action, grant, before, reason):
     )
 
 
-def create_grant(raw, member_id, group_id, *, expires_at=None, reason=""):
+def create_grant(raw, member_id, group_id, *, expires_at=None, reason="", scope=None):
     with tenant_access(raw, "access.grant") as principal:
         locked_tenant(principal)
         now = timezone.now()
@@ -99,17 +111,20 @@ def create_grant(raw, member_id, group_id, *, expires_at=None, reason=""):
             raise PermissionDenied("Không thể cấp quyền.")
         if not member.account.can_use_account or member.account.active_tenant_id != principal.tenant_id:
             raise PermissionDenied("Tài khoản chưa đủ điều kiện.")
-        allowed_group(principal, group, now)
+        scope = scope or Scope("church", principal.tenant_id)
+        resolve_scope(principal, scope)
+        allowed_group(principal, group, now, scope=scope)
         if expires_at is not None and (timezone.is_naive(expires_at) or expires_at <= now):
             raise ValidationError("Thời hạn cấp quyền không hợp lệ.")
         if group.church_admin and expires_at and not permanent_admin_exists(principal.tenant_id, now):
             raise ValidationError("Phải duy trì quản trị viên không hết hạn.")
-        existing = effective_grants(principal.tenant_id, member.pk, now).filter(group=group, scope_type="church")
+        scope_values = grant_scope_values(scope)
+        existing = effective_grants(principal.tenant_id, member.pk, now).filter(group=group, **scope_values)
         if existing.exists():
             raise ValidationError("Nhóm quyền này đang có hiệu lực.")
         grant = AccessGrant.objects.create(
             tenant_id=principal.tenant_id, member=member, group=group,
-            issuer_id=principal.account_id, starts_at=now, expires_at=expires_at, reason=reason,
+            issuer_id=principal.account_id, starts_at=now, expires_at=expires_at, reason=reason, **scope_values,
         )
         record(principal, "access.grant", grant, {}, reason)
         return grant.pk
@@ -124,11 +139,11 @@ def revoke_grant(raw, grant_id, reason):
         now = timezone.now()
         recheck_admin(principal, "access.revoke", now)
         grant = AccessGrant.objects.select_related("group").filter(
-            pk=grant_id, tenant_id=principal.tenant_id, scope_type="church", revoked_at__isnull=True,
+            pk=grant_id, tenant_id=principal.tenant_id, revoked_at__isnull=True,
         ).first()
         if not grant:
             raise PermissionDenied("Không thể thu hồi quyền.")
-        allowed_group(principal, grant.group, now)
+        allowed_group(principal, grant.group, now, scope=scope_of_grant(grant), allow_inactive_scope=True)
         if grant.group.church_admin and not permanent_admin_exists(principal.tenant_id, now, exclude=grant.pk):
             raise ValidationError("Không thể thu hồi quản trị viên cuối cùng.")
         before = snapshot(grant)
@@ -188,8 +203,14 @@ def editable_group(principal, group_id, now):
     group = PermissionGroup.objects.filter(pk=group_id, active=True).first()
     if not group:
         raise PermissionDenied()
-    allowed_group(principal, group, now)
-    if effective_grants(principal.tenant_id, principal.member_id, now).filter(group=group).exists():
+    tuples = set(GroupPermission.objects.filter(group=group).values_list("action_code", "field_group"))
+    if tuples and all(action not in ADMIN_ACTIONS for action, _ in tuples):
+        if not principal.admin or not set(ADMIN_ACTIONS).issubset(actor_actions(principal, now)) or group.church_admin or len(group.scope_types) != 1:
+            raise PermissionDenied()
+        validated_tuples(group.scope_types[0], tuples)
+    else:
+        allowed_group(principal, group, now)
+    if AccessGrant.objects.filter(tenant_id=principal.tenant_id, member_id=principal.member_id, group=group, revoked_at__isnull=True).exists():
         # Do not let a user modify a source of their own effective rights.
         raise PermissionDenied("Không sửa nhóm quyền đang cấp cho chính mình.")
     return group
@@ -203,7 +224,7 @@ def grant_state_list(group):
     return [{"id": grant.pk, **snapshot(grant)} for grant in impact(group)]
 
 
-def preview_group(raw, group_id, *, name, actions, disable=False, reason):
+def preview_group(raw, group_id, *, name, actions, disable=False, reason, pairs=None):
     name = validate_name(name)
     reason = reason.strip()
     if not reason:
@@ -213,13 +234,21 @@ def preview_group(raw, group_id, *, name, actions, disable=False, reason):
         now = timezone.now()
         recheck_admin(principal, "access.group", now)
         group = editable_group(principal, group_id, now)
+        business = all(p[0] not in ADMIN_ACTIONS for p in group_state(group)["permissions"])
+        if business != (pairs is not None):
+            raise PermissionDenied()
         proposed = sorted(set(actions))
+        proposed_pairs = []
         if not disable:
-            group_actions_allowed(principal, proposed, now)
+            if business:
+                proposed_pairs = [list(p) for p in sorted(validated_tuples(group.scope_types[0], pairs))]
+            else:
+                group_actions_allowed(principal, proposed, now)
         payload = {
             "tenant": principal.tenant_id, "actor": principal.account_id, "group": group.pk,
             "before": group_state(group), "grants": grant_state_list(group),
             "name": name, "actions": proposed, "disable": bool(disable), "reason": reason,
+            "business": business, "pairs": proposed_pairs,
         }
         token, digest = new_token()
         GroupChangePreview.objects.create(tenant_id=principal.tenant_id, group=group, actor_id=principal.account_id,
@@ -258,15 +287,20 @@ def confirm_group(raw, group_id, token):
                 grant.save(update_fields=["revoked_at"])
                 record(principal, "access.revoke", grant, old, data["reason"])
         else:
-            group.church_admin = group_actions_allowed(principal, data["actions"], now)
+            if data.get("business"):
+                tuples = validated_tuples(group.scope_types[0], data["pairs"])
+                group.church_admin = False
+            else:
+                group.church_admin = group_actions_allowed(principal, data["actions"], now)
+                tuples = {(action, "") for action in data["actions"]}
             group.name = validate_name(data["name"])
             if PermissionGroup.objects.filter(name__iexact=group.name, active=True).exclude(pk=group.pk).exists():
                 raise ValidationError("Tên nhóm quyền đã tồn tại.")
             group.save(update_fields=["name", "church_admin"])
             GroupPermission.objects.filter(group=group).delete()
             GroupPermission.objects.bulk_create([
-                GroupPermission(tenant_id=principal.tenant_id, group=group, action_code=action)
-                for action in data["actions"]
+                GroupPermission(tenant_id=principal.tenant_id, group=group, action_code=action, field_group=field)
+                for action, field in sorted(tuples)
             ])
         if not permanent_admin_exists(principal.tenant_id, now):
             raise ValidationError("Không thể làm mất quản trị viên cuối cùng.")
@@ -286,15 +320,15 @@ def edit_grant_expiry(raw, grant_id, *, expires_at, reason):
         now = timezone.now()
         recheck_admin(principal, "access.edit", now)
         recheck_admin(principal, "access.grant", now)
-        # Only currently effective church-scope grants may be edited.
+        # Only currently effective grants may be edited.
         grant = AccessGrant.objects.filter(tenant_id=principal.tenant_id, pk=grant_id,
-            scope_type="church", member__active=True, group__active=True,
+            member__active=True, group__active=True,
             starts_at__lte=now, revoked_at__isnull=True).select_related("group", "member__account").first()
         if not grant or (grant.expires_at and grant.expires_at <= now):
             raise ValidationError("Quyền không còn hiệu lực; phải cấp mới.")
         if grant.member.account_id == principal.account_id or not grant.member.account.can_use_account:
             raise PermissionDenied()
-        allowed_group(principal, grant.group, now)
+        allowed_group(principal, grant.group, now, scope=scope_of_grant(grant))
         if expires_at is not None and (timezone.is_naive(expires_at) or expires_at <= now):
             raise ValidationError("Thời hạn không hợp lệ.")
         if grant.group.church_admin and expires_at is not None and not permanent_admin_exists(principal.tenant_id, now, exclude=grant.pk):
@@ -304,3 +338,32 @@ def edit_grant_expiry(raw, grant_id, *, expires_at, reason):
         grant.save(update_fields=["expires_at"])
         record(principal, "access.edit", grant, before, reason)
         return grant.pk
+
+def scope_of_grant(grant):
+    return Scope(grant.scope_type, grant.scope_unit_id if grant.scope_type == "unit"
+                 else grant.scope_fund_id if grant.scope_type == "fund" else grant.tenant_id)
+
+
+def grant_scope_values(scope):
+    return {"scope_type": scope.kind, "scope_unit_id": scope.object_id if scope.kind == "unit" else None,
+            "scope_fund_id": scope.object_id if scope.kind == "fund" else None}
+
+
+def create_business_group(raw, name, scope_kind, pairs):
+    name = validate_name(name)
+    tuples = validated_tuples(scope_kind, pairs)
+    with tenant_access(raw, "access.group") as principal:
+        locked_tenant(principal)
+        now = timezone.now()
+        recheck_admin(principal, "access.group", now)
+        if not set(ADMIN_ACTIONS).issubset(actor_actions(principal, now)):
+            raise PermissionDenied("Không đủ thẩm quyền cấu hình quyền nghiệp vụ.")
+        if PermissionGroup.objects.filter(name__iexact=name, active=True).exists():
+            raise ValidationError("Tên nhóm quyền đã tồn tại.")
+        group = PermissionGroup.objects.create(tenant_id=principal.tenant_id, name=name, scope_types=[scope_kind])
+        GroupPermission.objects.bulk_create([GroupPermission(tenant_id=principal.tenant_id,
+            group=group, action_code=action, field_group=field) for action, field in sorted(tuples)])
+        AuditEvent.objects.create(tenant_id=principal.tenant_id, actor_id=principal.account_id,
+            action="access.group_create", object_kind="permission_group", object_id=str(group.pk),
+            result="success", after=group_state(group))
+        return group.pk

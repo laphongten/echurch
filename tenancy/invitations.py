@@ -18,7 +18,8 @@ from accounts.security import new_token, normalize_email, token_digest
 
 from .access import Principal, account_access, effective_grants, tenant_access, platform_admin
 from .context import require_runtime_role, tenant_transaction
-from .grants import allowed_group, locked_tenant, recheck_admin, record, permanent_admin_exists, snapshot as grant_snapshot
+from .grants import allowed_group, locked_tenant, recheck_admin, record, permanent_admin_exists, snapshot as grant_snapshot, scope_of_grant, grant_scope_values
+from .scope_policy import Scope, resolve_scope
 from .models import AccessGrant, AuditEvent, Invitation, InvitationRoute, PermissionGroup, Tenant, TenantAccount
 
 
@@ -40,7 +41,7 @@ def event(invite, actor_id, action, reason=""):
     )
 
 
-def issue_invitation(raw, email, group_id, source):
+def issue_invitation(raw, email, group_id, source, *, scope=None, grant_expires_at=None):
     email = normalize_email(email)
     if not source:
         raise PermissionDenied()
@@ -54,11 +55,18 @@ def issue_invitation(raw, email, group_id, source):
         group = PermissionGroup.objects.filter(pk=group_id, active=True).first()
         if not group:
             raise PermissionDenied()
-        tuples = allowed_group(principal, group, now)
+        scope = scope or Scope('church', principal.tenant_id)
+        resolve_scope(principal, scope)
+        tuples = allowed_group(principal, group, now, scope=scope)
+        if grant_expires_at is not None and (timezone.is_naive(grant_expires_at) or grant_expires_at <= now):
+            raise ValidationError('Thời hạn không hợp lệ.')
+        if group.church_admin and grant_expires_at and not permanent_admin_exists(principal.tenant_id, now):
+            raise ValidationError('Cần quản trị viên không hết hạn.')
+        scope_values = grant_scope_values(scope)
 
         def operation():
             # Reissue revokes the previous source for the same recipient/group.
-            previous = Invitation.objects.filter(email=email, group=group,
+            previous = Invitation.objects.filter(email=email, group=group, **scope_values,
                 revoked_at__isnull=True, consumed_at__isnull=True)
             for old in previous:
                 old.revoked_at = now
@@ -70,6 +78,7 @@ def issue_invitation(raw, email, group_id, source):
                 tenant_id=principal.tenant_id, route=route, group=group,
                 issuer_id=principal.account_id, email=email,
                 permission_snapshot=snapshot(tuples), admin_snapshot=group.church_admin,
+                grant_expires_at=grant_expires_at, **scope_values,
                 created_at=now, expires_at=now + timedelta(hours=48),
             )
             event(invite, principal.account_id, "access.invite")
@@ -89,7 +98,7 @@ def revoke_invitation(raw, invite_id, reason):
                                            revoked_at__isnull=True).select_related("group").first()
         if not invite:
             raise PermissionDenied()
-        allowed_group(principal, invite.group, now)
+        allowed_group(principal, invite.group, now, scope=scope_of_grant(invite), allow_inactive_scope=True)
         invite.revoked_at = now
         invite.save(update_fields=["revoked_at"])
         event(invite, principal.account_id, "access.invite_revoke", reason)
@@ -122,9 +131,11 @@ def validate_invitation(route):
     try:
         recheck_admin(actor, "access.invite", now)
         recheck_admin(actor, "access.grant", now)
-        tuples = allowed_group(actor, invite.group, now)
+        tuples = allowed_group(actor, invite.group, now, scope=scope_of_grant(invite))
     except PermissionDenied as exc:
         raise invalid() from exc
+    if invite.grant_expires_at and invite.grant_expires_at <= now:
+        raise invalid()
     if snapshot(tuples) != invite.permission_snapshot or invite.group.church_admin != invite.admin_snapshot:
         raise invalid()
     return invite, actor, now
@@ -135,10 +146,11 @@ def complete(invite, actor, now, account, member):
         raise invalid()
     if account.active_tenant_id != invite.tenant_id or not member.active:
         raise invalid()
-    if not effective_grants(invite.tenant_id, member, now).filter(group=invite.group, scope_type="church").exists():
+    scope_values = grant_scope_values(scope_of_grant(invite))
+    if not effective_grants(invite.tenant_id, member, now).filter(group=invite.group, **scope_values).exists():
         grant = AccessGrant.objects.create(
             tenant_id=invite.tenant_id, member=member, group=invite.group,
-            issuer_id=actor.account_id, starts_at=now,
+            issuer_id=actor.account_id, starts_at=now, expires_at=invite.grant_expires_at, **scope_values,
         )
         record(actor, "access.grant", grant, {}, "Chấp nhận lời mời")
     invite.consumed_at = now
