@@ -3513,5 +3513,47 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(list_attendance(op_raw,dn,{"capacity":"official"})["page"].paginator.count,1)
             with self.assertRaises(PermissionDenied):
                 confirm_promotion(op_raw,new_pk,official,proof)
+            from .external_people import preview_demotion,confirm_demotion
+            from .models import CpMembership,PersonVersion
+            demote={"effective_on":day,"confirmed":"on"}
+            with self.assertRaises(ValidationError):
+                preview_demotion(op_raw,new_pk,demote)
+            with tenant_transaction(tid):
+                original_code=Person.objects.get(pk=new_pk).member_code
+            inactive={"state":"inactive","reason":"Chuyển Hội Thánh khác","effective_on":day}
+            confirm_edit(op_raw,new_pk,"state",inactive,preview_edit(op_raw,new_pk,"state",inactive)["token"])
+            self.assertEqual(list_people(op_raw,"","inactive",1)["page"].paginator.count,1)
+            self.assertEqual(list_attendance(op_raw,dn,{"capacity":"official"})["page"].paginator.count,1)
+            preview=preview_demotion(op_raw,new_pk,demote)
+            self.assertEqual(preview["bases"],2)
+            revoke_grant(raw,promote_grant,"Fixture revoke demotion")
+            with self.assertRaises(PermissionDenied):
+                confirm_demotion(op_raw,new_pk,demote,preview["token"])
+            promote_grant=create_grant(raw,member.pk,promote_group)
+            dpath=f"/people/{new_pk}/demote/"
+            self.assertContains(client.get(dpath,secure=True),"Chuyển tư cách")
+            proof=preview_demotion(op_raw,new_pk,demote)["token"]
+            self.assertEqual(client.post(dpath,{**demote,"preview":proof},secure=True).status_code,302)
+            with self.assertRaises(PermissionDenied):
+                confirm_demotion(op_raw,new_pk,demote,proof)
+            with tenant_transaction(tid):
+                self.assertEqual(Person.objects.get(pk=new_pk).member_code,original_code)
+                self.assertEqual(PersonCapacity.objects.get(person_id=new_pk,valid_to__isnull=True).kind,"external")
+                self.assertFalse(MemberState.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
+                self.assertFalse(CpMembership.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
+                self.assertEqual(BaseAttendance.objects.filter(person_id=new_pk,valid_to__isnull=True).count(),2)
+            self.assertEqual(list_people(op_raw,"","inactive",1)["page"].paginator.count,0)
+            self.assertEqual(list_attendance(op_raw,dn,{"capacity":"external"})["page"].paginator.count,1)
+            self.assertContains(client.get(f"/people/{new_pk}/history/",secure=True),"Hồ sơ bổ sung")
+            self.assertContains(client.get("/people/external/",secure=True),"Tái tiếp nhận")
+            proof=preview_promotion(op_raw,new_pk,official)["token"]
+            self.assertEqual(confirm_promotion(op_raw,new_pk,official,proof),new_pk)
+            with tenant_transaction(tid):
+                self.assertEqual(Person.objects.get(pk=new_pk).member_code,original_code)
+                self.assertEqual(PersonCapacity.objects.filter(person_id=new_pk).count(),4)
+                self.assertEqual(MemberState.objects.get(person_id=new_pk,valid_to__isnull=True).state,"active")
+                self.assertEqual(CpMembership.objects.filter(person_id=new_pk).count(),2)
+                self.assertEqual(BaseAttendance.objects.filter(person_id=new_pk,valid_to__isnull=True).count(),2)
+                self.assertEqual(PersonVersion.objects.filter(person_id=new_pk,action="person.change_capacity").count(),3)
             revoke_grant(raw,promote_grant,"Promotion fixture done")
 
