@@ -10,8 +10,8 @@ from django.utils import timezone
 
 from accounts.models import SecurityEvent
 from finance.models import Fund
-from .access import resolved_session
-from .models import AuditEvent, OrganizationUnit, Tenant
+from .access import resolved_session, effective_grants
+from .models import AuditEvent, GroupPermission, OrganizationUnit, Tenant
 from .scope_policy import Scope, permission_tuple_exists
 from contextlib import contextmanager
 
@@ -84,6 +84,17 @@ def permitted(principal, action, unit=None):
         return True
     return bool(unit and unit.active and unit.tenant_id == principal.tenant_id
                 and permission_tuple_exists(principal, Scope("unit", unit.pk), action))
+
+
+def visible_units(principal):
+    query = OrganizationUnit.objects.filter(tenant_id=principal.tenant_id, active=True)
+    if any(permitted(principal, action) for action in ("org.view", "org.update")):
+        return query
+    groups = GroupPermission.objects.filter(tenant_id=principal.tenant_id,
+        action_code__in=["org.view", "org.update"], field_group="").values("group_id")
+    grants = effective_grants(principal.tenant_id, principal.member_id, timezone.now()).filter(
+        scope_type="unit", group__scope_types__contains=["unit"], group_id__in=groups)
+    return query.filter(pk__in=grants.values("scope_unit_id"))
 
 
 def require(principal, action, unit=None):

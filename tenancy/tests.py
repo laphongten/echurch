@@ -2309,7 +2309,7 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(admin.get("/settings/church/", secure=True).status_code, 403)
             gid = create_business_group(raw, "Organization editor", "church",
                 [("org.view", ""), ("org.update", ""), ("org.create", "")])
-            create_grant(raw, member.pk, gid)
+            source_grant = create_grant(raw, member.pk, gid)
             client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
             client.cookies["echurch_auth"] = operator_raw
             self.assertContains(client.get("/settings/church/", secure=True), "Organization fixture")
@@ -2348,6 +2348,17 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(OrganizationUnit.objects.get(pk=cp.pk).name, "Renamed CP")
                 self.assertEqual(AuditEvent.objects.filter(action="org.create").count(), 3)
                 self.assertEqual(AuditEvent.objects.filter(action="org.update").count(), 2)
+            from .grants import revoke_grant
+            from .scope_policy import Scope
+            revoke_grant(raw, source_grant, "Fixture narrow scope")
+            unit_gid = create_business_group(raw, "CP editor", "unit", [("org.view", ""), ("org.update", "")])
+            create_grant(raw, member.pk, unit_gid, scope=Scope("unit", cp.pk))
+            response = client.get("/settings/organization/", secure=True)
+            self.assertContains(response, "Renamed CP")
+            self.assertNotContains(response, "Fixture HN")
+            self.assertEqual(client.get("/settings/church/", secure=True).status_code, 403)
+            self.assertEqual(client.post("/settings/organization/create/cp/",
+                {"name": "Unauthorized CP", "csrfmiddlewaretoken": csrf}, secure=True).status_code, 403)
             with tenant_transaction(other_tid):
                 self.assertEqual(Tenant.objects.get().name, "Other fixture")
                 self.assertEqual(OrganizationUnit.objects.get().name, "Other confidential CP")

@@ -7,7 +7,7 @@ from django.views.decorators.http import require_http_methods
 from accounts.views import raw_session
 from .models import Tenant, OrganizationUnit
 from .organization import (CHURCH_FIELDS, BASE_FIELDS, CREATE_KINDS, ChurchProfileForm, UnitForm,
-    organization_access, permitted, require, values, update_church, get_unit, create_unit, update_unit)
+    organization_access, permitted, require, values, update_church, get_unit, create_unit, update_unit, visible_units)
 
 
 def payload(request):
@@ -39,15 +39,10 @@ def church_profile(request):
 @require_http_methods(["GET"])
 def units(request):
     with organization_access(raw_session(request)) as principal:
-        if not any(permitted(principal, action) for action in ("org.view", "org.create", "org.update")):
-            # Unit-scoped users navigate only to their own permitted units.
-            candidates = OrganizationUnit.objects.filter(active=True).order_by("kind", "name", "pk")
-            ids = [unit.pk for unit in candidates if any(permitted(principal, a, unit) for a in ("org.view", "org.update"))]
-            if not ids:
-                raise PermissionDenied()
-            query = candidates.filter(pk__in=ids)
-        else:
-            query = OrganizationUnit.objects.filter(active=True).order_by("kind", "name", "pk")
+        query = visible_units(principal).order_by("kind", "name", "pk")
+        if not (any(permitted(principal, action) for action in ("org.view", "org.create", "org.update"))
+                or query.exists()):
+            raise PermissionDenied()
         page = Paginator(query, 50).get_page(request.GET.get("page"))
         rows = [(unit, permitted(principal, "org.update", unit), permitted(principal, "org.view", unit)) for unit in page.object_list]
         page.object_list = [row[0] for row in rows]

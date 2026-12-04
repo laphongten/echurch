@@ -209,8 +209,8 @@ def home(request):
         can_church = any(permission_tuple_exists(principal, church_scope, action) for action in ("org.view", "org.update"))
         can_units = can_church or permission_tuple_exists(principal, church_scope, "org.create")
         if not can_units:
-            from tenancy.organization import permitted
-            can_units = any(permitted(principal, action, unit) for unit in OrganizationUnit.objects.filter(active=True) for action in ("org.view", "org.update"))
+            from tenancy.organization import visible_units
+            can_units = visible_units(principal).exists()
     try:
         with tenant_access(raw, "access.view"):
             can_manage = True
