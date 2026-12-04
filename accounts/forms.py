@@ -177,3 +177,14 @@ class BusinessGroupEditForm(BusinessGroupForm):
         self.fields["permissions"].required = False
         self.fields["permissions"].choices = [(action + ":" + field, action + (" — " + field if field else ""))
             for action, (scopes, fields) in CATALOG.items() if scope_kind in scopes for field in fields]
+
+class RecoveryReviewForm(forms.Form):
+    email = forms.EmailField(label="Email tài khoản quản trị bị ảnh hưởng hoặc người nhận quyền")
+    operation = forms.ChoiceField(label="Thao tác", choices=[("block", "Chặn quản trị bị ảnh hưởng"), ("restore", "Cấp lại quyền quản trị khi không còn người đủ điều kiện")])
+    reason = forms.CharField(label="Lý do và kết quả xác minh", max_length=1000, widget=forms.Textarea)
+    evidence_kind = forms.ChoiceField(label="Loại căn cứ", choices=[("appointment", "Văn bản bổ nhiệm/ủy quyền"), ("confirmation", "Xác nhận HT/giáo hội")])
+    evidence_reference = forms.CharField(label="Tham chiếu căn cứ tối thiểu", max_length=500)
+    independent_channel = forms.CharField(label="Kênh liên hệ độc lập đã đối chiếu", max_length=500)
+    verified = forms.BooleanField(label="Đã xác minh email, thẩm quyền và căn cứ qua kênh độc lập")
+    unresolved_dispute = forms.BooleanField(label="Còn tranh chấp chưa giải quyết", required=False)
+    hold = forms.BooleanField(label="Cần giữ chứng cứ do vụ việc đang được xử lý", required=False)

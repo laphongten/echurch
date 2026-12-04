@@ -26,11 +26,12 @@ from tenancy.grants import (create_grant, revoke_grant, create_group, preview_gr
                             confirm_group, actor_actions, group_state, editable_group, edit_grant_expiry, allowed_group)
 from tenancy.registration import verify_and_activate
 from tenancy.review import review_registration
+from tenancy.recovery import process_recovery
 from tenancy.account_lifecycle import disable_account, reactivate_account
 from .platform import platform_access, platform_state
 
 from .forms import (FactorForm, LoginForm, RegistrationForm, TokenForm, ResetRequestForm,
-                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm, EditGrantForm, AccountReactivateForm, BusinessGroupForm, BusinessGroupEditForm)
+                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm, EditGrantForm, AccountReactivateForm, BusinessGroupForm, BusinessGroupEditForm, RecoveryReviewForm)
 from .models import AuthChallenge, AuthSession, SecurityEvent, TotpDevice, User
 from .challenges import issue, reset_password
 from .limits import request_limit
@@ -522,7 +523,8 @@ def group_edit(request, group_id):
 def platform_home(request):
     with platform_access(raw_session(request)) as (_, _, actions, _):
         can_review = "platform.registration.review" in actions
-    return render(request, "accounts/platform_home.html", {"can_review": can_review})
+        can_recover = bool({"recovery.review", "tenant.suspend"} & actions)
+    return render(request, "accounts/platform_home.html", {"can_review": can_review, "can_recover": can_recover})
 
 
 @never_cache
@@ -692,3 +694,38 @@ def access_audit(request):
         page = Paginator(AuditEvent.objects.filter(action__startswith="access.").order_by("-created_at", "-pk"), 50).get_page(request.GET.get("page"))
         events = list(page.object_list)
     return render(request, "accounts/access_audit.html", {"events": events, "page": page})
+
+@never_cache
+@require_http_methods(["GET"])
+def platform_recovery_list(request):
+    with platform_access(raw_session(request)) as (_, _, actions, _):
+        if not {"recovery.review", "tenant.suspend"} & actions:
+            raise PermissionDenied()
+        page = Paginator(Registration.objects.filter(state=Registration.State.ACTIVATED)
+                         .order_by("name", "pk"), 50).get_page(request.GET.get("page"))
+        rows = list(page.object_list)
+    return render(request, "accounts/platform_recovery_list.html", {"cases": rows, "page": page})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def platform_recovery_detail(request, request_id):
+    raw = raw_session(request)
+    with platform_access(raw) as (_, _, actions, _):
+        if not {"recovery.review", "tenant.suspend"} & actions:
+            raise PermissionDenied()
+        reg = Registration.objects.filter(request_id=request_id, state=Registration.State.ACTIVATED).first()
+        if not reg:
+            raise PermissionDenied()
+        history = list(reg.recoverycase_set.order_by("-created_at")[:50])
+    form = RecoveryReviewForm(request.POST or None)
+    form.fields["operation"].choices = [choice for choice in form.fields["operation"].choices
+        if (choice[0] == "block" and "tenant.suspend" in actions) or (choice[0] == "restore" and "recovery.review" in actions)]
+    if request.method == "POST" and form.is_valid():
+        try:
+            process_recovery(raw, request_id, **form.cleaned_data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("platform_recovery_detail", request_id=request_id)
+    return render(request, "accounts/platform_recovery_detail.html", {"case": reg, "form": form, "history": history})

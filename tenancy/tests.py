@@ -120,7 +120,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -1069,3 +1069,79 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(PermissionDenied):
                 with scoped_access(uraw, scope, "person.view", "identity", business_guard=lambda _: True):
                     pass
+
+    def test_exceptional_recovery_blocks_compromised_admin_and_restores_only_admin_rights(self):
+        from accounts.models import AuthSession, TotpDevice, PlatformGrant
+        from accounts.security import new_token
+        from .models import RecoveryCase, RecoveryEvidence
+        from .recovery import process_recovery
+        from .access import tenant_access
+        from .scope_policy import Scope, scoped_access
+        from django.core.exceptions import ValidationError
+
+        admin = self.pending("recovery-admin")
+        replacement = self.pending("recovery-replacement")
+        reviewer = self.pending("recovery-reviewer")
+        reviewer.account_state = User.State.ACTIVE
+        reviewer.is_active = True
+        reviewer.save(update_fields=["account_state", "is_active"])
+        with self.runtime():
+            req = begin_registration(admin.pk, "Recovery HT", "Fixture")
+            tid = activate_registration(req.request_id, admin.pk).tenant_id
+            admin.refresh_from_db()
+            with tenant_transaction(tid):
+                replacement.active_tenant_id = tid
+                replacement.account_state = User.State.ACTIVE
+                replacement.is_active = True
+                replacement.save(update_fields=["active_tenant", "account_state", "is_active"])
+                TenantAccount.objects.create(tenant_id=tid, account=replacement, active=True)
+            now = timezone.now()
+            tokens = {}
+            for user in (admin, replacement, reviewer):
+                TotpDevice.objects.create(account=user, encrypted_secret="fixture", confirmed_at=now)
+                raw, digest = new_token()
+                AuthSession.objects.create(account=user, digest=digest, epoch=user.session_epoch,
+                    created_at=now, last_seen=now, second_factor_at=now)
+                tokens[user.pk] = raw
+            for action in ("tenant.suspend", "recovery.review"):
+                PlatformGrant.objects.create(account=reviewer, action_code=action, starts_at=now)
+            kwargs = {"reason": "Fixture verified", "evidence_kind": "confirmation", "evidence_reference": "Fixture ref",
+                      "independent_channel": "Fixture independent", "verified": True}
+            with self.assertRaises(ValidationError):
+                process_recovery(tokens[reviewer.pk], req.request_id, email=replacement.email, operation="restore", **kwargs)
+            with self.assertRaises(ValidationError):
+                process_recovery(tokens[reviewer.pk], req.request_id, email=admin.email, operation="block", unresolved_dispute=True, **kwargs)
+            with self.assertRaises(PermissionDenied):
+                process_recovery(tokens[admin.pk], req.request_id, email=admin.email, operation="block", **kwargs)
+            process_recovery(tokens[reviewer.pk], req.request_id, email=admin.email, operation="block", **kwargs)
+            admin.refresh_from_db()
+            self.assertFalse(admin.can_use_account)
+            with self.assertRaises(PermissionDenied):
+                with tenant_access(tokens[admin.pk], "access.view"):
+                    pass
+            process_recovery(tokens[reviewer.pk], req.request_id, email=replacement.email, operation="restore", **kwargs)
+            self.assertEqual(RecoveryCase.objects.count(), 2)
+            self.assertEqual(RecoveryEvidence.objects.count(), 2)
+            replacement.refresh_from_db()
+            self.assertEqual(replacement.session_epoch, 1)
+            with self.assertRaises(PermissionDenied):
+                with tenant_access(tokens[replacement.pk], "access.view"):
+                    pass
+            raw, digest = new_token()
+            session = AuthSession.objects.create(account=replacement, digest=digest, epoch=replacement.session_epoch,
+                created_at=now, last_seen=now)
+            with self.assertRaises(PermissionDenied):
+                with tenant_access(raw, "access.view"):
+                    pass
+            session.second_factor_at = now
+            session.save(update_fields=["second_factor_at"])
+            with tenant_access(raw, "access.view"):
+                pass
+            with tenant_transaction(tid):
+                fund = Fund.objects.filter(kind="self_support").get()
+                active = AccessGrant.objects.filter(member__account=replacement, revoked_at__isnull=True).get()
+                self.assertSetEqual(set(GroupPermission.objects.filter(group=active.group).values_list("action_code", flat=True)), set(ADMIN_ACTIONS))
+            with self.assertRaises(PermissionDenied):
+                with scoped_access(raw, Scope("fund", fund.pk), "finance.view", business_guard=lambda _: True):
+                    pass
+            self.assertEqual(Tenant.objects.count(), 0)

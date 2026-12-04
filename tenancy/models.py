@@ -251,3 +251,30 @@ class RegistrationEvidence(models.Model):
         constraints = [
             models.CheckConstraint(condition=models.Q(kind__in=["appointment", "confirmation"]), name="registration_evidence_kind_valid"),
         ]
+
+class RecoveryCase(models.Model):
+    """Platform incident/outcome metadata, not a business record."""
+    registration = models.ForeignKey(Registration, on_delete=models.PROTECT)
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    target = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    outcome = models.CharField(max_length=16, choices=[("blocked", "Đã chặn truy cập"), ("restored", "Đã cấp lại quản trị")])
+    reason = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(outcome__in=["blocked", "restored"]), name="recovery_outcome_valid"),
+        ]
+
+
+class RecoveryEvidence(models.Model):
+    case = models.OneToOneField(RecoveryCase, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=16, choices=[("appointment", "Văn bản bổ nhiệm/ủy quyền"), ("confirmation", "Xác nhận HT/giáo hội")])
+    reference = models.TextField()
+    independent_channel = models.TextField()
+    hold = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(kind__in=["appointment", "confirmation"]), name="recovery_evidence_kind_valid"),
+        ]
