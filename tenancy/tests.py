@@ -2602,7 +2602,25 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 event=AuditEvent.objects.filter(action="report.export",object_kind="person_list").latest("pk")
                 self.assertEqual(event.after["rows"],2)
-                self.assertNotIn("contact",event.after["fields"])
+                self.assertNotIn("address",event.after["fields"])
+                self.assertNotIn("phone",event.after["fields"])
+            view_group = create_business_group(raw,"Contact view for export fixture","church",[("person.view","contact")])
+            view_grant = create_grant(raw,member.pk,view_group)
+            response = client.post(export_path,{"branch":"outside","q":"Fixture believer"},secure=True)
+            self.assertEqual(response.status_code,200)
+            with ZipFile(BytesIO(response.content)) as workbook:
+                sheet = workbook.read("xl/worksheets/sheet1.xml").decode()
+                self.assertIn("0900000000",sheet)
+                self.assertIn("Điện thoại",sheet)
+                self.assertNotIn("Missing birth fixture",sheet)
+            with tenant_transaction(tid):
+                event=AuditEvent.objects.filter(action="report.export",object_kind="person_list").latest("pk")
+                self.assertTrue(event.after["has_query"])
+                self.assertNotIn("q",event.after["filters"])
+            revoke_grant(raw,view_grant,"Fixture view revoke")
+            from unittest.mock import patch
+            with patch("tenancy.people.EXPORT_LIMIT",1):
+                self.assertEqual(client.post(export_path,{},secure=True).status_code,400)
             revoke_grant(raw,export_grant,"Fixture export revoke")
             self.assertEqual(client.post(export_path,{},secure=True).status_code,403)
             with tenant_transaction(other):
