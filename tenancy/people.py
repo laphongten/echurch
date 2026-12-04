@@ -575,7 +575,9 @@ def person_detail(raw, person_id):
                 bn_history_links.append((unit.pk,unit.name))
             if unit.pk in current_ids and member_scope(principal,unit) is not None:
                 bn_list_links.append((unit.pk,unit.name))
+        from .external_people import demotion_allowed
         return {"fields":result,"warning":warning,"person_id":p.pk, "can_branch":can_branch,
+                "can_demote":demotion_allowed(principal) and current_state(p).state=="inactive",
                 "bn_history_links":bn_history_links,"bn_list_links":bn_list_links,"can_people_list":can_list_people(principal),
                 "edit_groups": [(key, label) for key, label in EDIT_LABELS.items() if can_edit_group(principal, key, p)],
                 "can_history": bool(church_history_keys(principal) or cp_history_periods(principal,p.pk))}
@@ -894,7 +896,7 @@ def history_period_filter(period, keys):
 def person_history(raw,person_id,page):
     with authorized(raw,[]) as (principal,_):
         church_keys = church_history_keys(principal)
-        if church_keys and not official_query(principal).filter(pk=person_id).exists():
+        if church_keys and not PersonCapacity.objects.filter(tenant_id=principal.tenant_id,person_id=person_id,kind="official").exists():
             church_keys = set()
         scoped_keys = cp_history_keys(principal)
         periods = cp_history_periods(principal, person_id, scoped_keys)
