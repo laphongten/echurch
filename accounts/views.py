@@ -1591,3 +1591,34 @@ def department_women_members(request,department_id):
             context["error"]=exc.messages[0]
             return render(request,"organization/women_members.html",context,status=400)
     return render(request,"organization/women_members.html",context)
+
+
+@never_cache
+@require_POST
+@sensitive_post_parameters()
+def department_members_export(request,department_id):
+    from tenancy.department_members import members
+    try:
+        data=members(raw_session(request),department_id,request.POST,export=True)
+    except ValidationError as exc:
+        return render(request,"organization/members.html",{"error":exc.messages[0],"department_id":department_id},status=400)
+    response=HttpResponse(data,content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    response["Content-Disposition"]='attachment; filename="ban-vien.xlsx"'
+    response["X-Content-Type-Options"]="nosniff"
+    return response
+
+
+@never_cache
+@require_http_methods(["GET"])
+def department_history_list(request,department_id):
+    from tenancy.department_members import membership_history
+    return render(request,"organization/member_history_list.html",
+                  membership_history(raw_session(request),department_id,request.GET.get("page")))
+
+
+@never_cache
+@require_http_methods(["GET"])
+def department_member_history(request,department_id,person_id):
+    from tenancy.department_members import member_history
+    return render(request,"organization/member_history.html",
+                  member_history(raw_session(request),department_id,person_id,request.GET.get("page")))
