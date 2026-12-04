@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | ASD-01 — Architecture & System Design MVP |
 | Roadmap Task | ASD-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | ASD-01.8 — tiếp nhận inventory VPS/offsite hiện hành và xác nhận chủ thể/luồng dữ liệu/tài liệu kế toán theo E-ASD-01/02; tái kiểm phần ảnh hưởng; chưa trình D-105 |
+| Resume Task | ASD-01.8 — inventory VPS cơ bản đã xác nhận từ ảnh 04/12; bổ sung kết quả backup/offsite, region/plan/budget, phương án capacity và xác nhận pháp lý E-ASD-02; chưa trình D-105 |
 | Phạm vi được giao | ASD-01.1–.8 theo D-097/D-098/D-099–D-104; thiết kế MVP, xử lý D-095/D-096, kiểm định và trình nghiệm thu; Auto-Approval trong quyền |
 | Ngoài phạm vi | Nghiệp vụ mới chưa duyệt, BA-05/08, UX/UI chi tiết, code, production, toàn ROADMAP |
 | Task kế tiếp dự kiến | UX/UI Design — chỉ sau nghiệm thu ASD và giao phạm vi |
@@ -50,3 +50,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - D-099–D-104 APPROVED ngày 04/12/2026: RLS, xác minh, bảo mật, tải/file, backup, lưu giữ. Đồng bộ DECISIONS/ARCHITECTURE/SRS/ROADMAP/WORKFLOW và báo cáo; tái kiểm định tài liệu theo 72 FR/NFR và 479 TC dự kiến, làm rõ RLS/transaction và truy vết từng yêu cầu. E-ASD-01/E-ASD-02 chưa đủ bằng chứng; ASD-01 IN_PROGRESS, chưa trình nghiệm thu, không mở UX/UI/code. Xem [ASD-01](docs/reports/ASD-01.md), [ARCHITECTURE](docs/ARCHITECTURE.md). Không yêu cầu phê duyệt lại 6 quyết định; cần bằng chứng đúng phạm vi.
 
 - Tiếp quản E-ASD-01/02 ngày 04/12/2026: thu hồi baseline lịch sử 24/11 (2 vCPU, 3,8 GiB RAM, 58 GiB root, 55 GiB free lúc chụp, swap 2 GiB sau thiết lập); nguy cơ không đủ 250 GiB quota nếu cấu hình không đổi. Bổ sung capacity gate, cách thu inventory chỉ đọc, ma trận nghĩa vụ pháp lý và chuyển tiếp Luật 07/2026/QH16 hiệu lực 01/01/2027. Cả hai PARTIAL, thiếu bằng chứng hiện hành/chủ thể, không tự đổi D-102/104 hoặc VPS/chi phí. ASD-01 IN_PROGRESS, chưa trình D-105; xem [ARCHITECTURE](docs/ARCHITECTURE.md) và [ASD-01](docs/reports/ASD-01.md).
+
+- 04/12/2026 11:07 UTC+7: tiếp nhận ảnh terminal VPS do chủ dự án cung cấp; 2 vCPU, RAM 3,8 GiB/available 3,1 GiB, swap 2 GiB không dùng, disk 60 GiB/root ext4 58 GiB/available 52 GiB, psql client 16.15/cluster 16 online, 3 timer backup dev/prod/offsite 02:00/02:15/02:30 giờ VN. Inventory cơ bản đã xác nhận; chưa xác minh service backup thành công/offsite/region/plan/budget hoặc đủ capacity. Nếu lưu cùng root, thiếu tối thiểu 198 GiB so với quota cực đại 250 GiB chưa kể overhead. E-ASD-01/02 PARTIAL, ASD-01 IN_PROGRESS, chưa trình D-105; xem [ARCHITECTURE](docs/ARCHITECTURE.md) và [ASD-01](docs/reports/ASD-01.md). Không thay VPS/chi phí/decisions.

@@ -363,3 +363,26 @@ Phạm vi: chỉ đọc, phân tích và cập nhật tài liệu; không chỉn
 Tối thiểu cần chủ dự án xác nhận bằng thông tin không nhạy cảm: nền tảng do cá nhân/tổ chức nào chịu trách nhiệm pháp lý (loại chủ thể và đầu mối, chưa cần tên/giấy tờ thật vào Git); HT đăng ký theo tư cách riêng hay đại diện tổ chức/giáo hội; tài chính là sổ quản trị nội bộ hay dùng lập sổ/báo cáo theo luật; vai trò/căn cứ theo hoạt động và người tiếp nhận yêu cầu, dữ liệu trẻ em; nơi lưu DB/file/offsite/email và có chuyển ra nước ngoài hay không. Không thu dữ liệu tín hữu thật. Không coi review văn bản là ý kiến pháp lý xác nhận tuân thủ; cần người có thẩm quyền xác nhận phân loại và áp dụng trước dữ liệu thật. E-ASD-02 PARTIAL: đã cụ thể hóa nghĩa vụ, mốc pháp lý 2027, ma trận kiểm soát; còn thiếu chứng cứ chủ thể/luồng lưu trữ/tư cách kế toán, không đóng OPEN.
 
 **Kết luận tiếp quản:** E-ASD-01/E-ASD-02 đã có tiến triển độc lập, nhưng các phần còn thiếu nguồn thực tế bị chặn. ASD-01 vẫn IN_PROGRESS; không trình D-105, không đổi quyết định, không chuyển UX/UI/code. Tái kiểm phần tài liệu và số học; benchmark/restore không thực hiện khi chưa có môi trường/ủy quyền tương ứng. Không phát sinh chi phí hoặc thay đổi VPS.
+
+### ASD-01.8 — Inventory VPS hiện hành (ảnh terminal chủ dự án, 04/12/2026)
+
+Nguồn: ảnh terminal do chủ dự án cung cấp, đọc trực tiếp; thời điểm máy chủ 2026-12-04 04:07:29 UTC (11:07:29 UTC+7). Không commit ảnh gốc, URL phiên quản trị, định danh máy, credentials hoặc raw log. Đây là inventory tại thời điểm chụp, không phải truy cập trực tiếp của AI.
+
+| Chỉ tiêu | Quan sát |
+|---|---|
+| CPU | nproc = 2 |
+| RAM | 3,8 GiB tổng; 735 MiB used; 1,6 GiB free; 3,1 GiB available |
+| Swap | 2,0 GiB, 0 B used |
+| Disk | 60 GiB disk, phân vùng gốc 59 GiB; filesystem ext4 gốc 58 GiB, used 5,7 GiB, available 52 GiB, use 10% |
+| PostgreSQL | psql client 16.15; cluster 16/main online, port 5432; minor version server chưa đo riêng |
+| Backup dev | timer kế tiếp 04/12 19:00 UTC, lần kích hoạt gần nhất 03/12 19:00:04 UTC |
+| Backup prod | timer kế tiếp 04/12 19:15 UTC, lần kích hoạt gần nhất 03/12 19:15:04 UTC |
+| Backup offsite | timer kế tiếp 04/12 19:30 UTC, lần kích hoạt gần nhất 03/12 19:30:04 UTC |
+
+Lịch tương ứng 02:00/02:15/02:30 UTC+7. Chỉ xác nhận timer đã được lập lịch và kích hoạt trước đó, không chứng minh service thành công, snapshot nhất quán, copy ngoài VPS hoặc restore. PostgreSQL 16 phù hợp nền D-098; CPU/RAM/disk đã có baseline hiện hành; chưa đo tải. Không suy region từ URL, plan, phí, dung lượng offsite hay trạng thái SMTP từ ảnh.
+
+Capacity: 50×5=250 GiB quota file lý thuyết. Nếu private files cùng filesystem gốc, 250−52=198 GiB thiếu so với available hiện hành ngay cả khi bỏ qua DB/WAL/log/temp/dự trữ. 52÷5=10,4 (tối đa 10 HT dùng đủ quota trong phép tính cực giản, không phải số HT an toàn được phép vận hành). Không dùng swap như RAM; không suy 20 req/s từ RAM idle. Không đặt quota toàn hệ thống hoặc thay số HT đã duyệt. D-102 vẫn là mục tiêu thiết kế có điều kiện; đề xuất ưu tiên giữ VPS cho phát triển/fixture giả lập, triển khai theo năng lực được đo và chỉ mở rộng khi tài nguyên, backup, pháp lý và chi phí được xác nhận. Nếu cần thay đổi mục tiêu hoặc kiến trúc lưu trữ/chi phí, trình chủ dự án riêng; chưa có phê duyệt mới.
+
+E-ASD-01: inventory CPU/RAM/filesystem/major DB và lịch timer VERIFIED từ ảnh; còn OPEN về kết quả backup gần nhất, offsite provider/region/quota, VPS region/plan/budget, dung lượng media/DB dự kiến và phương án đủ capacity. Kiểm tra service chỉ đọc, không chạy lại backup/restore: `for u in echurch-backup-dev echurch-backup-prod echurch-backup-offsite; do echo "=== $u ==="; systemctl show "$u.service" -p Result -p ExecMainCode -p ExecMainStatus -p ExecMainStartTimestamp -p ExecMainExitTimestamp --no-pager; done`. Result/exit status chỉ là bằng chứng kết quả tiến trình gần nhất, cần timestamp khớp timer; không tự suy snapshot có thể restore. Bổ sung tên loại dịch vụ, region và quota/free offsite từ dashboard, chứng cứ snapshot thành công/restore nếu đã có; không gửi mật khẩu, token hoặc config. Chỉ đọc, không phát sinh chi phí. E-ASD-02 không có bằng chứng mới về chủ thể, mục đích kế toán hoặc nơi lưu dữ liệu; giữ PARTIAL.
+
+ASD-01 vẫn IN_PROGRESS; chưa đạt DoD, chưa trình D-105. Không sửa VPS, không chạy test phần mềm/tải/restore, không thay D-099–D-104.

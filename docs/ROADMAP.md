@@ -129,3 +129,5 @@ D-098 APPROVED 04/12/2026; .1 đã duyệt, .2–.6 lập thiết kế chi tiế
 - D-099–D-104 APPROVED ngày 04/12/2026, .7 baseline được duyệt, .8 tái kiểm tài liệu và bổ sung truy vết chi tiết. ASD-01 IN_PROGRESS; chưa trình nghiệm thu vì E-ASD-01 (inventory/capacity/offsite) và E-ASD-02 (áp dụng pháp lý/retention) thiếu bằng chứng. Xem [ASD-01](reports/ASD-01.md) và [ARCHITECTURE](ARCHITECTURE.md). Không mở UX/UI/code/production; các trạng thái D-098 trước đó là lịch sử.
 
 - Tiếp quản E-ASD-01/02 (04/12/2026): baseline VPS lịch sử và đối chiếu capacity, ma trận pháp lý/điều kiện chuyển tiếp đã bổ sung; cả hai PARTIAL, vẫn OPEN bằng chứng hiện hành và xác nhận áp dụng cụ thể. Giữ ASD-01 IN_PROGRESS, D-001–D-104 không đổi; chưa trình D-105, chưa mở UX/UI/code. Chi tiết tại [ASD-01](reports/ASD-01.md).
+
+- Inventory VPS ngày 04/12/2026: xác nhận CPU/RAM/disk/cluster DB và lịch timer từ ảnh terminal; E-ASD-01 PARTIAL (còn kết quả backup, offsite/region/plan/budget và capacity); E-ASD-02 PARTIAL không đổi. ASD-01 IN_PROGRESS, chưa trình D-105. Xem [ASD-01](reports/ASD-01.md).

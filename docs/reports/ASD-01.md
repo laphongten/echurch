@@ -30,7 +30,7 @@ Ngày 04/12/2026. IN_PROGRESS — kiểm định tài liệu sau D-099–D-104, 
 | Kiến trúc/chính sách bắt buộc D-098–D-104 được phê duyệt | PASS cấp quyết định |
 | Đầu ra thiết kế và truy vết 72/72, 479 TC dự kiến | PASS độ bao phủ tài liệu; không phải test phần mềm |
 | Có tiêu chí đo D-095/D-096 | PASS cấp thiết kế |
-| Chứng minh điều kiện khả thi hạ tầng, backup/offsite | PARTIAL E-ASD-01 — có baseline lịch sử, còn thiếu inventory hiện hành/region/budget/offsite |
+| Chứng minh điều kiện khả thi hạ tầng, backup/offsite | PARTIAL E-ASD-01 — inventory cơ bản 04/12 đã có, còn thiếu kết quả backup/region/plan/budget/offsite và capacity |
 | Xác định áp dụng chính sách lưu giữ/pháp lý cụ thể | PARTIAL E-ASD-02 — có ma trận nghĩa vụ, còn thiếu thông tin chủ thể, loại tài liệu và nơi lưu |
 | Báo cáo/nguồn/checkpoint nhất quán | Kiểm tra trước commit và read-back sau push |
 | Nghiệm thu giai đoạn | chưa trình, không đạt đầy đủ DoD |
@@ -44,3 +44,7 @@ Snapshot 5e8c794f7b0dc1047b4f9d5f87efce99ef4ba128. Đọc AGENTS → WORKFLOW �
 Rà soát thêm Luật 91/2025/QH15 Điều 20–23/37/38, các nghĩa vụ có điều kiện 60 ngày/72 giờ, Luật Kế toán và Luật 07/2026/QH16 hiệu lực 01/01/2027; bổ sung ma trận chủ thể/vai trò, căn cứ, trẻ em, đánh giá tác động, luồng xuyên biên giới, sự cố, tài chính, retention/hold. Không xác nhận pháp lý của HT khi thiếu hồ sơ; không thu dữ liệu cá nhân thật. Nguồn, phương thức thu inventory chỉ đọc, điều kiện tiếp nhận và phạm vi tại [ARCHITECTURE](../ARCHITECTURE.md).
 
 Kiểm định tập trung phần thay đổi: đối chiếu 72 mã/479 TC baseline với ma trận, 104 quyết định liên tục và nguyên vẹn; kiểm số học 50×5=250, 250−58=192, 55÷5=11; giữ scope, không đổi AGENTS/BRD/SRS/DECISIONS/code. Chỉ sửa 4 tài liệu hiện hành. Không chạy ứng dụng, CI, load, backup hay restore. Kết luận: E-ASD-01 và E-ASD-02 PARTIAL, phần bằng chứng còn thiếu bị chặn; DoD chưa đạt, ASD-01 IN_PROGRESS, không trình D-105. Cần inventory/offsite hiện hành và xác nhận chủ thể/luồng dữ liệu/kế toán; không cần duyệt lại D-099–104. Không mở UX/UI hoặc code.
+
+## Tiếp nhận ảnh inventory VPS — 04/12/2026
+
+Snapshot Git ecf00afba937e04488f50baa6ab5309501a369f6. Ảnh terminal lúc 04:07:29 UTC: 2 vCPU, RAM 3,8 GiB/3,1 GiB available, 735 MiB used, swap 2 GiB/0 used, disk 60 GiB, ext4 root 58 GiB/5,7 GiB used/52 GiB available/10%, psql client 16.15, cluster 16 online. Ba timer dev/prod/offsite kích hoạt gần nhất 03/12 19:00:04/19:15:04/19:30:04 UTC, kế tiếp 04/12 19:00/19:15/19:30 UTC. Đọc ảnh trực tiếp; không truy cập VPS qua AI, không lưu ảnh/URL/ID quản trị. Kết quả timer không chứng minh service thành công hoặc khả năng restore; chưa xác minh server minor, region/plan/budget/offsite. Đối chiếu 250−52=198 GiB thiếu nếu media cùng root, chưa kể overhead; không xác định số HT an toàn hoặc giảm quota. Chi tiết và lệnh đọc metadata service tại [ARCHITECTURE](../ARCHITECTURE.md). E-ASD-01 PARTIAL; E-ASD-02 không có bằng chứng mới, vẫn PARTIAL. Giữ ASD-01 IN_PROGRESS, không trình D-105, không sửa VPS/chi phí/decisions hoặc mở giai đoạn khác. Kiểm định tài liệu phần ảnh hưởng và đọc lại Git sau push; không chạy ứng dụng, load, backup, restore.
