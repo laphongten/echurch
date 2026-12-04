@@ -2569,6 +2569,60 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(list_people(op_raw,"","active",1,new_believer="no")["page"].paginator.count,1)
             revoke_grant(raw,spiritual_grant,"Fixture filter revoke")
             self.assertEqual(client.get("/people/?new_believer=yes",secure=True).status_code,403)
+            from io import BytesIO
+            from zipfile import ZipFile
+            from xml.etree import ElementTree as ET
+            from .models import AuditEvent
+            from .member_xlsx import member_workbook
+            export_path = "/people/export/"
+            self.assertEqual(client.post(export_path, {}, secure=True).status_code,403)
+            self.assertEqual(client.get(export_path, secure=True).status_code,405)
+            export_group = create_business_group(raw,"People export fixture","church",[
+                ("report.export",""),("report.export","identity"),("report.export","state"),
+                ("report.export","contact")])
+            export_grant = create_grant(raw,member.pk,export_group)
+            response=client.post(export_path,{"gender":"female","age_min":"0","age_max":"150"},secure=True)
+            self.assertEqual(response.status_code,200)
+            self.assertIn("attachment",response["Content-Disposition"])
+            self.assertIn("no-store",response["Cache-Control"])
+            with ZipFile(BytesIO(response.content)) as workbook:
+                sheet=ET.fromstring(workbook.read("xl/worksheets/sheet1.xml"))
+                values=[e.text for e in sheet.iter() if e.tag.endswith("}t")]
+                self.assertEqual(values.count("Fixture believer"),2)
+                self.assertNotIn("Missing birth fixture",values)
+                self.assertNotIn("0900000000",values)
+                self.assertNotIn("Điện thoại",values)
+                self.assertNotIn("Mới tin Chúa",values)
+                self.assertIn("All ages fixture",values)
+                self.assertIn("Hội Thánh",workbook.read("xl/worksheets/sheet2.xml").decode())
+            with ZipFile(BytesIO(member_workbook([("name","Tên")],[{"name":"=1+1"},{"name":"+123"},{"name":"@SUM(A1)"},{"name":"a\\x00b"}],[]))) as workbook:
+                root=ET.fromstring(workbook.read("xl/worksheets/sheet1.xml"))
+                self.assertFalse(any(e.tag.endswith("}f") for e in root.iter()))
+                self.assertIn("=1+1",[e.text for e in root.iter() if e.tag.endswith("}t")])
+            with tenant_transaction(tid):
+                event=AuditEvent.objects.filter(action="report.export",object_kind="person_list").latest("pk")
+                self.assertEqual(event.after["rows"],2)
+                self.assertNotIn("address",event.after["fields"])
+                self.assertNotIn("phone",event.after["fields"])
+            view_group = create_business_group(raw,"Contact view for export fixture","church",[("person.view","contact")])
+            view_grant = create_grant(raw,member.pk,view_group)
+            response = client.post(export_path,{"branch":"outside","q":"Fixture believer"},secure=True)
+            self.assertEqual(response.status_code,200)
+            with ZipFile(BytesIO(response.content)) as workbook:
+                sheet = workbook.read("xl/worksheets/sheet1.xml").decode()
+                self.assertIn("0900000000",sheet)
+                self.assertIn("Điện thoại",sheet)
+                self.assertNotIn("Missing birth fixture",sheet)
+            with tenant_transaction(tid):
+                event=AuditEvent.objects.filter(action="report.export",object_kind="person_list").latest("pk")
+                self.assertTrue(event.after["has_query"])
+                self.assertNotIn("q",event.after["filters"])
+            revoke_grant(raw,view_grant,"Fixture view revoke")
+            from unittest.mock import patch
+            with patch("tenancy.people.EXPORT_LIMIT",1):
+                self.assertEqual(client.post(export_path,{},secure=True).status_code,400)
+            revoke_grant(raw,export_grant,"Fixture export revoke")
+            self.assertEqual(client.post(export_path,{},secure=True).status_code,403)
             with tenant_transaction(other):
                 self.assertEqual(Person.objects.count(),0)
                 foreign=Person.objects.create(tenant_id=other,full_name="Foreign fixture",normalized_name="foreign fixture")
@@ -2843,6 +2897,26 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(list_people(op_raw,"","active",1,gender="male")["page"].paginator.count,1)
             self.assertEqual(client.get("/people/?new_believer=no",secure=True).status_code,403)
             self.assertEqual(list_people(op_raw,"","active",1,age_min="0")["page"].paginator.count,0)
+            from io import BytesIO
+            from zipfile import ZipFile
+            export_group = create_business_group(raw, "CP export fixture", "unit", [
+                ("report.export", ""), ("report.export", "identity"), ("report.export", "state")])
+            wrong_export = create_grant(raw, member.pk, export_group, scope=Scope("unit", third))
+            self.assertEqual(client.post("/people/export/", {}, secure=True).status_code,403)
+            revoke_grant(raw, wrong_export, "Wrong scope")
+            cp_export = create_grant(raw, member.pk, export_group, scope=Scope("unit", second))
+            response=client.post("/people/export/", {}, secure=True)
+            self.assertEqual(response.status_code,200)
+            with ZipFile(BytesIO(response.content)) as workbook:
+                sheet=workbook.read("xl/worksheets/sheet1.xml").decode()
+                self.assertIn("Fixture member",sheet)
+                self.assertNotIn("Third scoped fixture",sheet)
+                self.assertNotIn("Another member fixture",sheet)
+                self.assertNotIn("New fixture address",sheet)
+            self.assertEqual(client.post("/people/export/",{"branch":str(third)},secure=True).status_code,403)
+            self.assertEqual(client.post("/people/export/",{"branch":"outside"},secure=True).status_code,403)
+            revoke_grant(raw, cp_export, "Remove CP export")
+            self.assertEqual(client.post("/people/export/",{},secure=True).status_code,403)
             self.assertEqual(client.get(f"/people/{pk}/history/", secure=True).status_code, 403)
             history_group = create_business_group(raw, "CP scoped history fixture", "unit", [("audit.view", "history")])
             wrong_scope_history = create_grant(raw, member.pk, history_group, scope=Scope("unit", third))

@@ -19,6 +19,9 @@
 {% if can_filter_spiritual %}<label for="new_believer">Mới tin Chúa</label><select id="new_believer" name="new_believer"><option value="">Tất cả</option><option value="yes" {% if filters.new_believer == "yes" %}selected{% endif %}>Có</option><option value="no" {% if filters.new_believer == "no" %}selected{% endif %}>Không</option></select>{% endif %}
 <button>Lọc</button> <a href="{% url 'people_list' %}">Đặt lại</a>
 </form>
+{% if can_export %}<form method="post" action="{% url 'people_export' %}">{% csrf_token %}
+{% for key,value in filters.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+<button>Xuất Excel theo bộ lọc và quyền</button></form>{% endif %}
 <p>Kết quả trong phạm vi bộ lọc và quyền: {{ page.paginator.count }} Tín Hữu.</p>
 <div style="overflow-x:auto"><table><thead><tr><th>Mã Tín Hữu</th><th>Họ tên</th><th>Giới tính</th><th>Tuổi</th><th>Trạng thái</th><th>Chi Phái</th><th>Ban Ngành</th>{% if show_contact %}<th>Địa chỉ</th><th>Điện thoại</th>{% endif %}{% if show_spiritual %}<th>Mới tin Chúa</th>{% endif %}</tr></thead>
 <tbody>{% for p in page.object_list %}<tr><td>{{ p.member_code }}</td><td><a href="{% url 'person_detail' p.pk %}">{{ p.full_name }}</a></td><td>{{ p.gender }}</td><td>{{ p.age|default_if_none:"Chưa khai báo" }}</td><td>{{ p.state }}</td><td>{{ p.branch_name|default_if_none:"—" }}</td><td>{{ p.departments|default_if_none:"—" }}</td>{% if show_contact %}<td>{{ p.address|default:"Ngoài phạm vi" }}</td><td>{{ p.phone|default:"Ngoài phạm vi" }}</td>{% endif %}{% if show_spiritual %}<td>{{ p.new_believer|default:"Ngoài phạm vi" }}</td>{% endif %}</tr>{% empty %}<tr><td colspan="10">Không có Tín Hữu phù hợp.</td></tr>{% endfor %}</tbody></table></div>
