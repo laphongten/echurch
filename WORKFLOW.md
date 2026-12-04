@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-02 — Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt |
 | Roadmap Task | DEV-02 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-02 — hoàn thiện cập nhật hồ sơ, trạng thái/tư cách/lịch sử, CP/BN/HN/DN và quyền theo quan hệ; xem trước ảnh hưởng tuổi, gia đình, private file và import/merge; xem DEV-02 |
+| Resume Task | DEV-02 — quan hệ CP/BN/Ban con/Phụ Nữ và HN/DN, hồ sơ bổ sung/tiếp nhận tư cách, quyền theo quan hệ; nối tác động trạng thái, xem trước tuổi, gia đình, private file và import/merge; xem DEV-02 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-03 — sau DEV-02 đạt DoD, tự tiếp tục theo D-108 |
@@ -90,3 +90,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-02 tiếp quản 04/12/2026: PR #19 merge 2c494ad, CI 47328390066 head 28712d1, 66 test PASS; migration 0020, BN theo tuổi/không theo tuổi, quỹ riêng, Ban con một tầng, cấu hình tuổi current/draft và quyền HT/đơn vị. Còn nối hồ sơ TH/quan hệ, preview ảnh hưởng, gia đình, private file, import/merge. DEV-02 IN_PROGRESS; DEV-01 COMPLETED; DEV-03–05 NOT_STARTED. Không deploy/chi phí. [DEV-02](docs/reports/DEV-02.md).
 
 - DEV-02 tiếp quản 04/12/2026: PR #20 merge 3c22d4e, CI 47329441460 head bce08ac, 67 test PASS; migration 0021 person/capacity/state/version/new believer/BN/subgroup membership; tiếp nhận chính thức preview nghi trùng, mã ổn định, phân Ban hiện hành hoặc cảnh báo, đọc trường theo quyền HT. DEV-02 IN_PROGRESS; còn cập nhật/trạng thái/tư cách, quan hệ và quyền đơn vị, gia đình/private file/import/merge; không deploy/chi phí. [DEV-02](docs/reports/DEV-02.md).
+
+- DEV-02 tiếp quản 04/12/2026: PR #21 merge ab2457a, CI 47330815714 head 5a313e3, 68 test PASS; cập nhật 4 nhóm trường theo quyền, preview/confirm chống stale, 3 trạng thái và reallocate khi trở lại/sửa DOB, kết thúc mới tin Chúa theo xác nhận, lịch sử sequence và projection. DEV-02 IN_PROGRESS; còn quan hệ CP/BN/HN/DN, tư cách, tác động cơ sở/gia đình/chức vụ, preview kỳ tuổi, private file/import/merge; không deploy/chi phí. [DEV-02](docs/reports/DEV-02.md).
