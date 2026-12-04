@@ -2828,15 +2828,23 @@ class RegistrationTests(TransactionTestCase):
             picked = pick_members(op_raw, second, "Another member fixture")
             self.assertEqual(len(picked), 1)
             self.assertEqual(set(picked[0]), {"name", "code", "selection"})
+            multiple = pick_members(op_raw, second, "Fixture member\nAnother member fixture")
+            self.assertEqual({row["name"] for row in multiple}, {"Fixture member", "Another member fixture"})
+            page = client.post(scoped_path, {"stage":"pick", "q":"Another member fixture"}, secure=True)
+            self.assertContains(page, "Another member fixture")
+            self.assertNotContains(page, "New fixture address")
             self.assertEqual(client.get(f"/people/{pk2}/", secure=True).status_code, 403)
             selected_cp = [picked[0]["selection"]]
             inbound = {"direction":"in", "effective_on":day}
             outbound = {"direction":"out", "effective_on":day}
             with self.assertRaises(PermissionDenied):
                 preview_scoped(op_raw, second, selected_cp, outbound)
-            preview = preview_scoped(op_raw, second, selected_cp, inbound)
+            page = client.post(scoped_path, {"stage":"preview", "member":selected_cp, **inbound}, secure=True)
+            self.assertContains(page, "Ngoài Chi Phái → Branch Two")
+            preview = page.context["preview"]
             self.assertEqual(count(second), 1)
-            self.assertTrue(confirm_scoped(op_raw, second, selected_cp, inbound, preview["token"])[0]["saved"])
+            result = client.post(scoped_path, {"stage":"confirm", "member":selected_cp, **inbound, "preview":preview["token"]}, secure=True)
+            self.assertContains(result, "Đã lưu Ngoài Chi Phái → Branch Two")
             self.assertEqual(count(second), 2)
             with self.assertRaises(PermissionDenied):
                 confirm_scoped(op_raw, second, selected_cp, inbound, preview["token"])
