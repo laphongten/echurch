@@ -233,6 +233,11 @@ class RegistrationTests(TransactionTestCase):
                 with tenant_transaction(aid):
                     AuditEvent.objects.update(result="modified")
             self.assertEqual(AuditEvent.objects.count(), 0)
+            with self.assertRaises(DatabaseError):
+                with tenant_transaction(aid):
+                    AuditEvent.objects.all().delete()
+            with tenant_transaction(aid):
+                self.assertEqual(AuditEvent.objects.filter(action="tenant.activate").count(), 1)
 
     def test_admin_needs_factor_and_no_business_permissions(self):
         from accounts.models import AuthSession, TotpDevice, SecurityEvent
@@ -2142,3 +2147,104 @@ class RegistrationTests(TransactionTestCase):
                     pass
             self.assertEqual(expired_grant_events(tid, now=expiry), 2)
             self.assertEqual(expired_grant_events(tid, now=expiry), 0)
+
+
+    def test_repeated_verified_password_registration_routes_to_review(self):
+        import re
+        from django.core import mail
+        from django.test import Client, override_settings
+        from accounts.models import AuthChallenge, SecurityEvent
+        from accounts.security import token_digest
+
+        client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+        with self.runtime(), override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            client.get("/auth/register/", secure=True)
+            csrf = client.cookies["csrftoken"].value
+            data = {"church": "Unique anomaly fixture", "address": "Fixture address", "name": "Fixture applicant",
+                "email": "anomaly-fixture@example.com", "phone": "", "password": "Z7!qaLp99VnD",
+                "csrfmiddlewaretoken": csrf, "security_flag": ""}
+            for _ in range(3):
+                self.assertEqual(client.post("/auth/register/", data, secure=True).status_code, 200)
+            reg = Registration.objects.get()
+            self.assertFalse(reg.security_flag)
+            # A caller without the pending account password cannot flag it.
+            client.post("/auth/register/", {**data, "password": "Wrong-fixture-P7!"}, secure=True)
+            reg.refresh_from_db()
+            self.assertFalse(reg.security_flag)
+            self.assertEqual(len(mail.outbox), 3)
+            client.post("/auth/register/", data, secure=True)
+            reg.refresh_from_db()
+            self.assertTrue(reg.security_flag)
+            self.assertEqual(reg.state, Registration.State.PENDING)
+            self.assertEqual(len(mail.outbox), 4)
+            self.assertEqual(SecurityEvent.objects.filter(account=reg.account, action="registration.anomaly").count(), 1)
+            token = re.search(r"#([A-Za-z0-9_-]{43})", mail.outbox[-1].body).group(1)
+            self.assertEqual(client.post("/auth/verify/", {"token": token, "csrfmiddlewaretoken": csrf}, secure=True).status_code, 200)
+            reg.refresh_from_db()
+            self.assertEqual(reg.state, Registration.State.REVIEW)
+            self.assertIsNone(reg.activated_tenant_id)
+            reg.account.refresh_from_db()
+            self.assertTrue(reg.account.email_is_verified)
+            self.assertFalse(reg.account.can_use_account)
+            self.assertTrue(SecurityEvent.objects.filter(account=reg.account, action="registration.review", result="pending").exists())
+            self.assertIsNotNone(AuthChallenge.objects.get(digest=token_digest(token)).consumed_at)
+
+    def test_http_login_source_limit_ignores_forwarded_headers(self):
+        from datetime import timedelta
+        from django.test import Client
+        from accounts.models import RateBucket, AuthSession
+        from accounts.limits import bucket_key
+
+        owner = self.pending("fixture-source-limit")
+        owner.set_password("Z7!qaLp99VnD")
+        owner.save(update_fields=["password"])
+        with self.runtime():
+            activate_registration(begin_registration(owner.pk, "Source limit HT", "Fixture").request_id, owner.pk)
+            now = timezone.now()
+            source = "192.0.2.20"
+            bucket = RateBucket.objects.create(key=bucket_key("login", "source", source),
+                recent=[now.timestamp()] * 29)
+            client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+            client.get("/auth/login/", secure=True)
+            csrf = client.cookies["csrftoken"].value
+            def login(email, password, peer, spoof):
+                return client.post("/auth/login/", {"email": email, "password": password,
+                    "csrfmiddlewaretoken": csrf}, secure=True, REMOTE_ADDR=peer,
+                    HTTP_X_FORWARDED_FOR=spoof, HTTP_X_REAL_IP=spoof)
+            self.assertContains(login("absent-fixture@example.com", "wrong", source, "192.0.2.21"),
+                "Không thể đăng nhập")
+            bucket.refresh_from_db()
+            self.assertEqual(len(bucket.recent), 30)
+            self.assertIsNotNone(bucket.blocked_until)
+            self.assertContains(login(owner.email, "Z7!qaLp99VnD", source, "192.0.2.22"), "Không thể đăng nhập")
+            self.assertFalse(AuthSession.objects.filter(account=owner).exists())
+            self.assertRedirects(login(owner.email, "Z7!qaLp99VnD", "192.0.2.23", source),
+                "/auth/2fa/", fetch_redirect_response=False)
+            self.assertTrue(AuthSession.objects.filter(account=owner).exists())
+
+    def test_security_and_review_history_are_append_only(self):
+        from accounts.models import SecurityEvent
+        from .models import RegistrationReview, RecoveryCase, RegistrationEvidence, EvidenceAction
+
+        applicant = self.pending("fixture-immutable-applicant")
+        reviewer = self.pending("fixture-immutable-reviewer")
+        with self.runtime():
+            req = begin_registration(applicant.pk, "Immutable fixture HT", "Fixture", security_flag=True)
+            activate_registration(req.request_id, applicant.pk)
+            security = SecurityEvent.objects.create(account=reviewer, action="fixture.immutable", result="success")
+            review = RegistrationReview.objects.create(registration=req, reviewer=reviewer, outcome="pending", reason="Fixture")
+            evidence = RegistrationEvidence.objects.create(review=review, kind="confirmation",
+                reference="Fixture", independent_channel="Fixture")
+            action = EvidenceAction.objects.create(registration_evidence=evidence, actor=reviewer, action="hold", reason="Fixture")
+            for row, field in ((security, "result"), (review, "reason"), (action, "reason")):
+                model = type(row)
+                original = getattr(row, field)
+                with self.assertRaises(DatabaseError), transaction.atomic():
+                    model.objects.filter(pk=row.pk).update(**{field: "changed"})
+                # EvidenceAction, RegistrationReview and SecurityEvent are
+                # leaf history rows except review, whose child FK is PROTECT.
+                # Raw SQL proves DB trigger, not just ORM deletion protection.
+                with self.assertRaises(DatabaseError), transaction.atomic(), connection.cursor() as cursor:
+                    cursor.execute("DELETE FROM " + connection.ops.quote_name(model._meta.db_table) + " WHERE id = %s", [row.pk])
+                row.refresh_from_db()
+                self.assertEqual(getattr(row, field), original)

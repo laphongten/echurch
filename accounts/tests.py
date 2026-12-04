@@ -211,3 +211,26 @@ class PrivateDiagnosticTests(SimpleTestCase):
         self.assertEqual(outputs[0]["echurch_auth"], diagnostic.cleansed_substitute)
         self.assertEqual(outputs[1]["unanticipated_field"], diagnostic.cleansed_substitute)
         self.assertIn(("fixture_password", diagnostic.cleansed_substitute), outputs[3])
+
+
+class RequestLimitBoundaryTests(TestCase):
+    def test_reset_and_invite_account_source_limits(self):
+        from unittest.mock import patch
+        from .limits import request_limit
+
+        now = timezone.now()
+        for kind in ("reset", "invite"):
+            with self.subTest(kind=kind), patch("django.utils.timezone.now", return_value=now):
+                calls = []
+                def operation():
+                    calls.append(1)
+                    return "fixture"
+                for _ in range(3):
+                    self.assertEqual(request_limit(kind, "recipient", "source-a", operation), "fixture")
+                self.assertIsNone(request_limit(kind, "recipient", "source-b", operation))
+                for n in range(17):
+                    self.assertEqual(request_limit(kind, f"recipient-{n}", "source-a", operation), "fixture")
+                self.assertIsNone(request_limit(kind, "new-recipient", "source-a", operation))
+                self.assertEqual(len(calls), 20)
+            with patch("django.utils.timezone.now", return_value=now + timedelta(hours=1)):
+                self.assertEqual(request_limit(kind, "recipient", "source-a", lambda: "fixture"), "fixture")

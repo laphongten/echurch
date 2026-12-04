@@ -10,7 +10,7 @@ from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import connection, transaction
 from django.utils import timezone
 
-from accounts.models import User
+from accounts.models import SecurityEvent, User
 from accounts.security import normalize_identity
 from finance.models import Fund
 
@@ -105,6 +105,7 @@ def activate_in_scope(request_id, account_id, new_tenant_id):
     if duplicate or registration.security_flag:
         registration.state = Registration.State.REVIEW
         registration.save(update_fields=["state"])
+        SecurityEvent.objects.create(account=account, action="registration.review", result="pending")
         return Activation(registration.state)
     return _bootstrap(registration, account, new_tenant_id)
 
