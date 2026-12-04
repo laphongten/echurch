@@ -28,6 +28,18 @@ class DepartmentForm(forms.Form):
         return data
 
 
+class DepartmentCreateForm(DepartmentForm):
+    mode = forms.ChoiceField(label="Phân loại", choices=[
+        ("age", "Theo tuổi"), ("manual", "Không theo tuổi"),
+        ("women", "Không theo tuổi — Phụ Nữ bổ sung")])
+
+    def clean(self):
+        data = super().clean()
+        if data.get("mode") == "women" and (data.get("min_age") is not None or data.get("max_age") is not None):
+            raise ValidationError("Ban Phụ Nữ bổ sung không có khoảng tuổi Ban chính.")
+        return data
+
+
 class SubgroupNameForm(forms.Form):
     name = forms.CharField(label="Tên Ban con", max_length=250)
 
@@ -79,13 +91,15 @@ def save_draft_rule(principal, department, subgroup, data):
 
 def create_department(raw, data):
     with authorized(raw, ["org.create"]) as (principal, _):
-        cleaned = clean_fields(DepartmentForm(data), data)
+        cleaned = clean_fields(DepartmentCreateForm(data), data)
         if cleaned["mode"] == "age" and not can(principal, "age.configure"):
             raise PermissionDenied()
         department = OrganizationUnit.objects.create(tenant_id=principal.tenant_id, kind="bn",
-            name=cleaned["name"], department_mode=cleaned["mode"])
+            name=cleaned["name"], department_mode="manual" if cleaned["mode"]=="women" else cleaned["mode"],
+            women_supplement=cleaned["mode"]=="women")
         Fund.objects.create(tenant_id=principal.tenant_id, unit=department, kind=Fund.Kind.UNIT, name="Quỹ " + department.name)
-        audit(principal, "org.create", department, {}, {"kind": "bn", "name": department.name, "mode": department.department_mode})
+        audit(principal, "org.create", department, {}, {"kind": "bn", "name": department.name, "mode": department.department_mode,
+            "women_supplement":department.women_supplement})
         if department.department_mode == "age":
             save_draft_rule(principal, department, None, cleaned)
         return department.pk
@@ -233,6 +247,7 @@ def confirm_initial(raw, snapshot):
 
 def department_detail(raw, department_id):
     from .department_members import member_scope
+    from .women_members import supplement_scope
     with authorized(raw, ["org.view"], unit_id=department_id) as (principal, unit):
         require_department(unit)
         current, draft = (version_for(principal.tenant_id, state) for state in ("current", "draft"))
@@ -245,4 +260,21 @@ def department_detail(raw, department_id):
         return {"id": unit.pk, "name": unit.name, "mode": unit.department_mode,
             "current": rows.get((current.pk if current else None, None)), "draft": rows.get((draft.pk if draft else None, None)),
             "groups": groups, "can_manage": can(principal, "org.update", unit), "can_configure": can(principal, "age.configure"),
-            "can_members": member_scope(principal, unit) is not None}
+            "can_members": member_scope(principal, unit) is not None,
+            "women_supplement":unit.women_supplement,
+            "can_supplement":supplement_scope(principal,unit) is not None,
+            "can_designate":unit.department_mode=="manual" and not unit.women_supplement
+                            and can(principal,"org.view") and can(principal,"org.update")}
+
+
+def designate_women(raw, department_id):
+    # Church-level classification only, not a new unit or permission grant.
+    with authorized(raw,[],unit_id=department_id) as (principal,unit):
+        require_department(unit)
+        if not can(principal,"org.view") or not can(principal,"org.update"):
+            raise PermissionDenied()
+        if unit.department_mode!="manual" or unit.women_supplement:
+            raise ValidationError("Chỉ phân loại Ban không theo tuổi chưa được xác định.")
+        unit.women_supplement=True
+        unit.save(update_fields=["women_supplement"])
+        audit(principal,"org.update",unit,{"women_supplement":False},{"women_supplement":True})

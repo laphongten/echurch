@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<section class="panel"><h1>Ban viên — {{ name }}</h1>
+<section class="panel"><h1>Ban viên — {{ name }}</h1>{% if can_supplement %}<p><a href="{% url 'department_women_members' department_id %}">Quản lý tham gia Phụ Nữ bổ sung</a></p>{% endif %}
 {% if error %}<p role="alert">{{ error }}</p>{% else %}
 <form method="get">
 <label>Trạng thái <select name="state"><option value="active" {% if filters.state == "active" %}selected{% endif %}>Đang sinh hoạt</option><option value="inactive" {% if filters.state == "inactive" %}selected{% endif %}>Ngưng sinh hoạt</option><option value="deceased" {% if filters.state == "deceased" %}selected{% endif %}>Qua đời</option></select></label>

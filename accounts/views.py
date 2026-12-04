@@ -1190,12 +1190,12 @@ def organization_unit_detail(request, unit_id):
 @never_cache
 @require_http_methods(["GET", "POST"])
 def department_create(request):
-    from tenancy.departments import DepartmentForm, create_department
+    from tenancy.departments import DepartmentCreateForm, create_department
     from tenancy.organization import authorized
     raw = raw_session(request)
     with authorized(raw, ["org.create"]):
         pass
-    form = DepartmentForm(request.POST or None)
+    form = DepartmentCreateForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         try:
             ident = create_department(raw, {k: v for k, v in request.POST.items() if k != "csrfmiddlewaretoken"})
@@ -1548,3 +1548,46 @@ def department_group_move(request, department_id, person_id):
             context["error"] = exc.messages[0]
             return render(request,"organization/member_group.html",context,status=400)
     return render(request,"organization/member_group.html",context)
+
+
+@never_cache
+@require_POST
+def department_designate_women(request, department_id):
+    from tenancy.departments import designate_women
+    if request.POST.get("confirm")!="yes":
+        raise PermissionDenied()
+    try:
+        designate_women(raw_session(request),department_id)
+    except ValidationError as exc:
+        return render(request,"organization/women_members.html",{"error":exc.messages[0],"department_id":department_id},status=400)
+    return redirect("department_detail",department_id=department_id)
+
+
+@never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+def department_women_members(request,department_id):
+    from tenancy.women_members import supplement_meta, pick_women, preview_supplement, confirm_supplement
+    raw=raw_session(request)
+    context=supplement_meta(raw,department_id)
+    if request.method=="POST":
+        try:
+            stage=request.POST.get("stage")
+            if stage=="pick":
+                context["matches"]=pick_women(raw,department_id,request.POST.get("q",""))
+                context["searched"]=True
+            else:
+                selection=request.POST.get("selection","")
+                data={"operation":request.POST.get("operation",""),"effective_on":request.POST.get("effective_on","")}
+                if stage=="preview":
+                    context["preview"]=preview_supplement(raw,department_id,selection,data)
+                    context.update(selection=selection,data=data)
+                elif stage=="confirm":
+                    confirm_supplement(raw,department_id,selection,data,request.POST.get("preview",""))
+                    return redirect("department_members",department_id=department_id)
+                else:
+                    raise ValidationError("Thao tác không hợp lệ.")
+        except ValidationError as exc:
+            context["error"]=exc.messages[0]
+            return render(request,"organization/women_members.html",context,status=400)
+    return render(request,"organization/women_members.html",context)
