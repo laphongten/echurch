@@ -1406,3 +1406,87 @@ class RegistrationTests(TransactionTestCase):
                 self.assertSetEqual(set(GroupPermission.objects.filter(group=grant.group).values_list("action_code", flat=True)), set(ADMIN_ACTIONS))
             self.assertEqual(RecoveryCase.objects.filter(registration=req, outcome="onboarded", target=recipient).count(), 1)
             self.assertEqual(RecoveryCase.objects.filter(registration=req, outcome="restored", target=recipient).count(), 1)
+
+
+    def test_terminal_token_redaction_preserves_history_and_live_tokens(self):
+        from datetime import timedelta
+        from io import StringIO
+        from django.test import override_settings
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        from django.core.exceptions import ValidationError
+        from accounts.models import AuthChallenge, AuthSession, TotpDevice, SecurityEvent
+        from accounts.security import new_token, token_digest
+        from accounts.challenges import verify_email
+        from .grants import create_group
+        from .invitations import issue_invitation, preview_invitation, accept_invitation
+        from .models import Invitation, InvitationRoute, GroupChangePreview, AuditEvent
+        from .maintenance import redact_terminal_tokens, retention_inventory
+
+        owner = self.pending("retention-owner")
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "Retention HT", "Fixture").request_id, owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            gid = create_group(raw, "Retention viewer", ["access.view"])
+            old_token = issue_invitation(raw, "old@example.com", gid, "fixture-source")
+            live_token = issue_invitation(raw, "live@example.com", gid, "fixture-source")
+            old_preview, _ = preview_invitation(raw, "preview@example.com", gid, "fixture-source")
+            live_preview, _ = preview_invitation(raw, "live-preview@example.com", gid, "fixture-source")
+            with tenant_transaction(tid):
+                old = Invitation.objects.get(route__digest=token_digest(old_token))
+                old_id, route_id = old.pk, old.route_id
+                old.expires_at = now - timedelta(days=8)
+                old.created_at = now - timedelta(days=10)
+                old.save(update_fields=["created_at", "expires_at"])
+                preview = GroupChangePreview.objects.get(digest=token_digest(old_preview))
+                preview_id = preview.pk
+                preview.created_at = now - timedelta(days=9)
+                preview.expires_at = now - timedelta(days=8)
+                preview.save(update_fields=["created_at", "expires_at"])
+                audit_count = AuditEvent.objects.count()
+            expired_raw, expired_digest = new_token()
+            old_challenge = AuthChallenge.objects.create(account=owner, purpose="verify", digest=expired_digest,
+                email_snapshot=owner.email, expires_at=now - timedelta(days=8))
+            _, recent_digest = new_token()
+            recent = AuthChallenge.objects.create(account=owner, purpose="verify", digest=recent_digest,
+                email_snapshot=owner.email, expires_at=now - timedelta(days=6))
+            security = SecurityEvent.objects.create(account=owner, action="fixture.retention", result="success")
+            before = retention_inventory(now=now)
+            self.assertEqual(before["invite_review"], 1)
+            self.assertEqual(before["group_preview_review"], 1)
+            with override_settings(ECHURCH_ALLOW_TOKEN_REDACTION=False):
+                self.assertRaises(PermissionDenied, redact_terminal_tokens, now=now)
+                output = StringIO()
+                call_command("access_maintenance", stdout=output)
+                self.assertIn("inventory", output.getvalue())
+                with self.assertRaises(CommandError):
+                    call_command("access_maintenance", redact_terminal_tokens=True, stdout=StringIO())
+            self.assertTrue(AuthChallenge.objects.filter(pk=old_challenge.pk, digest=expired_digest).exists())
+            with override_settings(ECHURCH_ALLOW_TOKEN_REDACTION=True):
+                result = redact_terminal_tokens(now=now)
+                self.assertEqual(result, {"auth_challenge": 1, "recovery_enrollment": 0, "invitation": 1, "preview": 1})
+                self.assertEqual(sum(redact_terminal_tokens(now=now).values()), 0)
+            old_challenge.refresh_from_db()
+            self.assertIsNone(old_challenge.digest)
+            self.assertEqual(old_challenge.email_snapshot, "")
+            self.assertTrue(AuthChallenge.objects.filter(pk=recent.pk, digest=recent_digest).exists())
+            self.assertTrue(SecurityEvent.objects.filter(pk=security.pk).exists())
+            with tenant_transaction(tid):
+                self.assertTrue(Invitation.objects.filter(pk=old_id).exists())
+                self.assertIsNone(InvitationRoute.objects.get(pk=route_id).digest)
+                preview = GroupChangePreview.objects.get(pk=preview_id)
+                self.assertIsNone(preview.digest)
+                self.assertEqual(preview.payload, {})
+                self.assertTrue(GroupChangePreview.objects.filter(digest=token_digest(live_preview)).exists())
+                self.assertTrue(Invitation.objects.filter(route__digest=token_digest(live_token)).exists())
+                self.assertEqual(AuditEvent.objects.count(), audit_count)
+            with self.assertRaises(ValidationError):
+                verify_email(expired_raw)
+            with self.assertRaises(ValidationError):
+                accept_invitation(old_token, name="Fixture", password="J8!vX5pmL3qW")
+            accept_invitation(live_token, name="Fixture", password="J8!vX5pmL3qW")

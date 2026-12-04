@@ -69,7 +69,7 @@ class AuthChallenge(models.Model):
 
     account = models.ForeignKey(User, on_delete=models.PROTECT)
     purpose = models.CharField(max_length=8, choices=Purpose.choices)
-    digest = models.CharField(max_length=64, unique=True, editable=False)
+    digest = models.CharField(max_length=64, unique=True, editable=False, null=True, blank=True)
     email_snapshot = models.CharField(max_length=254, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField()
