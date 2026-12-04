@@ -1671,3 +1671,53 @@ def base_history_view(request,unit_id,person_id):
     from tenancy.base_attendance import attendance_history
     return render(request,"organization/base_history.html",
                   attendance_history(raw_session(request),unit_id,person_id,request.GET.get("page")))
+
+
+@never_cache
+@require_http_methods(["GET"])
+def external_people_view(request):
+    from tenancy.external_people import external_list
+    return render(request,"people/external_list.html",external_list(raw_session(request),request.GET))
+
+
+@never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+def external_person_form(request,unit_id=None,person_id=None):
+    from tenancy.external_people import ExternalForm, form_meta, preview_external, confirm_external
+    raw=raw_session(request)
+    context=form_meta(raw,unit_id,person_id)
+    data={k:v for k,v in request.POST.items() if k not in {"csrfmiddlewaretoken","preview","different_person"}}
+    form=ExternalForm(data if request.method=="POST" else None,initial=context["initial"],fields=context["editable"])
+    if request.method=="POST" and form.is_valid():
+        try:
+            if request.POST.get("preview"):
+                pk=confirm_external(raw,unit_id,person_id,data,request.POST["preview"],request.POST.get("different_person")=="yes")
+                return redirect("base_members",unit_id=unit_id) if unit_id else redirect("external_people")
+            context["preview"]=preview_external(raw,unit_id,person_id,data)
+        except ValidationError as exc:
+            form.add_error(None,exc)
+    context["form"]=form
+    return render(request,"people/external_form.html",context)
+
+
+@never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+def external_promote_view(request,person_id):
+    from tenancy.external_people import promotion_meta, preview_promotion, confirm_promotion
+    from tenancy.people import PersonForm
+    raw=raw_session(request)
+    context=promotion_meta(raw,person_id)
+    data={k:v for k,v in request.POST.items() if k not in {"csrfmiddlewaretoken","preview","different_person"}}
+    form=PersonForm(data if request.method=="POST" else None,initial=context["initial"],branches=context["branches"])
+    if request.method=="POST" and form.is_valid():
+        try:
+            if request.POST.get("preview"):
+                confirm_promotion(raw,person_id,data,request.POST["preview"],request.POST.get("different_person")=="yes")
+                return redirect("person_detail",person_id=person_id)
+            context["preview"]=preview_promotion(raw,person_id,data)
+        except ValidationError as exc:
+            form.add_error(None,exc)
+    context["form"]=form
+    return render(request,"people/promote.html",context)

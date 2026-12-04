@@ -31,7 +31,7 @@ FIELDS = {
     "contact": ("address", "phone", "email"),
     "spiritual": ("marital", "belief_date", "baptism_date", "baptism_place"),
 }
-LABELS = {"member_code":"Mã Tín Hữu", "full_name":"Họ tên", "gender":"Giới tính", "birth_date":"Ngày sinh",
+LABELS = {"capacity":"Tư cách", "member_code":"Mã Tín Hữu", "full_name":"Họ tên", "gender":"Giới tính", "birth_date":"Ngày sinh",
           "address":"Địa chỉ", "phone":"Điện thoại", "email":"Email", "marital":"Hôn nhân",
           "belief_date":"Ngày tin Chúa", "baptism_date":"Ngày Báp-tem", "baptism_place":"Nơi Báp-tem",
           "chi_phai":"Chi Phái", "ban_con":"Ban con", "phu_nu":"Phụ Nữ bổ sung", "state":"Trạng thái", "reason":"Nguyên nhân ngưng", "note":"Ghi chú ngưng", "new_believer":"Mới tin Chúa"}
@@ -208,18 +208,18 @@ def age_at(birth, effective):
     return effective.year - birth.year - ((effective.month, effective.day) < (birth.month, birth.day))
 
 
-def allocate_initial(principal, person, effective):
+def allocate_initial(principal, person, effective, sequence=1):
     age = age_at(person.birth_date, effective)
     current = version_for(principal.tenant_id, "current")
     department = select_department(principal.tenant_id, age) if current and effective >= current.effective_on else None
     if department is None:
         return "missing_birth" if age is None else "missing_configuration"
     BnMembership.objects.create(tenant_id=principal.tenant_id, person=person, department_id=department,
-        kind="primary", valid_from=effective, actor_id=principal.account_id)
+        kind="primary", valid_from=effective, from_sequence=sequence, actor_id=principal.account_id)
     subgroup = select_subgroup(principal.tenant_id, department, age)
     if subgroup:
         SubgroupMembership.objects.create(tenant_id=principal.tenant_id, person=person,
-            department_id=department, subgroup_id=subgroup, valid_from=effective, actor_id=principal.account_id)
+            department_id=department, subgroup_id=subgroup, valid_from=effective, from_sequence=sequence, actor_id=principal.account_id)
     return ""
 
 
@@ -511,7 +511,9 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
                     "cp_ids":sorted(export_units) if not full_scope else [], "filters":safe_filters,
                     "has_query":bool(query), "rows":len(projected), "fields":[key for key, _ in columns]})
             return data
+        from .external_people import external_scope, promotion_allowed
         return {"page":result, "state":state, "query":query, "can_search":search,
+                "can_external":external_scope(principal,None) is not None or promotion_allowed(principal),
                 "can_create":church_list and allowed(principal,"person.create"),
                 "can_import":allowed(principal,"person.create") and allowed(principal,"person.import") and allowed(principal,"person.view","identity"),
                 "can_org":bool(branches) or (church_list and church_org), "branches":branches, "branch":branch,
@@ -823,6 +825,8 @@ def church_history_keys(principal):
     if not allowed(principal, "audit.view", "history"):
         return set()
     keys = history_keys(lambda action, field: allowed(principal, action, field))
+    if allowed(principal,"person.view","identity"):
+        keys.add("capacity")
     if allowed(principal,"org.view") and allowed(principal,"person.view","identity"):
         keys.update(("ban_con","phu_nu"))
     return keys

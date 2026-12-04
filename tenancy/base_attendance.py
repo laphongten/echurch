@@ -88,6 +88,8 @@ def list_attendance(raw,unit_id,params):
         kinds=dict(cap.filter(person_id__in=[row.person_id for row in items]).values_list("person_id","kind"))
         contact=state=="active" and has("person.view","contact")
         notes=has("person.view","state_reason")
+        from .external_people import external_scope
+        external=external_scope(principal,unit) is not None
         projected=[]
         for row in items:
             person=row.person
@@ -95,7 +97,8 @@ def list_attendance(raw,unit_id,params):
             item={"id":person.pk,"name":person.full_name if state=="active" else row.end_name,
                   "code":person.member_code if state=="active" else row.end_code,
                   "capacity":"Tín Hữu chính thức" if kind=="official" else "Người sinh hoạt bên ngoài" if kind=="external" else "Chưa có dữ liệu",
-                  "start":row.valid_from,"end":row.valid_to}
+                  "start":row.valid_from,"end":row.valid_to,
+                  "can_edit_external":external and state=="active" and kind=="external"}
             if contact:
                 item.update(address=person.address,phone=person.phone)
             if notes:
@@ -106,7 +109,8 @@ def list_attendance(raw,unit_id,params):
         return {"page":page,"unit_id":unit.pk,"name":unit.name,"filters":filters,
                 "filter_query":urlencode(filters),"can_search":search,"show_contact":contact,"show_notes":notes,
                 "can_manage":attendance_scope(principal,unit,manage=True) is not None,
-                "can_history":attendance_scope(principal,unit,history=True) is not None}
+                "can_history":attendance_scope(principal,unit,history=True) is not None,
+                "can_external":external}
 
 
 def move_meta(raw,unit_id):

@@ -3459,3 +3459,59 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(BaseAttendance.objects.filter(person_id=external.pk,valid_to__isnull=True).count(),1)
             with tenant_transaction(other):
                 self.assertFalse(BaseAttendance.objects.exists())
+            from .external_people import preview_external, confirm_external, preview_promotion, confirm_promotion
+            rights_group=create_business_group(raw,"External profile fixture","unit",rights+[
+                ("person.external_manage",""),("person.view","contact"),("person.edit_contact","contact"),("person.view","state_reason")])
+            revoke_grant(raw,church_grant,"External fixture restrict")
+            ext_grant=create_grant(raw,member.pk,rights_group,scope=Scope("unit",hn))
+            ext_path=path+"external/create/"
+            ext_data={"full_name":"New external fixture","effective_on":day}
+            self.assertContains(client.get(ext_path,secure=True),"Tạo hồ sơ bổ sung")
+            preview=preview_external(op_raw,hn,None,ext_data)
+            with tenant_transaction(tid):
+                self.assertFalse(Person.objects.filter(full_name="New external fixture").exists())
+            new_pk=confirm_external(op_raw,hn,None,ext_data,preview["token"])
+            with self.assertRaises(ValidationError):
+                confirm_external(op_raw,hn,None,ext_data,preview["token"])
+            self.assertEqual(list_attendance(op_raw,hn,{"capacity":"external"})["page"].paginator.count,2)
+            with self.assertRaises(PermissionDenied):
+                preview_external(op_raw,dn,new_pk,ext_data)
+            with self.assertRaises(PermissionDenied):
+                preview_promotion(op_raw,new_pk,data)
+            self.assertEqual(client.get(f"/people/external/{new_pk}/promote/",secure=True).status_code,403)
+            duplicate=preview_external(op_raw,hn,None,ext_data)
+            self.assertTrue(duplicate["suspected"])
+            with self.assertRaises(ValidationError):
+                confirm_external(op_raw,hn,None,ext_data,duplicate["token"],True)
+            edit_data={**ext_data,"address":"External address fixture","phone":"0123456789","external_church":"Other church text"}
+            proof=preview_external(op_raw,hn,new_pk,edit_data)["token"]
+            confirm_external(op_raw,hn,new_pk,edit_data,proof)
+            with tenant_transaction(tid):
+                self.assertEqual(Person.objects.get(pk=new_pk).address,"External address fixture")
+                self.assertIsNone(Person.objects.get(pk=new_pk).member_code)
+            revoke_grant(raw,ext_grant,"External fixture restrict")
+            church_grant=create_grant(raw,member.pk,church_group)
+            promote_group=create_business_group(raw,"Promote fixture","church",[("person.external_manage",""),("person.change_capacity",""),("cp.allocate","")])
+            promote_grant=create_grant(raw,member.pk,promote_group)
+            move(dn,"New external fixture",join)
+            official={"full_name":"New external fixture","gender":"female","address":"External address fixture","phone":"0123456789","effective_on":day,"state":"active","branch":str(cp)}
+            with self.assertRaises(ValidationError):
+                preview_promotion(op_raw,new_pk,{**official,"address":""})
+            proof=preview_promotion(op_raw,new_pk,official)["token"]
+            revoke_grant(raw,promote_grant,"Fixture revoke before promotion")
+            with self.assertRaises(PermissionDenied):
+                confirm_promotion(op_raw,new_pk,official,proof)
+            promote_grant=create_grant(raw,member.pk,promote_group)
+            self.assertContains(client.get(f"/people/external/{new_pk}/promote/",secure=True),"Tiếp nhận Tín Hữu chính thức")
+            self.assertEqual(confirm_promotion(op_raw,new_pk,official,preview_promotion(op_raw,new_pk,official)["token"]),new_pk)
+            with tenant_transaction(tid):
+                self.assertTrue(Person.objects.get(pk=new_pk).member_code.startswith("TH-"))
+                self.assertEqual(PersonCapacity.objects.filter(person_id=new_pk).count(),2)
+                self.assertEqual(PersonCapacity.objects.get(person_id=new_pk,valid_to__isnull=True).kind,"official")
+                self.assertEqual(BaseAttendance.objects.filter(person_id=new_pk,valid_to__isnull=True).count(),2)
+            self.assertEqual(list_people(op_raw,"","active",1)["page"].paginator.count,1)
+            self.assertEqual(list_attendance(op_raw,dn,{"capacity":"official"})["page"].paginator.count,1)
+            with self.assertRaises(PermissionDenied):
+                confirm_promotion(op_raw,new_pk,official,proof)
+            revoke_grant(raw,promote_grant,"Promotion fixture done")
+

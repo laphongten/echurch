@@ -23,6 +23,7 @@ CATALOG = {
     "person.edit_identity": (("church",), ("identity",)),
     "person.edit_spiritual": (("church",), ("spiritual",)),
     "person.edit_state": (("church",), ("state", "state_reason")),
+    "person.external_manage": (("church", "unit"), ("",)),
     "person.change_capacity": (("church",), ("",)),
     "person.merge": (("church",), ("",)),
     "person.delete": (("church",), ("",)),
