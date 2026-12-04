@@ -3498,7 +3498,12 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(ValidationError):
                 preview_promotion(op_raw,new_pk,{**official,"address":""})
             proof=preview_promotion(op_raw,new_pk,official)["token"]
-            self.assertEqual(confirm_promotion(op_raw,new_pk,official,proof),new_pk)
+            revoke_grant(raw,promote_grant,"Fixture revoke before promotion")
+            with self.assertRaises(PermissionDenied):
+                confirm_promotion(op_raw,new_pk,official,proof)
+            promote_grant=create_grant(raw,member.pk,promote_group)
+            self.assertContains(client.get(f"/people/external/{new_pk}/promote/",secure=True),"Tiếp nhận Tín Hữu chính thức")
+            self.assertEqual(confirm_promotion(op_raw,new_pk,official,preview_promotion(op_raw,new_pk,official)["token"]),new_pk)
             with tenant_transaction(tid):
                 self.assertTrue(Person.objects.get(pk=new_pk).member_code.startswith("TH-"))
                 self.assertEqual(PersonCapacity.objects.filter(person_id=new_pk).count(),2)
