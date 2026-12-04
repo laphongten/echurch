@@ -120,7 +120,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -640,3 +640,54 @@ class RegistrationTests(TransactionTestCase):
                 "/", fetch_redirect_response=False)
             self.assertContains(recipient.get("/settings/access/", secure=True), "Web viewer")
             self.assertEqual(recipient.get("/settings/access/groups/create/", secure=True).status_code, 403)
+
+    def test_platform_review_only_after_factor_and_evidence(self):
+        from accounts.models import AuthSession, PlatformGrant, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from django.test import Client
+        from .review import review_registration
+        from .models import RegistrationReview, RegistrationEvidence
+
+        original = self.pending("fixture-review-original")
+        applicant = self.pending("fixture-review-applicant")
+        reviewer = self.pending("fixture-review-platform")
+        reviewer.account_state = User.State.ACTIVE
+        reviewer.is_active = True
+        reviewer.save(update_fields=["account_state", "is_active"])
+        with self.runtime():
+            first = begin_registration(original.pk, "Duplicate HT", "Fixture")
+            old_id = activate_registration(first.request_id, original.pk).tenant_id
+            second = begin_registration(applicant.pk, "Duplicate HT", "Fixture")
+            self.assertEqual(activate_registration(second.request_id, applicant.pk).state, Registration.State.REVIEW)
+            now = timezone.now()
+            PlatformGrant.objects.create(account=reviewer, action_code="platform.registration.review", starts_at=now)
+            raw, digest = new_token()
+            session = AuthSession.objects.create(account=reviewer, digest=digest, epoch=reviewer.session_epoch,
+                                                 created_at=now, last_seen=now)
+            client = Client()
+            client.cookies["echurch_auth"] = raw
+            self.assertEqual(client.get("/platform/registrations/", secure=True).status_code, 403)
+            TotpDevice.objects.create(account=reviewer, encrypted_secret="fixture", confirmed_at=now)
+            session.second_factor_at = now
+            session.save(update_fields=["second_factor_at"])
+            self.assertContains(client.get("/platform/registrations/", secure=True), "Duplicate HT")
+            self.assertEqual(client.get("/settings/access/", secure=True).status_code, 403)
+            self.assertEqual(Tenant.objects.count(), 0)
+            with self.assertRaises(ValidationError):
+                review_registration(raw, second.request_id, approve=True, reason="Incomplete")
+            review_registration(raw, second.request_id, approve=False, reason="Fixture pending")
+            self.assertEqual(RegistrationReview.objects.count(), 1)
+            result = review_registration(raw, second.request_id, approve=True, reason="Fixture independent HT",
+                evidence_kind="confirmation", evidence_reference="Fixture reference",
+                independent_channel="Fixture confirmation", verified=True)
+            self.assertNotEqual(result.tenant_id, old_id)
+            self.assertEqual(RegistrationEvidence.objects.count(), 1)
+            applicant.refresh_from_db()
+            self.assertEqual(applicant.active_tenant_id, result.tenant_id)
+            with tenant_transaction(result.tenant_id):
+                self.assertEqual(Fund.objects.count(), 2)
+                self.assertSetEqual(set(GroupPermission.objects.values_list("action_code", flat=True)), set(ADMIN_ACTIONS))
+            self.assertEqual(Tenant.objects.count(), 0)
+            with self.assertRaises(PermissionDenied):
+                review_registration(raw, second.request_id, approve=False, reason="Already handled")

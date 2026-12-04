@@ -168,3 +168,29 @@ class GroupChangePreview(models.Model):
         constraints = [
             models.CheckConstraint(condition=models.Q(expires_at__gt=models.F("created_at")), name="group_preview_valid_interval"),
         ]
+
+class RegistrationReview(models.Model):
+    """Global platform case audit. No tenant business data or evidence contents."""
+    registration = models.ForeignKey(Registration, on_delete=models.PROTECT)
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    outcome = models.CharField(max_length=16, choices=[("pending", "Chưa đủ căn cứ"), ("approved", "HT mới hợp lệ")])
+    reason = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(outcome__in=["pending", "approved"]), name="registration_review_outcome_valid"),
+        ]
+
+
+class RegistrationEvidence(models.Model):
+    """Private verification reference, separate from the append-only audit."""
+    review = models.OneToOneField(RegistrationReview, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=16, choices=[("appointment", "Văn bản bổ nhiệm/ủy quyền"), ("confirmation", "Xác nhận chính thức HT/giáo hội")])
+    reference = models.TextField()
+    independent_channel = models.TextField()
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(kind__in=["appointment", "confirmation"]), name="registration_evidence_kind_valid"),
+        ]

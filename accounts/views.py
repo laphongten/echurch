@@ -19,9 +19,11 @@ from tenancy.invitations import accept_invitation, issue_invitation, revoke_invi
 from tenancy.grants import (create_grant, revoke_grant, create_group, preview_group,
                             confirm_group, actor_actions, group_state, editable_group)
 from tenancy.registration import verify_and_activate
+from tenancy.review import review_registration
+from .platform import platform_access, platform_state
 
 from .forms import (FactorForm, LoginForm, RegistrationForm, TokenForm, ResetRequestForm,
-                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm)
+                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm)
 from .models import AuthChallenge, AuthSession, SecurityEvent, User
 from .challenges import issue, reset_password
 from .limits import request_limit
@@ -92,7 +94,7 @@ def verify(request):
 @require_http_methods(["GET", "POST"])
 @sensitive_post_parameters("password")
 @sensitive_variables("raw")
-def login(request):
+def login(request, platform=False):
     form = LoginForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         require_runtime_role()
@@ -102,31 +104,34 @@ def login(request):
         state = None
         if raw:
             try:
-                state = session_state(raw)
+                state = platform_state(raw) if platform else session_state(raw)
             except PermissionDenied:
                 logout(raw)
         if state:
             SecurityEvent.objects.create(action="auth.password", result="success")
-            return auth_cookie(redirect("home" if state == "ready" else "factor"), raw)
+            target = ("platform_home" if state == "ready" else "platform_factor") if platform else ("home" if state == "ready" else "factor")
+            return auth_cookie(redirect(target), raw)
         SecurityEvent.objects.create(action="auth.password", result="denied")
         form.add_error(None, "Không thể đăng nhập. Kiểm tra thông tin hoặc thử lại sau.")
-    return render(request, "accounts/login.html", {"form": form})
+    return render(request, "accounts/login.html", {"form": form, "platform": platform})
 
 
 @never_cache
 @require_http_methods(["GET", "POST"])
 @sensitive_post_parameters("code")
 @sensitive_variables("raw", "secret", "code", "result")
-def factor(request):
+def factor(request, platform=False):
+    landing = "platform_home" if platform else "home"
+    login_page = "platform_login" if platform else "login"
     raw = raw_session(request)
     if not raw:
-        return redirect("login")
+        return redirect(login_page)
     try:
-        state = session_state(raw)
+        state = platform_state(raw) if platform else session_state(raw)
     except PermissionDenied:
-        return redirect("login")
+        return redirect(login_page)
     if state == "ready":
-        return redirect("home")
+        return redirect(landing)
     form = FactorForm(request.POST or None)
     secret = None
     if request.method == "POST":
@@ -139,9 +144,9 @@ def factor(request):
             if result:
                 SecurityEvent.objects.create(action="auth.factor", result="success")
                 if result.recovery_codes:
-                    response = render(request, "accounts/recovery.html", {"codes": result.recovery_codes})
+                    response = render(request, "accounts/recovery.html", {"codes": result.recovery_codes, "platform": platform})
                 else:
-                    response = redirect("home")
+                    response = redirect(landing)
                 return auth_cookie(response, result.session_token)
             SecurityEvent.objects.create(action="auth.factor", result="denied")
             form.add_error("code", "Mã không hợp lệ hoặc đã hết hạn.")
@@ -471,3 +476,39 @@ def group_edit(request, group_id):
                     "preview": token, "impacted": impacted, "proposed": form.cleaned_data,
                 })
     return render(request, "accounts/group.html", {"form": form})
+
+@never_cache
+@require_http_methods(["GET"])
+def platform_home(request):
+    with platform_access(raw_session(request)) as (_, _, actions, _):
+        can_review = "platform.registration.review" in actions
+    return render(request, "accounts/platform_home.html", {"can_review": can_review})
+
+
+@never_cache
+@require_http_methods(["GET"])
+def platform_registrations(request):
+    with platform_access(raw_session(request), "platform.registration.review"):
+        cases = list(Registration.objects.filter(state=Registration.State.REVIEW)
+                     .order_by("created_at")[:100])
+    return render(request, "accounts/platform_registrations.html", {"cases": cases})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def platform_registration_detail(request, request_id):
+    raw = raw_session(request)
+    with platform_access(raw, "platform.registration.review") as (reviewer, _, _, _):
+        case = Registration.objects.filter(request_id=request_id, state=Registration.State.REVIEW).select_related("account").first()
+        if not case or case.account_id == reviewer.pk:
+            raise PermissionDenied()
+        history = list(case.registrationreview_set.order_by("-created_at"))
+    form = RegistrationReviewForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            review_registration(raw, request_id, **form.cleaned_data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("platform_registrations")
+    return render(request, "accounts/platform_registration.html", {"case": case, "history": history, "form": form})

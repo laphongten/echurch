@@ -1,0 +1,2 @@
+{% extends "base.html" %}
+{% block content %}<section class="panel"><h1>Đăng ký chờ xác minh</h1><ul>{% for case in cases %}<li><a href="{% url 'platform_registration_detail' case.request_id %}">{{ case.name }}</a> — {{ case.address }}</li>{% empty %}<li>Không có yêu cầu đang chờ.</li>{% endfor %}</ul><a href="{% url 'platform_home' %}">Quản trị nền tảng</a></section>{% endblock %}

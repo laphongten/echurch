@@ -122,3 +122,15 @@ class GroupForm(forms.Form):
         if creating:
             self.fields.pop("disable")
             self.fields.pop("reason")
+
+class RegistrationReviewForm(forms.Form):
+    approve = forms.BooleanField(label="Xác nhận đây là Hội Thánh mới hợp lệ", required=False)
+    reason = forms.CharField(label="Lý do và kết quả xác minh", max_length=1000, widget=forms.Textarea)
+    evidence_kind = forms.ChoiceField(label="Loại căn cứ", required=False, choices=[
+        ("", "Chưa có"), ("appointment", "Văn bản bổ nhiệm/ủy quyền"),
+        ("confirmation", "Xác nhận chính thức HT/giáo hội")])
+    evidence_reference = forms.CharField(label="Tham chiếu căn cứ (không nhập CCCD hoặc nội dung giấy tờ)",
+                                        max_length=500, required=False)
+    independent_channel = forms.CharField(label="Kênh liên hệ độc lập đã đối chiếu", max_length=500, required=False)
+    verified = forms.BooleanField(label="Đã xác minh căn cứ và thẩm quyền qua kênh độc lập", required=False)
+    unresolved_dispute = forms.BooleanField(label="Còn tranh chấp chưa giải quyết", required=False)
