@@ -1,6 +1,6 @@
 # Đặc tả yêu cầu phần mềm
 
-Trạng thái: NOT_STARTED — chưa có SRS được nghiệm thu. Tám task BA MVP đã nghiệm thu theo D-028/D-039/D-047/D-056/D-063/D-072/D-081/D-090; chưa mở giai đoạn SRS. Không dùng file này để tự suy diễn chức năng.
+Trạng thái: IN_PROGRESS — Business Analysis MVP đã nghiệm thu theo D-093; SRS-01–11 được giao thực thi liên tục trong phạm vi nghiệp vụ đã duyệt. Chưa nghiệm thu SRS. Không suy diễn nghiệp vụ mới.
 
 BA-09 đã nghiệm thu cấp nghiệp vụ theo D-081 (D-073–D-080 là đầu vào đã duyệt); D-082–D-089 đã duyệt nghiệp vụ thống kê/báo cáo cơ bản; D-091/D-092 bổ sung gia đình Tín Hữu, người đại diện gia đình và thống kê HT/BN; BA-10 đã nghiệm thu cấp nghiệp vụ theo D-090; FR-STAT-01–09 là baseline đầu vào SRS, chưa nghiệm thu SRS. Không coi baseline FR-USR/NFR-SEC là đặc tả hoàn chỉnh hoặc đã kiểm thử triển khai.
 
