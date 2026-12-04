@@ -289,6 +289,31 @@ class CpMembership(models.Model):
         ]
 
 
+class BaseAttendance(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    person = models.ForeignKey(Person, on_delete=models.PROTECT)
+    unit = models.ForeignKey(OrganizationUnit, on_delete=models.PROTECT)
+    valid_from = models.DateField()
+    from_sequence = models.PositiveIntegerField(default=1)
+    valid_to = models.DateField(null=True, blank=True)
+    to_sequence = models.PositiveIntegerField(null=True, blank=True)
+    start_note = models.CharField(max_length=1000, blank=True, default="")
+    end_note = models.CharField(max_length=1000, blank=True, default="")
+    end_name = models.CharField(max_length=250, blank=True, default="")
+    end_code = models.CharField(max_length=40, blank=True, default="")
+    end_capacity = models.CharField(max_length=12, blank=True, default="")
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","id"], name="base_attendance_tenant_id"),
+            models.UniqueConstraint(fields=["person","unit"], name="base_attendance_current", condition=models.Q(valid_to__isnull=True)),
+            models.UniqueConstraint(fields=["person","unit","valid_from","from_sequence"], name="base_attendance_start"),
+            models.CheckConstraint(condition=(models.Q(valid_to__isnull=True, to_sequence__isnull=True) | (models.Q(valid_to__isnull=False, to_sequence__isnull=False) & (models.Q(valid_to__gt=models.F("valid_from")) | models.Q(valid_to=models.F("valid_from"), to_sequence__gt=models.F("from_sequence"))))), name="base_attendance_interval"),
+        ]
+
+
 class ChurchStructure(models.Model):
     """Empty institutional containers; office holders are separate."""
     class Kind(models.TextChoices):

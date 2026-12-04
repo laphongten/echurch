@@ -1622,3 +1622,52 @@ def department_member_history(request,department_id,person_id):
     from tenancy.department_members import member_history
     return render(request,"organization/member_history.html",
                   member_history(raw_session(request),department_id,person_id,request.GET.get("page")))
+
+
+@never_cache
+@require_http_methods(["GET"])
+def base_members_view(request,unit_id):
+    from tenancy.base_attendance import list_attendance
+    try:
+        context=list_attendance(raw_session(request),unit_id,request.GET)
+    except ValidationError as exc:
+        return render(request,"organization/base_members.html",{"error":exc.messages[0],"unit_id":unit_id},status=400)
+    return render(request,"organization/base_members.html",context)
+
+
+@never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+def base_attendance_view(request,unit_id):
+    from tenancy.base_attendance import move_meta, pick_person, preview_move, confirm_move
+    raw=raw_session(request)
+    context=move_meta(raw,unit_id)
+    if request.method=="POST":
+        try:
+            stage=request.POST.get("stage")
+            if stage=="pick":
+                context["matches"]=pick_person(raw,unit_id,request.POST.get("q",""))
+                context["searched"]=True
+            else:
+                selection=request.POST.get("selection","")
+                data={key:request.POST.get(key,"") for key in ("operation","effective_on","note")}
+                if stage=="preview":
+                    context["preview"]=preview_move(raw,unit_id,selection,data)
+                    context.update(selection=selection,data=data)
+                elif stage=="confirm":
+                    confirm_move(raw,unit_id,selection,data,request.POST.get("preview",""))
+                    return redirect("base_members",unit_id=unit_id)
+                else:
+                    raise ValidationError("Thao tác không hợp lệ.")
+        except ValidationError as exc:
+            context["error"]=exc.messages[0]
+            return render(request,"organization/base_attendance.html",context,status=400)
+    return render(request,"organization/base_attendance.html",context)
+
+
+@never_cache
+@require_http_methods(["GET"])
+def base_history_view(request,unit_id,person_id):
+    from tenancy.base_attendance import attendance_history
+    return render(request,"organization/base_history.html",
+                  attendance_history(raw_session(request),unit_id,person_id,request.GET.get("page")))
