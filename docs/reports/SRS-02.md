@@ -5,3 +5,7 @@ Ngày 04/12/2026. COMPLETED trong phạm vi chức năng đã duyệt, theo D-09
 Đã đặc tả 9/9 mã FR-HT-01–06, FR-MV-01–03 tại [SRS-02](../SRS.md#srs-02--đặc-tả-hội-thánh-và-cơ-cấu-tổ-chức), gồm tác nhân, dữ liệu, tiền/hậu điều kiện, luồng, ngoại lệ, quyền và 32 ca kiểm chứng dự kiến có mã riêng. Đối chiếu D-018 11 trường, D-023/D-024/D-073 đăng ký và xác minh, D-064 2 quỹ HT/1 quỹ đơn vị, D-034 không CP/BN nội bộ cơ sở, D-027 tối đa một Quản nhiệm, D-019/D-078 hạn chế tài chính. Kiểm tra tài liệu dự kiến lưu: 9/9 mã có mục chi tiết, 32/32 mã ca kiểm chứng duy nhất, 72 mã yêu cầu giữ nguyên. Không thực thi ca kiểm thử phần mềm.
 
 Quyết định thực thi trong phạm vi SRS: đối chiếu tối thiểu tên và địa chỉ HT cho nghi trùng, chuyển xác minh chứ không tự từ chối/cấp quyền; không chốt thuật toán hoặc ngưỡng. OPEN-SRS-01/04 (xác minh đặc biệt, thông số phát hiện/bảo mật) bàn giao SRS-03/10/ARCHITECTURE; chưa coi chính sách đã chốt, SRS-11 kiểm tra điều kiện nghiệm thu. Không đặt thêm trường bắt buộc HN/DN hoặc Mục vụ ngoài căn cứ nguồn. Quyền/quan hệ/điều hành/quỹ do nhóm chủ trì tiếp nhận. Không có blocker đối với đặc tả phần đã duyệt của SRS-02; tiếp tục SRS-03 theo D-093.
+
+## Cập nhật sau phê duyệt D-094–D-096
+
+D-095 đã phê duyệt nguyên tắc xác minh ngoại lệ, lưu căn cứ/kết quả; chưa đủ căn cứ hoặc tranh chấp không kích hoạt/cấp quyền HT cũ. Bổ sung một ca dự kiến (33 ca tổng cộng). Tiêu chí phát hiện và hình thức chứng cứ cụ thể thuộc thiết kế theo D-095/D-096; không thay quyền hoặc quy trình kích hoạt bình thường. COMPLETED cấp đặc tả.
