@@ -202,10 +202,9 @@ def list_people(raw, query, state, page, branch=""):
         rows = official_query(principal).filter(pk__in=MemberState.objects.filter(state=state,
             valid_to__isnull=True).values("person_id"))
         can_org = allowed(principal, "org.view")
-        branches = []
-        if can_org:
-            branches = list(OrganizationUnit.objects.filter(tenant_id=principal.tenant_id, kind="cp")
-                            .order_by("name", "pk").values_list("pk", "name"))
+        branch_rows = list(OrganizationUnit.objects.filter(tenant_id=principal.tenant_id, kind="cp")
+                           .order_by("name", "pk").values_list("pk", "name", "active")) if can_org else []
+        branches = [(pk, name) for pk, name, _active in branch_rows]
         if branch:
             if not can_org:
                 raise PermissionDenied()
@@ -226,7 +225,9 @@ def list_people(raw, query, state, page, branch=""):
         result = Paginator(rows.order_by("normalized_name", "pk").values("pk", "member_code", "full_name"), 50).get_page(page)
         result.object_list = list(result.object_list)
         return {"page":result, "state":state, "query":query, "can_search":search, "can_create":allowed(principal,"person.create"),
-                "can_org":can_org, "branches":branches, "branch":branch}
+                "can_org":can_org, "branches":branches, "branch":branch,
+                "active_branches":[(pk, name) for pk, name, active in branch_rows if active],
+                "can_bulk_cp":can_org and (allowed(principal,"cp.transfer") or allowed(principal,"cp.allocate"))}
 
 
 def person_detail(raw, person_id):

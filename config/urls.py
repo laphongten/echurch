@@ -5,6 +5,7 @@ from accounts import views
 
 urlpatterns = [
     path("people/", views.people_list, name="people_list"),
+    path("people/chi-phai/bulk/", views.people_chi_phai_bulk, name="people_chi_phai_bulk"),
     path("people/create/", views.person_create, name="person_create"),
     path("people/<int:person_id>/", views.person_detail_view, name="person_detail"),
     path("people/<int:person_id>/edit/<str:group>/", views.person_edit, name="person_edit"),

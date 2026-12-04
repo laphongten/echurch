@@ -2666,7 +2666,7 @@ class RegistrationTests(TransactionTestCase):
         from django.test import Client
         from accounts.models import AuthSession, TotpDevice
         from accounts.security import new_token
-        from .chi_phai import confirm_move, preview_move
+        from .chi_phai import confirm_bulk, confirm_move, preview_bulk, preview_move
         from .grants import create_business_group, create_grant, revoke_grant
         from .models import CpMembership, MemberState, OrganizationUnit, PersonVersion
         from .organization import create_unit
@@ -2749,8 +2749,42 @@ class RegistrationTests(TransactionTestCase):
                 self.assertFalse(CpMembership.objects.filter(person_id=pk, valid_to__isnull=True).exists())
                 self.assertEqual(PersonVersion.objects.filter(person_id=pk, action__in=["cp.allocate", "cp.transfer"]).count(), 3)
                 self.assertEqual(MemberState.objects.get(person_id=pk, valid_to__isnull=True).state, "active")
+            data["full_name"] = "Another member fixture"
+            pk2 = confirm_intake(op_raw, data, preview_intake(op_raw, data)["token"])
+            selected = [str(pk), str(pk2)]
+            bulk_path = "/people/chi-phai/bulk/"
+            self.assertContains(client.get(bulk_path, secure=True), "Another member fixture")
+            invalid = preview_bulk(op_raw, [str(pk), str(2**62)], choice(second))
+            self.assertIsNone(invalid["token"])
+            self.assertNotIn("name", invalid["rows"][-1])
+            with self.assertRaises(ValidationError):
+                preview_bulk(op_raw, [str(pk)] * 2, choice(second))
+            review = client.post(bulk_path, {**choice(second), "member": selected}, secure=True)
+            self.assertContains(review, "Xem trước, chưa lưu")
+            self.assertEqual(count("outside"), 2)
+            proof = review.context["preview"]["token"]
+            result = client.post(bulk_path, {**choice(second), "member": selected, "preview": proof}, secure=True)
+            self.assertContains(result, "Đã lưu Ngoài Chi Phái → Branch Two", count=2)
+            self.assertEqual((count(second), count("outside")), (2, 0))
+            with self.assertRaises(ValidationError):
+                confirm_bulk(op_raw, selected, choice(second), proof)
+            same_batch = preview_bulk(op_raw, selected, choice(second))
+            self.assertTrue(all(not row["saved"] for row in confirm_bulk(op_raw, selected, choice(second), same_batch["token"])))
+            moving_batch = preview_bulk(op_raw, selected, choice(""))
+            with self.assertRaises(ValidationError):
+                confirm_bulk(op_raw, selected, choice(""), moving_batch["token"])
+            one = preview_move(op_raw, pk2, choice(""))
+            self.assertTrue(confirm_move(op_raw, pk2, choice(""), one["token"], confirmed=True))
+            with self.assertRaises(ValidationError):
+                confirm_bulk(op_raw, selected, choice(""), moving_batch["token"], confirmed=True)
+            self.assertEqual((count(second), count("outside")), (1, 1))
+            rest = preview_bulk(op_raw, selected, choice(""))
+            results = confirm_bulk(op_raw, selected, choice(""), rest["token"], confirmed=True)
+            self.assertEqual(sum(row["saved"] for row in results), 1)
+            self.assertEqual((count(second), count("outside")), (0, 2))
+
             denied = preview_move(op_raw, pk, choice(second))
             revoke_grant(raw, move_grant, "Removed fixture permission")
             with self.assertRaises(PermissionDenied):
                 confirm_move(op_raw, pk, choice(second), denied["token"])
-            self.assertEqual(count("outside"), 1)
+            self.assertEqual(count("outside"), 2)

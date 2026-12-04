@@ -1375,3 +1375,35 @@ def person_chi_phai(request, person_id):
             form.add_error(None, exc)
     return render(request, "people/chi_phai.html",
                   {"meta": meta, "form": form, "preview": preview, "person_id": person_id})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def people_chi_phai_bulk(request):
+    from tenancy.chi_phai import BranchMoveForm, confirm_bulk, preview_bulk
+    from tenancy.people import list_people
+
+    raw = raw_session(request)
+    listing = list_people(raw, request.GET.get("q", ""), request.GET.get("state", "active"),
+                          request.GET.get("page"), request.GET.get("branch", ""))
+    if not listing["can_bulk_cp"]:
+        raise PermissionDenied()
+    # Only active Chi Phái may be offered as a destination; the service
+    # resolves current options again in the confirmation transaction.
+    branches = listing["active_branches"]
+    data = {k: v for k, v in request.POST.items()
+            if k not in {"csrfmiddlewaretoken", "preview", "confirm", "member", "preview_again"}}
+    form = BranchMoveForm(data if request.method == "POST" else None, branches=branches)
+    selected = request.POST.getlist("member")
+    preview = result = None
+    if request.method == "POST" and form.is_valid():
+        try:
+            if request.POST.get("preview") and "preview_again" not in request.POST:
+                result = confirm_bulk(raw, selected, data, request.POST["preview"], request.POST.get("confirm") == "yes")
+            else:
+                preview = preview_bulk(raw, selected, data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+    return render(request, "people/chi_phai_bulk.html", {
+        **listing, "form": form, "selected": selected, "preview": preview, "result": result,
+    })
