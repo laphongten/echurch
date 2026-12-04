@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | UX-01 — UX/UI Design MVP |
 | Roadmap Task | UX-01 |
 | Trạng thái Roadmap Task | AWAITING_APPROVAL |
-| Resume Task | UX-01 — trình nghiệm thu D-107 sau bổ sung Thiết lập Hội Thánh U11 và kiểm định cấp tài liệu |
+| Resume Task | UX-01 — trình nghiệm thu D-107 sau chỉnh U11 thành bốn mục Thiết lập và kiểm định cấp tài liệu |
 | Phạm vi được giao | UX/UI Design MVP theo D-106, Auto-Approval, đơn giản/thực tế, không thêm nghiệp vụ |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, Development Planning, code, production, toàn ROADMAP |
 | Task kế tiếp dự kiến | Development Planning — sau nghiệm thu UX/UI và giao phạm vi |
@@ -47,4 +47,4 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 - D-106 APPROVED ngày 04/12/2026: ASD-01 COMPLETED; UX-01 được giao. Đã lập bố cục desktop/mobile, 10 nhóm màn hình tái sử dụng, luồng, wireframe chính, trạng thái và ma trận 72 mã tại [UX-01](docs/reports/UX-01.md); AWAITING_APPROVAL trình D-107. Không thêm nghiệp vụ, không code hoặc chạy test phần mềm, không hỏi lại khảo sát đã bỏ.
 
-- UX-01 bổ sung theo yêu cầu chủ dự án: trang Thiết lập Hội Thánh U11, cấu hình tuổi tập trung, lịch Tiễn–Đón, cơ cấu, nhiệm kỳ, quỹ/danh mục, phân quyền và liên kết màn hình nguồn. Kiểm tra FR-BN-04/05/06, FR-TH-06 và các yêu cầu liên quan; 11 nhóm giao diện, truy vết 72/72, không đổi SRS/kiến trúc/quyết định. Xem [UX-01](docs/reports/UX-01.md). Giữ AWAITING_APPROVAL D-107, chưa code.
+- UX-01 bổ sung theo yêu cầu chủ dự án: trang Thiết lập Hội Thánh U11 với bốn mục Hội Thánh, Ban Ngành (tuổi, Ban con, Tiễn–Đón, Điều hành và nhiệm kỳ), Tài Chính, Phân quyền; Phụ Nữ là Ban Ngành độc lập dùng chung thiết lập, không mục riêng; dùng liên kết màn hình nguồn. Kiểm tra FR-BN-04/05/06, FR-TH-06 và các yêu cầu liên quan; 11 nhóm giao diện, truy vết 72/72, không đổi SRS/kiến trúc/quyết định. Xem [UX-01](docs/reports/UX-01.md). Giữ AWAITING_APPROVAL D-107, chưa code.
