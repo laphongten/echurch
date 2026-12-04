@@ -563,7 +563,18 @@ def person_detail(raw, person_id):
             for kind,name in BnMembership.objects.filter(tenant_id=principal.tenant_id,person=p,
                     department_id__in=visible_bn,valid_to__isnull=True).values_list("kind","department__name"):
                 result.append(("Ban chính" if kind=="primary" else "Phụ Nữ bổ sung",name))
+        from .department_members import history_scope, member_scope
+        bn_history_links=[]
+        bn_list_links=[]
+        related_ids=BnMembership.objects.filter(tenant_id=principal.tenant_id,person=p).values("department_id")
+        current_ids=current_bn_ids(p)
+        for unit in OrganizationUnit.objects.filter(tenant_id=principal.tenant_id,kind="bn",active=True,pk__in=related_ids):
+            if history_scope(principal,unit) is not None:
+                bn_history_links.append((unit.pk,unit.name))
+            if unit.pk in current_ids and member_scope(principal,unit) is not None:
+                bn_list_links.append((unit.pk,unit.name))
         return {"fields":result,"warning":warning,"person_id":p.pk, "can_branch":can_branch,
+                "bn_history_links":bn_history_links,"bn_list_links":bn_list_links,"can_people_list":can_list_people(principal),
                 "edit_groups": [(key, label) for key, label in EDIT_LABELS.items() if can_edit_group(principal, key, p)],
                 "can_history": bool(church_history_keys(principal) or cp_history_periods(principal,p.pk))}
 
