@@ -1,0 +1,145 @@
+"""DEV-02 organization services; explicit live church/unit permission tuples."""
+from contextlib import contextmanager
+
+from django import forms
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import Paginator
+from django.utils import timezone
+
+from accounts.models import SecurityEvent
+from finance.models import Fund
+from .access import resolved_session
+from .models import AuditEvent, OrganizationUnit, Tenant
+from .scope_policy import Scope, permission_tuple_exists
+
+PROFILE_FIELDS = ("name", "address", "short_name", "denomination", "phone", "email",
+                  "website", "founded_on", "introduction")
+BASE_FIELDS = ("name", "founded_on", "introduction", "address", "contact")
+CREATABLE = (OrganizationUnit.Kind.CP, OrganizationUnit.Kind.HN, OrganizationUnit.Kind.DN)
+
+
+class ChurchProfileForm(forms.Form):
+    name = forms.CharField(label="Tên Hội Thánh", max_length=250)
+    address = forms.CharField(label="Địa chỉ Hội Thánh", max_length=500)
+    short_name = forms.CharField(label="Tên viết tắt", required=False, max_length=100)
+    denomination = forms.CharField(label="Hệ phái / giáo hội", required=False, max_length=250)
+    phone = forms.CharField(label="Điện thoại", required=False, max_length=50)
+    email = forms.EmailField(label="Email", required=False)
+    website = forms.URLField(label="Website", required=False, assume_scheme="https")
+    founded_on = forms.DateField(label="Ngày thành lập", required=False, widget=forms.DateInput(attrs={"type": "date"}))
+    introduction = forms.CharField(label="Giới thiệu", required=False, max_length=10000, widget=forms.Textarea)
+
+
+class UnitForm(forms.Form):
+    name = forms.CharField(label="Tên đơn vị", max_length=250)
+    founded_on = forms.DateField(label="Ngày thành lập", required=False, widget=forms.DateInput(attrs={"type": "date"}))
+    introduction = forms.CharField(label="Giới thiệu", required=False, max_length=10000, widget=forms.Textarea)
+    address = forms.CharField(label="Địa chỉ sinh hoạt", required=False, max_length=500)
+    contact = forms.CharField(label="Thông tin liên hệ", required=False, max_length=500)
+
+    def __init__(self, *args, kind, **kwargs):
+        super().__init__(*args, **kwargs)
+        if kind not in (OrganizationUnit.Kind.HN, OrganizationUnit.Kind.DN):
+            for field in BASE_FIELDS[1:]:
+                self.fields.pop(field)
+
+
+def clean_fields(form, data):
+    if set(data) - set(form.fields):
+        raise ValidationError("Có trường không thuộc phạm vi cập nhật.")
+    if not form.is_valid():
+        raise ValidationError("Thông tin chưa hợp lệ.")
+    return form.cleaned_data
+
+
+def values(obj, fields):
+    result = {}
+    for field in fields:
+        value = getattr(obj, field)
+        result[field] = value.isoformat() if field == "founded_on" and value else value
+    return result
+
+
+def can(principal, action, unit=None):
+    church = Scope("church", principal.tenant_id)
+    if permission_tuple_exists(principal, church, action):
+        return True
+    return bool(unit and permission_tuple_exists(principal, Scope("unit", unit.pk), action))
+
+
+@contextmanager
+def authorized(raw, actions, *, unit_id=None):
+    actor = None
+    try:
+        with resolved_session(raw) as (principal, session, _, _):
+            actor = principal.account_id
+            unit = None
+            if unit_id is not None:
+                unit = OrganizationUnit.objects.filter(pk=unit_id, tenant_id=principal.tenant_id, active=True).first()
+                if unit is None:
+                    raise PermissionDenied()
+            if not all(can(principal, action, unit) for action in actions):
+                raise PermissionDenied()
+            session.last_seen = timezone.now()
+            session.save(update_fields=["last_seen"])
+            yield principal, unit
+    except PermissionDenied:
+        SecurityEvent.objects.create(account_id=actor, action="access.denied", result="denied")
+        raise
+
+
+def audit(principal, action, obj, before, after):
+    AuditEvent.objects.create(tenant_id=principal.tenant_id, actor_id=principal.account_id,
+        action=action, object_kind="tenant" if isinstance(obj, Tenant) else "organization_unit",
+        object_id=str(obj.pk), before=before, after=after, result="success")
+
+
+def profile(raw, data=None):
+    actions = ["org.view"] if data is None else ["org.view", "org.update"]
+    with authorized(raw, actions) as (principal, _):
+        tenant = Tenant.objects.get(pk=principal.tenant_id)
+        if data is not None:
+            cleaned = clean_fields(ChurchProfileForm(data), data)
+            before = values(tenant, PROFILE_FIELDS)
+            for field, value in cleaned.items():
+                setattr(tenant, field, value)
+            tenant.save(update_fields=list(cleaned))
+            audit(principal, "org.profile_update", tenant, before, values(tenant, PROFILE_FIELDS))
+        return {"fields": values(tenant, PROFILE_FIELDS), "can_edit": can(principal, "org.update")}
+
+
+def create_unit(raw, kind, data):
+    if kind not in CREATABLE:
+        raise ValidationError("Loại đơn vị chưa có luồng tạo hợp lệ.")
+    with authorized(raw, ["org.create"]) as (principal, _):
+        cleaned = clean_fields(UnitForm(data, kind=kind), data)
+        unit = OrganizationUnit.objects.create(tenant_id=principal.tenant_id, kind=kind, **cleaned)
+        Fund.objects.create(tenant_id=principal.tenant_id, unit=unit, kind=Fund.Kind.UNIT,
+                            name="Quỹ " + unit.name)
+        audit(principal, "org.create", unit, {}, {"kind": kind, **values(unit, BASE_FIELDS)})
+        return unit.pk
+
+
+def update_unit(raw, unit_id, data):
+    with authorized(raw, ["org.view", "org.update"], unit_id=unit_id) as (principal, unit):
+        cleaned = clean_fields(UnitForm(data, kind=unit.kind), data)
+        before = values(unit, BASE_FIELDS)
+        for field, value in cleaned.items():
+            setattr(unit, field, value)
+        unit.save(update_fields=list(cleaned))
+        audit(principal, "org.update", unit, before, values(unit, BASE_FIELDS))
+        return unit.pk
+
+
+def unit_detail(raw, unit_id):
+    with authorized(raw, ["org.view"], unit_id=unit_id) as (principal, unit):
+        return {"id": unit.pk, "kind": unit.kind, "kind_label": unit.get_kind_display(),
+                "fields": values(unit, BASE_FIELDS), "can_edit": can(principal, "org.update", unit)}
+
+
+def unit_list(raw, page_number):
+    with authorized(raw, ["org.view"]) as (principal, _):
+        page = Paginator(OrganizationUnit.objects.filter(tenant_id=principal.tenant_id)
+            .order_by("kind", "name", "pk"), 50).get_page(page_number)
+        page.object_list = list(page.object_list)
+        return page, can(principal, "org.create")

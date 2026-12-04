@@ -205,12 +205,13 @@ def home(request):
         name = Tenant.objects.get(pk=principal.tenant_id).name
         account = User.objects.get(pk=principal.account_id).display_name
         can_audit = permission_tuple_exists(principal, Scope("church", principal.tenant_id), "audit.view", "access")
+        can_org = permission_tuple_exists(principal, Scope("church", principal.tenant_id), "org.view")
     try:
         with tenant_access(raw, "access.view"):
             can_manage = True
     except PermissionDenied:
         can_manage = False
-    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit})
+    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit, "can_org": can_org})
 
 
 @never_cache
@@ -1114,3 +1115,66 @@ def permission_denied(request, exception):
     # Never render exception text or the requested object identifier.
     # A fresh navigation resolves live rights; do not reuse old page data.
     return render(request, "accounts/permission_denied.html", status=403)
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def church_profile(request):
+    from tenancy.organization import ChurchProfileForm, profile
+    raw = raw_session(request)
+    detail = profile(raw)
+    form = ChurchProfileForm(request.POST or None, initial=detail["fields"])
+    if request.method == "POST":
+        if not detail["can_edit"]:
+            raise PermissionDenied()
+        if set(request.POST) - set(form.fields) - {"csrfmiddlewaretoken"}:
+            form.add_error(None, "Có trường ngoài phạm vi cập nhật.")
+        elif form.is_valid():
+            profile(raw, form.cleaned_data)
+            return redirect("church_profile")
+    return render(request, "organization/profile.html", {"detail": detail, "form": form})
+
+
+@never_cache
+@require_http_methods(["GET"])
+def organization_units(request):
+    from tenancy.organization import unit_list
+    page, can_create = unit_list(raw_session(request), request.GET.get("page"))
+    return render(request, "organization/units.html", {"page": page, "can_create": can_create})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def organization_unit_create(request, kind):
+    from tenancy.organization import authorized, CREATABLE, UnitForm, create_unit
+    if kind not in CREATABLE:
+        raise PermissionDenied()
+    raw = raw_session(request)
+    with authorized(raw, ["org.create"]):
+        pass
+    form = UnitForm(request.POST or None, kind=kind)
+    if request.method == "POST":
+        if set(request.POST) - set(form.fields) - {"csrfmiddlewaretoken"}:
+            form.add_error(None, "Có trường ngoài phạm vi cập nhật.")
+        elif form.is_valid():
+            ident = create_unit(raw, kind, form.cleaned_data)
+            return redirect("organization_units")
+    return render(request, "organization/unit_form.html", {"form": form, "kind": kind, "creating": True})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def organization_unit_detail(request, unit_id):
+    from tenancy.organization import UnitForm, unit_detail, update_unit
+    raw = raw_session(request)
+    detail = unit_detail(raw, unit_id)
+    form = UnitForm(request.POST or None, kind=detail["kind"], initial=detail["fields"])
+    if request.method == "POST":
+        if not detail["can_edit"]:
+            raise PermissionDenied()
+        if set(request.POST) - set(form.fields) - {"csrfmiddlewaretoken"}:
+            form.add_error(None, "Có trường ngoài phạm vi cập nhật.")
+        elif form.is_valid():
+            update_unit(raw, unit_id, form.cleaned_data)
+            return redirect("organization_unit_detail", unit_id=unit_id)
+    return render(request, "organization/unit_form.html", {"form": form, "detail": detail})

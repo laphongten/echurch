@@ -2270,3 +2270,75 @@ class RegistrationTests(TransactionTestCase):
                     cursor.execute("DELETE FROM " + connection.ops.quote_name(model._meta.db_table) + " WHERE id = %s", [row.pk])
                 row.refresh_from_db()
                 self.assertEqual(getattr(row, field), original)
+
+
+    def test_organization_profiles_and_unit_fund_atomic_scope(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .grants import create_business_group, create_grant
+        from .organization import create_unit, profile, update_unit, unit_detail
+        from .models import OrganizationUnit, AuditEvent
+        from .scope_policy import Scope
+        from django.core.exceptions import ValidationError
+        from unittest.mock import patch
+
+        owner = self.pending("fixture-org-owner")
+        operator = self.pending("fixture-org-operator")
+        stranger = self.pending("fixture-org-stranger")
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "Organization fixture", "Fixture").request_id, owner.pk).tenant_id
+            other = activate_registration(begin_registration(stranger.pk, "Other fixture", "Other").request_id, stranger.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch, created_at=now,
+                last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                operator.active_tenant_id = tid
+                operator.account_state = User.State.ACTIVE
+                operator.is_active = True
+                operator.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member = TenantAccount.objects.create(tenant_id=tid, account=operator, active=True)
+            op_raw, op_digest = new_token()
+            AuthSession.objects.create(account=operator, digest=op_digest, epoch=operator.session_epoch, created_at=now, last_seen=now)
+            with self.assertRaises(PermissionDenied):
+                create_unit(raw, "cp", {"name": "No implicit permission"})
+            gid = create_business_group(raw, "Organization fixture", "church",
+                [("org.view", ""), ("org.create", ""), ("org.update", "")])
+            create_grant(raw, member.pk, gid)
+            self.assertEqual(profile(op_raw)["fields"]["name"], "Organization fixture")
+            profile(op_raw, {"name": "Renamed fixture", "address": "Updated fixture"})
+            with self.assertRaises(ValidationError):
+                profile(op_raw, {"name": "", "address": "Fixture"})
+            with self.assertRaises(ValidationError):
+                profile(op_raw, {"name": "Fixture", "address": "Fixture", "tenant_id": other})
+            cp = create_unit(op_raw, "cp", {"name": "Chi phái fixture"})
+            hn = create_unit(op_raw, "hn", {"name": "Hội nhánh fixture", "address": "Fixture base"})
+            with self.assertRaises(ValidationError):
+                create_unit(op_raw, "cp", {"name": "Wrong", "parent_id": hn})
+            with self.assertRaises(ValidationError):
+                create_unit(op_raw, "bn", {"name": "Missing age config"})
+            with self.assertRaises(RuntimeError), patch("tenancy.organization.Fund.objects.create", side_effect=RuntimeError("fixture rollback")):
+                create_unit(op_raw, "dn", {"name": "Rollback fixture"})
+            with tenant_transaction(tid):
+                self.assertEqual(OrganizationUnit.objects.count(), 2)
+                self.assertEqual(Fund.objects.count(), 4)
+                fund = Fund.objects.get(unit_id=cp)
+                self.assertIsNone(fund.start_date)
+                self.assertEqual(fund.opening_amount, 0)
+            update_unit(op_raw, cp, {"name": "Chi phái renamed"})
+            with tenant_transaction(tid):
+                self.assertEqual(Fund.objects.get(unit_id=cp).pk, fund.pk)
+                self.assertTrue(AuditEvent.objects.filter(action="org.update", object_id=str(cp)).exists())
+                self.assertEqual(Tenant.objects.get().name, "Renamed fixture")
+            with tenant_transaction(other):
+                foreign = OrganizationUnit.objects.create(tenant_id=other, kind="cp", name="Foreign fixture")
+            with self.assertRaises(PermissionDenied):
+                unit_detail(op_raw, foreign.pk)
+            from django.test import Client
+            client = Client()
+            client.cookies["echurch_auth"] = op_raw
+            self.assertContains(client.get("/settings/church/", secure=True), "Renamed fixture")
+            self.assertContains(client.get("/units/", secure=True), "Chi phái renamed")
+            self.assertEqual(client.get(f"/units/{foreign.pk}/", secure=True).status_code, 403)
