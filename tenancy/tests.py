@@ -683,6 +683,8 @@ class RegistrationTests(TransactionTestCase):
                 independent_channel="Fixture confirmation", verified=True)
             self.assertNotEqual(result.tenant_id, old_id)
             self.assertEqual(RegistrationEvidence.objects.count(), 1)
+            self.assertContains(client.get("/platform/registrations/?state=activated", secure=True), "Duplicate HT")
+            self.assertContains(client.get(f"/platform/registrations/{second.request_id}/", secure=True), "Fixture independent HT")
             applicant.refresh_from_db()
             self.assertEqual(applicant.active_tenant_id, result.tenant_id)
             with tenant_transaction(result.tenant_id):
@@ -691,3 +693,47 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(Tenant.objects.count(), 0)
             with self.assertRaises(PermissionDenied):
                 review_registration(raw, second.request_id, approve=False, reason="Already handled")
+
+    def test_optional_totp_enrollment_revokes_unfactored_access(self):
+        from cryptography.fernet import Fernet
+        from django.test import Client, override_settings
+        import pyotp
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .grants import create_group, create_grant
+
+        admin = self.pending("fixture-optional-admin")
+        user = self.pending("fixture-optional-user")
+        with self.runtime(), override_settings(ECHURCH_TOTP_KEY=Fernet.generate_key().decode()):
+            req = begin_registration(admin.pk, "Optional HT", "Fixture")
+            tid = activate_registration(req.request_id, admin.pk).tenant_id
+            admin.refresh_from_db()
+            now = timezone.now()
+            admin_raw, admin_digest = new_token()
+            TotpDevice.objects.create(account=admin, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=admin, digest=admin_digest, epoch=admin.session_epoch,
+                                       created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                user.active_tenant_id = tid
+                user.account_state = User.State.ACTIVE
+                user.is_active = True
+                user.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member = TenantAccount.objects.create(tenant_id=tid, account=user, active=True)
+            gid = create_group(admin_raw, "Viewer", ["access.view"])
+            create_grant(admin_raw, member.pk, gid)
+            user_raw, user_digest = new_token()
+            second_raw, second_digest = new_token()
+            for digest in (user_digest, second_digest):
+                AuthSession.objects.create(account=user, digest=digest, epoch=user.session_epoch,
+                                           created_at=now, last_seen=now)
+            client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+            client.cookies["echurch_auth"] = user_raw
+            self.assertContains(client.get("/auth/profile/", secure=True), "Bật xác thực hai bước")
+            csrf = client.cookies["csrftoken"].value
+            result = client.post("/auth/2fa/enroll/", {"action": "start", "csrfmiddlewaretoken": csrf}, secure=True)
+            secret = result.context["secret"]
+            result = client.post("/auth/2fa/enroll/", {"code": pyotp.TOTP(secret).now(), "csrfmiddlewaretoken": csrf}, secure=True)
+            self.assertEqual(len(result.context["codes"]), 10)
+            self.assertContains(client.get("/auth/profile/", secure=True), "Đã bật")
+            client.cookies["echurch_auth"] = second_raw
+            self.assertEqual(client.get("/auth/profile/", secure=True).status_code, 403)

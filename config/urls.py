@@ -19,6 +19,7 @@ urlpatterns = [
     path("auth/reset/", views.request_reset, name="reset_request"),
     path("auth/reset/confirm/", views.reset_confirm, name="reset_confirm"),
     path("auth/profile/", views.profile, name="profile"),
+    path("auth/2fa/enroll/", views.optional_factor, name="optional_factor"),
     path("auth/password/", views.change_password, name="change_password"),
     path("auth/invite/", views.accept_invite, name="accept_invite"),
     path("settings/access/", views.access_overview, name="access_overview"),

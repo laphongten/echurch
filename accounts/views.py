@@ -6,6 +6,8 @@ from django.contrib.auth.password_validation import validate_password
 from django.utils import timezone
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.mail import send_mail
+from django.core.paginator import Paginator
+from django.db.models import Q
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
@@ -24,7 +26,7 @@ from .platform import platform_access, platform_state
 
 from .forms import (FactorForm, LoginForm, RegistrationForm, TokenForm, ResetRequestForm,
                     NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm)
-from .models import AuthChallenge, AuthSession, SecurityEvent, User
+from .models import AuthChallenge, AuthSession, SecurityEvent, TotpDevice, User
 from .challenges import issue, reset_password
 from .limits import request_limit
 from .security import normalize_email
@@ -270,7 +272,8 @@ def profile(request):
             return redirect("profile")
         name = Tenant.objects.get(pk=principal.tenant_id).name
         email = account.email
-    return render(request, "accounts/profile.html", {"form": form, "church": name, "email": email})
+        enrolled = TotpDevice.objects.filter(account=account, confirmed_at__isnull=False).exists()
+    return render(request, "accounts/profile.html", {"form": form, "church": name, "email": email, "enrolled": enrolled})
 
 
 @never_cache
@@ -489,9 +492,14 @@ def platform_home(request):
 @require_http_methods(["GET"])
 def platform_registrations(request):
     with platform_access(raw_session(request), "platform.registration.review"):
-        cases = list(Registration.objects.filter(state=Registration.State.REVIEW)
-                     .order_by("created_at")[:100])
-    return render(request, "accounts/platform_registrations.html", {"cases": cases})
+        state = request.GET.get("state", "review")
+        if state not in ("review", "activated"):
+            state = "review"
+        cases = Registration.objects.filter(Q(state=Registration.State.REVIEW) | Q(registrationreview__isnull=False)).distinct()
+        cases = cases.filter(state=state)
+        page = Paginator(cases.order_by("created_at", "pk"), 50).get_page(request.GET.get("page"))
+        rows = list(page.object_list)
+    return render(request, "accounts/platform_registrations.html", {"cases": rows, "page": page, "state": state})
 
 
 @never_cache
@@ -499,10 +507,15 @@ def platform_registrations(request):
 def platform_registration_detail(request, request_id):
     raw = raw_session(request)
     with platform_access(raw, "platform.registration.review") as (reviewer, _, _, _):
-        case = Registration.objects.filter(request_id=request_id, state=Registration.State.REVIEW).select_related("account").first()
+        case = Registration.objects.filter(request_id=request_id).filter(
+            Q(state=Registration.State.REVIEW) | Q(registrationreview__isnull=False)
+        ).select_related("account").distinct().first()
         if not case or case.account_id == reviewer.pk:
             raise PermissionDenied()
         history = list(case.registrationreview_set.order_by("-created_at"))
+    pending = case.state == Registration.State.REVIEW
+    if request.method == "POST" and not pending:
+        raise PermissionDenied()
     form = RegistrationReviewForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         try:
@@ -511,4 +524,28 @@ def platform_registration_detail(request, request_id):
             form.add_error(None, exc)
         else:
             return redirect("platform_registrations")
-    return render(request, "accounts/platform_registration.html", {"case": case, "history": history, "form": form})
+    return render(request, "accounts/platform_registration.html", {"case": case, "history": history, "form": form, "pending": pending})
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("code")
+@sensitive_variables("raw", "secret", "code", "result")
+def optional_factor(request):
+    raw = raw_session(request)
+    with account_access(raw) as principal:
+        if TotpDevice.objects.filter(account_id=principal.account_id, confirmed_at__isnull=False).exists():
+            return redirect("profile")
+    form = FactorForm(request.POST or None)
+    secret = None
+    if request.method == "POST":
+        if request.POST.get("action") == "start":
+            secret = begin_enrollment(raw)
+            form = FactorForm()
+        elif form.is_valid():
+            result = confirm_enrollment(raw, form.cleaned_data["code"])
+            if result:
+                SecurityEvent.objects.create(action="auth.factor_enroll", result="success")
+                return auth_cookie(render(request, "accounts/recovery.html", {"codes": result.recovery_codes}),
+                                   result.session_token)
+            form.add_error("code", "Mã không hợp lệ hoặc đã hết hạn. Đăng nhập lại nếu cần.")
+    return render(request, "accounts/factor.html", {"state": "setup", "form": form, "secret": secret})
