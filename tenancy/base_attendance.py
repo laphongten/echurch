@@ -51,9 +51,25 @@ def current_people(principal):
         pk__in=capacities(principal).values("person_id"))
 
 
-def list_attendance(raw,unit_id,params):
+def export_scope(principal,unit):
+    if unit.kind not in ("hn","dn") or not unit.active:
+        return None
+    required=[("org.view",""),("person.view","identity"),("person.view","state"),
+              ("report.export",""),("report.export","identity"),("report.export","state")]
+    for scope in (Scope("church",principal.tenant_id),Scope("unit",unit.pk)):
+        if all(permission_tuple_exists(principal,scope,a,f) for a,f in required):
+            return scope
+    return None
+
+
+def list_attendance(raw,unit_id,params,*,export=False):
     with authorized(raw,[],unit_id=unit_id) as (principal,unit):
-        scope=require_scope(principal,unit)
+        scope=export_scope(principal,unit) if export else require_scope(principal,unit)
+        if scope is None:
+            raise PermissionDenied()
+        if export:
+            from .access import effective_grants
+            initial_grants=set(effective_grants(principal.tenant_id,principal.member_id,timezone.now()).values_list("pk",flat=True))
         has=lambda a,f="":permission_tuple_exists(principal,scope,a,f)
         state=params.get("state","active")
         capacity=params.get("capacity","")
@@ -83,11 +99,19 @@ def list_attendance(raw,unit_id,params):
             else:
                 rows=rows.filter(Q(end_name__icontains=q)|Q(end_code__icontains=q))
         order="person__normalized_name" if state=="active" else "end_name"
-        page=Paginator(rows.select_related("person").order_by(order,"person_id"),50).get_page(params.get("page"))
-        items=list(page.object_list)
+        ordered=rows.select_related("person").order_by(order,"person_id")
+        if export:
+            from .people import EXPORT_LIMIT
+            items=list(ordered[:EXPORT_LIMIT+1])
+            if len(items)>EXPORT_LIMIT:
+                raise ValidationError("Danh sách vượt 20.000 dòng. Hãy thu hẹp bộ lọc.")
+            page=None
+        else:
+            page=Paginator(ordered,50).get_page(params.get("page"))
+            items=list(page.object_list)
         kinds=dict(cap.filter(person_id__in=[row.person_id for row in items]).values_list("person_id","kind"))
-        contact=state=="active" and has("person.view","contact")
-        notes=has("person.view","state_reason")
+        contact=state=="active" and has("person.view","contact") and (not export or has("report.export","contact"))
+        notes=not export and has("person.view","state_reason")
         from .external_people import external_scope
         external=external_scope(principal,unit) is not None
         projected=[]
@@ -98,15 +122,37 @@ def list_attendance(raw,unit_id,params):
                   "code":person.member_code if state=="active" else row.end_code,
                   "capacity":"Tín Hữu chính thức" if kind=="official" else "Người sinh hoạt bên ngoài" if kind=="external" else "Chưa có dữ liệu",
                   "start":row.valid_from,"end":row.valid_to,
-                  "can_edit_external":external and state=="active" and kind=="external"}
+                  "can_edit_external":external and state=="active" and kind=="external",
+                  "can_profile":state=="active", "official":kind=="official"}
             if contact:
                 item.update(address=person.address,phone=person.phone)
             if notes:
                 item.update(start_note=row.start_note,end_note=row.end_note)
             projected.append(item)
-        page.object_list=projected
         filters={"state":state,"capacity":capacity,"q":q}
-        return {"page":page,"unit_id":unit.pk,"name":unit.name,"filters":filters,
+        if export:
+            from .member_xlsx import member_workbook
+            from .models import Tenant
+            columns=[("code","Mã Tín Hữu"),("name","Họ tên"),("capacity","Tư cách"),("start","Bắt đầu"),("end","Ngưng")]
+            if contact:
+                columns.extend((("address","Địa chỉ"),("phone","Điện thoại")))
+            metadata=[("Hội Thánh",Tenant.objects.get(pk=principal.tenant_id).name),("Cơ sở",unit.name),
+                ("Phạm vi",scope.kind),("Thời điểm",timezone.localtime().isoformat()),
+                ("Bộ lọc",urlencode(filters)),("Số dòng",len(projected)),
+                ("Lưu ý","Không xuất ghi chú hoặc liên hệ hiện tại của người đã ngưng.")]
+            data=member_workbook(columns,projected,metadata)
+            if len(data)>20*1024*1024:
+                raise ValidationError("File vượt 20 MiB. Hãy thu hẹp bộ lọc.")
+            final_grants=set(effective_grants(principal.tenant_id,principal.member_id,timezone.now()).values_list("pk",flat=True))
+            if not initial_grants.issubset(final_grants) or export_scope(principal,unit)!=scope:
+                raise PermissionDenied()
+            AuditEvent.objects.create(tenant_id=principal.tenant_id,actor_id=principal.account_id,
+                action="report.export",object_kind="base_member_list",object_id=str(unit.pk),result="success",
+                after={"format":"xlsx","scope":scope.kind,"unit_id":unit.pk,"rows":len(projected),
+                       "fields":[key for key,_ in columns],"filters":{"state":state,"capacity":capacity},"has_query":bool(q)})
+            return data
+        page.object_list=projected
+        return {"can_export":export_scope(principal,unit) is not None,"page":page,"unit_id":unit.pk,"name":unit.name,"filters":filters,
                 "filter_query":urlencode(filters),"can_search":search,"show_contact":contact,"show_notes":notes,
                 "can_manage":attendance_scope(principal,unit,manage=True) is not None,
                 "can_history":attendance_scope(principal,unit,history=True) is not None,
@@ -234,4 +280,38 @@ def attendance_history(raw,unit_id,person_id,page):
             fields.extend(["start_note","end_note"])
         result=Paginator(rows.order_by("-valid_from","-from_sequence").values(*fields),50).get_page(page)
         result.object_list=list(result.object_list)
-        return {"page":result,"unit_id":unit.pk,"name":unit.name,"show_notes":notes}
+        from .people import FIELDS, LABELS, history_key_filter
+        keys=set(FIELDS["identity"])
+        if permission_tuple_exists(principal,scope,"person.view","contact"):
+            keys.update(FIELDS["contact"])
+        if permission_tuple_exists(principal,scope,"person.view","spiritual"):
+            keys.update(FIELDS["spiritual"])
+            keys.add("new_believer")
+        # Do not project unrelated unit IDs or church-state reasons into base history.
+        predicate=Q(pk__in=[])
+        for period in rows:
+            start=Q(effective_on__gt=period.valid_from)|Q(effective_on=period.valid_from,sequence__gte=period.from_sequence)
+            end=Q() if period.valid_to is None else (Q(effective_on__lt=period.valid_to)|Q(effective_on=period.valid_to,sequence__lt=period.to_sequence))
+            predicate |= start & end & history_key_filter(keys)
+        versions=PersonVersion.objects.filter(tenant_id=principal.tenant_id,person_id=person_id).filter(predicate)
+        history=Paginator(versions.order_by("-effective_on","-sequence"),50).get_page(page)
+        history.object_list=[{"effective":v.effective_on,"recorded":v.recorded_at,"sequence":v.sequence,
+            "fields":[(LABELS[k],v.before.get(k),v.after.get(k)) for k in sorted(keys) if k in v.before or k in v.after]}
+            for v in history.object_list]
+        return {"page":result,"history":history,"unit_id":unit.pk,"name":unit.name,"show_notes":notes}
+
+
+def external_detail(raw,unit_id,person_id):
+    with authorized(raw,[],unit_id=unit_id) as (principal,unit):
+        scope=require_scope(principal,unit)
+        from .external_people import target, external_scope
+        p=target(principal,unit,person_id)
+        has=lambda a,f="":permission_tuple_exists(principal,scope,a,f)
+        fields=[("Họ tên",p.full_name),("Giới tính",{"male":"Nam","female":"Nữ"}.get(p.gender,"Chưa khai báo")),("Ngày sinh",p.birth_date)]
+        if has("person.view","contact"):
+            fields.extend((("Địa chỉ",p.address),("Điện thoại",p.phone)))
+        if has("person.view","state_reason"):
+            fields.extend((("Hội Thánh trực thuộc",p.external_church),("Ghi chú",p.note)))
+        return {"fields":fields,"unit_id":unit.pk,"person_id":p.pk,"name":unit.name,
+                "can_edit":external_scope(principal,unit) is not None,"can_history":attendance_scope(principal,unit,history=True) is not None}
+
