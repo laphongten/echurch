@@ -164,13 +164,19 @@ def visible_units(principal):
 
 
 def unit_list(raw, page_number):
-    with resolved_session(raw) as (principal, session, _, _):
-        church_view = can(principal, "org.view")
-        query = visible_units(principal)
-        if not church_view and not query.exists():
-            raise PermissionDenied()
-        page = Paginator(query.order_by("kind", "name", "pk"), 50).get_page(page_number)
-        page.object_list = list(page.object_list)
-        session.last_seen = timezone.now()
-        session.save(update_fields=["last_seen"])
-        return page, church_view and can(principal, "org.create")
+    actor = None
+    try:
+        with resolved_session(raw) as (principal, session, _, _):
+            actor = principal.account_id
+            church_view = can(principal, "org.view")
+            query = visible_units(principal)
+            if not church_view and not query.exists():
+                raise PermissionDenied()
+            page = Paginator(query.order_by("kind", "name", "pk"), 50).get_page(page_number)
+            page.object_list = list(page.object_list)
+            session.last_seen = timezone.now()
+            session.save(update_fields=["last_seen"])
+            return page, church_view and can(principal, "org.create")
+    except PermissionDenied:
+        SecurityEvent.objects.create(account_id=actor, action="access.denied", result="denied")
+        raise

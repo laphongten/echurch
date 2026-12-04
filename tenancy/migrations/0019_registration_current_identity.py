@@ -3,7 +3,7 @@ import unicodedata
 
 
 def normalize(value):
-    return " ".join(unicodedata.normalize("NFC", value).split()).casefold()
+    return unicodedata.normalize("NFC", " ".join(unicodedata.normalize("NFC", value).split()).casefold())
 
 
 def populate(apps, schema_editor):
