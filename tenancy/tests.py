@@ -3349,3 +3349,111 @@ class RegistrationTests(TransactionTestCase):
                 person_detail(op_raw, pk)
             with self.assertRaises(PermissionDenied):
                 list_people(op_raw, "", "active", 1)
+
+
+    def test_base_attendance_independent_scopes_and_death(self):
+        from django.core.exceptions import ValidationError
+        from django.test import Client
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token, normalize_identity
+        from .base_attendance import pick_person, preview_move, confirm_move, list_attendance
+        from .grants import create_business_group, create_grant, revoke_grant
+        from .models import BaseAttendance, Person, PersonCapacity, MemberState, OrganizationUnit
+        from .organization import create_unit
+        from .people import confirm_intake, preview_intake, preview_edit, confirm_edit, list_people
+        from .scope_policy import Scope
+
+        owner,operator,other_owner=[self.pending("attendance-fixture-"+s) for s in ("owner","operator","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Attendance church","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(other_owner.pk,"Foreign attendance church","Fixture").request_id,other_owner.pk).tenant_id
+            now=timezone.now()
+            day=timezone.localdate().isoformat()
+            raw,digest=new_token()
+            op_raw,op_digest=new_token()
+            owner.refresh_from_db()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(other):
+                foreign=OrganizationUnit.objects.create(tenant_id=other,kind="hn",name="Foreign base fixture")
+                Person.objects.create(tenant_id=other,full_name="Foreign person fixture",normalized_name="foreign person fixture")
+            with tenant_transaction(tid):
+                operator.active_tenant_id,operator.account_state,operator.is_active=tid,User.State.ACTIVE,True
+                operator.save(update_fields=["active_tenant","account_state","is_active"])
+                member=TenantAccount.objects.create(tenant_id=tid,account=operator,active=True)
+            AuthSession.objects.create(account=operator,digest=op_digest,epoch=operator.session_epoch,created_at=now,last_seen=now)
+            rights=[("org.view",""),("person.view","identity"),("person.view","state"),("person.search","identity"),("base.attendance",""),("audit.view","history")]
+            church_group=create_business_group(raw,"Attendance church fixture","church",rights+[
+                ("org.create",""),("person.create",""),("person.view","contact"),("person.view","state_reason"),
+                ("person.edit_state","state"),("person.edit_state","state_reason")])
+            church_grant=create_grant(raw,member.pk,church_group)
+            hn=create_unit(op_raw,"hn",{"name":"HN fixture"})
+            dn=create_unit(op_raw,"dn",{"name":"DN fixture"})
+            cp=create_unit(op_raw,"cp",{"name":"CP unrelated fixture"})
+            data={"full_name":"Attendance member fixture","gender":"female","address":"Private attendance address","state":"active","effective_on":day}
+            pk=confirm_intake(op_raw,data,preview_intake(op_raw,data)["token"])
+            with tenant_transaction(tid):
+                external=Person.objects.create(tenant_id=tid,full_name="External attendance fixture",normalized_name=normalize_identity("External attendance fixture"))
+                PersonCapacity.objects.create(tenant_id=tid,person=external,kind="external",valid_from=timezone.localdate(),actor_id=owner.pk)
+            client=Client()
+            client.cookies["echurch_auth"]=op_raw
+            path=f"/units/{hn}/attendance/"
+            join={"operation":"join","effective_on":day,"note":"Fixture start"}
+            leave={"operation":"leave","effective_on":day,"note":"Fixture leave"}
+            self.assertContains(client.get(f"/units/{hn}/",secure=True),"Danh sách người sinh hoạt")
+            self.assertEqual(client.get(f"/units/{cp}/attendance/",secure=True).status_code,403)
+            self.assertEqual(client.get(f"/units/{foreign.pk}/attendance/",secure=True).status_code,403)
+            self.assertEqual(pick_person(op_raw,hn,"Foreign person fixture"),[])
+            def move(unit,name,data):
+                selection=pick_person(op_raw,unit,name)[0]["selection"]
+                proof=preview_move(op_raw,unit,selection,data)["token"]
+                return confirm_move(op_raw,unit,selection,data,proof)
+            selection=pick_person(op_raw,hn,"Attendance member fixture")[0]["selection"]
+            proof=preview_move(op_raw,hn,selection,join)["token"]
+            with tenant_transaction(tid):
+                self.assertFalse(BaseAttendance.objects.exists())
+            confirm_move(op_raw,hn,selection,join,proof)
+            with self.assertRaises(ValidationError):
+                confirm_move(op_raw,hn,selection,join,proof)
+            move(dn,"Attendance member fixture",join)
+            move(hn,"External attendance fixture",join)
+            self.assertEqual(list_attendance(op_raw,hn,{})["page"].paginator.count,2)
+            self.assertEqual(list_attendance(op_raw,hn,{"capacity":"external"})["page"].paginator.count,1)
+            self.assertEqual(list_people(op_raw,"","active",1)["page"].paginator.count,1)
+            move(hn,"Attendance member fixture",leave)
+            self.assertEqual(list_attendance(op_raw,hn,{"state":"inactive"})["page"].paginator.count,1)
+            self.assertEqual(list_attendance(op_raw,dn,{})["page"].paginator.count,1)
+            with tenant_transaction(tid):
+                self.assertEqual(MemberState.objects.get(person_id=pk,valid_to__isnull=True).state,"active")
+            move(hn,"Attendance member fixture",join)
+            self.assertEqual(list_attendance(op_raw,hn,{"state":"inactive"})["page"].paginator.count,0)
+            self.assertContains(client.get(path+str(pk)+"/history/",secure=True),"Fixture leave")
+            revoke_grant(raw,church_grant,"Fixture restrict")
+            scoped_group=create_business_group(raw,"Attendance unit fixture","unit",rights)
+            scoped_grant=create_grant(raw,member.pk,scoped_group,scope=Scope("unit",hn))
+            self.assertContains(client.get(path,secure=True),"Attendance member fixture")
+            self.assertNotContains(client.get(path,secure=True),"Private attendance address")
+            self.assertNotContains(client.get(path+str(pk)+"/history/",secure=True),"Fixture leave")
+            self.assertEqual(client.get(f"/units/{dn}/attendance/",secure=True).status_code,403)
+            self.assertEqual(client.get(f"/units/{dn}/attendance/{pk}/history/",secure=True).status_code,403)
+            with self.assertRaises(PermissionDenied):
+                preview_move(op_raw,dn,selection,leave)
+            selected=pick_person(op_raw,hn,"Attendance member fixture")[0]["selection"]
+            proof=preview_move(op_raw,hn,selected,leave)["token"]
+            revoke_grant(raw,scoped_grant,"Fixture revoke")
+            with self.assertRaises(PermissionDenied):
+                confirm_move(op_raw,hn,selected,leave,proof)
+            church_grant=create_grant(raw,member.pk,church_group)
+            state={"state":"deceased","reason":"","note":"","effective_on":day}
+            proof=preview_edit(op_raw,pk,"state",state)["token"]
+            confirm_edit(op_raw,pk,"state",state,proof)
+            self.assertEqual(list_attendance(op_raw,hn,{"capacity":"official"})["page"].paginator.count,0)
+            self.assertEqual(list_attendance(op_raw,dn,{})["page"].paginator.count,0)
+            self.assertEqual(list_attendance(op_raw,dn,{"state":"inactive"})["page"].paginator.count,1)
+            self.assertEqual(pick_person(op_raw,hn,"Attendance member fixture"),[])
+            with tenant_transaction(tid):
+                self.assertEqual(BaseAttendance.objects.filter(person_id=pk).count(),3)
+                self.assertFalse(BaseAttendance.objects.filter(person_id=pk,valid_to__isnull=True).exists())
+                self.assertEqual(BaseAttendance.objects.filter(person_id=external.pk,valid_to__isnull=True).count(),1)
+            with tenant_transaction(other):
+                self.assertFalse(BaseAttendance.objects.exists())
