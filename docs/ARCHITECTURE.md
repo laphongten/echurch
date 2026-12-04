@@ -2,7 +2,7 @@
 
 Trạng thái: IN_PROGRESS — thiết kế MVP được giao theo D-097; nền tảng mã nguồn đã tồn tại, thiết kế chưa nghiệm thu.
 
-D-093 nghiệm thu BA MVP và mở Requirements Specification; thiết kế chưa được giao. D-081 nghiệm thu BA-09 cấp nghiệp vụ; D-082–D-089 đã duyệt nghiệp vụ thống kê/báo cáo cơ bản; BA-10 đã nghiệm thu cấp nghiệp vụ theo D-090; D-091/D-092 bổ sung gia đình Tín Hữu và thống kê HT/BN (FR-TH-15/FR-STAT-09); ràng buộc thống kê là đầu vào thiết kế, chưa nghiệm thu kiến trúc. Chưa nghiệm thu thiết kế phân quyền, bảo mật, báo cáo hoặc kiểm thử triển khai.
+D-093 nghiệm thu BA MVP và mở Requirements Specification; D-097 nghiệm thu SRS và giao thiết kế MVP. D-081 nghiệm thu BA-09 cấp nghiệp vụ; D-082–D-089 đã duyệt nghiệp vụ thống kê/báo cáo cơ bản; BA-10 đã nghiệm thu cấp nghiệp vụ theo D-090; D-091/D-092 bổ sung gia đình Tín Hữu và thống kê HT/BN (FR-TH-15/FR-STAT-09); ràng buộc thống kê là đầu vào thiết kế, chưa nghiệm thu kiến trúc. Chưa nghiệm thu thiết kế phân quyền, bảo mật, báo cáo hoặc kiểm thử triển khai.
 
 ## Hiện trạng kiểm tra từ GitHub
 Tại commit nền c1aef413bebf6220c644b6b1052862e05cb89277, repository public laphongten/echurch, nhánh main, có manage.py, config/, accounts/, requirements.txt và .github/workflows/ci.yml. Dependencies thể hiện Django 5.2, Gunicorn, psycopg. CI dùng Python 3.12 và PostgreSQL 16, chạy dependency check, Django check, migration check, migrate và test. Đây là quan sát mã nguồn, không khẳng định CI đã pass, dịch vụ VPS đang chạy hoặc production đã triển khai.
@@ -10,8 +10,8 @@ Tại commit nền c1aef413bebf6220c644b6b1052862e05cb89277, repository public l
 ## Định hướng đã trao đổi, cần xác nhận khi thiết kế
 Ứng dụng web thống nhất, Django, PostgreSQL, giao diện server-rendered; HTMX, Caddy, systemd, Ubuntu VPS và môi trường development/production là định hướng trước đó, chưa xác minh đầy đủ cấu hình thực tế. Tránh microservices và kế toán kép không cần thiết. Phải cách ly dữ liệu từng Hội Thánh, bảo vệ dữ liệu tín hữu và tài chính, không đưa bí mật lên repository.
 
-## Chưa thiết kế
-Domain model, ERD, database schema, API, quyền hạn kỹ thuật và kiến trúc triển khai chi tiết chờ BRD/SRS tương ứng. Không lấy đề xuất kỹ thuật làm quyết định đã duyệt.
+## Điểm xuất phát trước thiết kế
+Domain model, ERD, database schema, API, quyền hạn kỹ thuật và kiến trúc triển khai chi tiết chưa được chốt; xem ASD-01 bên dưới. Không lấy đề xuất kỹ thuật làm quyết định đã duyệt.
 
 ## Ràng buộc kiến trúc theo phạm vi MVP
 
@@ -116,7 +116,7 @@ Không xác lập ERD, database schema, API, domain model, ma trận quyền ho�
 - D-095/FR-HT-02/FR-USR-03: Đăng ký bình thường tự kích hoạt sau xác minh email và đủ điều kiện D-023/D-024; chỉ nghi trùng/bất thường cần xác minh thủ công. Platform Admin có thẩm quyền xác minh ngoại lệ; không tự hợp nhất hoặc cấp quyền vào HT hiện hữu. Khôi phục quản trị đặc biệt chỉ khi xác minh được thẩm quyền đại diện HT, lưu căn cứ/lý do/kết quả/lịch sử; nếu chưa đủ căn cứ hoặc tranh chấp chưa xác minh thì không cấp quyền. Không mở quyền nghiệp vụ hoặc bỏ xác minh. Tiêu chí phát hiện, phương pháp đối chiếu, hình thức chứng cứ và quy trình xác minh kỹ thuật cụ thể bàn giao ARCHITECTURE để đề xuất theo nguyên tắc này; chính sách mới hoặc thay đổi quyền cần phê duyệt trước triển khai tương ứng.
 - D-096/NFR-ISO-01/NFR-SEC-01: Phê duyệt bàn giao thông số kỹ thuật bảo mật/xác thực (mật khẩu, thử sai, 2FA/khôi phục, phiên và liên kết), hiệu năng/khả năng chịu tải/khả dụng, sao lưu/khôi phục (RPO/RTO), dung lượng và giới hạn file, chính sách lưu giữ dữ liệu/nhật ký sang Architecture & System Design để xác định có căn cứ quy mô, vận hành và chi phí. Giữ mọi ràng buộc nghiệp vụ và bảo mật D-074–D-080/D-089, NFR-ISO-01/NFR-SEC-01. Bắt buộc có thông số/chính sách được duyệt và tiêu chí đo kiểm trước triển khai chức năng tương ứng, đầy đủ trước production; không coi đã duyệt giá trị cụ thể, SLA, chi phí, công nghệ hay quyền thực thi thiết kế/production. Không bỏ hoặc hạ yêu cầu.
 
-Đây là ràng buộc đầu vào thiết kế, chưa mở giai đoạn thiết kế, chưa chọn schema/API/công nghệ/thông số; cổng phê duyệt và kiểm chứng bắt buộc trước thực thi tương ứng.
+Đây là ràng buộc đầu vào thiết kế trước D-097; các lựa chọn schema/API/công nghệ/thông số đang được xử lý tại ASD-01 bên dưới, chưa nghiệm thu; cổng phê duyệt và kiểm chứng bắt buộc trước thực thi tương ứng.
 
 ## ASD-01 — Thiết kế MVP đang thực hiện (D-097)
 

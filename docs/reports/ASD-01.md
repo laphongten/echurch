@@ -16,3 +16,7 @@ Tái kiểm SRS khi chuyển giai đoạn tại [SRS-11](SRS-11.md): 72 mục ch
 ## Việc tiếp theo
 
 Trình D-098 phương án trọng yếu (phạm vi và rủi ro trong ARCHITECTURE); tiếp tục các phần độc lập và thu thập căn cứ D-095/D-096; hoàn thiện mô hình vật lý, hợp đồng giao tiếp, truy vết từng yêu cầu và tiêu chí kiểm thử; xin phê duyệt chính sách/thông số bắt buộc, kiểm định tập trung rồi trình nghiệm thu. Không chuyển UX/UI hoặc code trước DoD. Các mã ASD-01.x là subtask của một task lớn, không mở các vòng nghiệm thu riêng.
+
+## Xác minh lưu checkpoint
+
+Commit chuyển giai đoạn: 01f1f7c1dbc7cc1088671511833e97dc0ba1498b. Đã đọc lại nhánh main và xác nhận 72 mã yêu cầu, 479 TC duy nhất, 97 quyết định duy nhất, AGENTS.md không đổi (blob 3a460b95dff6ae6524521ff164f25c4484562e23); diff chỉ gồm 7 tài liệu thuộc phạm vi, không sửa code. Repository theo cơ cấu D-012 không có PROGRESS.md; ROADMAP và WORKFLOW là nguồn tiến độ. Không tạo thêm PROGRESS.md. Đã làm rõ các ghi chú trạng thái trước D-097 là lịch sử, không còn điều hướng hiện hành.

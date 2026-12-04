@@ -20,10 +20,10 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 ## 2. Phạm vi và căn cứ
 
 - Chủ dự án 04/12/2026 phê duyệt nghiệm thu BA MVP, kế hoạch SRS-01–11, giao thực thi liên tục trong phạm vi đã duyệt theo Auto-Approval. Lưu D-093 vì D-091/D-092 đã dùng cho gia đình; không ghi đè.
-- Đầu vào: [BRD](docs/BRD.md), [DECISIONS](docs/DECISIONS.md), [SRS](docs/SRS.md), [ARCHITECTURE](docs/ARCHITECTURE.md), [ROADMAP](docs/ROADMAP.md), [báo cáo BA MVP](docs/reports/BA-MVP.md) và báo cáo BA liên quan. Giữ 8/8 BA COMPLETED, D-091/D-092 gia đình. 70 mã baseline, FR-TH-03 ngừng hiệu lực.
-- Áp dụng Auto-Approval theo AGENTS.md mục 4.1/7/8/9. Không xin duyệt từng thao tác; chỉ trình quyết định nghiệp vụ/chính sách mới hoặc nghiệm thu bắt buộc; phần bị chặn ghi OPEN, thực hiện phần độc lập đủ điều kiện, không bỏ qua phụ thuộc. Không thiết kế/lập trình hay thay đổi dữ liệu/hạ tầng.
+- Đầu vào: [BRD](docs/BRD.md), [DECISIONS](docs/DECISIONS.md), [SRS](docs/SRS.md), [ARCHITECTURE](docs/ARCHITECTURE.md), [ROADMAP](docs/ROADMAP.md), [báo cáo BA MVP](docs/reports/BA-MVP.md) và báo cáo BA liên quan. Giữ 8/8 BA COMPLETED, D-091/D-092 gia đình. 72 mã SRS đã nghiệm thu (70 mã baseline + FR-HT-06/FR-CP-03), FR-TH-03 ngừng hiệu lực.
+- Áp dụng Auto-Approval theo AGENTS.md mục 4.1/7/8/9. Không xin duyệt từng thao tác; chỉ trình quyết định nghiệp vụ/chính sách mới hoặc nghiệm thu bắt buộc; phần bị chặn ghi OPEN, thực hiện phần độc lập đủ điều kiện, không bỏ qua phụ thuộc. Thiết kế MVP theo D-097 đã được giao; không lập trình hay thay đổi dữ liệu/hạ tầng. Lựa chọn kiến trúc trọng yếu và chính sách/thông số D-095/D-096 phải được duyệt.
 
-## 3. Checkpoint — 04/12/2026
+## 3. Checkpoint — 04/12/2026 (theo trình tự lịch sử; mục cuối là hiện hành)
 
 - BA MVP COMPLETED theo D-093; bằng chứng nghiệm thu từng BA, kiểm định bổ sung D-091/D-092 và bàn giao tại [BA-MVP](docs/reports/BA-MVP.md). Không tái mở BA đã nghiệm thu.
 - Nguồn gốc khi mở SRS: `c89ad26dd7f38670e402a5a783226ca962eaf916`. Bắt đầu SRS-01, chưa hoàn thành đặc tả.

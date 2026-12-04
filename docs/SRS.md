@@ -2,7 +2,7 @@
 
 Trạng thái: COMPLETED — Requirements Specification MVP đã nghiệm thu D-097 ngày 04/12/2026; 72 FR/NFR, 479 ca kiểm chứng dự kiến. Thiết kế MVP được giao; thông số/chính sách D-095/D-096 chưa được phê duyệt cụ thể.
 
-BA-09 đã nghiệm thu cấp nghiệp vụ theo D-081 (D-073–D-080 là đầu vào đã duyệt); D-082–D-089 đã duyệt nghiệp vụ thống kê/báo cáo cơ bản; D-091/D-092 bổ sung gia đình Tín Hữu, người đại diện gia đình và thống kê HT/BN; BA-10 đã nghiệm thu cấp nghiệp vụ theo D-090; FR-STAT-01–09 là baseline đầu vào SRS, chưa nghiệm thu SRS. Không coi baseline FR-USR/NFR-SEC là đặc tả hoàn chỉnh hoặc đã kiểm thử triển khai.
+BA-09 đã nghiệm thu cấp nghiệp vụ theo D-081 (D-073–D-080 là đầu vào đã duyệt); D-082–D-089 đã duyệt nghiệp vụ thống kê/báo cáo cơ bản; D-091/D-092 bổ sung gia đình Tín Hữu, người đại diện gia đình và thống kê HT/BN; BA-10 đã nghiệm thu cấp nghiệp vụ theo D-090; FR-STAT-01–09 là baseline đầu vào trước nghiệm thu SRS; xem đặc tả chi tiết và D-097. Không coi baseline FR-USR/NFR-SEC là đặc tả hoàn chỉnh hoặc đã kiểm thử triển khai.
 
 Sau khi nhóm nghiệp vụ được duyệt, đặc tả từng yêu cầu với mã, nguồn BRD/quyết định, tác nhân, đầu vào, xử lý, kết quả, ràng buộc và tiêu chí nghiệm thu. Đặc tả yêu cầu phi chức năng về cách ly dữ liệu, phân quyền, bảo mật, hiệu năng, sao lưu và phục hồi khi đến giai đoạn phù hợp. Không thiết kế/lập trình trước khi đủ yêu cầu tương ứng.
 
@@ -787,7 +787,7 @@ SRS-10 COMPLETED cấp đặc tả: 2/2 NFR và tiêu chí chức năng, D-095/D
 
 ## SRS-11 — Kiểm định tổng thể và điểm chờ quyết định
 
-Ngày 04/12/2026 — D-094/D-095/D-096 đã được chủ dự án phê duyệt. Đặc tả MVP hoàn tất trong phạm vi được giao; xem [báo cáo SRS-11](reports/SRS-11.md). SRS chờ nghiệm thu riêng, chưa mở thiết kế/code.
+Ngày 04/12/2026 — D-094/D-095/D-096 đã được chủ dự án phê duyệt. Đặc tả MVP hoàn tất trong phạm vi được giao; xem [báo cáo SRS-11](reports/SRS-11.md). Tại checkpoint trước D-097, SRS chờ nghiệm thu riêng, chưa mở thiết kế/code.
 
 - OPEN-SRS-01 resolved nguyên tắc xác minh D-095; tiêu chí/phương pháp/chứng cứ cụ thể bàn giao thiết kế.
 - OPEN-SRS-02 resolved D-094; FR-TH-12/15, FR-STAT-09 cập nhật, không cấp quyền mới.
