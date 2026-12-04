@@ -1,0 +1,44 @@
+# Business Analysis MVP — Kiểm định tổng thể và bàn giao Requirements Specification
+
+Ngày: 04/12/2026. Kết quả kiểm định cấp BA: PASS trong phạm vi rà soát; 8/8 task MVP COMPLETED theo quyết định nghiệm thu riêng. Mốc chuyển giai đoạn: AWAITING_APPROVAL — đề nghị chủ dự án xác nhận nghiệm thu giai đoạn BA MVP và giao thực thi SRS; chưa tự ghi D-091, chưa mở SRS.
+
+## 1. Phạm vi và căn cứ
+
+Chủ dự án giao nghiệm thu BA-10, lưu D-090, cập nhật COMPLETED và kiểm định tổng thể Business Analysis MVP để chuẩn bị Requirements Specification — SRS. Áp dụng [AGENTS.md](../../AGENTS.md) mục 2–9, [WORKFLOW](../../WORKFLOW.md), [BRD](../BRD.md), [DECISIONS](../DECISIONS.md), [SRS](../SRS.md), [ARCHITECTURE](../ARCHITECTURE.md), [ROADMAP](../ROADMAP.md). Không nghiệm thu phần mềm, thiết kế, SRS hoặc toàn bộ lộ trình phát triển; không thay đổi nghiệp vụ, quyền, code, database, hạ tầng hoặc production.
+
+## 2. Nghiệm thu và nguồn bàn giao
+
+| Task | Quyết định nghiệm thu | Bàn giao chính |
+|---|---|---|
+| [BA-01](BA-01.md) | D-028 | Tenant HT, đăng ký/khởi tạo, hồ sơ HT, Mục vụ, HN/DN và cơ cấu linh hoạt |
+| [BA-02](BA-02.md) | D-039 | Hồ sơ, ba trạng thái, quan hệ, người ngoài, nhập Excel, chống trùng, lịch sử |
+| [BA-03](BA-03.md) | D-047 | Hồ sơ CP chỉ tên, chuyển thủ công, Ngoài CP, điều hành, ngừng/xóa |
+| [BA-04](BA-04.md) | D-056 | BN/Ban con, cấu hình tuổi, ngoại lệ Phụ Nữ, Tiễn–Đón, quản trị |
+| [BA-06](BA-06.md) | D-063 | Mục vụ/BCS/BTS/BDH/nhân sự cơ sở, nhiệm kỳ, kiêm nhiệm, chuyển giao |
+| [BA-07](BA-07.md) | D-072 | Sổ/quỹ, thu chi, danh mục, chứng từ, khóa/mở, kết chuyển, quyết toán, báo cáo |
+| [BA-09](BA-09.md) | D-081 | Tài khoản, quyền thao tác/phạm vi/trường, tenant, 2FA, lịch sử và thu hồi |
+| [BA-10](BA-10.md) | D-090 | Thống kê từ nguồn, chống đếm trùng, báo cáo tổng quan và quyền xem/xuất |
+
+8/8 quyết định nghiệm thu APPROVED, 8/8 trạng thái ROADMAP COMPLETED và báo cáo tương ứng xác nhận nghiệm thu. Các báo cáo lịch sử giữ nguyên kết quả tại từng mốc, trừ BA-10 cập nhật mục nghiệm thu D-090. D-034 thay đổi phạm vi HN/DN sau BA-01, D-037 thay thế nghiệp vụ trạng thái trước đó, D-062 đính chính CP/BN; dùng hiệu lực mới nhất, không khôi phục quy tắc đã thay thế. BA-05 NOT_STARTED, BA-08 PARTIAL, báo cáo nâng cao và Thăm viếng/Chăm sóc riêng sau MVP.
+
+## 3. Kiểm định và đồng bộ
+
+- Commit gốc: `477316f82ca3504d456bcdee5f4a0917425df3ab`. Đóng BA-10 theo D-090, 7 file cập nhật; xác minh lại blob SHA khớp kết quả ghi tại `3b4186deba85421a1216e98bb7ad2db3bb883e37`. Một lượt đọc lại ngay sau ghi chạm giới hạn số công cụ, đã khắc phục bằng lần đọc độc lập; không mất dữ liệu hoặc ghi lặp.
+- Rà soát phát hiện tham chiếu BA đã nghiệm thu vẫn ghi chờ BA và nhãn baseline cũ; đồng bộ 49 lần thay thế cụm văn bản (BRD 8, SRS 22, ARCHITECTURE 19), không thay mã yêu cầu/decisions hoặc thêm nghiệp vụ. Làm rõ không có duyệt từng giao dịch, quyền đã chốt theo BA-09, đặc tả và kiểm chứng vẫn thuộc SRS/ARCHITECTURE; D-086 không xác lập chỉ số mới tin Chúa riêng HN/DN. Hai cụm “chờ SRS/ARCHITECTURE, quyền BA-09” chỉ dẫn phần kỹ thuật chờ thiết kế, không phải BA-09 chưa nghiệm thu.
+- Tái kiểm snapshot `7b425428c3c78f263a576564be762fbfa4f2c4a6`: 90 quyết định D-001–D-090 liên tục, duy nhất; 68 mã FR/NFR duy nhất, FR-TH-03 ngừng hiệu lực không tái sử dụng; 371/371 liên kết Markdown nội bộ tới 15 file nguồn/báo cáo BA đã đọc có đích/anchor khớp theo quy tắc slug kiểm tra; 3 tham chiếu tới SETUP-01.md được kiểm tra tồn tại riêng (374 tham chiếu tổng cộng). Không tuyên bố kiểm mọi liên kết trong repository. 8/8 chuỗi nghiệm thu và báo cáo khớp. AGENTS.md giữ nguyên SHA. SRS NOT_STARTED, BA-05/08 giữ trạng thái, không tạo file phiên bản.
+- 12/12 nhóm đối chiếu quy tắc liên phân hệ ở mức văn bản/truy vết: (1) D-022/D-034 cơ sở/tenant; (2) D-037 ba trạng thái; (3) D-035 hai nguồn, nhiều cơ sở; (4) D-040/D-041/D-045 CP; (5) D-049/D-050 tuổi/Tiễn–Đón; (6) D-062 cơ cấu CP/BN linh hoạt; (7) D-057/D-058 BTS thuộc BCS; (8) D-064/D-071 tài chính độc lập; (9) D-067/D-068 ghi trực tiếp/khóa/kết chuyển; (10) D-078 giới hạn Quản nhiệm; (11) D-074/D-079/D-080 quyền và bảo mật; (12) D-082–D-089 báo cáo/xuất. 11 nhóm đạt ngay kiểm tra cụm từ; nhóm CP ban đầu không khớp chuỗi “không tự phân Chi Phái theo địa chỉ”, kiểm tra lại văn bản thực tế “không tự phân Tín Hữu theo địa chỉ” và các quyết định D-040/041/045 cho kết quả đạt, không cần sửa nghiệp vụ.
+- Đây là rà soát nguồn, đối chiếu văn bản và truy vết, không phải kiểm thử phần mềm. Các báo cáo BA trước giữ bằng chứng mô hình giả lập/kiểm tra ở phạm vi tương ứng; không cộng số ca kiểm thử giữa các báo cáo thành một chỉ số nghiệm thu phần mềm. Chưa kiểm chứng tích hợp DB/API, quyền server, tính nhất quán giao dịch thực tế, Tiễn–Đón, CI, giao diện, hiệu năng hoặc production.
+
+## 4. Bàn giao Requirements Specification
+
+Đề xuất trình tự đặc tả theo phụ thuộc ROADMAP, chưa phê duyệt task ID/lịch phát triển mới:
+1. Chuẩn hóa danh mục yêu cầu và ma trận truy vết BRD/DECISIONS → SRS; mỗi yêu cầu có mã duy nhất, tác nhân, tiền/hậu điều kiện, dữ liệu, luồng chính/ngoại lệ, quyền, tiêu chí nghiệm thu; giữ mã cũ, không tái sử dụng FR-TH-03.
+2. Nền tảng HT, đăng ký/khởi tạo, quản trị và quyền/tenant; Mục vụ, thông tin HT, cơ sở, nhân sự điều hành cần thiết. Đặc tả rõ các yêu cầu quản lý thông tin HT và thao tác CP thành lập/phân bổ/chuyển/ngừng/xóa đã có nghiệp vụ nhưng cần kiểm tra độ bao phủ mã yêu cầu chi tiết; baseline 68 mã không mặc nhiên đầy đủ.
+3. Hồ sơ Tín Hữu, người ngoài, quan hệ, nhập Excel, chống trùng và lịch sử; Chi Phái, Ban Ngành/Ban con, tuổi/Tiễn–Đón; điều hành và chuyển giao. Kiểm tra tác động giữa trạng thái, quan hệ và chức vụ; quyền thao tác và nhóm trường.
+4. Tài chính theo quỹ, giao dịch, kỳ khóa/mở, quyết toán và báo cáo; thống kê theo thời điểm/kỳ, không cộng người/quỹ sai, xuất Excel/PDF/in theo đúng phạm vi, kiểm tra quyền xem/xuất riêng.
+5. Yêu cầu phi chức năng và tiêu chí kiểm thử: cách ly tenant, bảo mật/2FA, thu hồi quyền, nhật ký và file, tính toàn vẹn và nhất quán, sao lưu/khôi phục, hiệu năng và khả dụng. Những thông số, thời hạn lưu nhật ký, chính sách dữ liệu cần quyết định trước production; không đặt giá trị chưa được duyệt.
+6. Kiểm định tập trung SRS theo AGENTS.md, đối chiếu toàn bộ phạm vi đã duyệt, lập báo cáo nghiệm thu; bàn giao thiết kế và UX/UI theo ROADMAP. Chỉ lập trình chức năng khi đặc tả và thiết kế tương ứng đủ điều kiện. Chưa duyệt schema/API, công nghệ mới, thời gian hay chi phí phát triển.
+
+## 5. Kết luận
+
+8/8 task nghiệp vụ MVP đã nghiệm thu riêng; kiểm định tổng thể đạt trong phạm vi nguồn và quy tắc đã kiểm tra, không phát hiện blocker nghiệp vụ ngăn chuyển sang SRS. Các khoảng trống đặc tả/thiết kế và chính sách nêu trên vẫn OPEN đúng giai đoạn. Đề nghị chủ dự án nghiệm thu mốc BA MVP và giao thực hiện Requirements Specification — SRS. Chưa có quyết định D-091; không tự mở giai đoạn hoặc coi ROADMAP hoàn chỉnh đã được duyệt.
