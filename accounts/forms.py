@@ -65,14 +65,16 @@ class ChangePasswordForm(forms.Form):
 class ExistingGrantForm(forms.Form):
     member_id = forms.ChoiceField(label="Tài khoản hiện có")
     group_id = forms.ChoiceField(label="Nhóm quyền")
+    scope = forms.ChoiceField(label="Phạm vi thực tế", required=False)
     expires_at = forms.DateTimeField(label="Hạn dùng (không bắt buộc)", required=False,
                                      widget=forms.DateTimeInput(attrs={"type": "datetime-local"}))
     reason = forms.CharField(label="Ghi chú nhiệm vụ", required=False, max_length=500)
 
-    def __init__(self, *args, members=(), groups=(), **kwargs):
+    def __init__(self, *args, members=(), groups=(), scopes=(), **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["member_id"].choices = members
         self.fields["group_id"].choices = groups
+        self.fields["scope"].choices = scopes
 
 
 class RevokeGrantForm(forms.Form):
@@ -149,3 +151,14 @@ class AccountReactivateForm(forms.Form):
     def __init__(self, *args, groups=(), **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["group_ids"].choices = groups
+
+class BusinessGroupForm(forms.Form):
+    name = forms.CharField(label="Tên nhóm quyền", max_length=200)
+    scope_kind = forms.ChoiceField(label="Loại phạm vi", choices=[("church", "Hội Thánh"), ("unit", "Đơn vị"), ("fund", "Quỹ")])
+    permissions = forms.MultipleChoiceField(label="Thao tác và trường", widget=forms.CheckboxSelectMultiple)
+
+    def __init__(self, *args, **kwargs):
+        from tenancy.business_permissions import CATALOG
+        super().__init__(*args, **kwargs)
+        self.fields["permissions"].choices = [(action + ":" + field, action + (" — " + field if field else ""))
+            for action, (_, fields) in CATALOG.items() for field in fields]

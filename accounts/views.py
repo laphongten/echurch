@@ -16,7 +16,11 @@ from django.views.decorators.debug import sensitive_post_parameters, sensitive_v
 
 from tenancy.access import account_access, session_state, tenant_access
 from tenancy.context import require_runtime_role
-from tenancy.models import AccessGrant, Invitation, PermissionGroup, Registration, Tenant, TenantAccount
+from tenancy.models import AccessGrant, Invitation, PermissionGroup, Registration, Tenant, TenantAccount, OrganizationUnit
+from finance.models import Fund
+from tenancy.scope_policy import Scope, scoped_access
+from tenancy.registration import ADMIN_ACTIONS
+from tenancy.grants import create_business_group, scope_of_grant
 from tenancy.invitations import accept_invitation, issue_invitation, revoke_invitation, transfer_invitation
 from tenancy.grants import (create_grant, revoke_grant, create_group, preview_group,
                             confirm_group, actor_actions, group_state, editable_group, edit_grant_expiry, allowed_group)
@@ -26,7 +30,7 @@ from tenancy.account_lifecycle import disable_account, reactivate_account
 from .platform import platform_access, platform_state
 
 from .forms import (FactorForm, LoginForm, RegistrationForm, TokenForm, ResetRequestForm,
-                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm, EditGrantForm, AccountReactivateForm)
+                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm, EditGrantForm, AccountReactivateForm, BusinessGroupForm)
 from .models import AuthChallenge, AuthSession, SecurityEvent, TotpDevice, User
 from .challenges import issue, reset_password
 from .limits import request_limit
@@ -191,13 +195,14 @@ def access_overview(request):
         actions = actor_actions(principal, timezone.now())
         groups = list(PermissionGroup.objects.filter(active=True))
         members = list(TenantAccount.objects.filter(active=True).select_related("account").order_by("pk"))
-        grants = list(AccessGrant.objects.filter(revoked_at__isnull=True).select_related("member__account", "group"))
+        grants = list(AccessGrant.objects.filter(revoked_at__isnull=True).select_related("member__account", "group", "scope_unit", "scope_fund"))
         invites = list(Invitation.objects.filter(revoked_at__isnull=True, consumed_at__isnull=True,
                                                  expires_at__gt=timezone.now()).select_related("group"))
     return render(request, "accounts/access.html", {"church": name, "groups": groups, "grants": grants,
         "members": members, "current_account_id": principal.account_id, "can_edit": principal.admin and {"access.edit", "access.grant"}.issubset(actions),
         "invites": invites, "can_invite": principal.admin and {"access.invite", "access.grant"}.issubset(actions),
         "can_group": principal.admin and "access.group" in actions,
+        "can_business_group": principal.admin and set(ADMIN_ACTIONS).issubset(actions),
         "can_grant": principal.admin and "access.grant" in actions,
         "can_revoke": principal.admin and "access.revoke" in actions})
 
@@ -334,10 +339,16 @@ def grant_existing(request):
                    for m in TenantAccount.objects.filter(active=True).exclude(account_id=principal.account_id)
                    .select_related("account") if m.account.can_use_account]
         groups = [(str(g.pk), g.name) for g in PermissionGroup.objects.filter(active=True)]
-    form = ExistingGrantForm(request.POST or None, members=members, groups=groups)
+        scopes = [("", "Hội Thánh")] + [("unit:" + str(u.pk), u.name) for u in OrganizationUnit.objects.filter(active=True)] + [("fund:" + str(f.pk), f.name) for f in Fund.objects.all()]
+    form = ExistingGrantForm(request.POST or None, members=members, groups=groups, scopes=scopes)
     if request.method == "POST" and form.is_valid():
         try:
-            create_grant(raw, **form.cleaned_data)
+            data = dict(form.cleaned_data)
+            chosen = data.pop("scope")
+            if chosen:
+                kind, ident = chosen.split(":", 1)
+                data["scope"] = Scope(kind, int(ident))
+            create_grant(raw, **data)
         except ValidationError as exc:
             form.add_error(None, exc)
         else:
@@ -352,7 +363,7 @@ def grant_revoke(request, grant_id):
     with tenant_access(raw, "access.revoke") as principal:
         if not principal.admin:
             raise PermissionDenied()
-        grant = AccessGrant.objects.filter(pk=grant_id, scope_type="church", revoked_at__isnull=True).select_related("group", "member__account").first()
+        grant = AccessGrant.objects.filter(pk=grant_id, revoked_at__isnull=True).select_related("group", "member__account").first()
         if not grant:
             raise PermissionDenied()
         label = grant.group.name + " — " + (grant.member.account.display_name or grant.member.account.email)
@@ -567,10 +578,10 @@ def grant_edit(request, grant_id):
     with tenant_access(raw, "access.edit") as principal:
         if not principal.admin:
             raise PermissionDenied()
-        grant = AccessGrant.objects.filter(pk=grant_id, scope_type="church", revoked_at__isnull=True).select_related("group", "member__account").first()
+        grant = AccessGrant.objects.filter(pk=grant_id, revoked_at__isnull=True).select_related("group", "member__account").first()
         if not grant or grant.member.account_id == principal.account_id:
             raise PermissionDenied()
-        allowed_group(principal, grant.group, timezone.now())
+        allowed_group(principal, grant.group, timezone.now(), scope=scope_of_grant(grant))
         label = grant.group.name + " — " + (grant.member.account.display_name or grant.member.account.email)
         initial = {"expires_at": grant.expires_at}
     form = EditGrantForm(request.POST or None, initial=initial)
@@ -632,3 +643,36 @@ def member_reactivate(request, member_id):
             return redirect("access_overview")
     return render(request, "accounts/account_mutation.html", {"form": form, "heading": "Kích hoạt lại tài khoản", "target": label,
         "notice": "Chọn nhóm quyền cấp mới. Không phục hồi quyền cũ đã hết hạn hoặc bị thu hồi."})
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def business_group_create(request):
+    raw = raw_session(request)
+    with tenant_access(raw, "access.group") as principal:
+        if not principal.admin or not set(ADMIN_ACTIONS).issubset(actor_actions(principal, timezone.now())):
+            raise PermissionDenied()
+    form = BusinessGroupForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            create_business_group(raw, form.cleaned_data["name"], form.cleaned_data["scope_kind"],
+                                  [tuple(value.split(":", 1)) for value in form.cleaned_data["permissions"]])
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("access_overview")
+    return render(request, "accounts/account_mutation.html", {"form": form, "heading": "Tạo nhóm quyền nghiệp vụ",
+        "notice": "Chọn đúng phạm vi và trường. Nhóm này không cấp quyền quản trị tài khoản."})
+
+
+@never_cache
+@require_http_methods(["GET"])
+def access_audit(request):
+    with account_access(raw_session(request)) as principal:
+        tenant_id = principal.tenant_id
+    with scoped_access(raw_session(request), Scope("church", tenant_id), "audit.view", "access",
+                       business_guard=lambda _: True):
+        from tenancy.models import AuditEvent
+        # Only account-administration history, never finance/person data.
+        page = Paginator(AuditEvent.objects.filter(action__startswith="access.").order_by("-created_at", "-pk"), 50).get_page(request.GET.get("page"))
+        events = list(page.object_list)
+    return render(request, "accounts/access_audit.html", {"events": events, "page": page})

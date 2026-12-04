@@ -1,0 +1,2 @@
+{% extends "base.html" %}
+{% block content %}<section class="panel"><h1>Nhật ký quản trị tài khoản</h1><ul>{% for event in events %}<li>{{ event.created_at|date:"d/m/Y H:i" }} — {{ event.action }} — {{ event.object_kind }} #{{ event.object_id }} — {{ event.result }}</li>{% empty %}<li>Không có bản ghi.</li>{% endfor %}</ul>{% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Trang trước</a>{% endif %} Trang {{ page.number }} {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Trang sau</a>{% endif %}</section>{% endblock %}

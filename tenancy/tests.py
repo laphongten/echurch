@@ -969,3 +969,58 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(principal.tenant_id, bid)
             with self.assertRaises(ValidationError):
                 transfer_invitation(token, fresh, confirmed=True)
+
+    def test_business_group_and_scoped_grants_require_delegation_not_usage(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .models import OrganizationUnit, AuditEvent
+        from .grants import create_business_group, create_grant, revoke_grant, edit_grant_expiry
+        from .scope_policy import Scope, scoped_access
+        from django.core.exceptions import ValidationError
+        from datetime import timedelta
+        owner = self.pending("business-owner")
+        recipient = self.pending("business-recipient")
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "Business HT", "Fixture").request_id, owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                recipient.active_tenant_id = tid
+                recipient.account_state = User.State.ACTIVE
+                recipient.is_active = True
+                recipient.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member = TenantAccount.objects.create(tenant_id=tid, account=recipient, active=True)
+                unit = OrganizationUnit.objects.create(tenant_id=tid, kind="cp", name="CP test")
+                other = OrganizationUnit.objects.create(tenant_id=tid, kind="cp", name="CP other")
+                owner_member = TenantAccount.objects.get(account=owner)
+            group = create_business_group(raw, "Contact view", "unit", [("person.view", "contact")])
+            scope = Scope("unit", unit.pk)
+            with self.assertRaises(PermissionDenied):
+                with scoped_access(raw, scope, "person.view", "contact", business_guard=lambda _: True):
+                    pass
+            with self.assertRaises(PermissionDenied):
+                create_grant(raw, owner_member.pk, group, scope=scope)
+            with self.assertRaises(PermissionDenied):
+                create_business_group(raw, "Invalid", "unit", [("person.edit_identity", "identity")])
+            gid = create_grant(raw, member.pk, group, scope=scope)
+            user_raw, user_digest = new_token()
+            AuthSession.objects.create(account=recipient, digest=user_digest, epoch=recipient.session_epoch,
+                created_at=now, last_seen=now)
+            with scoped_access(user_raw, scope, "person.view", "contact", business_guard=lambda _: True):
+                pass
+            for target, field in [(Scope("unit", other.pk), "contact"), (scope, "spiritual")]:
+                with self.assertRaises(PermissionDenied):
+                    with scoped_access(user_raw, target, "person.view", field, business_guard=lambda _: True):
+                        pass
+            edit_grant_expiry(raw, gid, expires_at=now + timedelta(days=1), reason="Fixture expiry")
+            revoke_grant(raw, gid, "Fixture revoke")
+            with self.assertRaises(PermissionDenied):
+                with scoped_access(user_raw, scope, "person.view", "contact", business_guard=lambda _: True):
+                    pass
+            with tenant_transaction(tid):
+                event = AuditEvent.objects.get(action="access.revoke", object_id=str(gid))
+                self.assertEqual(event.before["scope_unit_id"], unit.pk)
