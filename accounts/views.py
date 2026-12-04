@@ -20,7 +20,7 @@ from tenancy.models import AccessGrant, Invitation, PermissionGroup, Registratio
 from finance.models import Fund
 from tenancy.scope_policy import Scope, scoped_access, permission_tuple_exists
 from tenancy.registration import ADMIN_ACTIONS
-from tenancy.grants import create_business_group, scope_of_grant
+from tenancy.grants import create_business_group, scope_of_grant, preview_grant_change, confirm_grant_change
 from tenancy.invitations import accept_invitation, issue_invitation, revoke_invitation, transfer_invitation
 from tenancy.grants import (create_grant, revoke_grant, create_group, preview_group,
                             confirm_group, actor_actions, group_state, editable_group, edit_grant_expiry, allowed_group)
@@ -332,6 +332,8 @@ def sign_out_all(request):
 
 @never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("preview")
+@sensitive_variables("raw", "token")
 def grant_existing(request):
     raw = raw_session(request)
     with tenant_access(raw, "access.grant") as principal:
@@ -343,23 +345,32 @@ def grant_existing(request):
         groups = [(str(g.pk), g.name) for g in PermissionGroup.objects.filter(active=True)]
         scopes = [("", "Hội Thánh")] + [("unit:" + str(u.pk), u.name) for u in OrganizationUnit.objects.filter(active=True)] + [("fund:" + str(f.pk), f.name) for f in Fund.objects.all()]
     form = ExistingGrantForm(request.POST or None, members=members, groups=groups, scopes=scopes)
-    if request.method == "POST" and form.is_valid():
+    if request.method == "POST" and request.POST.get("preview"):
+        try:
+            confirm_grant_change(raw, "grant", request.POST["preview"])
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("access_overview")
+    elif request.method == "POST" and form.is_valid():
         try:
             data = dict(form.cleaned_data)
             chosen = data.pop("scope")
             if chosen:
                 kind, ident = chosen.split(":", 1)
                 data["scope"] = Scope(kind, int(ident))
-            create_grant(raw, **data)
+            token, impact = preview_grant_change(raw, "grant", **data)
         except ValidationError as exc:
             form.add_error(None, exc)
         else:
-            return redirect("access_overview")
+            return render(request, "accounts/grant.html", {"preview": token, "impact": impact})
     return render(request, "accounts/grant.html", {"form": form})
 
 
 @never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("preview")
+@sensitive_variables("raw", "token")
 def grant_revoke(request, grant_id):
     raw = raw_session(request)
     with tenant_access(raw, "access.revoke") as principal:
@@ -371,13 +382,20 @@ def grant_revoke(request, grant_id):
         allowed_group(principal, grant.group, timezone.now(), scope=scope_of_grant(grant), allow_inactive_scope=True)
         label = grant.group.name + " — " + (grant.member.account.display_name or grant.member.account.email)
     form = RevokeGrantForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
+    if request.method == "POST" and request.POST.get("preview"):
         try:
-            revoke_grant(raw, grant_id, form.cleaned_data["reason"])
+            confirm_grant_change(raw, "revoke", request.POST["preview"], grant_id=grant_id)
         except ValidationError as exc:
             form.add_error(None, exc)
         else:
             return redirect("access_overview")
+    elif request.method == "POST" and form.is_valid():
+        try:
+            token, impact = preview_grant_change(raw, "revoke", grant_id=grant_id, **form.cleaned_data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return render(request, "accounts/revoke.html", {"preview": token, "impact": impact})
     return render(request, "accounts/revoke.html", {"form": form, "grant_label": label})
 
 @never_cache
@@ -592,6 +610,8 @@ def optional_factor(request):
 
 @never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("preview")
+@sensitive_variables("raw", "token")
 def grant_edit(request, grant_id):
     raw = raw_session(request)
     with tenant_access(raw, "access.edit") as principal:
@@ -604,13 +624,20 @@ def grant_edit(request, grant_id):
         label = grant.group.name + " — " + (grant.member.account.display_name or grant.member.account.email)
         initial = {"expires_at": grant.expires_at}
     form = EditGrantForm(request.POST or None, initial=initial)
-    if request.method == "POST" and form.is_valid():
+    if request.method == "POST" and request.POST.get("preview"):
         try:
-            edit_grant_expiry(raw, grant_id, **form.cleaned_data)
+            confirm_grant_change(raw, "edit", request.POST["preview"], grant_id=grant_id)
         except ValidationError as exc:
             form.add_error(None, exc)
         else:
             return redirect("access_overview")
+    elif request.method == "POST" and form.is_valid():
+        try:
+            token, impact = preview_grant_change(raw, "edit", grant_id=grant_id, **form.cleaned_data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return render(request, "accounts/account_mutation.html", {"heading": "Sửa hạn quyền", "preview": token, "impact": impact})
     return render(request, "accounts/account_mutation.html", {"form": form, "heading": "Sửa hạn quyền", "target": label,
         "notice": "Chỉ thay đổi hạn dùng của nguồn quyền này. Không thay đổi quyền độc lập khác."})
 

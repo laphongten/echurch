@@ -1206,3 +1206,74 @@ class RegistrationTests(TransactionTestCase):
             self.assertTrue(AuthChallenge.objects.filter(pk=challenge.pk).exists())
             self.assertTrue(SecurityEvent.objects.filter(pk=event.pk).exists())
             self.assertTrue(RegistrationEvidence.objects.filter(pk=evidence.pk).exists())
+
+
+    def test_grant_preview_confirmation_replay_stale_and_http(self):
+        from datetime import timedelta
+        from django.core.exceptions import ValidationError
+        from django.test import Client
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .grants import (create_group, preview_group, confirm_group, preview_grant_change,
+                             confirm_grant_change)
+        from .models import GroupChangePreview
+
+        owner = self.pending("grant-preview-owner")
+        recipient = self.pending("grant-preview-recipient")
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "Preview HT", "Fixture").request_id, owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                recipient.active_tenant_id = tid
+                recipient.account_state = User.State.ACTIVE
+                recipient.is_active = True
+                recipient.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member = TenantAccount.objects.create(tenant_id=tid, account=recipient, active=True)
+            group_id = create_group(raw, "Preview viewer", ["access.view"])
+            token, impact = preview_grant_change(raw, "grant", member_id=member.pk, group_id=group_id)
+            self.assertEqual(impact["group"], "Preview viewer")
+            with tenant_transaction(tid):
+                self.assertFalse(AccessGrant.objects.filter(member=member).exists())
+                self.assertFalse(GroupChangePreview.objects.filter(digest=token).exists())
+            with self.assertRaises(ValidationError):
+                confirm_group(raw, group_id, token)
+            group_token, _ = preview_group(raw, group_id, name="Changed viewer", actions=["access.view"], reason="Fixture")
+            confirm_group(raw, group_id, group_token)
+            with self.assertRaises(ValidationError):
+                confirm_grant_change(raw, "grant", token)
+            client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+            client.cookies["echurch_auth"] = raw
+            self.assertEqual(client.get("/settings/access/grant/", secure=True).status_code, 200)
+            csrf = client.cookies["csrftoken"].value
+            data = {"member_id": member.pk, "group_id": group_id, "csrfmiddlewaretoken": csrf}
+            self.assertEqual(client.post("/settings/access/grant/", data, secure=True).status_code, 200)
+            response = client.post("/settings/access/grant/", data, secure=True)
+            self.assertContains(response, "Xem trước tác động")
+            with tenant_transaction(tid):
+                self.assertFalse(AccessGrant.objects.filter(member=member).exists())
+            token = response.context["preview"]
+            self.assertRedirects(client.post("/settings/access/grant/", {"preview": token, "csrfmiddlewaretoken": csrf}, secure=True),
+                                 "/settings/access/", fetch_redirect_response=False)
+            with self.assertRaises(ValidationError):
+                confirm_grant_change(raw, "grant", token)
+            with tenant_transaction(tid):
+                gid = AccessGrant.objects.get(member=member).pk
+            expiry = now + timedelta(days=1)
+            edit_token, _ = preview_grant_change(raw, "edit", grant_id=gid, expires_at=expiry, reason="Fixture")
+            with self.assertRaises(ValidationError):
+                confirm_grant_change(raw, "revoke", edit_token, grant_id=gid)
+            confirm_grant_change(raw, "edit", edit_token, grant_id=gid)
+            revoke_token, _ = preview_grant_change(raw, "revoke", grant_id=gid, reason="Fixture")
+            with self.assertRaises(ValidationError):
+                confirm_grant_change(raw, "revoke", revoke_token, grant_id=gid + 1)
+            with tenant_transaction(tid):
+                self.assertEqual(AccessGrant.objects.get(pk=gid).expires_at, expiry)
+                self.assertIsNone(AccessGrant.objects.get(pk=gid).revoked_at)
+            confirm_grant_change(raw, "revoke", revoke_token, grant_id=gid)
+            with tenant_transaction(tid):
+                self.assertIsNotNone(AccessGrant.objects.get(pk=gid).revoked_at)
