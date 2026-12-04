@@ -161,6 +161,11 @@ DEFAULT_FROM_EMAIL = os.environ.get("ECHURCH_FROM_EMAIL", "webmaster@localhost")
 # D-104: default off; enable only in an explicitly authorized environment.
 ECHURCH_ALLOW_TOKEN_REDACTION = os.environ.get("ECHURCH_ALLOW_TOKEN_REDACTION", "0") == "1"
 
+# D-102: 5,000 selected rows plus 5,000 independent duplicate confirmations,
+# with bounded multipart form overhead. Keep the default request-data byte
+# limit; the XLSX upload itself is checked separately by its service.
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 10020
+
 # D-100: must be an existing service-owned private directory outside repo/static.
 ECHURCH_EVIDENCE_ROOT = os.environ.get("ECHURCH_EVIDENCE_ROOT", "")
 
