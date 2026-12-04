@@ -9,7 +9,7 @@ from django.utils import timezone
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.mail import send_mail
 from django.core.paginator import Paginator
-from django.db.models import F, Q
+from django.db.models import Count, F, Q
 from django.shortcuts import redirect, render
 from django.http import HttpResponse
 from django.urls import reverse
@@ -56,6 +56,17 @@ def auth_cookie(response, token):
 
 def raw_session(request):
     return request.COOKIES.get(COOKIE)
+
+
+def record_completed_login(raw, *, platform):
+    # Use live session/tenant authorization, including required factor,
+    # rather than recording password-only success as a completed login.
+    if platform:
+        with platform_access(raw) as (account, _, _, _):
+            User.objects.filter(pk=account.pk).update(last_login=timezone.now())
+    else:
+        with account_access(raw) as principal:
+            User.objects.filter(pk=principal.account_id).update(last_login=timezone.now())
 
 
 @never_cache
@@ -118,7 +129,10 @@ def login(request, platform=False):
         if raw:
             try:
                 state = platform_state(raw) if platform else session_state(raw)
+                if state == "ready":
+                    record_completed_login(raw, platform=platform)
             except PermissionDenied:
+                state = None
                 logout(raw)
         if state:
             SecurityEvent.objects.create(account_id=session_account_id(raw), action="auth.password", result="success")
@@ -155,6 +169,11 @@ def factor(request, platform=False):
             code = form.cleaned_data["code"]
             result = confirm_enrollment(raw, code) if state == "setup" else verify_second_factor(raw, code)
             if result:
+                try:
+                    record_completed_login(result.session_token, platform=platform)
+                except PermissionDenied:
+                    logout(result.session_token)
+                    return redirect(login_page)
                 SecurityEvent.objects.create(account_id=session_account_id(result.session_token), action="auth.factor", result="success")
                 if result.recovery_codes:
                     response = render(request, "accounts/recovery.html", {"codes": result.recovery_codes, "platform": platform})
@@ -334,7 +353,7 @@ def profile(request):
         name = Tenant.objects.get(pk=principal.tenant_id).name
         email = account.email
         enrolled = TotpDevice.objects.filter(account=account, confirmed_at__isnull=False).exists()
-    return render(request, "accounts/profile.html", {"form": form, "church": name, "email": email, "enrolled": enrolled, "verified": account.email_is_verified})
+    return render(request, "accounts/profile.html", {"form": form, "church": name, "email": email, "enrolled": enrolled, "verified": account.email_is_verified, "last_login": account.last_login})
 
 
 @never_cache
@@ -633,7 +652,17 @@ def platform_home(request):
     with platform_access(raw_session(request)) as (_, _, actions, _):
         can_review = "platform.registration.review" in actions
         can_recover = bool({"recovery.review", "tenant.suspend"} & actions)
-    return render(request, "accounts/platform_home.html", {"can_review": can_review, "can_recover": can_recover})
+        # Only the existing registration-review authority sees global
+        # registration/account metadata totals. No tenant table, business
+        # record, individual identity or financial query is used here.
+        registration_counts = {}
+        account_counts = {}
+        if can_review:
+            registration_counts = dict(Registration.objects.values("state").annotate(total=Count("pk")).values_list("state", "total"))
+            account_counts = dict(User.objects.filter(active_tenant_id__isnull=False).values("account_state")
+                .annotate(total=Count("pk")).values_list("account_state", "total"))
+    return render(request, "accounts/platform_home.html", {"can_review": can_review, "can_recover": can_recover,
+        "registration_counts": registration_counts, "account_counts": account_counts})
 
 
 @never_cache

@@ -311,6 +311,7 @@ class RegistrationTests(TransactionTestCase):
             response = client.post("/auth/login/", {"email": data["email"], "password": data["password"],
                                   "csrfmiddlewaretoken": client.cookies["csrftoken"].value}, secure=True)
             self.assertRedirects(response, "/auth/2fa/", fetch_redirect_response=False)
+            self.assertIsNone(User.objects.get(email_normalized=data["email"]).last_login)
             old = client.cookies["echurch_auth"].value
             self.assertTrue(client.cookies["echurch_auth"]["httponly"])
             self.assertTrue(client.cookies["echurch_auth"]["secure"])
@@ -324,6 +325,8 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(len(response.context["codes"]), 10)
             self.assertNotEqual(client.cookies["echurch_auth"].value, old)
             self.assertFalse(AuthSession.objects.filter(digest=token_digest(old)).exists())
+            self.assertIsNotNone(User.objects.get(email_normalized=data["email"]).last_login)
+            self.assertContains(client.get("/auth/profile/", secure=True), "Lần đăng nhập gần nhất")
             self.assertContains(client.get("/", secure=True), "HT giao diện")
             self.assertContains(client.get("/settings/access/", secure=True), "Quản trị Hội Thánh")
             self.assertEqual(client.get("/admin/", secure=True).status_code, 404)
@@ -676,6 +679,7 @@ class RegistrationTests(TransactionTestCase):
             self.assertRedirects(recipient.post("/auth/login/", {"email": "web-invited@example.com",
                 "password": data["password"], "csrfmiddlewaretoken": data["csrfmiddlewaretoken"]}, secure=True),
                 "/", fetch_redirect_response=False)
+            self.assertIsNotNone(User.objects.get(email_normalized="web-invited@example.com").last_login)
             self.assertContains(recipient.get("/settings/access/", secure=True), "Web viewer")
             denied = recipient.get("/settings/access/groups/create/", secure=True)
             self.assertContains(denied, "Quyền của bạn có thể đã thay đổi", status_code=403)
@@ -722,9 +726,14 @@ class RegistrationTests(TransactionTestCase):
             client = Client()
             client.cookies["echurch_auth"] = raw
             self.assertEqual(client.get("/platform/registrations/", secure=True).status_code, 403)
+            self.assertEqual(client.get("/platform/", secure=True).status_code, 403)
             TotpDevice.objects.create(account=reviewer, encrypted_secret="fixture", confirmed_at=now)
             session.second_factor_at = now
             session.save(update_fields=["second_factor_at"])
+            overview = client.get("/platform/", secure=True)
+            self.assertEqual(overview.context["registration_counts"], {"activated": 1, "review": 1})
+            self.assertEqual(overview.context["account_counts"], {"active": 1})
+            self.assertNotContains(overview, applicant.email)
             self.assertContains(client.get("/platform/registrations/", secure=True), "Duplicate HT")
             self.assertContains(client.get("/platform/registrations/", {"q": "Duplicate"}, secure=True), "Duplicate HT")
             self.assertNotContains(client.get("/platform/registrations/", {"q": "No match fixture"}, secure=True), "Duplicate HT")
