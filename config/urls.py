@@ -4,6 +4,13 @@ from django.urls import path
 from accounts import views
 
 urlpatterns = [
+    path("units/departments/create/", views.department_create, name="department_create"),
+    path("units/departments/<int:department_id>/", views.department_detail_view, name="department_detail"),
+    path("units/departments/<int:department_id>/subgroups/create/", views.subgroup_create, name="subgroup_create"),
+    path("units/departments/<int:department_id>/subgroups/<int:subgroup_id>/rename/", views.subgroup_rename, name="subgroup_rename"),
+    path("units/departments/<int:department_id>/age/", views.department_age, name="department_age"),
+    path("units/departments/<int:department_id>/subgroups/<int:subgroup_id>/age/", views.department_age, name="subgroup_age"),
+    path("settings/age/", views.age_overview, name="age_overview"),
     path("", views.home, name="home"),
     path("settings/church/", views.church_profile, name="church_profile"),
     path("units/", views.organization_units, name="organization_units"),

@@ -52,6 +52,7 @@ class OrganizationUnit(models.Model):
 
     tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
     kind = models.CharField(max_length=4, choices=Kind.choices)
+    department_mode = models.CharField(max_length=8, choices=[("age", "Theo tuổi"), ("manual", "Không theo tuổi")], blank=True, default="")
     name = models.TextField()
     founded_on = models.DateField(null=True, blank=True)
     introduction = models.TextField(blank=True, default="")
@@ -63,7 +64,53 @@ class OrganizationUnit(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["tenant", "id"], name="org_unit_tenant_id_unique"),
             models.CheckConstraint(condition=models.Q(kind__in=["cp", "bn", "hn", "dn"]), name="org_unit_kind_valid"),
+            models.CheckConstraint(condition=models.Q(department_mode="") | models.Q(kind="bn", department_mode__in=["age", "manual"]), name="org_department_mode_valid"),
             models.CheckConstraint(condition=models.Q(kind__in=["hn", "dn"]) | models.Q(founded_on__isnull=True, introduction="", address="", contact=""), name="org_unit_base_fields_only"),
+        ]
+
+
+class Subgroup(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    department = models.ForeignKey(OrganizationUnit, on_delete=models.PROTECT)
+    name = models.CharField(max_length=250)
+    mode = models.CharField(max_length=8, choices=[("age", "Theo tuổi"), ("manual", "Thủ công")])
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "department", "id"], name="subgroup_tenant_parent_id"),
+            models.CheckConstraint(condition=models.Q(mode__in=["age", "manual"]), name="subgroup_mode_valid"),
+        ]
+
+
+class AgeRuleVersion(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    number = models.PositiveIntegerField()
+    state = models.CharField(max_length=8, choices=[("draft", "Dự kiến"), ("current", "Hiện hành"), ("retired", "Lịch sử")])
+    effective_on = models.DateField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "id"], name="age_version_tenant_id"),
+            models.UniqueConstraint(fields=["tenant", "number"], name="age_version_number_unique"),
+            models.UniqueConstraint(fields=["tenant", "state"], condition=models.Q(state__in=["draft", "current"]), name="age_version_single_live_state"),
+            models.CheckConstraint(condition=models.Q(state="draft", effective_on__isnull=True) | models.Q(state__in=["current", "retired"], effective_on__isnull=False), name="age_version_state_valid"),
+        ]
+
+
+class AgeRule(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    version = models.ForeignKey(AgeRuleVersion, on_delete=models.PROTECT)
+    department = models.ForeignKey(OrganizationUnit, on_delete=models.PROTECT)
+    subgroup = models.ForeignKey(Subgroup, null=True, blank=True, on_delete=models.PROTECT)
+    min_age = models.PositiveIntegerField()
+    max_age = models.PositiveIntegerField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["version", "department"], condition=models.Q(subgroup__isnull=True), name="age_rule_department_unique"),
+            models.UniqueConstraint(fields=["version", "subgroup"], condition=models.Q(subgroup__isnull=False), name="age_rule_subgroup_unique"),
+            models.CheckConstraint(condition=models.Q(max_age__isnull=True) | models.Q(max_age__gte=models.F("min_age")), name="age_rule_interval_valid"),
         ]
 
 

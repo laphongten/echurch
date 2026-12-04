@@ -120,7 +120,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -2372,3 +2372,107 @@ class RegistrationTests(TransactionTestCase):
                 update_unit(op_raw, hn, {"name": "Out of scope"})
             revoke_grant(raw, unit_grant, "Fixture revoke")
             self.assertEqual(client.get("/units/", secure=True).status_code, 403)
+
+
+    def test_department_age_versions_and_subgroups(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .grants import create_business_group, create_grant, revoke_grant
+        from .models import OrganizationUnit, Subgroup, AgeRule, AgeRuleVersion
+        from .departments import (create_department, create_subgroup, configure_age, overview,
+                                  confirm_initial, select_department, select_subgroup)
+        from .scope_policy import Scope
+        from django.core.exceptions import ValidationError
+        from django.test import Client
+
+        owner, operator, other_owner = [self.pending("dept-fixture-" + name) for name in ("owner", "operator", "other")]
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "Dept fixture", "Fixture").request_id, owner.pk).tenant_id
+            other = activate_registration(begin_registration(other_owner.pk, "Other dept fixture", "Fixture").request_id, other_owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            op_raw, op_digest = new_token()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch, created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                operator.active_tenant_id = tid
+                operator.account_state = User.State.ACTIVE
+                operator.is_active = True
+                operator.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member = TenantAccount.objects.create(tenant_id=tid, account=operator, active=True)
+            AuthSession.objects.create(account=operator, digest=op_digest, epoch=operator.session_epoch, created_at=now, last_seen=now)
+            gid = create_business_group(raw, "Department editor fixture", "church",
+                [("org.view", ""), ("org.create", ""), ("org.update", ""), ("age.configure", "")])
+            grant = create_grant(raw, member.pk, gid)
+            with self.assertRaises(PermissionDenied):
+                create_department(raw, {"name": "No implicit rights", "mode": "manual"})
+            with self.assertRaises(ValidationError):
+                create_department(op_raw, {"name": "Invalid", "mode": "age", "min_age": 10, "max_age": 5})
+            a = create_department(op_raw, {"name": "Fixture A", "mode": "age", "min_age": 0, "max_age": 11})
+            b = create_department(op_raw, {"name": "Fixture B", "mode": "age", "min_age": 13})
+            manual = create_department(op_raw, {"name": "Fixture manual", "mode": "manual"})
+            self.assertFalse(overview(op_raw)["valid"])
+            with self.assertRaises(ValidationError):
+                confirm_initial(op_raw, overview(op_raw)["snapshot"])
+            configure_age(op_raw, b, {"min_age": 11})
+            self.assertFalse(overview(op_raw)["valid"])
+            configure_age(op_raw, b, {"min_age": 12})
+            first_group = create_subgroup(op_raw, a, {"name": "Fixture group A", "mode": "age", "min_age": 0, "max_age": 5})
+            second_group = create_subgroup(op_raw, a, {"name": "Fixture group B", "mode": "age", "min_age": 5, "max_age": 8})
+            client = Client()
+            client.cookies["echurch_auth"] = op_raw
+            self.assertContains(client.get(f"/units/departments/{a}/", secure=True), "Fixture group A")
+            preview = overview(op_raw)
+            self.assertTrue(preview["valid"])
+            with tenant_transaction(tid):
+                self.assertIsNone(select_department(tid, 4))
+            confirm_initial(op_raw, preview["snapshot"])
+            with tenant_transaction(tid):
+                self.assertEqual(select_department(tid, 0), a)
+                self.assertEqual(select_department(tid, 11), a)
+                self.assertEqual(select_department(tid, 12), b)
+                self.assertEqual(select_department(tid, 120), b)
+                self.assertIsNone(select_department(tid, None))
+                self.assertEqual(select_subgroup(tid, a, 4), first_group)
+                self.assertIsNone(select_subgroup(tid, a, 5))
+                self.assertIsNone(select_subgroup(tid, a, 10))
+                self.assertEqual(Fund.objects.count(), 5)
+                self.assertEqual(OrganizationUnit.objects.count(), 3)
+                self.assertEqual(Subgroup.objects.count(), 2)
+            configure_age(op_raw, a, {"min_age": 0, "max_age": 12})
+            configure_age(op_raw, b, {"min_age": 13})
+            future = overview(op_raw)
+            self.assertTrue(future["valid"])
+            self.assertFalse(future["initial"])
+            with self.assertRaises(ValidationError):
+                confirm_initial(op_raw, future["snapshot"])
+            with tenant_transaction(tid):
+                self.assertEqual(select_department(tid, 12), b)
+                self.assertEqual(AgeRuleVersion.objects.count(), 2)
+            with tenant_transaction(other):
+                foreign = OrganizationUnit.objects.create(tenant_id=other, kind="bn", name="Foreign", department_mode="manual")
+                self.assertEqual(AgeRule.objects.count(), 0)
+            with self.assertRaises(PermissionDenied):
+                create_subgroup(op_raw, foreign.pk, {"name": "Denied", "mode": "manual"})
+            with self.assertRaises(DatabaseError), tenant_transaction(tid):
+                Subgroup.objects.create(tenant_id=tid, department=foreign, name="Invalid FK", mode="manual")
+            with self.assertRaises(DatabaseError), tenant_transaction(tid):
+                current = AgeRuleVersion.objects.get(state="current")
+                AgeRule.objects.create(tenant_id=tid, version=current, department_id=b,
+                    subgroup_id=first_group, min_age=0, max_age=5)
+            revoke_grant(raw, grant, "Fixture limit")
+            unit_gid = create_business_group(raw, "Unit editor fixture", "unit", [("org.view", ""), ("org.update", "")])
+            create_grant(raw, member.pk, unit_gid, scope=Scope("unit", a))
+            create_subgroup(op_raw, a, {"name": "Manual permitted", "mode": "manual"})
+            with self.assertRaises(PermissionDenied):
+                configure_age(op_raw, a, {"min_age": 0, "max_age": 10})
+            with self.assertRaises(PermissionDenied):
+                create_subgroup(op_raw, a, {"name": "Age denied", "mode": "age", "min_age": 0})
+            from .departments import rename_subgroup
+            rename_subgroup(op_raw, a, first_group, {"name": "Renamed subgroup"})
+            self.assertContains(client.get(f"/units/departments/{a}/", secure=True), "Renamed subgroup")
+            self.assertEqual(client.get("/settings/age/", secure=True).status_code, 403)
+            self.assertEqual(client.get(f"/units/departments/{manual}/", secure=True).status_code, 403)
+            self.assertEqual(client.get(f"/units/departments/{a}/", secure=True).status_code, 200)
+            self.assertEqual(AgeRule.objects.count(), 0)
