@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel">
+  <h1>Phân bổ hoặc chuyển Chi Phái</h1>
+  <p>{{ meta.full_name }} · Hiện tại: {{ meta.current }}</p>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    {% if preview %}
+      <p role="status">Xem trước: {{ preview.old }} → {{ preview.new }}.</p>
+      {% if preview.changed %}
+        {% if preview.moving %}
+          <p>Thao tác giữ nguyên Ban Ngành, chức vụ và các quan hệ khác. Hãy rà soát chức vụ tại Chi Phái cũ.</p>
+          <label><input type="checkbox" name="confirm" value="yes" required> Xác nhận chuyển khỏi Chi Phái hiện tại</label>
+        {% endif %}
+        <input type="hidden" name="preview" value="{{ preview.token }}">
+        <button>Lưu thay đổi</button>
+      {% else %}
+        <p>Không có thay đổi để lưu.</p>
+      {% endif %}
+    {% endif %}
+    <button type="submit" name="preview_again" value="1" formnovalidate>{% if preview %}Xem trước lại{% else %}Xem trước{% endif %}</button>
+  </form>
+  <p><a href="{% url 'person_detail' person_id %}">Về hồ sơ</a></p>
+</section>
+{% endblock %}

@@ -120,7 +120,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -2660,3 +2660,97 @@ class RegistrationTests(TransactionTestCase):
             self.assertNotContains(client.get(f"/people/{pk}/history/",secure=True),"Fixture reason")
             self.assertEqual(client.get(f"/people/{pk}/edit/contact/",secure=True).status_code,403)
             self.assertEqual(client.get(f"/people/{pk}/edit/state/",secure=True).status_code,403)
+
+    def test_chi_phai_transfer_preview_lists_and_isolation(self):
+        from django.core.exceptions import PermissionDenied, ValidationError
+        from django.test import Client
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .chi_phai import confirm_move, preview_move
+        from .grants import create_business_group, create_grant, revoke_grant
+        from .models import CpMembership, MemberState, OrganizationUnit, PersonVersion
+        from .organization import create_unit
+        from .people import confirm_intake, list_people, preview_intake
+
+        owner, operator, other_owner = [self.pending("cp-move-fixture-" + x) for x in ("owner", "operator", "other")]
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "Branch church", "Fixture").request_id, owner.pk).tenant_id
+            other_tid = activate_registration(begin_registration(other_owner.pk, "Other church", "Fixture").request_id, other_owner.pk).tenant_id
+            with tenant_transaction(other_tid):
+                foreign = OrganizationUnit.objects.create(tenant_id=other_tid, kind="cp", name="Foreign CP")
+            now = timezone.now()
+            day = timezone.localdate().isoformat()
+            raw, digest = new_token()
+            op_raw, op_digest = new_token()
+            owner.refresh_from_db()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch,
+                                       created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                operator.active_tenant_id, operator.account_state, operator.is_active = tid, User.State.ACTIVE, True
+                operator.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member = TenantAccount.objects.create(tenant_id=tid, account=operator, active=True)
+            AuthSession.objects.create(account=operator, digest=op_digest, epoch=operator.session_epoch, created_at=now, last_seen=now)
+            base = create_business_group(raw, "Branch viewer", "church", [
+                ("org.view", ""), ("org.create", ""), ("person.create", ""),
+                ("person.view", "identity"), ("person.view", "state"), ("audit.view", "history"),
+            ])
+            mover = create_business_group(raw, "Branch mover", "church", [("cp.allocate", ""), ("cp.transfer", "")])
+            create_grant(raw, member.pk, base)
+            move_grant = create_grant(raw, member.pk, mover)
+            first = create_unit(op_raw, "cp", {"name": "Branch One"})
+            second = create_unit(op_raw, "cp", {"name": "Branch Two"})
+            data = {"full_name": "Fixture member", "gender": "male", "address": "Fixture", "state": "active", "effective_on": day}
+            pk = confirm_intake(op_raw, data, preview_intake(op_raw, data)["token"])
+
+            def count(branch):
+                return list_people(op_raw, "", "active", 1, str(branch))["page"].paginator.count
+
+            def choice(branch):
+                return {"branch": str(branch), "effective_on": day}
+
+            self.assertEqual(count("outside"), 1)
+            client = Client()
+            client.cookies["echurch_auth"] = op_raw
+            path = f"/people/{pk}/chi-phai/"
+            self.assertContains(client.get(path, secure=True), "Branch One")
+            response = client.post(path, choice(first), secure=True)
+            self.assertContains(response, "Ngoài Chi Phái → Branch One")
+            token = response.context["preview"]["token"]
+            self.assertEqual(count("outside"), 1)
+            self.assertRedirects(client.post(path, {**choice(first), "preview": token}, secure=True),
+                                 f"/people/{pk}/", fetch_redirect_response=False)
+            self.assertEqual((count(first), count("outside")), (1, 0))
+            same = preview_move(op_raw, pk, choice(first))
+            self.assertFalse(confirm_move(op_raw, pk, choice(first), same["token"]))
+            with self.assertRaises(ValidationError):
+                preview_move(op_raw, pk, choice(foreign.pk))
+            with self.assertRaises(PermissionDenied):
+                count(foreign.pk)
+            transfer = preview_move(op_raw, pk, choice(second))
+            self.assertTrue(transfer["moving"])
+            with self.assertRaises(ValidationError):
+                confirm_move(op_raw, pk, choice(second), transfer["token"])
+            self.assertTrue(confirm_move(op_raw, pk, choice(second), transfer["token"], confirmed=True))
+            with self.assertRaises(ValidationError):
+                confirm_move(op_raw, pk, choice(second), transfer["token"], confirmed=True)
+            self.assertEqual((count(first), count(second)), (0, 1))
+            back = preview_move(op_raw, pk, choice(first))
+            with tenant_transaction(tid):
+                OrganizationUnit.objects.filter(pk=first).update(active=False)
+            with self.assertRaises(ValidationError):
+                confirm_move(op_raw, pk, choice(first), back["token"], confirmed=True)
+            outbound = preview_move(op_raw, pk, choice(""))
+            self.assertTrue(confirm_move(op_raw, pk, choice(""), outbound["token"], confirmed=True))
+            self.assertEqual((count(second), count("outside")), (0, 1))
+            self.assertContains(client.get(f"/people/{pk}/history/", secure=True), "Branch Two")
+            with tenant_transaction(tid):
+                self.assertEqual(CpMembership.objects.filter(person_id=pk).count(), 2)
+                self.assertFalse(CpMembership.objects.filter(person_id=pk, valid_to__isnull=True).exists())
+                self.assertEqual(PersonVersion.objects.filter(person_id=pk, action__in=["cp.allocate", "cp.transfer"]).count(), 3)
+                self.assertEqual(MemberState.objects.get(person_id=pk, valid_to__isnull=True).state, "active")
+            denied = preview_move(op_raw, pk, choice(second))
+            revoke_grant(raw, move_grant, "Removed fixture permission")
+            with self.assertRaises(PermissionDenied):
+                confirm_move(op_raw, pk, choice(second), denied["token"])
+            self.assertEqual(count("outside"), 1)

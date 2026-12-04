@@ -266,6 +266,26 @@ class SubgroupMembership(models.Model):
         ]
 
 
+class CpMembership(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    person = models.ForeignKey(Person, on_delete=models.PROTECT)
+    branch = models.ForeignKey(OrganizationUnit, on_delete=models.PROTECT)
+    valid_from = models.DateField()
+    from_sequence = models.PositiveIntegerField(default=1)
+    valid_to = models.DateField(null=True, blank=True)
+    to_sequence = models.PositiveIntegerField(null=True, blank=True)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","id"], name="cp_membership_tenant_id"),
+            models.UniqueConstraint(fields=["person"], name="cp_membership_current", condition=models.Q(valid_to__isnull=True)),
+            models.UniqueConstraint(fields=["person","valid_from","from_sequence"], name="cp_membership_start"),
+            models.CheckConstraint(condition=(models.Q(valid_to__isnull=True, to_sequence__isnull=True) | (models.Q(valid_to__isnull=False, to_sequence__isnull=False) & (models.Q(valid_to__gt=models.F("valid_from")) | models.Q(valid_to=models.F("valid_from"), to_sequence__gt=models.F("from_sequence"))))), name="cp_membership_interval"),
+        ]
+
+
 class ChurchStructure(models.Model):
     """Empty institutional containers; office holders are separate."""
     class Kind(models.TextChoices):
