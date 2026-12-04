@@ -3,7 +3,7 @@
 Only internal password-session callers may use these functions. No email-only
 re-enrollment, no reset of an already confirmed device.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hmac
 import secrets
 
@@ -22,8 +22,8 @@ from .sessions import locked_session, session_account_id
 
 @dataclass(frozen=True)
 class FactorResult:
-    session_token: str
-    recovery_codes: tuple = ()
+    session_token: str = field(repr=False)
+    recovery_codes: tuple = field(default=(), repr=False)
 
 
 def rotate_after_factor(session, now, recovery=()):

@@ -30,3 +30,7 @@ IN_PROGRESS theo D-108. Nguồn [DP-01](DP-01.md), [SRS](../SRS.md), [ARCHITECTU
 ## Luồng web phát triển đầu tiên
 
 - Thêm đăng ký, xác minh email POST/CSRF (token URL fragment không gửi GET), kích hoạt cùng transaction với verify; login cookie HttpOnly/Secure/SameSite, 2FA thiết lập/OTP/recovery, overview và Phân quyền chỉ xem nhóm; không expose Django admin cũ. Giao diện tiếng Việt responsive tối thiểu. SMTP cấu hình môi trường, không phát sinh dịch vụ; test dùng locmem. Proxy header chỉ bật bằng cấu hình sau xác minh proxy. Test HTTP đầu-cuối với role runtime, CSRF, deny trước 2FA và cookie rotation. Chưa có review/recovery đặc biệt, invite/reset UI, quản trị quyền đầy đủ, field/unit/fund scope và các TC xuyên module; chưa đủ DoD DEV-01. CI commit này cần xác minh.
+
+## Tái kiểm luồng web
+
+- CI 5b6ecf7, run 47278266781: system/migration checks và migrate PASS; 28 test chạy, 1 FAIL tại POST HTTPS vì test client thiếu Origin/Referer, trả 403 đúng bảo vệ CSRF. Sửa fixture bổ sung Origin hợp lệ, giữ test thiếu CSRF bị 403 và thêm test Origin khác bị 403; không tắt middleware. Che field token/OTP/password trong HTML lỗi và error reporter, không repr token/recovery; sign-out kiểm runtime role. Tái chạy CI, chưa đánh dấu PASS trước kết quả.

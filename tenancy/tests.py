@@ -275,7 +275,7 @@ class RegistrationTests(TransactionTestCase):
         from accounts.models import AuthSession
         from accounts.security import token_digest
 
-        client = Client(enforce_csrf_checks=True)
+        client = Client(enforce_csrf_checks=True, HTTP_ORIGIN='https://testserver')
         with self.runtime(), override_settings(
             EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
             ECHURCH_TOTP_KEY=Fernet.generate_key().decode(),
@@ -285,6 +285,7 @@ class RegistrationTests(TransactionTestCase):
                     "email": "web-fixture@example.com", "phone": "", "password": "Z7!qaLp99VnD"}
             self.assertEqual(client.post("/auth/register/", data, secure=True).status_code, 403)
             data["csrfmiddlewaretoken"] = client.cookies["csrftoken"].value
+            self.assertEqual(client.post("/auth/register/", data, secure=True, HTTP_ORIGIN="https://invalid.example").status_code, 403)
             response = client.post("/auth/register/", data, secure=True)
             self.assertEqual(response.status_code, 200)
             self.assertEqual(len(mail.outbox), 1)

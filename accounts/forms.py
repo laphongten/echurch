@@ -18,8 +18,8 @@ class LoginForm(forms.Form):
 
 
 class TokenForm(forms.Form):
-    token = forms.CharField(label="Mã xác minh", min_length=43, max_length=43, strip=True)
+    token = forms.CharField(label="Mã xác minh", min_length=43, max_length=43, strip=True, widget=forms.PasswordInput(attrs={"autocomplete": "one-time-code"}))
 
 
 class FactorForm(forms.Form):
-    code = forms.CharField(label="Mã xác thực hoặc mã khôi phục", max_length=32)
+    code = forms.CharField(label="Mã xác thực hoặc mã khôi phục", max_length=32, widget=forms.PasswordInput(attrs={"autocomplete": "one-time-code"}))

@@ -8,6 +8,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 
 from tenancy.access import session_state, tenant_access
 from tenancy.context import require_runtime_role
@@ -36,6 +37,8 @@ def raw_session(request):
 
 @never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("password")
+@sensitive_variables("raw", "url")
 def register(request):
     form = RegistrationForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
@@ -60,6 +63,7 @@ def register(request):
 
 @never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("token")
 def verify(request):
     form = TokenForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
@@ -77,6 +81,8 @@ def verify(request):
 
 @never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("password")
+@sensitive_variables("raw")
 def login(request):
     form = LoginForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
@@ -100,6 +106,8 @@ def login(request):
 
 @never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("code")
+@sensitive_variables("raw", "secret", "code", "result")
 def factor(request):
     raw = raw_session(request)
     if not raw:
@@ -134,6 +142,7 @@ def factor(request):
 @never_cache
 @require_POST
 def sign_out(request):
+    require_runtime_role()
     logout(raw_session(request))
     response = redirect("login")
     response.delete_cookie(COOKIE, path="/", samesite="Lax")
