@@ -134,3 +134,110 @@ DEV-01 vẫn IN_PROGRESS: private evidence file/hold/đóng case; preview lời 
 - Test HTTP: thiếu quyền người nhận hoặc TOTP, stale preview sau revoke nguồn nhận, sai grant, xác nhận rồi nguồn độc lập còn nguyên và audit đúng. Concurrency: hai PostgreSQL connection riêng dùng runtime non-owner, barrier khởi chạy hai admin revoke nhau, timeout hữu hạn; đúng một revoke thành công/một bị từ chối, còn một admin vĩnh viễn. Chưa chứng minh toàn bộ tình huống concurrency (đăng ký đồng thời, token/preview replay đồng thời, mutation nghiệp vụ về sau).
 - Bằng chứng: commit 2e904e5, 635e530; [PR #10](https://github.com/laphongten/echurch/pull/10), 7 file. Run 47319212294 success; head cuối 635e5302aedc99cba34273c0149274e267355356, [CI 47319312063](https://github.com/laphongten/echurch/actions/runs/47319312063), job 144994366207 completed/success. Log Ran 53 tests in 16.033s, OK; system check, makemigrations no changes, migrate/legacy fixture preserved. Merge 1af7375e666b7c1cce6316236f138d5464c93bb8, tree 112ec81957574f5e7ab22386878b92f6f84a8659 khớp head CI. Không dependency/schema mới. Không browser/load/restore/production.
 - Bàn giao: DEV-01 IN_PROGRESS; rà soát thẩm quyền chi tiết còn lại, U01/U02/U09, concurrency còn lại, đối chiếu 90 TC/DoD với bằng chứng và phân loại phụ thuộc DEV-02–05/TA-01. PDF chứng cứ/retention disposal chưa hoàn thiện; không tự xóa thật. TC-USR-07g phụ thuộc DEV-04. 53 test thực chạy không bằng 90 TC baseline hay 479 TC MVP. Giữ D-108/D-110, phạm vi/kiến trúc, không production/chi phí. Tiếp tục từ checkpoint không xin phê duyệt subtask.
+
+## Checkpoint PR #11 — 04/12/2026
+
+- Baseline 8ec9d8c5041525fa1cb4d14c1499db28410aacce; đọc AGENTS/WORKFLOW/BRD/SRS/ARCHITECTURE/DECISIONS/UX-01/DP-01/DEV-01 và code; D-108/D-110.
+- Sửa quyền vô hiệu hóa: trước revoke toàn bộ grant/invite, kiểm authority với nguồn quyền chưa hết hạn kể cả chưa tới starts_at, và invite còn có thể dùng. Test partial admin không vô hiệu người có pending invite hoặc future grant vượt thẩm quyền; owner đúng quyền thực hiện được. Giữ tenant lock và bảo toàn lịch sử.
+- D-100/D-101 concurrency: worker PostgreSQL riêng, runtime non-owner, barrier và timeout hữu hạn. Đăng ký đồng thời cặp tên/địa chỉ chuẩn hóa giống nhau chỉ một tenant activated, một review; không nhân bản quỹ/grant. Hai accept cùng invitation chỉ một account/grant/audit accept; hai confirm cùng preview chỉ một grant. Kết hợp test concurrent revoke ở PR #10; chưa kiểm toàn bộ OTP/reset/recovery race hoặc mutation nghiệp vụ.
+- U02: tìm tên/địa chỉ trong tập đăng ký ngoại lệ hoặc HT activated đúng quyền platform, giữ bộ lọc khi phân trang; không tìm hồ sơ nghiệp vụ. U09: lọc nguồn grant chưa thu hồi theo church/unit/fund, effective/expired/scheduled, phân trang 50; status dựa trạng thái nguồn/account, không mở rộng quyền nghiệp vụ hoặc cho xem lịch sử đã revoke ngoài audit riêng. Chưa kiểm browser/keyboard/contrast thực tế.
+- Bằng chứng: 606b571, fcd72c4, 4033246; [PR #11](https://github.com/laphongten/echurch/pull/11), 6 file. CI 47320109850/47320293729 success; [CI cuối 47320395785](https://github.com/laphongten/echurch/actions/runs/47320395785), job 144998102085 completed/success, head 403324613fa3ac6e1ae0da21e82093c2d4726469; Ran 56 tests in 26.961s, OK; system check, no migration changes, legacy migration fixtures preserved. Merge 1d79bbc6337c19659c1252772a563983491f7af6 tree 34967fb0ee4ebc4fc36aec6f0315430ab07d84ee khớp head. Không dependency/schema mới; không production/chi phí/dữ liệu thật.
+- Bàn giao: DEV-01 IN_PROGRESS. Đối chiếu 90 TC dưới đây, ưu tiên xử lý NOT_RUN nền tảng thực sự thuộc DEV-01, kiểm lại PASS còn điều kiện; phân biệt TC cần module DEV-02–05/TA-01 để không yêu cầu hoàn thành module sau trong DEV-01. U01 hiện/ẩn password, các hướng dẫn hết hạn, U02/U09 kiểm UI và trạng thái thực tế, evidence PDF/retention/backup còn thiếu. Không tự xóa dữ liệu. Không mở DEV-02 khi chưa đủ DoD nền tảng.
+
+
+## Đối chiếu baseline DEV-01 — lần đầu tại PR #11
+
+90 mã TC của 13 FR/NFR lấy đúng heading SRS và DP-01. PASS = có bằng chứng kiểm thử phù hợp phần hiện hành; vẫn cần hồi quy tích hợp khi module phụ thuộc xuất hiện. NOT_RUN = chưa có đủ kiểm chứng toàn ca, kể cả đã có test từng phần; không tính là FAIL hoặc PASS. Không suy diễn số bài test thành tỷ lệ TC. Ma trận này là kết quả rà soát bước đầu, không phải nghiệm thu toàn DEV-01. 36 PASS; 54 NOT_RUN; 0 FAIL được ghi nhận trong ma trận này. Nguồn test: `accounts/tests.py`, `tenancy/tests.py`, CI head 403324613fa3ac6e1ae0da21e82093c2d4726469.
+
+| TC | Trạng thái | Bằng chứng hoặc khoảng thiếu | Bước kiểm tiếp |
+|---|---|---|---|
+| TC-HT-01a | PASS | test_http_registration_login_2fa_and_dashboard: đăng ký không chức danh, verify email → active tự động. | DEV-01 |
+| TC-HT-01b | NOT_RUN | test_unverified_and_bootstrap_rollback kiểm thiếu verify; chưa có assertion HTTP riêng thiếu địa chỉ. | DEV-01 |
+| TC-HT-01c | PASS | test_http_registration_login_2fa_and_dashboard: đăng ký không chức danh, verify email → active tự động. | DEV-01 |
+| TC-HT-02a | PASS | test_duplicate_only_exact_pair_and_flag; test_concurrent_duplicate_registration_creates_one_tenant: trùng cặp mới review, khác địa chỉ tạo HT độc lập. | DEV-01 |
+| TC-HT-02b | PASS | test_duplicate_only_exact_pair_and_flag; test_concurrent_duplicate_registration_creates_one_tenant: trùng cặp mới review, khác địa chỉ tạo HT độc lập. | DEV-01 |
+| TC-HT-02c | PASS | test_platform_review_only_after_factor_and_evidence; test_duplicate_only_exact_pair_and_flag: thiếu căn cứ/chưa 2FA bị từ chối, pending, lưu căn cứ đúng luồng. | DEV-01 |
+| TC-HT-02d | NOT_RUN | test_platform_review_only_after_factor_and_evidence kiểm HT độc lập; cần assert không ghi bí mật trong audit toàn luồng. | DEV-01 |
+| TC-HT-02e | PASS | test_platform_review_only_after_factor_and_evidence; test_duplicate_only_exact_pair_and_flag: thiếu căn cứ/chưa 2FA bị từ chối, pending, lưu căn cứ đúng luồng. | DEV-01 |
+| TC-HT-03a | PASS | test_activation_atomic_and_idempotent: bootstrap tenant/HT, 2 quỹ, nhóm và thành phần nền, không CP/BN mẫu. Danh sách TH thật kiểm lại DEV-02. | DEV-02 tái kiểm tích hợp |
+| TC-HT-03b | PASS | test_activation_atomic_and_idempotent: bootstrap tenant/HT, 2 quỹ, nhóm và thành phần nền, không CP/BN mẫu. Danh sách TH thật kiểm lại DEV-02. | DEV-02 tái kiểm tích hợp |
+| TC-HT-03c | PASS | test_unverified_and_bootstrap_rollback; test_activation_atomic_and_idempotent; test_concurrent_duplicate_registration_creates_one_tenant. | DEV-01 |
+| TC-USR-01a | PASS | test_http_invitation_and_group_creation: chưa accept token không có account; token một lần. | DEV-01 |
+| TC-USR-01b | PASS | test_invite_new_existing_replay_revocation_and_cross_tenant: email có sẵn phải xác thực, giữ một account nhiều nguồn. | DEV-01 |
+| TC-USR-01c | PASS | test_invite_new_existing_replay_revocation_and_cross_tenant: email có sẵn phải xác thực, giữ một account nhiều nguồn. | DEV-01 |
+| TC-USR-01d | PASS | test_account_disable_reactivate_expiry_and_audit; test_pending_or_disabled_cannot_reset; session cũ bị chặn, lịch sử giữ. | DEV-01 |
+| TC-USR-01e | PASS | test_explicit_cross_church_transfer_keeps_history_and_blocks_last_admin; test_invite_new_existing_replay_revocation_and_cross_tenant. | DEV-01 |
+| TC-USR-02a | PASS | test_scoped_permission_exact_tuple_and_same_tenant_constraints: tuple xuất CP2 không mở CP1. | DEV-05 tái kiểm endpoint xuất |
+| TC-USR-02b | NOT_RUN | test_scoped_permission_exact_tuple_and_same_tenant_constraints; test_authenticated_scope_wrapper_denies_missing_tuple_and_revocation; endpoint nghiệp vụ trực tiếp chưa có. | DEV-02–05 |
+| TC-USR-02c | NOT_RUN | test_group_preview_and_disable_keep_audit_and_deny_self_edit kiểm ngừng nhóm; test_grant_and_revoke_preserve_last_admin_and_other_source kiểm nguồn độc lập; cần assertion gộp hai điều kiện. | DEV-01 |
+| TC-USR-02d | PASS | test_group_preview_and_disable_keep_audit_and_deny_self_edit: chặn sửa nhóm chính mình. | DEV-01 |
+| TC-USR-02e | NOT_RUN | test_scoped_permission_exact_tuple_and_same_tenant_constraints kiểm guard từ chối giả lập; giới hạn chức vụ thật chưa có. | DEV-03/04 |
+| TC-USR-02f | NOT_RUN | test_group_preview_and_disable_keep_audit_and_deny_self_edit có audit và preview nhưng fixture nhóm không có người bị ảnh hưởng; cần kiểm cảnh báo tài khoản thực. | DEV-01 |
+| TC-USR-03a | NOT_RUN | test_platform_review_only_after_factor_and_evidence; test_admin_needs_factor_and_no_business_permissions; test_exceptional_recovery_blocks_compromised_admin_and_restores_only_admin_rights: policy nền đã kiểm, cần truy cập hồ sơ/quỹ thật. | DEV-02/04 |
+| TC-USR-03b | NOT_RUN | test_platform_review_only_after_factor_and_evidence; test_admin_needs_factor_and_no_business_permissions; test_exceptional_recovery_blocks_compromised_admin_and_restores_only_admin_rights: policy nền đã kiểm, cần truy cập hồ sơ/quỹ thật. | DEV-02/04 |
+| TC-USR-03c | PASS | test_grant_and_revoke_preserve_last_admin_and_other_source; test_concurrent_admin_revocation_preserves_last_admin. | DEV-01 |
+| TC-USR-03d | PASS | test_handover_requires_prepared_successor_and_keeps_independent_sources; test_admin_transfer_needs_confirmed_successor_and_cross_tenant_denied: grant, 2FA, thu hồi/audit; còn kiểm người nhận login thực tế nếu cần. | DEV-01 |
+| TC-USR-03e | PASS | test_exceptional_recovery_blocks_compromised_admin_and_restores_only_admin_rights; test_recovery_enrollment_no_grant_before_verified_totp_and_review: chặn sự cố, dispute, xác minh và đúng quyền. | DEV-01 |
+| TC-USR-03f | PASS | test_admin_needs_factor_and_no_business_permissions; test_platform_review_only_after_factor_and_evidence. | DEV-01 |
+| TC-USR-03g | PASS | test_exceptional_recovery_blocks_compromised_admin_and_restores_only_admin_rights; test_recovery_enrollment_no_grant_before_verified_totp_and_review: chặn sự cố, dispute, xác minh và đúng quyền. | DEV-01 |
+| TC-USR-04a | NOT_RUN | Chưa có module person/family; kiểm server-side theo ca SRS, không dùng policy mock thay hành vi thật. | DEV-02/05 |
+| TC-USR-04b | NOT_RUN | Chưa có module person/family; kiểm server-side theo ca SRS, không dùng policy mock thay hành vi thật. | DEV-02/05 |
+| TC-USR-04c | NOT_RUN | Chưa có module person/family; kiểm server-side theo ca SRS, không dùng policy mock thay hành vi thật. | DEV-02/05 |
+| TC-USR-04d | NOT_RUN | Chưa có module person/family; kiểm server-side theo ca SRS, không dùng policy mock thay hành vi thật. | DEV-02/05 |
+| TC-USR-04e | NOT_RUN | Chưa có module person/family; kiểm server-side theo ca SRS, không dùng policy mock thay hành vi thật. | DEV-02/05 |
+| TC-USR-04f | NOT_RUN | Chưa có module person/family; kiểm server-side theo ca SRS, không dùng policy mock thay hành vi thật. | DEV-02/05 |
+| TC-USR-05a | NOT_RUN | Chưa có module tổ chức/điều hành/tuổi hoàn chỉnh; cần kiểm hành vi và quyền thực tế. | DEV-02/03/04 |
+| TC-USR-05b | NOT_RUN | Chưa có module tổ chức/điều hành/tuổi hoàn chỉnh; cần kiểm hành vi và quyền thực tế. | DEV-02/03/04 |
+| TC-USR-05c | NOT_RUN | Chưa có module tổ chức/điều hành/tuổi hoàn chỉnh; cần kiểm hành vi và quyền thực tế. | DEV-02/03/04 |
+| TC-USR-05d | NOT_RUN | Chưa có module tổ chức/điều hành/tuổi hoàn chỉnh; cần kiểm hành vi và quyền thực tế. | DEV-02/03/04 |
+| TC-USR-05e | NOT_RUN | Chưa có module tổ chức/điều hành/tuổi hoàn chỉnh; cần kiểm hành vi và quyền thực tế. | DEV-02/03/04 |
+| TC-USR-06a | NOT_RUN | Chưa có ledger, chức vụ Quản nhiệm, quy trình tài chính đầy đủ; không coi policy guard giả lập là PASS. | DEV-03/04/05 |
+| TC-USR-06b | NOT_RUN | Chưa có ledger, chức vụ Quản nhiệm, quy trình tài chính đầy đủ; không coi policy guard giả lập là PASS. | DEV-03/04/05 |
+| TC-USR-06c | NOT_RUN | Chưa có ledger, chức vụ Quản nhiệm, quy trình tài chính đầy đủ; không coi policy guard giả lập là PASS. | DEV-03/04/05 |
+| TC-USR-06d | NOT_RUN | Chưa có ledger, chức vụ Quản nhiệm, quy trình tài chính đầy đủ; không coi policy guard giả lập là PASS. | DEV-03/04/05 |
+| TC-USR-06e | NOT_RUN | Chưa có ledger, chức vụ Quản nhiệm, quy trình tài chính đầy đủ; không coi policy guard giả lập là PASS. | DEV-03/04/05 |
+| TC-USR-06f | NOT_RUN | Chưa có ledger, chức vụ Quản nhiệm, quy trình tài chính đầy đủ; không coi policy guard giả lập là PASS. | DEV-03/04/05 |
+| TC-USR-06g | NOT_RUN | Chưa có ledger, chức vụ Quản nhiệm, quy trình tài chính đầy đủ; không coi policy guard giả lập là PASS. | DEV-03/04/05 |
+| TC-USR-07a | NOT_RUN | test_invite_new_existing_replay_revocation_and_cross_tenant; test_concurrent_invitation_and_grant_preview_single_use; cần assertion invitation hết hạn (không chỉ verify). | DEV-01 |
+| TC-USR-07b | PASS | test_grant_and_revoke_preserve_last_admin_and_other_source: thu hồi admin grant giữ viewer grant. | DEV-01 |
+| TC-USR-07c | NOT_RUN | test_expiry_audit_and_retention_inventory_are_non_destructive kiểm audit expiry; cần assert từ chối quyền đúng thời điểm expiry. | DEV-01 |
+| TC-USR-07d | NOT_RUN | test_grant_and_revoke_preserve_last_admin_and_other_source kiểm revoke; cần assert sửa hạn admin cuối. | DEV-01 |
+| TC-USR-07e | PASS | test_explicit_cross_church_transfer_keeps_history_and_blocks_last_admin. | DEV-01 |
+| TC-USR-07f | PASS | test_account_disable_reactivate_expiry_and_audit: nguồn cũ revoke, chỉ cấp mới rõ ràng. | DEV-01 |
+| TC-USR-07g | NOT_RUN | Luồng handover chặn fund; cần đối chiếu ledger, chứng từ, tồn quỹ. | DEV-04 |
+| TC-USR-08a | PASS | test_admin_needs_factor_and_no_business_permissions; test_platform_review_only_after_factor_and_evidence. | DEV-01 |
+| TC-USR-08b | PASS | test_login_limit_and_generic_failure; test_otp_rate_limit; test_http_reset_rate_limit_single_use_and_session_revocation. | DEV-01 |
+| TC-USR-08c | PASS | test_http_reset_rate_limit_single_use_and_session_revocation; test_account_disable_reactivate_expiry_and_audit. | DEV-01 |
+| TC-USR-08d | NOT_RUN | test_private_evidence_review_permissions_integrity_and_hold kiểm file chứng cứ sau revoke; link nghiệp vụ/chứng từ/xuất chưa có. | DEV-04/05 |
+| TC-USR-08e | NOT_RUN | test_audit_append_only_and_tenant_scope; test_expiry_audit_and_retention_inventory_are_non_destructive kiểm audit quyền riêng, không lộ tài chính; audit nghiệp vụ chưa đủ. | DEV-02–05 |
+| TC-USR-08f | NOT_RUN | test_token_digest_not_raw; test_expiry_audit_and_retention_inventory_are_non_destructive kiểm projection; chưa rà toàn bộ log/field nghiệp vụ. | DEV-01/05 |
+| TC-USR-08g | PASS | test_session_epoch_logout_all; test_profile_and_logout_all_require_factor. | DEV-01 |
+| TC-USR-08h | PASS | test_admin_idle_and_absolute: quá idle/absolute từ chối phiên. | DEV-01 |
+| TC-ISO-01a | NOT_RUN | test_scope_reads_and_reused_connection; test_cross_tenant_write_is_denied; test_scoped_permission_exact_tuple_and_same_tenant_constraints; kiểm DB/policy, chưa đầy đủ endpoint nghiệp vụ. | DEV-02–05 |
+| TC-ISO-01b | NOT_RUN | test_scope_reads_and_reused_connection; test_cross_tenant_write_is_denied; test_scoped_permission_exact_tuple_and_same_tenant_constraints; kiểm DB/policy, chưa đầy đủ endpoint nghiệp vụ. | DEV-02–05 |
+| TC-ISO-01c | NOT_RUN | Chưa có tra cứu person/family. | DEV-02 |
+| TC-ISO-01d | NOT_RUN | Chưa có chức vụ/ledger thật. | DEV-03/04 |
+| TC-ISO-01e | NOT_RUN | Chưa có tổng hợp/chi tiết/export thật; chứng cứ private đã test một phần. | DEV-04/05 |
+| TC-ISO-01f | NOT_RUN | Chưa có tổng hợp/chi tiết/export thật; chứng cứ private đã test một phần. | DEV-04/05 |
+| TC-ISO-01g | PASS | test_authenticated_scope_wrapper_denies_missing_tuple_and_revocation; test_grant_and_revoke_preserve_last_admin_and_other_source: session cũ mất quyền. | DEV-02–05 tái kiểm tích hợp |
+| TC-ISO-01h | NOT_RUN | Chưa có Tiễn–Đón. | DEV-03 |
+| TC-ISO-01i | NOT_RUN | Chưa có ledger giao dịch. | DEV-04 |
+| TC-SEC-01a | NOT_RUN | HTTP secure=True/CSRF/cookie đã kiểm trong Django client; chưa xác minh TLS thật. | TA-01/DEP-01 theo quyền |
+| TC-SEC-01b | NOT_RUN | test_reset_changes_password_epoch_not_state; test_token_digest_not_raw; chưa kiểm toàn bộ password log/export. | DEV-01 |
+| TC-SEC-01c | PASS | test_admin_needs_factor_and_no_business_permissions; test_platform_review_only_after_factor_and_evidence. | DEV-01 |
+| TC-SEC-01d | PASS | test_login_limit_and_generic_failure; test_otp_rate_limit; test_http_reset_rate_limit_single_use_and_session_revocation. Ngưỡng khác D-101 tiếp tục đối chiếu. | DEV-01 |
+| TC-SEC-01e | NOT_RUN | test_reissue_revokes_old_token_and_expiry; test_concurrent_invitation_and_grant_preview_single_use; test_recovery_enrollment_no_grant_before_verified_totp_and_review; cần hết hạn invitation/recovery riêng. | DEV-01 |
+| TC-SEC-01f | PASS | test_http_reset_rate_limit_single_use_and_session_revocation; test_account_disable_reactivate_expiry_and_audit. | DEV-01 |
+| TC-SEC-01g | PASS | test_session_epoch_logout_all; test_profile_and_logout_all_require_factor. | DEV-01 |
+| TC-SEC-01h | PASS | test_explicit_cross_church_transfer_keeps_history_and_blocks_last_admin. | DEV-01 |
+| TC-SEC-01i | NOT_RUN | test_private_evidence_review_permissions_integrity_and_hold kiểm file chứng cứ; endpoint file nghiệp vụ chưa có. | DEV-02/04/05 |
+| TC-SEC-01j | NOT_RUN | test_audit_append_only_and_tenant_scope; test_expiry_audit_and_retention_inventory_are_non_destructive; cần toàn bộ audit nghiệp vụ/bảo mật và kiểm mutation. | DEV-01/02–05 |
+| TC-SEC-01k | NOT_RUN | test_audit_append_only_and_tenant_scope; test_expiry_audit_and_retention_inventory_are_non_destructive; cần toàn bộ audit nghiệp vụ/bảo mật và kiểm mutation. | DEV-01/02–05 |
+| TC-SEC-01l | PASS | test_exceptional_recovery_blocks_compromised_admin_and_restores_only_admin_rights; test_recovery_enrollment_no_grant_before_verified_totp_and_review. | DEV-01 |
+| TC-SEC-01m | NOT_RUN | Chưa có ledger/khóa kỳ thật. | DEV-04 |
+| TC-SEC-01n | NOT_RUN | Chưa có quan hệ/chức vụ/Tiễn–Đón thật. | DEV-02/03 |
+| TC-SEC-01o | NOT_RUN | Chưa có quan hệ/chức vụ/Tiễn–Đón thật. | DEV-02/03 |
+| TC-SEC-01p | NOT_RUN | Chưa có ledger/khóa kỳ thật. | DEV-04 |
+| TC-SEC-01q | NOT_RUN | Chưa kiểm backup/restore trong môi trường cho phép; không đụng VPS production. | DEV-01/TA-01 |
+| TC-SEC-01r | NOT_RUN | Chưa kiểm backup/restore trong môi trường cho phép; không đụng VPS production. | DEV-01/TA-01 |
+| TC-SEC-01s | NOT_RUN | Diff PR #11 không thấy pattern secret; chưa kiểm toàn bộ lịch sử repo và dữ liệu, không coi scan cục bộ là đầy đủ. | DEV-01/TA-01 |
