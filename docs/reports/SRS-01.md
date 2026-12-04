@@ -1,0 +1,13 @@
+# SRS-01 — Chuẩn hóa yêu cầu và ma trận truy vết
+
+Ngày 04/12/2026. COMPLETED — cấp chuẩn hóa danh mục, theo D-093 và Auto-Approval. Đầu vào: BA MVP đã nghiệm thu, 70 mã baseline tại commit `59fb8a99577f9103aa3728049ced1afc59353aa3`. Đối chiếu [BRD](../BRD.md), [DECISIONS](../DECISIONS.md), [SRS](../SRS.md), [ROADMAP](../ROADMAP.md). Không nghiệm thu đặc tả hoặc phần mềm.
+
+## Kết quả
+
+- Giữ 70 mã gốc; thêm FR-HT-06 theo D-018 (hồ sơ HT 11 trường) và FR-CP-03 theo D-041 (chuyển CP), yêu cầu có nghiệp vụ nguồn đã duyệt, không tạo chức năng mới.
+- Ma trận 72 mã, 9 nhóm chủ trì SRS-02–10, tham chiếu quyết định nguồn; SRS-11 kiểm định tổng thể. Chi tiết và OPEN lưu trực tiếp [SRS-01](../SRS.md#srs-01--danh-mục-yêu-cầu-và-ma-trận-truy-vết).
+- Kiểm tra dự kiến lưu: 72/72 mã duy nhất, đủ 70 mã cũ, 72/72 thuộc đúng một nhóm chủ trì, FR-TH-03 không tái sử dụng; D-018/D-041 và D-093 đã có quyết định. 5 nhóm OPEN chuyển đúng task; chưa tự duyệt chính sách. Không có blocker chuẩn hóa. Kiểm tra cấp văn bản, không phải kiểm thử phần mềm.
+
+## Bàn giao
+
+SRS-02 bắt đầu trong phạm vi D-093, không xin duyệt lại. Các nhóm đặc tả sau áp dụng danh mục và kiểm định task lớn, chỉ dừng phần phụ thuộc quyết định mới. Không thiết kế schema/API hoặc code.
