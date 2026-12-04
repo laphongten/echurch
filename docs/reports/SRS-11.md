@@ -1,37 +1,52 @@
-# SRS-11 — Kiểm định tổng thể (phần độc lập)
+# SRS-11 — Kiểm định tổng thể và trình nghiệm thu Requirements Specification
 
-Ngày 04/12/2026. Căn cứ D-093, AGENTS mục 4.1/7/8/9, ROADMAP SRS, BRD/DECISIONS và [SRS.md](../SRS.md#srs-11--kiểm-định-tổng-thể-và-điểm-chờ-quyết-định). Snapshot kiểm định: a6d55704091cc72618709b5cae4e559571b36f23.
+Ngày 04/12/2026. Kết quả kiểm định tài liệu: PASS trong phạm vi SRS MVP được duyệt. Trạng thái SRS-11 / giai đoạn SRS: AWAITING_APPROVAL — trình chủ dự án nghiệm thu, chưa tự ghi quyết định nghiệm thu D-097, chưa mở thiết kế.
 
-## Kết quả kiểm định tài liệu
+Căn cứ D-093–D-096, AGENTS.md mục 4.1/7/8/9, [SRS](../SRS.md#srs-11--kiểm-định-tổng-thể-và-điểm-chờ-quyết-định), [BRD](../BRD.md), [DECISIONS](../DECISIONS.md), [ARCHITECTURE](../ARCHITECTURE.md), [ROADMAP](../ROADMAP.md). Snapshot tái kiểm nguồn: `8abaa1bb1e53028f54cc7edf28454c59ef3a8495`. Snapshot trước phê duyệt: `fce7df7fbf1537be7cc5dd514fa26f734d08184f` (báo cáo độc lập trước đó tại cùng đường dẫn trong lịch sử Git).
+
+## 1. Kết quả hoàn thiện
 
 | Task | Mã đặc tả | TC dự kiến | Trạng thái |
 |---|---:|---:|---|
-| SRS-01 | Danh mục 72 | — | COMPLETED |
-| SRS-02 | 9 | 32 | COMPLETED |
-| SRS-03 | 8 | 50 | COMPLETED phần chức năng đã duyệt |
-| SRS-04 | 14 | 71 | AWAITING_APPROVAL (gia đình) |
-| SRS-05 | 3 | 21 | COMPLETED |
-| SRS-06 | 10 | 59 | COMPLETED |
-| SRS-07 | 6 | 41 | COMPLETED |
-| SRS-08 | 11 | 87 | COMPLETED |
-| SRS-09 | 9 | 78 | COMPLETED phần độc lập |
-| SRS-10 | 2 | 28 | AWAITING_APPROVAL (NFR/chính sách) |
-| Tổng SRS-02–10 | 72 | 467 | Chưa nghiệm thu SRS |
+| [SRS-01](SRS-01.md) | Danh mục 72 | — | COMPLETED |
+| [SRS-02](SRS-02.md) | 9 | 33 | COMPLETED |
+| [SRS-03](SRS-03.md) | 8 | 51 | COMPLETED |
+| [SRS-04](SRS-04.md) | 14 | 78 | COMPLETED theo D-094 |
+| [SRS-05](SRS-05.md) | 3 | 21 | COMPLETED |
+| [SRS-06](SRS-06.md) | 10 | 59 | COMPLETED |
+| [SRS-07](SRS-07.md) | 6 | 41 | COMPLETED |
+| [SRS-08](SRS-08.md) | 11 | 87 | COMPLETED |
+| [SRS-09](SRS-09.md) | 9 | 81 | COMPLETED |
+| [SRS-10](SRS-10.md) | 2 | 28 | COMPLETED cấp đặc tả, bàn giao D-096 |
+| SRS-11 | Kiểm định | — | AWAITING_APPROVAL |
+| Tổng SRS-02–10 | 72 | 479 | Trình nghiệm thu |
 
-Kiểm tra bằng xử lý nội dung file đọc từ GitHub:
-- PASS 72/72 mã baseline hiện hành duy nhất và 72 mục chi tiết duy nhất, không thiếu hoặc thừa mã chi tiết; 72/72 mã ánh xạ đúng một task trong ma trận. So với commit c89ad26dd7f38670e402a5a783226ca962eaf916: 70 mã cũ giữ đủ, thêm đúng FR-HT-06/FR-CP-03. Tham chiếu FR-TH-03 chỉ mã đã ngừng hiệu lực.
-- PASS 467/467 mã TC duy nhất; chưa chạy TC trên ứng dụng; các ca phụ thuộc OPEN còn phải bổ sung/chốt kỳ vọng. Không tính số mã thành mức hoàn thành yêu cầu bắt buộc.
-- PASS 93/93 mã D duy nhất; mã D được tham chiếu trong SRS đều tồn tại; D-091/D-092 giữ nguyên nghiệp vụ gia đình, D-093 phê duyệt BA MVP/SRS. 8/8 BA MVP COMPLETED, BA-05/08 giữ sau MVP.
-- PASS kiểm tra đường dẫn/anchor Markdown nội bộ: 265 liên kết giữa 6 nguồn SRS/ROADMAP/WORKFLOW/BRD/DECISIONS/ARCHITECTURE và 10 báo cáo SRS; thêm 46 liên kết từ 6 nguồn tới các báo cáo BA/SETUP và AGENTS. Đích đọc tại snapshot, không phát hiện anchor thiếu trong phạm vi kiểm tra; không kiểm tra toàn bộ repo, link ngoài hoặc CI.
-- PASS đối chiếu trọng điểm nội dung: nguồn TH/CP/BN, gia đình không nhân bản, HN/DN không CP/BN nội bộ, điều hành không tự cấp quyền, tài chính độc lập, cấm Quản nhiệm ghi quỹ chính HT, thống kê không cộng chồng lấn, 2FA quản trị, quyền server. Phần OPEN không được kiểm định là đã quyết định; đây là rà soát tài liệu, không xác minh triển khai.
+10/11 task COMPLETED. SRS-11 chờ nghiệm thu giai đoạn, không phải còn một nhóm chức năng chưa đặc tả. 12 ca bổ sung (1 đăng ký, 1 khôi phục, 7 gia đình, 3 thống kê) so với 467 ca tại snapshot trước. Không thay mã FR/NFR hiện hành.
 
-## OPEN và quyết định cần chủ dự án
+## 2. Tái kiểm nguồn và truy vết
 
-- OPEN-SRS-02 chặn phần còn lại SRS-04; các ngoại lệ liên kết gia đình, thay đại diện qua đời/đổi tư cách, không còn thành viên, nhập Excel/hợp nhất xung đột. Đề xuất cụ thể trong SRS-11, chưa áp vào nghiệp vụ.
-- OPEN-SRS-01, OPEN-SRS-04, OPEN-SRS-05 chờ xác nhận tiêu chí xác minh, chính sách/giá trị bảo mật, lưu giữ dữ liệu, hiệu năng/khả dụng/khôi phục hoặc mốc bàn giao có điều kiện được phê duyệt. Không tự mở thiết kế hoặc cấu hình.
-- OPEN-SRS-03 đã làm rõ ma trận trong SRS-03/04/08/09 và NFR-ISO-01; các quyền ngoại lệ còn theo OPEN-SRS-02/04. Không tự cấp quyền.
-- Các điểm đề xuất có thể ảnh hưởng dữ liệu, quyền hoặc chi phí nên thuộc thẩm quyền chủ dự án. Sau quyết định, đồng bộ BRD/DECISIONS nếu thay đổi nghiệp vụ, SRS/ARCHITECTURE theo phạm vi được duyệt, cập nhật báo cáo task bị ảnh hưởng, bổ sung TC và tái kiểm. Không tự duyệt D mới.
+- PASS 72/72 mã yêu cầu duy nhất (70 FR/2 NFR), 72/72 mục chi tiết duy nhất, 72/72 ánh xạ đúng một task chủ trì; không mất mã từ snapshot trước phê duyệt; không tái sử dụng FR-TH-03.
+- PASS 479/479 mã TC dự kiến duy nhất; 96/96 mã quyết định duy nhất, liên tục D-001–D-096; tất cả mã D tham chiếu trực tiếp trong SRS tồn tại; D-094/D-095/D-096 APPROVED.
+- PASS 316 liên kết Markdown nội bộ tại snapshot: 271 liên kết giữa 7 nguồn và 11 báo cáo SRS, 45 liên kết từ các nguồn tới 10 báo cáo BA/SETUP; kiểm tra đường dẫn và anchor, không phát hiện lỗi trong tập rà soát. Không kiểm mọi link ngoài hoặc toàn repo.
+- PASS 7/7 kiểm tra trọng điểm bổ sung bằng đối chiếu nội dung: một liên kết gia đình hiện hành; chờ đại diện không tự chọn; thống kê theo thành viên hợp lệ và kết thúc hiện hành; xác minh D-095 không cấp quyền thiếu căn cứ; cổng phê duyệt D-096 trước triển khai tương ứng; ma trận quyền mặc định từ chối; AGENTS.md giữ nguyên SHA. Kế thừa kiểm định phạm vi và truy vết trước đó còn hiệu lực, không thay thế kiểm thử ứng dụng.
+- Đã đồng bộ DECISIONS, BRD, SRS, ARCHITECTURE và đối chiếu lại ràng buộc đại diện (đúng một, ngoại lệ tạm chờ chọn được D-094 cho phép), cập nhật ma trận nguồn, báo cáo liên quan, ROADMAP, WORKFLOW. Không tái mở BA đã nghiệm thu, không thêm phân hệ, không thay quyền hoặc mã nguồn.
 
-## Kết luận
+## 3. Kết luận các điểm còn mở
 
-SRS-11 AWAITING_APPROVAL (phần độc lập đã kiểm định, chưa đủ điều kiện nghiệm thu toàn bộ); SRS-04/10 AWAITING_APPROVAL. 8/11 task SRS COMPLETED trong phạm vi đã duyệt. Chưa thiết kế kỹ thuật, viết code, test phần mềm hoặc can thiệp production. Không chuyển giai đoạn trước khi xử lý OPEN và nghiệm thu đúng thẩm quyền.
+| Mã | Xử lý | Điều kiện bàn giao |
+|---|---|---|
+| OPEN-SRS-01 | RESOLVED nguyên tắc D-095 | Thiết kế tiêu chí phát hiện/chứng cứ cụ thể, kiểm tra thẩm quyền và phê duyệt chính sách mới nếu có trước triển khai |
+| OPEN-SRS-02 | RESOLVED D-094 | Hiệu lực, lịch sử, xử lý xung đột và thống kê phải bảo toàn yêu cầu |
+| OPEN-SRS-03 | RESOLVED ma trận logic | Thiết kế cơ chế quyền phía server; không tự mở quyền |
+| OPEN-SRS-04 | DEFERRED theo D-096 | Bảo mật, phiên, xác thực, file, lưu giữ/chính sách dữ liệu phải được duyệt trước triển khai tương ứng, đầy đủ trước production |
+| OPEN-SRS-05 | DEFERRED theo D-096 | Quy mô, hiệu năng/khả dụng, RPO/RTO, backup và tiêu chí đo phải được duyệt trước triển khai tương ứng |
+
+D-096 là phê duyệt thời điểm xác định/chốt thông số, không phải phê duyệt giá trị cụ thể. Không coi các đề xuất cũ như 12 ký tự/48 giờ/30 phút là cấu hình hiện hành. Không có blocker nghiệm thu cấp SRS được phát hiện trong phạm vi được duyệt; nghĩa vụ bàn giao phải giữ trong kế hoạch thiết kế và kiểm định.
+
+## 4. Bàn giao Architecture & System Design
+
+Đầu vào: BRD/DECISIONS D-001–D-096, 72 đặc tả SRS và 479 ca kiểm chứng dự kiến; các ràng buộc và cổng phê duyệt trên. Đề xuất lập kế hoạch thiết kế theo nhóm phụ thuộc: nền tảng tenant/phạm vi quyền; dữ liệu hồ sơ/gia đình/cơ cấu; hiệu lực tuổi/Tiễn–Đón/điều hành; sổ quỹ và tính nhất quán; báo cáo/truy vấn/file; bảo mật, nhật ký, vận hành và thông số D-095/D-096; kiểm định và bàn giao UX/UI/lập kế hoạch phát triển. Chưa phê duyệt kế hoạch thiết kế chi tiết, chưa chọn giải pháp kỹ thuật mới hoặc mở mã nguồn.
+
+## 5. Trình nghiệm thu
+
+Đề nghị nghiệm thu Requirements Specification theo quyết định dự kiến D-097 và cập nhật COMPLETED sau khi chủ dự án phê duyệt. Việc mở ARCHITECTURE, lập kế hoạch và thực thi thiết kế cần phạm vi giao rõ ràng. Không thực hiện test phần mềm, CI, migration, triển khai, sửa hạ tầng hoặc production trong task này. Kết quả PASS là kiểm định tài liệu/truy vết, không phải xác nhận 479 test đã chạy hoặc hệ thống đã vận hành. Không tự ghi D-097 hoặc chuyển giai đoạn.
