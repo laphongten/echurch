@@ -34,6 +34,7 @@ ALLOWED_HOSTS = [h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "").s
 INSTALLED_APPS = [
     "accounts.apps.AccountsConfig",
     "tenancy.apps.TenancyConfig",
+    "finance.apps.FinanceConfig",
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',

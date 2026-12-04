@@ -101,3 +101,119 @@ class TenantRLSTests(TransactionTestCase):
         with self.assertRaises(PermissionDenied):
             with tenant_transaction(101):
                 pass
+
+from django.db import IntegrityError
+from finance.models import Fund
+from accounts.models import User
+from .models import AccessGrant, GroupPermission, PermissionGroup, Registration
+from .registration import ADMIN_ACTIONS, activate_registration, begin_registration
+from django.utils import timezone
+from unittest.mock import patch
+
+
+class RegistrationTests(TransactionTestCase):
+    def setUp(self):
+        super().setUp()
+        self.role = connection.ops.quote_name("echurch_registration_test_" + uuid.uuid4().hex)
+        with connection.cursor() as cursor:
+            cursor.execute(f"CREATE ROLE {self.role} NOLOGIN NOSUPERUSER NOBYPASSRLS")
+        self.addCleanup(self.drop_role)
+        with connection.cursor() as cursor:
+            cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, finance_fund TO {self.role}")
+            cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
+
+    def drop_role(self):
+        with connection.cursor() as cursor:
+            cursor.execute("RESET ROLE")
+            cursor.execute(f"DROP OWNED BY {self.role}")
+            cursor.execute(f"DROP ROLE {self.role}")
+
+    @contextmanager
+    def runtime(self):
+        with connection.cursor() as cursor:
+            cursor.execute(f"SET ROLE {self.role}")
+        try:
+            yield
+        finally:
+            with connection.cursor() as cursor:
+                cursor.execute("RESET ROLE")
+
+    def pending(self, username, verified=True):
+        email = username + "@example.com"
+        return User.objects.create_user(
+            username=username, email=email, is_active=False,
+            verified_email=email if verified else "",
+            verified_at=timezone.now() if verified else None,
+        )
+
+    def test_activation_atomic_and_idempotent(self):
+        user = self.pending("fixture-register")
+        with self.runtime():
+            req = begin_registration(user.pk, "HT thử nghiệm", "Địa chỉ A")
+            result = activate_registration(req.request_id, user.pk)
+            again = activate_registration(req.request_id, user.pk)
+            self.assertEqual(result, again)
+            self.assertEqual(result.state, Registration.State.ACTIVATED)
+            with tenant_transaction(result.tenant_id):
+                self.assertEqual(Tenant.objects.get().state, Tenant.State.ACTIVE)
+                self.assertEqual(TenantAccount.objects.count(), 1)
+                self.assertEqual(AccessGrant.objects.count(), 1)
+                self.assertSetEqual(set(GroupPermission.objects.values_list("action_code", flat=True)), set(ADMIN_ACTIONS))
+                self.assertSetEqual(set(Fund.objects.values_list("name", flat=True)), {"Tự Trị", "Xây Dựng"})
+                self.assertFalse(Fund.objects.exclude(opening_amount=0).exists())
+        user.refresh_from_db()
+        self.assertTrue(user.can_use_account)
+
+    def test_duplicate_only_exact_pair_and_flag(self):
+        a = self.pending("fixture-first")
+        b = self.pending("fixture-second")
+        c = self.pending("fixture-third")
+        d = self.pending("fixture-flag")
+        with self.runtime():
+            first = begin_registration(a.pk, "Hội Thánh A", "Địa chỉ A")
+            first_result = activate_registration(first.request_id, a.pk)
+            second = begin_registration(b.pk, "  HỘI THÁNH A ", "Địa  chỉ A")
+            self.assertEqual(activate_registration(second.request_id, b.pk).state, Registration.State.REVIEW)
+            third = begin_registration(c.pk, "Hội Thánh A", "Địa chỉ B")
+            third_result = activate_registration(third.request_id, c.pk)
+            self.assertNotEqual(first_result.tenant_id, third_result.tenant_id)
+            flagged = begin_registration(d.pk, "Hội Thánh C", "Địa chỉ C", security_flag=True)
+            self.assertEqual(activate_registration(flagged.request_id, d.pk).state, Registration.State.REVIEW)
+            with tenant_transaction(third_result.tenant_id):
+                self.assertEqual(Fund.objects.count(), 2)
+        b.refresh_from_db()
+        self.assertIsNone(b.active_tenant_id)
+
+    def test_unverified_and_bootstrap_rollback(self):
+        user = self.pending("fixture-unverified", verified=False)
+        verified = self.pending("fixture-rollback")
+        with self.runtime():
+            req = begin_registration(user.pk, "HT thử", "Địa chỉ")
+            with self.assertRaises(PermissionDenied):
+                activate_registration(req.request_id, user.pk)
+            req2 = begin_registration(verified.pk, "HT khác", "Địa chỉ")
+            with patch("tenancy.registration.Fund.objects.bulk_create", side_effect=RuntimeError("fixture failure")):
+                with self.assertRaises(RuntimeError):
+                    activate_registration(req2.request_id, verified.pk)
+            req2.refresh_from_db()
+            self.assertEqual(req2.state, Registration.State.PENDING)
+            self.assertIsNone(req2.activated_tenant_id)
+        verified.refresh_from_db()
+        self.assertIsNone(verified.active_tenant_id)
+        self.assertFalse(Tenant.objects.exists())
+        self.assertFalse(Fund.objects.exists())
+
+    def test_composite_fk_rejects_cross_tenant_group(self):
+        a = self.pending("fixture-group-a")
+        b = self.pending("fixture-group-b")
+        with self.runtime():
+            ar = begin_registration(a.pk, "A", "A")
+            br = begin_registration(b.pk, "B", "B")
+            aid = activate_registration(ar.request_id, a.pk).tenant_id
+            bid = activate_registration(br.request_id, b.pk).tenant_id
+            with tenant_transaction(bid):
+                other_group_id = PermissionGroup.objects.get().pk
+            with self.assertRaises(IntegrityError):
+                with tenant_transaction(aid):
+                    GroupPermission.objects.create(tenant_id=aid, group_id=other_group_id, action_code="finance.view")

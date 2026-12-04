@@ -12,5 +12,9 @@ IN_PROGRESS theo D-108. Nguồn [DP-01](DP-01.md), [SRS](../SRS.md), [ARCHITECTU
 ## Tiếp tục nền tài khoản
 
 - Thêm migration accounts.0002, giữ User và dữ liệu legacy; chuẩn hóa email unique, không tự xác minh/hợp nhất, dừng nếu email legacy lỗi/trùng; trạng thái riêng, session epoch, verified email snapshot. Chưa chạy migration trên VPS.
-- Internal challenge issue/verify/reset: token digest, single-use, expiry 48h/30min, khóa account, thu hồi token cũ, bound email, reset tăng epoch; không cấp quyền hoặc tự kích hoạt HT qua verify. Thêm test dữ liệu giả. Chưa mở endpoint/delivery/rate limit/2FA/session enforcement; CI commit này cần xác minh.
+- Internal challenge issue/verify/reset: token digest, single-use, expiry 48h/30min, khóa account, thu hồi token cũ, bound email, reset tăng epoch; không cấp quyền hoặc tự kích hoạt HT qua verify. Thêm test dữ liệu giả. Chưa mở endpoint/delivery/rate limit/2FA/session enforcement; CI commit 4f1772e, run 47276438689: completed/success.
 - Bổ sung deny ambient context. DEV-01 IN_PROGRESS. 90 TC baseline chưa được coi đạt toàn bộ; các test primitive không thay thế luồng đầu-cuối.
+
+## Khởi tạo Hội Thánh và quỹ nền
+
+- Bổ sung đăng ký global metadata, khóa đối chiếu tên/địa chỉ chuẩn hóa, pending/review/activated, account active tenant pointer, group/grant tenant scope, composite FK và FORCE RLS cho nhóm quyền/quỹ. Hai quỹ cố định tạo cùng transaction với HT, tài khoản và quyền quản trị tài khoản, không mặc nhiên cấp nghiệp vụ. Ngày quản lý quỹ chưa khai báo, chưa có ghi sổ. Đơn vị/TH/Mục vụ/BCS/BTS chưa có dữ liệu mẫu, các mô hình nghiệp vụ tiếp theo chưa triển khai. Service activation nội bộ, chỉ caller xác minh danh tính hợp lệ được dùng; chưa có endpoint hoặc review thủ công, audit, 2FA, rate limit, session, grant service hoàn chỉnh. Test activation/idempotency, duplicate/flag/unverified, rollback, composite FK. CI commit này cần xác minh. Không đánh dấu TC đầu-cuối đạt toàn bộ.

@@ -1,4 +1,5 @@
 from django.contrib.auth.models import AbstractUser
+from django.core.exceptions import ValidationError
 from django.db import models
 
 from .security import normalize_email
@@ -17,6 +18,7 @@ class User(AbstractUser):
     verified_at = models.DateTimeField(null=True, blank=True, editable=False)
     account_state = models.CharField(max_length=8, choices=State.choices, default=State.PENDING)
     session_epoch = models.PositiveBigIntegerField(default=0, editable=False)
+    active_tenant = models.ForeignKey('tenancy.Tenant', null=True, blank=True, editable=False, on_delete=models.PROTECT)
 
     class Meta(AbstractUser.Meta):
         constraints = [
@@ -25,10 +27,12 @@ class User(AbstractUser):
 
     @property
     def email_is_verified(self):
-        return bool(
-            self.verified_at and self.email_normalized
-            and self.verified_email == self.email_normalized
-        )
+        try:
+            return bool(self.verified_at and self.email_normalized
+                and self.verified_email == self.email_normalized
+                and normalize_email(self.email) == self.email_normalized)
+        except ValidationError:
+            return False
 
     @property
     def can_use_account(self):

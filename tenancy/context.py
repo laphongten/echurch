@@ -8,7 +8,10 @@ from contextlib import contextmanager
 from django.core.exceptions import PermissionDenied
 from django.db import connection, transaction
 
-TENANT_TABLES = ("tenancy_tenant", "tenancy_tenantaccount")
+TENANT_TABLES = (
+    "tenancy_tenant", "tenancy_tenantaccount", "tenancy_permissiongroup",
+    "tenancy_grouppermission", "tenancy_accessgrant", "finance_fund",
+)
 
 
 def require_runtime_role():
@@ -19,10 +22,11 @@ def require_runtime_role():
         role = cursor.fetchone()
         if not role or any(role):
             raise PermissionDenied("Elevated database role")
+        placeholders = ", ".join(["to_regclass(%s)"] * len(TENANT_TABLES))
         cursor.execute(
             """SELECT count(*), coalesce(bool_or(pg_has_role(current_user, relowner, 'MEMBER')
                        OR NOT relrowsecurity OR NOT relforcerowsecurity), true)
-               FROM pg_class WHERE oid IN (to_regclass(%s), to_regclass(%s))""",
+               FROM pg_class WHERE oid IN (""" + placeholders + ")",
             TENANT_TABLES,
         )
         count, unsafe = cursor.fetchone()
