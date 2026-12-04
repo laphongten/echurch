@@ -2825,6 +2825,10 @@ class RegistrationTests(TransactionTestCase):
             self.assertIn(("Địa chỉ", "New fixture address"), person_detail(op_raw, pk)["fields"])
             self.assertEqual(client.get(f"/people/{pk}/history/", secure=True).status_code, 403)
             history_group = create_business_group(raw, "CP scoped history fixture", "unit", [("audit.view", "history")])
+            wrong_scope_history = create_grant(raw, member.pk, history_group, scope=Scope("unit", third))
+            self.assertEqual(client.get(f"/people/{pk}/history/", secure=True).status_code, 403)
+            self.assertEqual(client.get(f"/people/{pk3}/history/", secure=True).status_code, 403)
+            revoke_grant(raw, wrong_scope_history, "No cross-scope combination")
             history_grant = create_grant(raw, member.pk, history_group, scope=Scope("unit", second))
             history_path = f"/people/chi-phai/history/{second}/"
             self.assertContains(client.get(f"/people/{pk}/history/", secure=True), "New fixture address")
