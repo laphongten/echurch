@@ -219,3 +219,67 @@ Nguồn nghiệp vụ chi tiết theo liên kết BRD/DECISIONS tại bảng yê
 | OPEN-SRS-05 | NFR | Chỉ tiêu định lượng hiệu năng, khả dụng, RPO/RTO và điều kiện kiểm thử; chưa tự chốt giá trị | SRS-10 |
 
 Đây là danh mục bàn giao, không tự coi mọi OPEN là blocker toàn giai đoạn hoặc mặc nhiên trì hoãn phần cần quyết định. Chỉ đóng khi có căn cứ, hoặc phân loại rõ điều kiện và thời điểm bắt buộc; SRS-11 kiểm tra lại độ bao phủ và phần còn chặn nghiệm thu.
+
+## SRS-02 — Đặc tả Hội Thánh và cơ cấu tổ chức
+
+Nguồn: [BA-01](BRD.md#ba-01--cơ-cấu-tổ-chức), D-017–D-020/D-022–D-027/D-034/D-040/D-048/D-057/D-058/D-064/D-073–D-080. Phạm vi FR-HT-01–06, FR-MV-01–03. Các quy tắc quyền chi tiết tham chiếu SRS-03, quan hệ cơ sở SRS-04, điều hành SRS-07, quỹ SRS-08. Các điều kiện áp dụng trên server, không chỉ giao diện.
+
+### FR-HT-01 — Đăng ký và kích hoạt Hội Thánh
+- Tác nhân: người đăng ký, hệ thống. Tiền điều kiện: chưa được tự cấp quyền vào HT hiện có; cung cấp tên và địa chỉ Hội Thánh, họ tên, email đăng nhập, mật khẩu theo FR-USR-01. Điện thoại/ảnh tài khoản tùy chọn; các trường HT còn lại bổ sung sau. Xác minh email; yêu cầu chưa xác minh không kích hoạt.
+- Luồng: kiểm tra trường bắt buộc và hợp lệ → xác minh email → kiểm tra nghi trùng/bất thường FR-HT-02 → nếu hợp lệ và không có cảnh báo thì kích hoạt tự động FR-HT-03. Không yêu cầu Quản nhiệm đứng tên đăng ký hoặc Platform Admin duyệt mọi HT.
+- Ngoại lệ: thiếu dữ liệu/email chưa xác minh thì không kích hoạt, cho hoàn thiện thông tin; nghi trùng/bất thường chuyển xử lý ngoại lệ, không tự cấp quyền HT cũ. Lỗi trong khởi tạo không được để lại quyền hoặc hồ sơ hoạt động không đầy đủ; lần thử lại không nhân bản HT do cùng yêu cầu.
+- Hậu điều kiện: chỉ tạo quyền quản trị ban đầu hợp lệ tại HT mới; ghi nhận sự kiện kích hoạt/xử lý ngoại lệ theo D-080.
+- Kiểm chứng: TC-HT-01a đăng ký bình thường và email xác minh → kích hoạt không duyệt tay; TC-HT-01b thiếu địa chỉ hoặc chưa xác minh → chưa kích hoạt; TC-HT-01c người đăng ký không là Quản nhiệm → không bị loại vì chức danh.
+
+### FR-HT-02 — Ngoại lệ đăng ký
+- Tác nhân: hệ thống, Platform Admin có thẩm quyền ngoại lệ, người đăng ký cung cấp thông tin xác minh. Đầu vào: thông tin tên/địa chỉ HT, tài khoản đăng ký và kết quả xác minh email, dấu hiệu bất thường từ cơ chế bảo mật. Không truy vấn hồ sơ Tín Hữu/tài chính để xác minh đăng ký.
+- Luồng: đối chiếu tối thiểu trường tên và địa chỉ với hồ sơ HT hiện hữu; trường hợp trùng cả hai hoặc đã được cơ chế phát hiện đánh dấu nghi trùng/bất thường không kích hoạt tự động. Hiển thị cảnh báo phù hợp cho người đăng ký, không tiết lộ dữ liệu HT khác; Platform Admin xem thông tin đăng ký cần thiết, xác minh căn cứ/thẩm quyền và ghi nhận kết quả. Chỉ khi xác minh đăng ký HT mới hợp lệ mới tiếp tục FR-HT-03; chưa xác minh không cấp quyền. Nếu yêu cầu vào HT hiện có, dùng lời mời/quy trình khôi phục D-075/D-079, không hợp nhất.
+- Trạng thái nghiệp vụ xử lý: chưa kích hoạt, đã kích hoạt; trường hợp đang chờ xác minh thể hiện rõ lý do, kết quả xác minh lưu lịch sử; đây không phải trạng thái tài khoản bổ sung. Không tự từ chối chỉ vì tên giống nhau.
+- Ngoại lệ: tranh chấp hoặc chưa đủ căn cứ giữ chưa kích hoạt; thao tác ngoài thẩm quyền bị từ chối. OPEN-SRS-01: quy tắc so khớp ngoài trường hợp tối thiểu, ngưỡng phát hiện bất thường, chứng cứ xác minh đặc biệt cần quyết định/thiết kế phù hợp tại SRS-03/10 và ARCHITECTURE; không mặc định ngưỡng, không coi cơ chế thực tế đã được kiểm thử.
+- Kiểm chứng: TC-HT-02a cùng tên/địa chỉ đã tồn tại → chuyển xác minh, không cấp quyền HT cũ; TC-HT-02b trùng tên nhưng khác địa chỉ không tự kết luận là cùng HT; TC-HT-02c chưa có kết quả xác minh/không có quyền ngoại lệ → không kích hoạt; TC-HT-02d xác minh HT mới hợp lệ → tạo HT độc lập; nhật ký không ghi mật khẩu.
+
+### FR-HT-03 — Khởi tạo và thiết lập ban đầu
+- Tác nhân: hệ thống sau khi FR-HT-01/02 hợp lệ. Đầu vào: dữ liệu đăng ký đã xác minh và tài khoản người đăng ký. Luồng: khởi tạo hồ sơ HT và phạm vi độc lập, cấp quyền quản trị ban đầu quản lý tài khoản/phân quyền theo FR-USR-03; khởi tạo BCS/BTS, Mục vụ và danh sách Tín Hữu trống; đúng hai quỹ cố định Tự Trị/Xây Dựng theo D-064, chưa có giao dịch, số dư khởi tạo theo FR-FIN-04; không tạo CP/BN/HN/DN, quỹ phát sinh, thành viên hoặc chức danh có người đảm nhiệm mẫu.
+- Hậu điều kiện: HT hoạt động, được sử dụng tính năng đã cấp quyền mà không buộc hoàn tất tổ chức, không cấp toàn quyền nghiệp vụ cho quản trị đầu tiên. Khởi tạo nhất quán: nếu chưa hoàn tất, không cho truy cập như HT đã hoạt động; lặp yêu cầu không tạo HT/quỹ hoặc tài khoản trùng.
+- Kiểm chứng: TC-HT-03a đăng ký thành công có một HT và quản trị đầu tiên đúng phạm vi, hai quỹ cố định, danh sách trống; TC-HT-03b không có dữ liệu mẫu/tenant đơn vị; TC-HT-03c lỗi/lặp khởi tạo không để quyền, quỹ, HT trùng hoặc cấp quyền chéo.
+
+### FR-HT-04 — Thành lập đơn vị
+- Tác nhân: người có quyền tạo cơ cấu cấp HT. Tiền điều kiện: HT hoạt động, quyền thao tác đúng tenant; loại đơn vị CP/BN/HN/DN hợp lệ.
+- Dữ liệu: CP chỉ tên bắt buộc theo D-040. BN tên, loại theo tuổi/không theo tuổi và cấu hình tuổi tương ứng D-048/D-049; Ban con là nhóm nội bộ, đặc tả SRS-06. HN/DN tên bắt buộc, ngày thành lập/giới thiệu/địa chỉ sinh hoạt/thông tin liên hệ theo D-025; không tự đặt bắt buộc ngoài tên nếu BRD chưa quy định. Không có danh mục/tên hoặc số lượng đơn vị cố định.
+- Luồng: chọn loại, nhập trường tương ứng → kiểm tra quyền/giá trị → tạo đơn vị trong HT, cho phép chưa có thành viên/người điều hành; tạo một quỹ riêng theo D-064 đối với CP/BN/HN/DN, không quỹ riêng Ban con. Quan hệ thành viên và quyền được thực hiện ở nghiệp vụ chuyên trách, không cấp quyền mặc nhiên.
+- Ngoại lệ: từ chối CP/BN bên trong HN/DN, tenant khác, loại không thuộc MVP, dữ liệu bắt buộc thiếu. Không tạo mẫu hoặc áp đặt cơ cấu Ban Chuyên Trách/CDGD.
+- Kiểm chứng: TC-HT-04a tạo CP chỉ tên; TC-HT-04b tạo BN theo cấu hình và HN/DN trống; TC-HT-04c không tạo CP/BN nội bộ HN/DN, quỹ Ban con hoặc tenant riêng; TC-HT-04d người không quyền tạo bị từ chối.
+
+### FR-HT-05 — Thay đổi/ngừng đơn vị
+- Tác nhân: người có quyền cập nhật cơ cấu; xác nhận ngừng do người có thẩm quyền cấp HT. Đầu vào: đơn vị, thao tác, thông tin mới, ngày hiệu lực và căn cứ/lịch sử theo nghiệp vụ nguồn; các thao tác phụ thuộc có quyền riêng.
+- Luồng đổi tên/cập nhật: xác minh đơn vị và quyền → lưu thông tin được phép → giữ định danh, quan hệ, quỹ và lịch sử. Thành lập mới theo FR-HT-04; chuyển thành viên theo FR-CP-03/FR-TH/FR-BN tương ứng, không chia tách/sáp nhập chuyên biệt.
+- Luồng ngừng: đánh giá quan hệ còn hiệu lực theo loại đơn vị, chức vụ, quyền quản trị và tài chính; xử lý theo FR-CP-03, FR-BN-10, FR-TH-10, FR-BCS-03/FR-HN-DN-01, FR-USR-07, FR-FIN-09; với CP chuyển hết người còn thuộc CP, quyết toán về 0 và khóa sổ theo D-045/D-069. Chỉ xác nhận sau khi đủ điều kiện áp dụng, không mở quyền thao tác phụ thuộc. HN/DN áp dụng quy tắc cơ sở, không ép chuyển CP/BN hoặc sao chép điều kiện xóa CP.
+- Hậu điều kiện: đơn vị ngừng không nhận quan hệ mới, giữ dữ liệu và tra cứu lịch sử theo quyền; không tự chuyển/hợp nhất quỹ hoặc khôi phục hoạt động. Chỉ xóa CP tạo nhầm chưa phát sinh dữ liệu nghiệp vụ; BN theo D-055, không áp điều kiện CP sang HN/DN.
+- Kiểm chứng: TC-HT-05a đổi tên giữ ID, thành viên, quỹ; TC-HT-05b CP còn người/chức vụ/tồn quỹ hoặc chưa khóa → không cho ngừng; TC-HT-05c đủ điều kiện → ngừng, không chọn khi phân bổ mới; TC-HT-05d CP có lịch sử không xóa; TC-HT-05e quyền xác nhận ngừng không cho tự sửa giao dịch.
+
+### FR-HT-06 — Hồ sơ Hội Thánh
+- Tác nhân: người có quyền xem/cập nhật thông tin HT. Tiền điều kiện: HT đúng phạm vi.
+- Trường bắt buộc: tên Hội Thánh, địa chỉ Hội Thánh. Tùy chọn: tên viết tắt, hệ phái/giáo hội trực thuộc, số điện thoại liên hệ, email, website, logo, ngày thành lập, hình ảnh, giới thiệu. Tổng cộng đúng 11 trường quản lý. Quy tắc định dạng liên hệ/ảnh/ngày kiểm tra ở mức hợp lệ dữ liệu; kích thước file, giới hạn kỹ thuật thuộc SRS-10/thiết kế.
+- Luồng: đọc theo quyền → cập nhật trường được phép → kiểm tra bắt buộc/hợp lệ → lưu và ghi lịch sử; không đổi phạm vi tenant khi đổi tên. Thông tin BCS/BTS/chức danh và Mục vụ, tổng TH/nam/nữ, số CP/BN/Chấp sự lấy từ nghiệp vụ nguồn FR-BCS/FR-MV/FR-STAT; không nhập lại hoặc cho sửa trực tiếp số liệu/nhân sự từ hồ sơ HT.
+- Ngoại lệ: thiếu tên/địa chỉ, dữ liệu sai định dạng hoặc ngoài quyền không lưu thay đổi; thiếu dữ liệu thống kê thể hiện theo D-082, không tự cho 0.
+- Kiểm chứng: TC-HT-06a lưu hai trường bắt buộc và để trống chín trường còn lại; TC-HT-06b sửa tên không làm thay đổi quan hệ; TC-HT-06c sửa trường dẫn xuất/HT khác bị từ chối; TC-HT-06d thay đổi nhân sự nguồn phản ánh ở hồ sơ HT.
+
+### FR-MV-01 — Cơ cấu Mục vụ
+- Tác nhân: người có quyền nhân sự Mục vụ. Đầu vào: người phục vụ, loại Quản nhiệm/Phụ tá/Nhân sự, thời gian đảm nhiệm. Kiểm tra nguồn FR-MV-02 và hiệu lực thực tế FR-MV-03.
+- Luồng: chọn loại và người, ghi nhận hiệu lực theo nguồn; mỗi HT tối đa một Quản nhiệm cùng thời điểm, cho phép trống; không giới hạn số Phụ tá/Nhân sự, không hardcode chức danh phụ tá. Khi thay Quản nhiệm phải ghi kết thúc hiệu lực người cũ và bắt đầu người mới không chồng lấn.
+- Hậu điều kiện: danh sách hiện hành và lịch sử tách biệt; chức vụ không tự cấp quyền. Quản nhiệm không ghi tài chính chính HT kể cả có quyền quản trị FR-FIN-03.
+- Kiểm chứng: TC-MV-01a không có Quản nhiệm và nhiều phụ tá hợp lệ; TC-MV-01b hai Quản nhiệm hiệu lực trùng bị từ chối; TC-MV-01c đổi Quản nhiệm giữ lịch sử, không tự đổi quyền.
+
+### FR-MV-02 — Nguồn hồ sơ phục vụ
+- Tác nhân: người có quyền Mục vụ và quyền hồ sơ tương ứng. Đầu vào: lựa chọn hồ sơ hiện có cùng HT hoặc dữ liệu phục vụ người ngoài. Luồng: đối chiếu nguồn/chống trùng FR-TH-12 → tái sử dụng hồ sơ có sẵn; nếu chưa có và không thuộc danh sách TH, tạo hồ sơ bổ sung phục vụ theo D-027, không tạo tư cách chính thức → ghi quan hệ phục vụ. Không yêu cầu mọi người phục vụ có tài khoản.
+- Ngoại lệ: không cho chọn hồ sơ tenant khác; nghi trùng cần xác minh, không tự hợp nhất. Người phục vụ ngoài HT không tăng số TH chính thức, chỉ thống kê Mục vụ theo D-087.
+- Kiểm chứng: TC-MV-02a dùng hồ sơ TH có sẵn không nhân bản; TC-MV-02b người ngoài có hồ sơ phục vụ, tổng TH không đổi; TC-MV-02c hồ sơ khác HT bị từ chối.
+
+### FR-MV-03 — Thông tin và lịch sử phục vụ
+- Tác nhân: người được cấp quyền. Dữ liệu: họ tên/hình ảnh/liên hệ từ hồ sơ nguồn, chức danh/chức vụ/công việc phụ trách, hình thức phục vụ toàn thời gian/bán thời gian/tình nguyện, ngày bắt đầu/kết thúc nếu có; không áp đặt danh mục chức danh/công việc, không nhân bản thông tin cá nhân. Trường cần thiết để ghi nhận người, loại và thời gian hiệu lực phải xác định; không tự đặt các trường khác thành bắt buộc trái nguồn.
+- Luồng: thêm/đổi công việc hoặc chức danh/chức vụ → kiểm tra quyền, ràng buộc FR-MV-01, thời gian hợp lệ → ghi thay đổi và ngày hiệu lực → cập nhật hiện hành, bảo toàn lịch sử; kết thúc phục vụ theo xác nhận, không xóa hồ sơ cá nhân.
+- Ngoại lệ: thời gian kết thúc trước bắt đầu hoặc chồng lấn Quản nhiệm, sai phạm vi bị từ chối; không tự mở chức năng lương, hợp đồng, chấm công, đánh giá, xét duyệt hoặc cấp quyền hệ thống.
+- Kiểm chứng: TC-MV-03a thêm, đổi và kết thúc phục vụ giữ lịch sử; TC-MV-03b trường thời gian sai từ chối; TC-MV-03c thông tin hồ sơ nguồn thay đổi không tạo bản ghi cá nhân trùng, chức danh không cấp quyền.
+
+### Bàn giao SRS-02
+9/9 mã đã có đặc tả chức năng và ca kiểm chứng. Phần nghiệp vụ xác minh đặc biệt/thông số phát hiện bất thường OPEN-SRS-01 và OPEN-SRS-04 tiếp tục SRS-03/10; thiết kế phương pháp phát hiện thuộc ARCHITECTURE. Không coi các điều kiện chưa chốt là đã duyệt hoặc kiểm chứng kỹ thuật. Quy tắc liên quan CP/BN/HN/DN, tài chính và quyền do mã chủ trì tương ứng đặc tả, không nhân bản.
