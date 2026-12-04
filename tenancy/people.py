@@ -766,9 +766,11 @@ def confirm_edit(raw,person_id,group,data,token,verified_distinct=False):
         if group=="state":
             close_period(current_state(person),effective,seq)
             MemberState.objects.create(**common,**after)
-            # Inactive/deceased are excluded by state on read. Keep prior
-            # relationships; downstream base/family/deacon services must
-            # apply their specific approved effects when implemented.
+            # State at the church and at each base is independent except death.
+            if after["state"]=="deceased":
+                from .base_attendance import end_on_death
+                end_on_death(principal,person,effective,seq)
+            # Family and office services apply their own approved effects.
         else:
             changes={k:v for k,v in after.items() if k!="new_believer"}
             if "full_name" in changes:
