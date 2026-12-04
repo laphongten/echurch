@@ -8,13 +8,13 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 |---|---|
 | Nhánh nguồn chính thức | `main` |
 | Giai đoạn ROADMAP | Requirements Specification — SRS |
-| Active Task | SRS-11 — Chờ quyết định OPEN trước nghiệm thu |
+| Active Task | SRS-11 — Trình nghiệm thu Requirements Specification |
 | Roadmap Task | SRS-11 |
 | Trạng thái Roadmap Task | AWAITING_APPROVAL |
-| Resume Task | SRS-04/10 — xử lý quyết định OPEN, bổ sung và tái kiểm SRS-11 |
-| Phạm vi được giao | SRS-01–11 theo D-093; đặc tả MVP đã duyệt, kiểm định và báo cáo |
+| Resume Task | Chờ chủ dự án nghiệm thu SRS theo D-097 dự kiến; sau đó xác định phạm vi thiết kế được giao |
+| Phạm vi được giao | SRS-01–11 theo D-093, bổ sung D-094–D-096; hoàn tất đặc tả, kiểm định và trình nghiệm thu |
 | Ngoài phạm vi | Nghiệp vụ mới chưa duyệt, BA-05/08, thiết kế, code, production, toàn ROADMAP |
-| Task kế tiếp dự kiến | Xử lý OPEN bắt buộc, tái kiểm SRS-11; chưa chuyển thiết kế |
+| Task kế tiếp dự kiến | Architecture & System Design — chưa giao thực thi, chờ nghiệm thu SRS và xác định kế hoạch/phạm vi |
 | Mốc kiểm định | Theo [ROADMAP SRS](docs/ROADMAP.md#kế-hoạch-srs-đã-duyệt-d-093) và AGENTS.md |
 
 ## 2. Phạm vi và căn cứ
@@ -40,3 +40,4 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - SRS-09 COMPLETED phần độc lập: 9 mã, 78 ca dự kiến; [báo cáo SRS-09](docs/reports/SRS-09.md). SRS-10 tiếp tục.
 - SRS-10 AWAITING_APPROVAL: 2 mã NFR, 28 ca dự kiến; [báo cáo SRS-10](docs/reports/SRS-10.md). SRS-11 kiểm định độc lập, không bỏ OPEN.
 - SRS-11 AWAITING_APPROVAL: kiểm định độc lập hoàn thành, 72/72 mã có đặc tả, 467 TC dự kiến duy nhất, không thiếu mã hoặc link trong phạm vi rà soát. 8/11 task COMPLETED, SRS-04/10/11 chờ quyết định, [báo cáo SRS-11](docs/reports/SRS-11.md). OPEN-SRS-02 gia đình; OPEN-SRS-01/04/05 xác minh/chính sách/thông số và mốc quyết định; OPEN-SRS-03 ma trận đã làm rõ phần duyệt. Không tự mở ARCHITECTURE, chưa nghiệm thu SRS.
+- Chủ dự án ngày 04/12/2026 phê duyệt toàn bộ D-094/D-095/D-096, giao đồng bộ nguồn, hoàn thiện SRS-04/10, tái kiểm SRS-11 và lập báo cáo nghiệm thu; áp dụng Auto-Approval. D-094 gia đình và D-095 xác minh đã đặc tả; D-096 phê duyệt bàn giao thông số/chính sách thiết kế, không duyệt giá trị cụ thể. SRS-04/10 COMPLETED; 10/11 task SRS COMPLETED. SRS-11/giai đoạn SRS AWAITING_APPROVAL, [báo cáo SRS-11](docs/reports/SRS-11.md); tái kiểm snapshot `8abaa1bb1e53028f54cc7edf28454c59ef3a8495`: 72/72 mã đặc tả/truy vết, 479 TC dự kiến duy nhất, 96 quyết định liên tục, 316 liên kết nội bộ, 7/7 đối chiếu bổ sung đạt. Không chạy phần mềm. OPEN-SRS-01/02/03 resolved cấp đặc tả, OPEN-SRS-04/05 deferred có điều kiện D-096. Chờ nghiệm thu riêng D-097 dự kiến và giao kế hoạch/phạm vi Architecture & System Design. Không tự mở thiết kế, code, hạ tầng hoặc production.
