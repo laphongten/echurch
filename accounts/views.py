@@ -1,5 +1,7 @@
 """Initial development UI. Only account administration overview is exposed."""
 import smtplib
+from datetime import datetime
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
@@ -20,18 +22,18 @@ from tenancy.models import AccessGrant, Invitation, PermissionGroup, Registratio
 from finance.models import Fund
 from tenancy.scope_policy import Scope, scoped_access, permission_tuple_exists
 from tenancy.registration import ADMIN_ACTIONS
-from tenancy.grants import create_business_group, scope_of_grant
+from tenancy.grants import create_business_group, scope_of_grant, preview_grant_change, confirm_grant_change
 from tenancy.invitations import accept_invitation, issue_invitation, revoke_invitation, transfer_invitation
 from tenancy.grants import (create_grant, revoke_grant, create_group, preview_group,
                             confirm_group, actor_actions, group_state, editable_group, edit_grant_expiry, allowed_group)
 from tenancy.registration import verify_and_activate
 from tenancy.review import review_registration
-from tenancy.recovery import process_recovery
+from tenancy.recovery import process_recovery, issue_recovery_enrollment, accept_recovery_enrollment
 from tenancy.account_lifecycle import disable_account, reactivate_account
 from .platform import platform_access, platform_state
 
 from .forms import (FactorForm, LoginForm, RegistrationForm, TokenForm, ResetRequestForm,
-                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm, EditGrantForm, AccountReactivateForm, BusinessGroupForm, BusinessGroupEditForm, RecoveryReviewForm)
+                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm, EditGrantForm, AccountReactivateForm, BusinessGroupForm, BusinessGroupEditForm, RecoveryReviewForm, AccessAuditFilterForm, RecoveryEnrollmentForm)
 from .models import AuthChallenge, AuthSession, SecurityEvent, TotpDevice, User
 from .challenges import issue, reset_password
 from .limits import request_limit
@@ -332,6 +334,8 @@ def sign_out_all(request):
 
 @never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("preview")
+@sensitive_variables("raw", "token")
 def grant_existing(request):
     raw = raw_session(request)
     with tenant_access(raw, "access.grant") as principal:
@@ -343,23 +347,32 @@ def grant_existing(request):
         groups = [(str(g.pk), g.name) for g in PermissionGroup.objects.filter(active=True)]
         scopes = [("", "Hội Thánh")] + [("unit:" + str(u.pk), u.name) for u in OrganizationUnit.objects.filter(active=True)] + [("fund:" + str(f.pk), f.name) for f in Fund.objects.all()]
     form = ExistingGrantForm(request.POST or None, members=members, groups=groups, scopes=scopes)
-    if request.method == "POST" and form.is_valid():
+    if request.method == "POST" and request.POST.get("preview"):
+        try:
+            confirm_grant_change(raw, "grant", request.POST["preview"])
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("access_overview")
+    elif request.method == "POST" and form.is_valid():
         try:
             data = dict(form.cleaned_data)
             chosen = data.pop("scope")
             if chosen:
                 kind, ident = chosen.split(":", 1)
                 data["scope"] = Scope(kind, int(ident))
-            create_grant(raw, **data)
+            token, impact = preview_grant_change(raw, "grant", **data)
         except ValidationError as exc:
             form.add_error(None, exc)
         else:
-            return redirect("access_overview")
+            return render(request, "accounts/grant.html", {"preview": token, "impact": impact})
     return render(request, "accounts/grant.html", {"form": form})
 
 
 @never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("preview")
+@sensitive_variables("raw", "token")
 def grant_revoke(request, grant_id):
     raw = raw_session(request)
     with tenant_access(raw, "access.revoke") as principal:
@@ -371,14 +384,21 @@ def grant_revoke(request, grant_id):
         allowed_group(principal, grant.group, timezone.now(), scope=scope_of_grant(grant), allow_inactive_scope=True)
         label = grant.group.name + " — " + (grant.member.account.display_name or grant.member.account.email)
     form = RevokeGrantForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
+    if request.method == "POST" and request.POST.get("preview"):
         try:
-            revoke_grant(raw, grant_id, form.cleaned_data["reason"])
+            confirm_grant_change(raw, "revoke", request.POST["preview"], grant_id=grant_id)
         except ValidationError as exc:
             form.add_error(None, exc)
         else:
             return redirect("access_overview")
-    return render(request, "accounts/revoke.html", {"form": form, "grant_label": label})
+    elif request.method == "POST" and form.is_valid():
+        try:
+            token, impact = preview_grant_change(raw, "revoke", grant_id=grant_id, **form.cleaned_data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return render(request, "accounts/revoke.html", {"preview": token, "impact": impact})
+    return render(request, "accounts/revoke.html", {"form": form, "grant_label": label, "preview_required": True})
 
 @never_cache
 @require_http_methods(["GET", "POST"])
@@ -592,6 +612,8 @@ def optional_factor(request):
 
 @never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("preview")
+@sensitive_variables("raw", "token")
 def grant_edit(request, grant_id):
     raw = raw_session(request)
     with tenant_access(raw, "access.edit") as principal:
@@ -604,13 +626,20 @@ def grant_edit(request, grant_id):
         label = grant.group.name + " — " + (grant.member.account.display_name or grant.member.account.email)
         initial = {"expires_at": grant.expires_at}
     form = EditGrantForm(request.POST or None, initial=initial)
-    if request.method == "POST" and form.is_valid():
+    if request.method == "POST" and request.POST.get("preview"):
         try:
-            edit_grant_expiry(raw, grant_id, **form.cleaned_data)
+            confirm_grant_change(raw, "edit", request.POST["preview"], grant_id=grant_id)
         except ValidationError as exc:
             form.add_error(None, exc)
         else:
             return redirect("access_overview")
+    elif request.method == "POST" and form.is_valid():
+        try:
+            token, impact = preview_grant_change(raw, "edit", grant_id=grant_id, **form.cleaned_data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return render(request, "accounts/account_mutation.html", {"heading": "Sửa hạn quyền", "preview": token, "impact": impact})
     return render(request, "accounts/account_mutation.html", {"form": form, "heading": "Sửa hạn quyền", "target": label,
         "notice": "Chỉ thay đổi hạn dùng của nguồn quyền này. Không thay đổi quyền độc lập khác."})
 
@@ -683,18 +712,101 @@ def business_group_create(request):
         "notice": "Chọn đúng phạm vi và trường. Nhóm này không cấp quyền quản trị tài khoản."})
 
 
+def _access_audit_fields(kind, payload):
+    """Explicit access-history projection; never render arbitrary JSON."""
+    if not isinstance(payload, dict):
+        return []
+    fields = []
+    if kind == "access_grant":
+        for key, label in (("member_id", "Mã thành viên"), ("group_id", "Mã nhóm quyền"),
+                           ("scope_unit_id", "Mã đơn vị"), ("scope_fund_id", "Mã quỹ")):
+            value = payload.get(key)
+            if type(value) is int and value > 0:
+                fields.append((label, value))
+        if payload.get("scope_type") in ("church", "unit", "fund"):
+            fields.append(("Loại phạm vi", payload["scope_type"]))
+        for key, label in (("starts_at", "Bắt đầu"), ("expires_at", "Hết hạn"), ("revoked_at", "Thu hồi")):
+            if key not in payload:
+                continue
+            value = payload[key]
+            if value is None:
+                fields.append((label, "Không"))
+            elif isinstance(value, str):
+                try:
+                    parsed = datetime.fromisoformat(value)
+                except ValueError:
+                    continue
+                if timezone.is_aware(parsed):
+                    fields.append((label, timezone.localtime(parsed).strftime("%d/%m/%Y %H:%M")))
+        if type(payload.get("effective")) is bool:
+            fields.append(("Hiệu lực", "Có" if payload["effective"] else "Không"))
+    elif kind == "permission_group":
+        from tenancy.business_permissions import CATALOG
+        name = payload.get("name")
+        if isinstance(name, str) and len(name) <= 200:
+            fields.append(("Tên nhóm", name))
+        for key, label in (("active", "Hoạt động"), ("admin", "Nhóm quản trị")):
+            if type(payload.get(key)) is bool:
+                fields.append((label, "Có" if payload[key] else "Không"))
+        scopes = payload.get("scope_types")
+        if isinstance(scopes, list) and all(scope in ("church", "unit", "fund") for scope in scopes):
+            fields.append(("Loại phạm vi", ", ".join(scopes)))
+        pairs = payload.get("permissions")
+        if isinstance(pairs, list):
+            safe = []
+            for pair in pairs:
+                if not isinstance(pair, list) or len(pair) != 2 or not all(isinstance(x, str) for x in pair):
+                    continue
+                action, field = pair
+                if (action in ADMIN_ACTIONS and field == "") or (action in CATALOG and field in CATALOG[action][1]):
+                    safe.append(action + (" — " + field if field else ""))
+            if safe:
+                fields.append(("Thao tác / trường", ", ".join(safe)))
+    elif kind == "tenant_account":
+        if payload.get("state") in User.State.values:
+            fields.append(("Trạng thái", payload["state"]))
+        if type(payload.get("active")) is bool:
+            fields.append(("Hoạt động", "Có" if payload["active"] else "Không"))
+    return fields
+
+
 @never_cache
 @require_http_methods(["GET"])
 def access_audit(request):
     with account_access(raw_session(request)) as principal:
         tenant_id = principal.tenant_id
+    form = AccessAuditFilterForm(request.GET)
+    filter_query = ""
     with scoped_access(raw_session(request), Scope("church", tenant_id), "audit.view", "access",
                        business_guard=lambda _: True):
         from tenancy.models import AuditEvent
-        # Only account-administration history, never finance/person data.
-        page = Paginator(AuditEvent.objects.filter(action__startswith="access.").order_by("-created_at", "-pk"), 50).get_page(request.GET.get("page"))
-        events = list(page.object_list)
-    return render(request, "accounts/access_audit.html", {"events": events, "page": page})
+        # Filter only the independently authorized access-history dataset.
+        # No joins to person, finance, hidden fields or another tenant.
+        query = AuditEvent.objects.filter(tenant_id=tenant_id, action__startswith="access.")
+        if form.is_valid():
+            filters = form.cleaned_data
+            for key in ("action", "actor_id", "object_kind", "object_id", "result"):
+                if filters.get(key):
+                    query = query.filter(**{key: filters[key]})
+            if filters.get("date_from"):
+                query = query.filter(created_at__date__gte=filters["date_from"])
+            if filters.get("date_to"):
+                query = query.filter(created_at__date__lte=filters["date_to"])
+            filter_query = urlencode({key: value for key, value in filters.items() if value not in (None, "")})
+        else:
+            query = query.none()
+        page = Paginator(query.order_by("-created_at", "-pk"), 50).get_page(request.GET.get("page"))
+        events = [{
+            "created_at": event.created_at, "action": event.action,
+            "actor_id": event.actor_id, "object_kind": event.object_kind,
+            "object_id": event.object_id, "result": event.result, "reason": event.reason,
+            "before": _access_audit_fields(event.object_kind, event.before),
+            "after": _access_audit_fields(event.object_kind, event.after),
+        } for event in page.object_list]
+        # Do not leave a lazy model/queryset containing unprojected snapshots
+        # in the template context after exiting the tenant transaction.
+        page.object_list = events
+    return render(request, "accounts/access_audit.html", {"events": events, "page": page, "form": form, "filter_query": filter_query})
 
 @never_cache
 @require_http_methods(["GET"])
@@ -710,6 +822,8 @@ def platform_recovery_list(request):
 
 @never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters()
+@sensitive_variables("raw", "token", "url", "data")
 def platform_recovery_detail(request, request_id):
     raw = raw_session(request)
     with platform_access(raw) as (_, _, actions, _):
@@ -721,12 +835,49 @@ def platform_recovery_detail(request, request_id):
         history = list(reg.recoverycase_set.order_by("-created_at")[:50])
     form = RecoveryReviewForm(request.POST or None)
     form.fields["operation"].choices = [choice for choice in form.fields["operation"].choices
-        if (choice[0] == "block" and "tenant.suspend" in actions) or (choice[0] == "restore" and "recovery.review" in actions)]
+        if (choice[0] == "block" and "tenant.suspend" in actions) or (choice[0] in ("restore", "onboard") and "recovery.review" in actions)]
     if request.method == "POST" and form.is_valid():
         try:
-            process_recovery(raw, request_id, **form.cleaned_data)
+            data = dict(form.cleaned_data)
+            operation = data.pop("operation")
+            if operation == "onboard":
+                token = issue_recovery_enrollment(raw, request_id, source=request.META.get("REMOTE_ADDR"), **data)
+                if token:
+                    url = request.build_absolute_uri(reverse("recovery_enrollment")) + "#" + token
+                    try:
+                        send_mail("Lời mời khôi phục quản trị ECHURCH.SPACE",
+                            "Hội Thánh: " + reg.name + "\nChỉ xác nhận nếu bạn biết Hội Thánh này. "
+                            "Tạo tài khoản, xác minh 2FA, sau đó chờ duyệt cấp quyền: " + url,
+                            settings.DEFAULT_FROM_EMAIL, [data["email"]])
+                    except (OSError, smtplib.SMTPException):
+                        SecurityEvent.objects.create(action="access.recovery_invite_mail", result="failed")
+                return render(request, "accounts/message.html", {
+                    "title": "Mời người nhận mới",
+                    "message": "Yêu cầu đã được tiếp nhận. Nếu đủ điều kiện, lời mời sẽ được gửi qua email. Chưa cấp quyền quản trị.",
+                })
+            process_recovery(raw, request_id, operation=operation, **data)
         except ValidationError as exc:
             form.add_error(None, exc)
         else:
             return redirect("platform_recovery_detail", request_id=request_id)
     return render(request, "accounts/platform_recovery_detail.html", {"case": reg, "form": form, "history": history})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("token", "password", "confirm_password")
+@sensitive_variables("data")
+def recovery_enrollment(request):
+    form = RecoveryEnrollmentForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        data = form.cleaned_data
+        try:
+            accept_recovery_enrollment(data["token"], name=data["name"], password=data["password"])
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return render(request, "accounts/message.html", {
+                "title": "Đã xác minh tài khoản mới",
+                "message": "Đăng nhập bằng tài khoản mới, vào hồ sơ cá nhân để thiết lập xác thực hai bước (2FA), sau đó liên hệ người đã mời để được duyệt cấp quyền quản trị. Tài khoản chưa có quyền quản trị hoặc nghiệp vụ.",
+            })
+    return render(request, "accounts/recovery_enrollment.html", {"form": form})

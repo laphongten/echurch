@@ -11,7 +11,7 @@ from accounts.models import AuthChallenge, SecurityEvent
 from .context import require_runtime_role, tenant_transaction
 from .grants import snapshot
 from .models import (AccessGrant, AuditEvent, GroupChangePreview, Invitation,
-                     RecoveryEvidence, Registration, RegistrationEvidence, Tenant)
+                     RecoveryEvidence, RecoveryEnrollment, Registration, RegistrationEvidence, Tenant)
 
 
 def expired_grant_events(tenant_id, *, now=None):
@@ -45,6 +45,7 @@ def retention_inventory(*, now=None):
         security = now.replace(year=now.year - 1, day=28)
     result = {
         "auth_challenge_review": terminal_tokens(AuthChallenge.objects, tokens).count(),
+        "recovery_enrollment_review": terminal_tokens(RecoveryEnrollment.objects.filter(digest__isnull=False), tokens).count(),
         "security_log_review": SecurityEvent.objects.filter(created_at__lte=security).count(),
         "registration_evidence_review": RegistrationEvidence.objects.filter(
             review__outcome="approved", review__created_at__lte=evidence, hold=False).count(),

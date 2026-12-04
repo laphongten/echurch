@@ -1,16 +1,17 @@
-"""Tenant administration for existing members; no business-scope grant yet.
+"""Tenant administration for existing members and scoped grants.
 
 Every mutation rechecks the actor's live permission and the complete permission
 tuple. Tenant row lock serializes administrator mutations in this service.
 """
 from django.core.exceptions import PermissionDenied, ValidationError
-from datetime import timedelta
+from datetime import datetime, timedelta
 from accounts.security import new_token, token_digest
 from django.utils import timezone
 
 from accounts.models import TotpDevice
 from .access import tenant_access, effective_grants
-from .models import AccessGrant, AuditEvent, GroupChangePreview, GroupPermission, PermissionGroup, Tenant, TenantAccount
+from .models import AccessGrant, AuditEvent, GroupChangePreview, GroupPermission, PermissionGroup, Tenant, TenantAccount, OrganizationUnit
+from finance.models import Fund
 from .registration import ADMIN_ACTIONS
 from .scope_policy import Scope, resolve_scope
 from .business_permissions import validated_tuples
@@ -100,57 +101,82 @@ def record(principal, action, grant, before, reason):
 
 def create_grant(raw, member_id, group_id, *, expires_at=None, reason="", scope=None):
     with tenant_access(raw, "access.grant") as principal:
-        locked_tenant(principal)
-        now = timezone.now()
-        recheck_admin(principal, "access.grant", now)
-        member = TenantAccount.objects.filter(pk=member_id, tenant_id=principal.tenant_id,
-                                               active=True).select_related("account").first()
-        group = PermissionGroup.objects.filter(pk=group_id, tenant_id=principal.tenant_id,
-                                                active=True).first()
-        if not member or not group or member.account_id == principal.account_id:
-            raise PermissionDenied("Không thể cấp quyền.")
-        if not member.account.can_use_account or member.account.active_tenant_id != principal.tenant_id:
-            raise PermissionDenied("Tài khoản chưa đủ điều kiện.")
-        scope = scope or Scope("church", principal.tenant_id)
-        resolve_scope(principal, scope)
-        allowed_group(principal, group, now, scope=scope)
-        if expires_at is not None and (timezone.is_naive(expires_at) or expires_at <= now):
-            raise ValidationError("Thời hạn cấp quyền không hợp lệ.")
-        if group.church_admin and expires_at and not permanent_admin_exists(principal.tenant_id, now):
-            raise ValidationError("Phải duy trì quản trị viên không hết hạn.")
-        scope_values = grant_scope_values(scope)
-        existing = effective_grants(principal.tenant_id, member.pk, now).filter(group=group, **scope_values)
-        if existing.exists():
-            raise ValidationError("Nhóm quyền này đang có hiệu lực.")
-        grant = AccessGrant.objects.create(
-            tenant_id=principal.tenant_id, member=member, group=group,
-            issuer_id=principal.account_id, starts_at=now, expires_at=expires_at, reason=reason, **scope_values,
-        )
-        record(principal, "access.grant", grant, {}, reason)
-        return grant.pk
+        return _create_grant_locked(principal, member_id, group_id, expires_at=expires_at, reason=reason, scope=scope)
+
+
+def _create_grant_locked(principal, member_id, group_id, *, expires_at=None, reason="", scope=None, preview=False, expected=None):
+    reason = reason.strip()
+    if len(reason) > 500:
+        raise ValidationError("Ghi chú quá dài.")
+    locked_tenant(principal)
+    now = timezone.now()
+    recheck_admin(principal, "access.grant", now)
+    member = TenantAccount.objects.filter(pk=member_id, tenant_id=principal.tenant_id,
+                                           active=True).select_related("account").first()
+    group = PermissionGroup.objects.filter(pk=group_id, tenant_id=principal.tenant_id,
+                                            active=True).first()
+    if not member or not group or member.account_id == principal.account_id:
+        raise PermissionDenied("Không thể cấp quyền.")
+    if not member.account.can_use_account or member.account.active_tenant_id != principal.tenant_id:
+        raise PermissionDenied("Tài khoản chưa đủ điều kiện.")
+    scope = scope or Scope("church", principal.tenant_id)
+    resolve_scope(principal, scope)
+    allowed_group(principal, group, now, scope=scope)
+    if expires_at is not None and (timezone.is_naive(expires_at) or expires_at <= now):
+        raise ValidationError("Thời hạn cấp quyền không hợp lệ.")
+    if group.church_admin and expires_at and not permanent_admin_exists(principal.tenant_id, now):
+        raise ValidationError("Phải duy trì quản trị viên không hết hạn.")
+    scope_values = grant_scope_values(scope)
+    existing = effective_grants(principal.tenant_id, member.pk, now).filter(group=group, **scope_values)
+    if existing.exists():
+        raise ValidationError("Nhóm quyền này đang có hiệu lực.")
+    state = _grant_preview_state(member, group, scope, now) if preview or expected is not None else None
+    if preview:
+        return _store_grant_preview(principal, "grant", group, member, scope, state, {
+            "member_id": member.pk, "group_id": group.pk, "expires_at": _date_value(expires_at),
+            "reason": reason, "scope": [scope.kind, scope.object_id],
+        }, now)
+    _check_grant_preview(expected, state)
+    grant = AccessGrant.objects.create(
+        tenant_id=principal.tenant_id, member=member, group=group,
+        issuer_id=principal.account_id, starts_at=now, expires_at=expires_at, reason=reason, **scope_values,
+    )
+    record(principal, "access.grant", grant, {}, reason)
+    return grant.pk
 
 
 def revoke_grant(raw, grant_id, reason):
-    reason = reason.strip()
-    if not reason:
-        raise ValidationError("Cần ghi lý do thu hồi.")
     with tenant_access(raw, "access.revoke") as principal:
-        locked_tenant(principal)
-        now = timezone.now()
-        recheck_admin(principal, "access.revoke", now)
-        grant = AccessGrant.objects.select_related("group").filter(
-            pk=grant_id, tenant_id=principal.tenant_id, revoked_at__isnull=True,
-        ).first()
-        if not grant:
-            raise PermissionDenied("Không thể thu hồi quyền.")
-        allowed_group(principal, grant.group, now, scope=scope_of_grant(grant), allow_inactive_scope=True)
-        if grant.group.church_admin and not permanent_admin_exists(principal.tenant_id, now, exclude=grant.pk):
-            raise ValidationError("Không thể thu hồi quản trị viên cuối cùng.")
-        before = snapshot(grant)
-        grant.revoked_at = now
-        grant.save(update_fields=["revoked_at"])
-        record(principal, "access.revoke", grant, before, reason)
-        return grant.pk
+        return _revoke_grant_locked(principal, grant_id, reason)
+
+
+def _revoke_grant_locked(principal, grant_id, reason, *, preview=False, expected=None):
+    reason = reason.strip()
+    if not reason or len(reason) > 500:
+        raise ValidationError("Cần ghi lý do thu hồi.")
+    locked_tenant(principal)
+    now = timezone.now()
+    recheck_admin(principal, "access.revoke", now)
+    grant = AccessGrant.objects.select_related("group").filter(
+        pk=grant_id, tenant_id=principal.tenant_id, revoked_at__isnull=True,
+    ).first()
+    if not grant:
+        raise PermissionDenied("Không thể thu hồi quyền.")
+    allowed_group(principal, grant.group, now, scope=scope_of_grant(grant), allow_inactive_scope=True)
+    if grant.group.church_admin and not permanent_admin_exists(principal.tenant_id, now, exclude=grant.pk):
+        raise ValidationError("Không thể thu hồi quản trị viên cuối cùng.")
+    before = snapshot(grant)
+    scope = scope_of_grant(grant)
+    state = _grant_preview_state(grant.member, grant.group, scope, now, grant) if preview or expected is not None else None
+    if preview:
+        return _store_grant_preview(principal, "revoke", grant.group, grant.member, scope, state,
+                                    {"grant_id": grant.pk, "reason": reason}, now)
+    _check_grant_preview(expected, state)
+    grant.revoked_at = now
+    grant.save(update_fields=["revoked_at"])
+    record(principal, "access.revoke", grant, before, reason)
+    return grant.pk
+
 
 def group_state(group):
     return {
@@ -272,6 +298,8 @@ def confirm_group(raw, group_id, token):
         if not preview:
             raise ValidationError("Xem trước đã hết hạn hoặc không hợp lệ.")
         data = preview.payload
+        if data.get("operation") is not None:
+            raise ValidationError("Xem trước không thuộc thao tác này.")
         if (data["tenant"], data["actor"], data["group"]) != (principal.tenant_id, principal.account_id, group_id):
             raise PermissionDenied()
         group = editable_group(principal, group_id, now)
@@ -312,32 +340,43 @@ def confirm_group(raw, group_id, token):
         preview.save(update_fields=["consumed_at"])
 
 def edit_grant_expiry(raw, grant_id, *, expires_at, reason):
+    with tenant_access(raw, "access.edit") as principal:
+        return _edit_grant_locked(principal, grant_id, expires_at=expires_at, reason=reason)
+
+
+def _edit_grant_locked(principal, grant_id, *, expires_at, reason, preview=False, expected=None):
     reason = reason.strip()
     if not reason or len(reason) > 500:
         raise ValidationError("Cần ghi lý do sửa quyền.")
-    with tenant_access(raw, "access.edit") as principal:
-        locked_tenant(principal)
-        now = timezone.now()
-        recheck_admin(principal, "access.edit", now)
-        recheck_admin(principal, "access.grant", now)
-        # Only currently effective grants may be edited.
-        grant = AccessGrant.objects.filter(tenant_id=principal.tenant_id, pk=grant_id,
-            member__active=True, group__active=True,
-            starts_at__lte=now, revoked_at__isnull=True).select_related("group", "member__account").first()
-        if not grant or (grant.expires_at and grant.expires_at <= now):
-            raise ValidationError("Quyền không còn hiệu lực; phải cấp mới.")
-        if grant.member.account_id == principal.account_id or not grant.member.account.can_use_account:
-            raise PermissionDenied()
-        allowed_group(principal, grant.group, now, scope=scope_of_grant(grant))
-        if expires_at is not None and (timezone.is_naive(expires_at) or expires_at <= now):
-            raise ValidationError("Thời hạn không hợp lệ.")
-        if grant.group.church_admin and expires_at is not None and not permanent_admin_exists(principal.tenant_id, now, exclude=grant.pk):
-            raise ValidationError("Không thể đặt hạn làm mất quản trị viên cuối cùng.")
-        before = snapshot(grant)
-        grant.expires_at = expires_at
-        grant.save(update_fields=["expires_at"])
-        record(principal, "access.edit", grant, before, reason)
-        return grant.pk
+    locked_tenant(principal)
+    now = timezone.now()
+    recheck_admin(principal, "access.edit", now)
+    recheck_admin(principal, "access.grant", now)
+    # Only currently effective grants may be edited.
+    grant = AccessGrant.objects.filter(tenant_id=principal.tenant_id, pk=grant_id,
+        member__active=True, group__active=True,
+        starts_at__lte=now, revoked_at__isnull=True).select_related("group", "member__account").first()
+    if not grant or (grant.expires_at and grant.expires_at <= now):
+        raise ValidationError("Quyền không còn hiệu lực; phải cấp mới.")
+    if grant.member.account_id == principal.account_id or not grant.member.account.can_use_account:
+        raise PermissionDenied()
+    allowed_group(principal, grant.group, now, scope=scope_of_grant(grant))
+    if expires_at is not None and (timezone.is_naive(expires_at) or expires_at <= now):
+        raise ValidationError("Thời hạn không hợp lệ.")
+    if grant.group.church_admin and expires_at is not None and not permanent_admin_exists(principal.tenant_id, now, exclude=grant.pk):
+        raise ValidationError("Không thể đặt hạn làm mất quản trị viên cuối cùng.")
+    before = snapshot(grant)
+    scope = scope_of_grant(grant)
+    state = _grant_preview_state(grant.member, grant.group, scope, now, grant) if preview or expected is not None else None
+    if preview:
+        return _store_grant_preview(principal, "edit", grant.group, grant.member, scope, state,
+                                    {"grant_id": grant.pk, "expires_at": _date_value(expires_at), "reason": reason}, now)
+    _check_grant_preview(expected, state)
+    grant.expires_at = expires_at
+    grant.save(update_fields=["expires_at"])
+    record(principal, "access.edit", grant, before, reason)
+    return grant.pk
+
 
 def scope_of_grant(grant):
     return Scope(grant.scope_type, grant.scope_unit_id if grant.scope_type == "unit"
@@ -367,3 +406,100 @@ def create_business_group(raw, name, scope_kind, pairs):
             action="access.group_create", object_kind="permission_group", object_id=str(group.pk),
             result="success", after=group_state(group))
         return group.pk
+
+
+# Grant previews reuse the existing tenant-owned, one-use group preview store.
+# Only fixed server-selected operations are accepted. No mutation is made
+# during preview, and confirmation revalidates all permissions under the
+# same tenant lock as the mutation.
+_GRANT_OPERATIONS = {
+    "grant": ("access.grant", _create_grant_locked),
+    "edit": ("access.edit", _edit_grant_locked),
+    "revoke": ("access.revoke", _revoke_grant_locked),
+}
+
+
+def _date_value(value):
+    return value.isoformat() if value else None
+
+
+def _scope_name(scope):
+    if scope.kind == "church":
+        return Tenant.objects.get(pk=scope.object_id).name
+    model = OrganizationUnit if scope.kind == "unit" else Fund
+    return model.objects.get(pk=scope.object_id).name
+
+
+def _grant_preview_state(member, group, scope, now, grant=None):
+    account = member.account
+    sources = AccessGrant.objects.filter(member=member, revoked_at__isnull=True).order_by("pk")
+    return {
+        "group": group_state(group),
+        "member": [member.pk, member.active, account.pk, account.active_tenant_id,
+                   account.can_use_account, account.session_epoch],
+        "scope": [scope.kind, scope.object_id, _scope_name(scope)],
+        "sources": [{"id": source.pk, **snapshot(source),
+                     "effective": source.starts_at <= now and (source.expires_at is None or source.expires_at > now)
+                     and source.group.active}
+                    for source in sources.select_related("group")],
+        "target": snapshot(grant) if grant else None,
+    }
+
+
+def _check_grant_preview(expected, state):
+    if expected is not None and expected != state:
+        raise ValidationError("Dữ liệu đã thay đổi. Vui lòng xem trước lại.")
+
+
+def _store_grant_preview(principal, operation, group, member, scope, state, data, now):
+    token, digest = new_token()
+    GroupChangePreview.objects.create(
+        tenant_id=principal.tenant_id, group=group, actor_id=principal.account_id,
+        digest=digest, payload={"operation": operation, "state": state, "data": data},
+        created_at=now, expires_at=now + timedelta(minutes=30),
+    )
+    return token, {
+        "operation": operation, "member": member.account.display_name or member.account.email,
+        "group": group.name, "scope": _scope_name(scope),
+        "permissions": group_state(group)["permissions"],
+        "old_expiry": state["target"]["expires_at"] if state["target"] else None,
+        "new_expiry": data.get("expires_at"), "reason": data["reason"],
+        "other_sources": sum(source["effective"] for source in state["sources"]
+                             if source["id"] != data.get("grant_id")),
+    }
+
+
+def preview_grant_change(raw, operation, **data):
+    if operation not in _GRANT_OPERATIONS:
+        raise PermissionDenied()
+    action, service = _GRANT_OPERATIONS[operation]
+    with tenant_access(raw, action) as principal:
+        return service(principal, preview=True, **data)
+
+
+def confirm_grant_change(raw, operation, token, *, grant_id=None):
+    if operation not in _GRANT_OPERATIONS:
+        raise PermissionDenied()
+    if not isinstance(token, str) or len(token) != 43 or not token.isascii():
+        raise ValidationError("Xem trước đã hết hạn hoặc không hợp lệ.")
+    action, service = _GRANT_OPERATIONS[operation]
+    with tenant_access(raw, action) as principal:
+        locked_tenant(principal)
+        now = timezone.now()
+        preview = GroupChangePreview.objects.select_for_update().filter(
+            tenant_id=principal.tenant_id, actor_id=principal.account_id,
+            digest=token_digest(token), consumed_at__isnull=True, expires_at__gt=now,
+        ).first()
+        if not preview or preview.payload.get("operation") != operation:
+            raise ValidationError("Xem trước đã hết hạn hoặc không hợp lệ.")
+        data = dict(preview.payload["data"])
+        if data.get("grant_id") != grant_id:
+            raise ValidationError("Xem trước không thuộc đối tượng này.")
+        if "expires_at" in data and data["expires_at"]:
+            data["expires_at"] = datetime.fromisoformat(data["expires_at"])
+        if "scope" in data:
+            data["scope"] = Scope(*data["scope"])
+        result = service(principal, expected=preview.payload["state"], **data)
+        preview.consumed_at = now
+        preview.save(update_fields=["consumed_at"])
+        return result

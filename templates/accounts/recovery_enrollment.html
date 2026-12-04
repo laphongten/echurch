@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% load static %}
+{% block content %}<section class="panel narrow"><h1>Tạo tài khoản nhận quản trị</h1>
+<p>Chỉ sử dụng lời mời nếu bạn biết Hội Thánh và người đã xác minh thẩm quyền của bạn. Lời mời chỉ xác minh email, không chuyển quyền, mật khẩu hay dữ liệu của quản trị cũ. Sau khi tạo tài khoản, hãy đăng nhập, bật 2FA trong Hồ sơ cá nhân và chờ xác minh cấp lại quyền.</p>
+<form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Xác minh và tạo tài khoản</button></form>
+<p><a href="{% url 'login' %}">Đăng nhập</a></p></section><script src="{% static 'accounts/verify.js' %}" defer></script>{% endblock %}

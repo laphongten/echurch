@@ -1,2 +1,2 @@
 {% extends "base.html" %}
-{% block content %}<section class="panel narrow"><h1>Cấp quyền</h1><p>Phạm vi: Hội Thánh hiện tại. Chỉ cấp nhóm quyền trong thẩm quyền của bạn.</p><form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Xác nhận cấp quyền</button></form><p><a href="{% url 'access_overview' %}">Hủy</a></p></section>{% endblock %}
+{% block content %}<section class="panel narrow"><h1>Cấp quyền</h1><p>Phạm vi: Hội Thánh hiện tại. Chỉ cấp nhóm quyền trong thẩm quyền của bạn.</p>{% if preview %}{% include "accounts/grant_preview.html" %}{% else %}<form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Xem trước</button></form>{% endif %}<p><a href="{% url 'access_overview' %}">Hủy</a></p></section>{% endblock %}

@@ -1,2 +1,14 @@
 {% extends "base.html" %}
-{% block content %}<section class="panel"><h1>Nhật ký quản trị tài khoản</h1><ul>{% for event in events %}<li>{{ event.created_at|date:"d/m/Y H:i" }} — {{ event.action }} — {{ event.object_kind }} #{{ event.object_id }} — {{ event.result }}</li>{% empty %}<li>Không có bản ghi.</li>{% endfor %}</ul>{% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Trang trước</a>{% endif %} Trang {{ page.number }} {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Trang sau</a>{% endif %}</section>{% endblock %}
+{% block content %}
+<section class="panel"><h1>Nhật ký quản trị tài khoản</h1>
+<p>Chỉ hiển thị lịch sử phân quyền trong Hội Thánh hiện tại, theo quyền xem nhật ký đã được cấp.</p>
+<form method="get">{{ form.as_p }}<button type="submit">Lọc nhật ký</button> <a href="{% url 'access_audit' %}">Bỏ bộ lọc</a></form>
+{% for event in events %}
+<article><h2>{{ event.action }} — {{ event.result }}</h2>
+<dl><dt>Thời gian</dt><dd>{{ event.created_at|date:"d/m/Y H:i" }}</dd><dt>Người thực hiện</dt><dd>{% if event.actor_id %}Tài khoản #{{ event.actor_id }}{% else %}Hệ thống{% endif %}</dd><dt>Đối tượng</dt><dd>{{ event.object_kind }} #{{ event.object_id }}</dd>
+{% if event.reason %}<dt>Lý do</dt><dd>{{ event.reason }}</dd>{% endif %}
+{% if event.before %}<dt>Trước thay đổi</dt><dd><ul>{% for label,value in event.before %}<li>{{ label }}: {{ value }}</li>{% endfor %}</ul></dd>{% endif %}
+{% if event.after %}<dt>Sau thay đổi</dt><dd><ul>{% for label,value in event.after %}<li>{{ label }}: {{ value }}</li>{% endfor %}</ul></dd>{% endif %}</dl></article>
+{% empty %}<p>Không có bản ghi.</p>{% endfor %}
+<nav aria-label="Phân trang nhật ký">{% if page.has_previous %}<a href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page.previous_page_number }}">Trang trước</a>{% endif %} Trang {{ page.number }} {% if page.has_next %}<a href="?{% if filter_query %}{{ filter_query }}&amp;{% endif %}page={{ page.next_page_number }}">Trang sau</a>{% endif %}</nav>
+</section>{% endblock %}
