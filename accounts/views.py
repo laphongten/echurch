@@ -1,5 +1,7 @@
 """Initial development UI. Only account administration overview is exposed."""
 import smtplib
+from datetime import datetime
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
@@ -31,7 +33,7 @@ from tenancy.account_lifecycle import disable_account, reactivate_account
 from .platform import platform_access, platform_state
 
 from .forms import (FactorForm, LoginForm, RegistrationForm, TokenForm, ResetRequestForm,
-                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm, EditGrantForm, AccountReactivateForm, BusinessGroupForm, BusinessGroupEditForm, RecoveryReviewForm)
+                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm, EditGrantForm, AccountReactivateForm, BusinessGroupForm, BusinessGroupEditForm, RecoveryReviewForm, AccessAuditFilterForm)
 from .models import AuthChallenge, AuthSession, SecurityEvent, TotpDevice, User
 from .challenges import issue, reset_password
 from .limits import request_limit
@@ -396,7 +398,7 @@ def grant_revoke(request, grant_id):
             form.add_error(None, exc)
         else:
             return render(request, "accounts/revoke.html", {"preview": token, "impact": impact})
-    return render(request, "accounts/revoke.html", {"form": form, "grant_label": label})
+    return render(request, "accounts/revoke.html", {"form": form, "grant_label": label, "preview_required": True})
 
 @never_cache
 @require_http_methods(["GET", "POST"])
@@ -710,18 +712,101 @@ def business_group_create(request):
         "notice": "Chọn đúng phạm vi và trường. Nhóm này không cấp quyền quản trị tài khoản."})
 
 
+def _access_audit_fields(kind, payload):
+    """Explicit access-history projection; never render arbitrary JSON."""
+    if not isinstance(payload, dict):
+        return []
+    fields = []
+    if kind == "access_grant":
+        for key, label in (("member_id", "Mã thành viên"), ("group_id", "Mã nhóm quyền"),
+                           ("scope_unit_id", "Mã đơn vị"), ("scope_fund_id", "Mã quỹ")):
+            value = payload.get(key)
+            if type(value) is int and value > 0:
+                fields.append((label, value))
+        if payload.get("scope_type") in ("church", "unit", "fund"):
+            fields.append(("Loại phạm vi", payload["scope_type"]))
+        for key, label in (("starts_at", "Bắt đầu"), ("expires_at", "Hết hạn"), ("revoked_at", "Thu hồi")):
+            if key not in payload:
+                continue
+            value = payload[key]
+            if value is None:
+                fields.append((label, "Không"))
+            elif isinstance(value, str):
+                try:
+                    parsed = datetime.fromisoformat(value)
+                except ValueError:
+                    continue
+                if timezone.is_aware(parsed):
+                    fields.append((label, timezone.localtime(parsed).strftime("%d/%m/%Y %H:%M")))
+        if type(payload.get("effective")) is bool:
+            fields.append(("Hiệu lực", "Có" if payload["effective"] else "Không"))
+    elif kind == "permission_group":
+        from tenancy.business_permissions import CATALOG
+        name = payload.get("name")
+        if isinstance(name, str) and len(name) <= 200:
+            fields.append(("Tên nhóm", name))
+        for key, label in (("active", "Hoạt động"), ("admin", "Nhóm quản trị")):
+            if type(payload.get(key)) is bool:
+                fields.append((label, "Có" if payload[key] else "Không"))
+        scopes = payload.get("scope_types")
+        if isinstance(scopes, list) and all(scope in ("church", "unit", "fund") for scope in scopes):
+            fields.append(("Loại phạm vi", ", ".join(scopes)))
+        pairs = payload.get("permissions")
+        if isinstance(pairs, list):
+            safe = []
+            for pair in pairs:
+                if not isinstance(pair, list) or len(pair) != 2 or not all(isinstance(x, str) for x in pair):
+                    continue
+                action, field = pair
+                if (action in ADMIN_ACTIONS and field == "") or (action in CATALOG and field in CATALOG[action][1]):
+                    safe.append(action + (" — " + field if field else ""))
+            if safe:
+                fields.append(("Thao tác / trường", ", ".join(safe)))
+    elif kind == "tenant_account":
+        if payload.get("state") in User.State.values:
+            fields.append(("Trạng thái", payload["state"]))
+        if type(payload.get("active")) is bool:
+            fields.append(("Hoạt động", "Có" if payload["active"] else "Không"))
+    return fields
+
+
 @never_cache
 @require_http_methods(["GET"])
 def access_audit(request):
     with account_access(raw_session(request)) as principal:
         tenant_id = principal.tenant_id
+    form = AccessAuditFilterForm(request.GET)
+    filter_query = ""
     with scoped_access(raw_session(request), Scope("church", tenant_id), "audit.view", "access",
                        business_guard=lambda _: True):
         from tenancy.models import AuditEvent
-        # Only account-administration history, never finance/person data.
-        page = Paginator(AuditEvent.objects.filter(action__startswith="access.").order_by("-created_at", "-pk"), 50).get_page(request.GET.get("page"))
-        events = list(page.object_list)
-    return render(request, "accounts/access_audit.html", {"events": events, "page": page})
+        # Filter only the independently authorized access-history dataset.
+        # No joins to person, finance, hidden fields or another tenant.
+        query = AuditEvent.objects.filter(tenant_id=tenant_id, action__startswith="access.")
+        if form.is_valid():
+            filters = form.cleaned_data
+            for key in ("action", "actor_id", "object_kind", "object_id", "result"):
+                if filters.get(key):
+                    query = query.filter(**{key: filters[key]})
+            if filters.get("date_from"):
+                query = query.filter(created_at__date__gte=filters["date_from"])
+            if filters.get("date_to"):
+                query = query.filter(created_at__date__lte=filters["date_to"])
+            filter_query = urlencode({key: value for key, value in filters.items() if value not in (None, "")})
+        else:
+            query = query.none()
+        page = Paginator(query.order_by("-created_at", "-pk"), 50).get_page(request.GET.get("page"))
+        events = [{
+            "created_at": event.created_at, "action": event.action,
+            "actor_id": event.actor_id, "object_kind": event.object_kind,
+            "object_id": event.object_id, "result": event.result, "reason": event.reason,
+            "before": _access_audit_fields(event.object_kind, event.before),
+            "after": _access_audit_fields(event.object_kind, event.after),
+        } for event in page.object_list]
+        # Do not leave a lazy model/queryset containing unprojected snapshots
+        # in the template context after exiting the tenant transaction.
+        page.object_list = events
+    return render(request, "accounts/access_audit.html", {"events": events, "page": page, "form": form, "filter_query": filter_query})
 
 @never_cache
 @require_http_methods(["GET"])

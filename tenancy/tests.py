@@ -1158,6 +1158,7 @@ class RegistrationTests(TransactionTestCase):
 
         owner = self.pending("audit-owner")
         reader = self.pending("audit-reader")
+        other_owner = self.pending("audit-other-owner")
         with self.runtime():
             req = begin_registration(owner.pk, "Audit HT", "Fixture")
             tid = activate_registration(req.request_id, owner.pk).tenant_id
@@ -1175,6 +1176,14 @@ class RegistrationTests(TransactionTestCase):
                 member = TenantAccount.objects.create(tenant_id=tid, account=reader, active=True)
                 AuditEvent.objects.create(tenant_id=tid, action="finance.create", object_kind="fixture",
                     object_id="999", result="success")
+                AuditEvent.objects.create(tenant_id=tid, actor=owner, action="access.edit", object_kind="access_grant",
+                    object_id="AUDIT-FILTER-FIXTURE", result="success", reason="Fixture audit reason",
+                    before={"scope_type": "church", "member_id": member.pk, "password": "HIDDEN-PAYLOAD-FIXTURE"},
+                    after={"scope_type": "unit", "scope_unit_id": 123, "token": "HIDDEN-TOKEN-FIXTURE"})
+            other_tid = activate_registration(begin_registration(other_owner.pk, "Other audit HT", "Fixture").request_id, other_owner.pk).tenant_id
+            with tenant_transaction(other_tid):
+                AuditEvent.objects.create(tenant_id=other_tid, actor=other_owner, action="access.edit",
+                    object_kind="access_grant", object_id="OUTSIDE-AUDIT-FIXTURE", result="success")
             client = Client()
             client.cookies["echurch_auth"] = raw
             self.assertEqual(client.get("/settings/access/audit/", secure=True).status_code, 403)
@@ -1187,6 +1196,17 @@ class RegistrationTests(TransactionTestCase):
             response = client.get("/settings/access/audit/", secure=True)
             self.assertContains(response, "access.grant")
             self.assertNotContains(response, "finance.create")
+            self.assertNotContains(response, "OUTSIDE-AUDIT-FIXTURE")
+            self.assertNotContains(response, "HIDDEN-PAYLOAD-FIXTURE")
+            self.assertNotContains(response, "HIDDEN-TOKEN-FIXTURE")
+            day = timezone.localdate(now).isoformat()
+            response = client.get("/settings/access/audit/", {"action": "access.edit", "actor_id": owner.pk,
+                "date_from": day, "date_to": day, "object_id": "AUDIT-FILTER-FIXTURE"}, secure=True)
+            self.assertContains(response, "Fixture audit reason")
+            self.assertContains(response, "Trước thay đổi")
+            self.assertContains(response, "Sau thay đổi")
+            self.assertNotContains(response, "access.grant")
+            self.assertContains(client.get("/settings/access/audit/", {"actor_id": "-1"}, secure=True), "Không có bản ghi.")
             self.assertEqual(expired_grant_events(tid, now=now + timedelta(days=2)), 1)
             self.assertEqual(expired_grant_events(tid, now=now + timedelta(days=2)), 0)
             with tenant_transaction(tid):

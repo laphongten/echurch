@@ -188,3 +188,20 @@ class RecoveryReviewForm(forms.Form):
     verified = forms.BooleanField(label="Đã xác minh email, thẩm quyền và căn cứ qua kênh độc lập")
     unresolved_dispute = forms.BooleanField(label="Còn tranh chấp chưa giải quyết", required=False)
     hold = forms.BooleanField(label="Cần giữ chứng cứ do vụ việc đang được xử lý", required=False)
+
+
+class AccessAuditFilterForm(forms.Form):
+    action = forms.CharField(label="Mã thao tác", max_length=100, required=False)
+    actor_id = forms.IntegerField(label="Mã người thực hiện", min_value=1, max_value=2**63 - 1, required=False)
+    object_kind = forms.CharField(label="Loại đối tượng", max_length=100, required=False)
+    object_id = forms.CharField(label="Mã đối tượng", max_length=100, required=False)
+    result = forms.ChoiceField(label="Kết quả", required=False,
+        choices=[("", "Tất cả"), ("success", "Thành công"), ("failed", "Thất bại"), ("denied", "Từ chối")])
+    date_from = forms.DateField(label="Từ ngày", required=False, widget=forms.DateInput(attrs={"type": "date"}))
+    date_to = forms.DateField(label="Đến ngày", required=False, widget=forms.DateInput(attrs={"type": "date"}))
+
+    def clean(self):
+        data = super().clean()
+        if data.get("date_from") and data.get("date_to") and data["date_from"] > data["date_to"]:
+            raise forms.ValidationError("Từ ngày phải không sau đến ngày.")
+        return data

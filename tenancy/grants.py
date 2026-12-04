@@ -105,6 +105,9 @@ def create_grant(raw, member_id, group_id, *, expires_at=None, reason="", scope=
 
 
 def _create_grant_locked(principal, member_id, group_id, *, expires_at=None, reason="", scope=None, preview=False, expected=None):
+    reason = reason.strip()
+    if len(reason) > 500:
+        raise ValidationError("Ghi chú quá dài.")
     locked_tenant(principal)
     now = timezone.now()
     recheck_admin(principal, "access.grant", now)
@@ -127,7 +130,7 @@ def _create_grant_locked(principal, member_id, group_id, *, expires_at=None, rea
     existing = effective_grants(principal.tenant_id, member.pk, now).filter(group=group, **scope_values)
     if existing.exists():
         raise ValidationError("Nhóm quyền này đang có hiệu lực.")
-    state = _grant_preview_state(member, group, scope, now)
+    state = _grant_preview_state(member, group, scope, now) if preview or expected is not None else None
     if preview:
         return _store_grant_preview(principal, "grant", group, member, scope, state, {
             "member_id": member.pk, "group_id": group.pk, "expires_at": _date_value(expires_at),
@@ -164,7 +167,7 @@ def _revoke_grant_locked(principal, grant_id, reason, *, preview=False, expected
         raise ValidationError("Không thể thu hồi quản trị viên cuối cùng.")
     before = snapshot(grant)
     scope = scope_of_grant(grant)
-    state = _grant_preview_state(grant.member, grant.group, scope, now, grant)
+    state = _grant_preview_state(grant.member, grant.group, scope, now, grant) if preview or expected is not None else None
     if preview:
         return _store_grant_preview(principal, "revoke", grant.group, grant.member, scope, state,
                                     {"grant_id": grant.pk, "reason": reason}, now)
@@ -364,7 +367,7 @@ def _edit_grant_locked(principal, grant_id, *, expires_at, reason, preview=False
         raise ValidationError("Không thể đặt hạn làm mất quản trị viên cuối cùng.")
     before = snapshot(grant)
     scope = scope_of_grant(grant)
-    state = _grant_preview_state(grant.member, grant.group, scope, now, grant)
+    state = _grant_preview_state(grant.member, grant.group, scope, now, grant) if preview or expected is not None else None
     if preview:
         return _store_grant_preview(principal, "edit", grant.group, grant.member, scope, state,
                                     {"grant_id": grant.pk, "expires_at": _date_value(expires_at), "reason": reason}, now)
