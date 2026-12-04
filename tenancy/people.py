@@ -34,7 +34,7 @@ FIELDS = {
 LABELS = {"member_code":"Mã Tín Hữu", "full_name":"Họ tên", "gender":"Giới tính", "birth_date":"Ngày sinh",
           "address":"Địa chỉ", "phone":"Điện thoại", "email":"Email", "marital":"Hôn nhân",
           "belief_date":"Ngày tin Chúa", "baptism_date":"Ngày Báp-tem", "baptism_place":"Nơi Báp-tem",
-          "chi_phai":"Chi Phái", "state":"Trạng thái", "reason":"Nguyên nhân ngưng", "note":"Ghi chú ngưng", "new_believer":"Mới tin Chúa"}
+          "chi_phai":"Chi Phái", "ban_con":"Ban con", "state":"Trạng thái", "reason":"Nguyên nhân ngưng", "note":"Ghi chú ngưng", "new_believer":"Mới tin Chúa"}
 
 class PersonForm(forms.Form):
     full_name = forms.CharField(label="Họ tên", max_length=250)
@@ -775,7 +775,10 @@ def history_keys(has):
 def church_history_keys(principal):
     if not allowed(principal, "audit.view", "history"):
         return set()
-    return history_keys(lambda action, field: allowed(principal, action, field))
+    keys = history_keys(lambda action, field: allowed(principal, action, field))
+    if allowed(principal,"org.view") and allowed(principal,"person.view","identity"):
+        keys.add("ban_con")
+    return keys
 
 
 def cp_history_keys(principal):
