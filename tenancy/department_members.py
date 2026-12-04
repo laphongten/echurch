@@ -126,6 +126,8 @@ def members(raw, department_id, params):
         cp_names = dict(CpMembership.objects.filter(tenant_id=principal.tenant_id,person_id__in=ids,
                         valid_to__isnull=True).values_list("person_id","branch__name")) if church_org else {}
         can_manage = member_scope(principal,unit,manage=True) is not None
+        from .women_members import supplement_scope
+        can_supplement = supplement_scope(principal,unit) is not None
         projected = []
         for person in people:
             item = {"id":person.pk,"name":person.full_name,"code":person.member_code,
@@ -150,7 +152,7 @@ def members(raw, department_id, params):
                 "filter_query":urlencode({k:v for k,v in filters.items() if v}),
                 "can_search":search,"can_filter_spiritual":can_filter_spiritual,"show_contact":contact,
                 "show_spiritual":spiritual,"show_reason":reason,"show_cp":church_org,
-                "can_manage":can_manage and state=="active","can_profile":scope.kind=="church"}
+                "can_manage":can_manage and state=="active","can_profile":scope.kind=="church","can_supplement":can_supplement}
 
 
 def target(principal,unit,person_id):
