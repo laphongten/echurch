@@ -67,25 +67,34 @@ def list_attendance(raw,unit_id,params):
         else:
             rows=rows.filter(valid_to__isnull=False)
         cap=capacities(principal)
-        rows=rows.filter(person_id__in=cap.values("person_id"))
-        if capacity:
-            rows=rows.filter(person_id__in=cap.filter(kind=capacity).values("person_id"))
+        if state=="active":
+            rows=rows.filter(person_id__in=cap.values("person_id"))
+            if capacity:
+                rows=rows.filter(person_id__in=cap.filter(kind=capacity).values("person_id"))
+        elif capacity:
+            rows=rows.filter(end_capacity=capacity)
         q=params.get("q","").strip()[:250]
         search=has("person.search","identity")
         if q:
             if not search:
                 raise PermissionDenied()
-            rows=rows.filter(Q(person__normalized_name__contains=normalize_identity(q))|Q(person__member_code__icontains=q))
-        page=Paginator(rows.select_related("person").order_by("person__normalized_name","person_id"),50).get_page(params.get("page"))
+            if state=="active":
+                rows=rows.filter(Q(person__normalized_name__contains=normalize_identity(q))|Q(person__member_code__icontains=q))
+            else:
+                rows=rows.filter(Q(end_name__icontains=q)|Q(end_code__icontains=q))
+        order="person__normalized_name" if state=="active" else "end_name"
+        page=Paginator(rows.select_related("person").order_by(order,"person_id"),50).get_page(params.get("page"))
         items=list(page.object_list)
         kinds=dict(cap.filter(person_id__in=[row.person_id for row in items]).values_list("person_id","kind"))
-        contact=has("person.view","contact")
+        contact=state=="active" and has("person.view","contact")
         notes=has("person.view","state_reason")
         projected=[]
         for row in items:
             person=row.person
-            item={"id":person.pk,"name":person.full_name,"code":person.member_code,
-                  "capacity":"Tín Hữu chính thức" if kinds[person.pk]=="official" else "Người sinh hoạt bên ngoài",
+            kind=kinds[person.pk] if state=="active" else row.end_capacity
+            item={"id":person.pk,"name":person.full_name if state=="active" else row.end_name,
+                  "code":person.member_code if state=="active" else row.end_code,
+                  "capacity":"Tín Hữu chính thức" if kind=="official" else "Người sinh hoạt bên ngoài" if kind=="external" else "Chưa có dữ liệu",
                   "start":row.valid_from,"end":row.valid_to}
             if contact:
                 item.update(address=person.address,phone=person.phone)
@@ -184,9 +193,7 @@ def confirm_move(raw,unit_id,selection,data,token):
             BaseAttendance.objects.create(tenant_id=principal.tenant_id,person=person,unit=unit,
                 valid_from=effective,from_sequence=seq,actor_id=principal.account_id,start_note=cleaned["note"])
         else:
-            close_period(old,effective,seq)
-            old.end_note=cleaned["note"]
-            old.save(update_fields=["end_note"])
+            finish_interval(principal,old,person,effective,seq,cleaned["note"])
         # Sequence shares the person event timeline, but never includes private notes
         # or other base identities in the general field-projected profile history.
         PersonVersion.objects.create(tenant_id=principal.tenant_id,person=person,actor_id=principal.account_id,
@@ -196,11 +203,18 @@ def confirm_move(raw,unit_id,selection,data,token):
         return person.pk
 
 
+def finish_interval(principal,row,person,effective,seq,note):
+    close_period(row,effective,seq)
+    row.end_note=note
+    row.end_name=person.full_name
+    row.end_code=person.member_code or ""
+    row.end_capacity=capacities(principal).filter(person=person).values_list("kind",flat=True).first() or ""
+    row.save(update_fields=["end_note","end_name","end_code","end_capacity"])
+
+
 def end_on_death(principal,person,effective,seq):
     for row in BaseAttendance.objects.filter(tenant_id=principal.tenant_id,person=person,valid_to__isnull=True):
-        close_period(row,effective,seq)
-        row.end_note="Kết thúc do ghi nhận Qua đời tại Hội Thánh."
-        row.save(update_fields=["end_note"])
+        finish_interval(principal,row,person,effective,seq,"Kết thúc do ghi nhận Qua đời tại Hội Thánh.")
         record_audit(principal,person,row.unit_id,"inactive",effective,seq)
 
 
