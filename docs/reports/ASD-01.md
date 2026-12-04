@@ -1,22 +1,29 @@
 # ASD-01 — Architecture & System Design MVP
 
-Ngày 04/12/2026. IN_PROGRESS — checkpoint, không phải báo cáo nghiệm thu. Đầu vào D-097, 72 FR/NFR và 479 TC dự kiến tại SRS, BRD, D-001–D-096. Phạm vi theo ROADMAP và AGENTS. Snapshot tiếp quản 70e1c4f42ac9208f3526eddf809e99d6c4188d69.
+Ngày 04/12/2026. AWAITING_APPROVAL — trình nhóm quyết định thiết kế, chưa trình nghiệm thu cuối. D-097 nghiệm thu SRS; D-098 được chủ dự án phê duyệt và giao .2–.8. Snapshot tiếp quản 51af70bd7811fc709f21ef134828d027ec007cfb. Căn cứ AGENTS, WORKFLOW, BRD, SRS, DECISIONS, ROADMAP; SRS 72 mã/479 TC dự kiến không thay đổi.
 
 ## Kết quả
 
-- .1: phương án nền modular monolith/Django/PostgreSQL/server-rendered và tenant chung DB/schema; D-098 dự kiến cần duyệt, chưa chọn RLS hay schema vật lý.
-- .2–.6: thiết kế logic dự thảo cho dữ liệu, gia đình D-094, scope, Tiễn–Đón, nhân sự, quỹ, giao tiếp, báo cáo và file tại [ARCHITECTURE](../ARCHITECTURE.md). Chưa đủ thiết kế vật lý/API chi tiết, chưa kết luận hoàn thành.
-- .7: D-095/D-096 giữ cổng chính sách/thông số; chưa xác minh tài nguyên và tải thực tế; không đặt giá trị đã duyệt.
-- .8: 72 mã được ánh xạ sơ bộ theo nhóm SRS, chưa kiểm định từng mã/ca.
+| Subtask | Kết quả checkpoint |
+|---|---|
+| .1 | D-098 APPROVED: nền stack và shared schema |
+| .2 | Đã lập mô hình dữ liệu vật lý dự kiến, bảng/cột/PK/FK/index/hiệu lực; chưa migration |
+| .3 | Đã lập policy/action/scope/field, concurrency/revoke; RLS và chính sách D-099–D-101 chờ |
+| .4 | Luồng HT, TH/gia đình, CP/BN, Tiễn–Đón, Mục vụ/điều hành/cơ sở |
+| .5 | Sổ nguồn, transfer atomic, lock, số dư và audit |
+| .6 | Hợp đồng route, file/xuất và báo cáo nguồn |
+| .7 | Sáu đề xuất D-099–D-104, chưa phê duyệt |
+| .8 | Đối chiếu từng 72 mã và số TC theo mục, tổng 479; chưa kiểm định nghiệm thu cuối |
 
-## Kiểm tra và giới hạn
+Đầu ra [ARCHITECTURE](../ARCHITECTURE.md), quyết định [DECISIONS](../DECISIONS.md), tiến độ [ROADMAP](../ROADMAP.md), checkpoint [WORKFLOW](../../WORKFLOW.md). Chỉnh trực tiếp 5 tài liệu (bao gồm báo cáo này), không tạo bản sao. AGENTS, BRD, SRS, code không thay.
 
-Tái kiểm SRS khi chuyển giai đoạn tại [SRS-11](SRS-11.md): 72 mục chi tiết, 72 mã ma trận và 479 TC duy nhất, D-001–096 liên tục. Đối chiếu D-094/D-095/D-096 với phương án logic, không thay nghiệp vụ. Chưa kiểm định tích hợp ASD, chưa chạy test, CI, VPS, backup hoặc restore. Không tạo dữ liệu mẫu thật, không sửa mã nguồn/cấu hình.
+## Kiểm tra và bằng chứng
 
-## Việc tiếp theo
+- Từ nguồn SRS chính thức: 72 heading FR/NFR duy nhất, 479 TC duy nhất, ánh xạ đủ 72 hàng, tổng số ca từng mục = 479. Không tái diễn giải là test đã chạy. Đối chiếu thiết kế với FR-USR-04, FR-TH-01/09/15, FR-BN-05/06, FR-BCS-03, FR-FIN-04/07/08/10/11, NFR và D-094–D-096: giữ nguồn, ba trạng thái, gia đình, ngoại lệ tuổi/chức vụ, quyền tenant/quỹ, khóa và sổ nguồn.
+- Đọc accounts/models.py, requirements.txt, config/settings.py và CI: nền AbstractUser, Django 5.2.19, PostgreSQL 16/Python 3.12 từ CI; không coi cấu hình VPS/production hoặc CI pass được xác minh. Không thay mã nguồn, không chạy migration, load test, restore hay ứng dụng.
+- D-099 đề xuất RLS bổ sung, D-100 xác minh, D-101 auth, D-102 tải/file, D-103 backup/ops, D-104 retention. Quy mô 50 HT/100 concurrent là giả định mục tiêu; chưa kiểm VPS/chi phí; pháp lý retention cần xác định đối tượng áp dụng và quyền chủ thể. Không tự duyệt.
+- Kiểm định cấp tài liệu chưa kết luận PASS toàn ASD; còn cổng quyết định và kiểm tra chi tiết sau phê duyệt. 316 liên kết SRS là bằng chứng cũ, không tuyên bố tái kiểm toàn repo.
 
-Trình D-098 phương án trọng yếu (phạm vi và rủi ro trong ARCHITECTURE); tiếp tục các phần độc lập và thu thập căn cứ D-095/D-096; hoàn thiện mô hình vật lý, hợp đồng giao tiếp, truy vết từng yêu cầu và tiêu chí kiểm thử; xin phê duyệt chính sách/thông số bắt buộc, kiểm định tập trung rồi trình nghiệm thu. Không chuyển UX/UI hoặc code trước DoD. Các mã ASD-01.x là subtask của một task lớn, không mở các vòng nghiệm thu riêng.
+## Bàn giao
 
-## Xác minh lưu checkpoint
-
-Commit chuyển giai đoạn: 01f1f7c1dbc7cc1088671511833e97dc0ba1498b. Đã đọc lại nhánh main và xác nhận 72 mã yêu cầu, 479 TC duy nhất, 97 quyết định duy nhất, AGENTS.md không đổi (blob 3a460b95dff6ae6524521ff164f25c4484562e23); diff chỉ gồm 7 tài liệu thuộc phạm vi, không sửa code. Repository theo cơ cấu D-012 không có PROGRESS.md; ROADMAP và WORKFLOW là nguồn tiến độ. Không tạo thêm PROGRESS.md. Đã làm rõ các ghi chú trạng thái trước D-097 là lịch sử, không còn điều hướng hiện hành.
+Chờ chủ dự án quyết định D-099–D-104 theo nhóm. Sau đó đồng bộ nguồn, xác định điều kiện chưa chốt, tái kiểm .8 tập trung, trình nghiệm thu ASD-01 riêng nếu đạt DoD. Không mở UX/UI hoặc code. Checkpoint này thay phần trình D-098 của báo cáo trước, lịch sử Git lưu nguyên bản. Không có PROGRESS.md theo D-012.

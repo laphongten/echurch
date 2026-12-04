@@ -10,9 +10,9 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Giai đoạn ROADMAP | Architecture & System Design |
 | Active Task | ASD-01 — Architecture & System Design MVP |
 | Roadmap Task | ASD-01 |
-| Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | ASD-01.1 — chốt phương án trọng yếu D-098 dự kiến; tiếp tục phần độc lập .2–.7 và hoàn thiện thiết kế sau phê duyệt |
-| Phạm vi được giao | ASD-01.1–.8 theo D-097; thiết kế MVP, xử lý D-095/D-096, kiểm định và trình nghiệm thu; Auto-Approval trong quyền |
+| Trạng thái Roadmap Task | AWAITING_APPROVAL |
+| Resume Task | ASD-01.7 — quyết định D-099–D-104; xác nhận điều kiện quy mô/hạ tầng/lưu giữ; sau đó đồng bộ và tái kiểm .8 trước trình nghiệm thu |
+| Phạm vi được giao | ASD-01.1–.8 theo D-097/D-098; thiết kế MVP, xử lý D-095/D-096, kiểm định và trình nghiệm thu; Auto-Approval trong quyền |
 | Ngoài phạm vi | Nghiệp vụ mới chưa duyệt, BA-05/08, UX/UI chi tiết, code, production, toàn ROADMAP |
 | Task kế tiếp dự kiến | UX/UI Design — chỉ sau nghiệm thu ASD và giao phạm vi |
 | Mốc kiểm định | Theo [ROADMAP ASD](docs/ROADMAP.md#kế-hoạch-architecture--system-design-mvp-d-097) và AGENTS.md |
@@ -44,3 +44,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 - D-097 APPROVED ngày 04/12/2026: SRS-11 và giai đoạn SRS COMPLETED, 11/11 task, 72 mã, 479 TC dự kiến, không chạy test phần mềm. Chủ dự án giao thiết kế MVP, xem [SRS-11](docs/reports/SRS-11.md). Các ghi nhận trước đó là lịch sử.
 - ASD-01 IN_PROGRESS: kế hoạch và nhóm thiết kế tại [ROADMAP](docs/ROADMAP.md), phương án tại [ARCHITECTURE](docs/ARCHITECTURE.md), [báo cáo ASD-01](docs/reports/ASD-01.md). Đã lập phương án tổng thể, khung logic dữ liệu/gia đình/quyền/điều hành/tài chính/báo cáo, truy vết nhóm; chưa thiết kế vật lý đầy đủ. D-098 dự kiến chờ phê duyệt kiến trúc trọng yếu; D-095/D-096 chờ đề xuất chi tiết và phê duyệt chính sách/thông số. Tiếp tục phần độc lập trong quyền; không tự đánh dấu COMPLETED, không code, deploy hoặc mở UX/UI.
+
+- D-098 APPROVED ngày 04/12/2026: giữ nền Django/PostgreSQL, modular monolith, shared DB/schema, tenant_id/FK và quyền server; không bao gồm RLS/chính sách/chi phí. .2–.6 đã lập thiết kế vật lý, flow, quyền, sổ quỹ, route và reporting; .7 có 6 đề xuất D-099–D-104 chưa duyệt; .8 truy vết 72 mã/479 TC dự kiến, chưa chạy phần mềm. ASD-01 AWAITING_APPROVAL; xem [ARCHITECTURE](docs/ARCHITECTURE.md), [ASD-01](docs/reports/ASD-01.md). Còn xác nhận khả năng VPS/quy mô, pháp lý retention và tái kiểm sau phê duyệt; không mở UX/UI/code/production.
