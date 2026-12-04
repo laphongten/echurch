@@ -2,7 +2,7 @@
 
 Trạng thái: NOT_STARTED — chưa có SRS được nghiệm thu. BRD đang được hoàn thiện. Không dùng file này để tự suy diễn chức năng.
 
-BA-09 đã nghiệm thu cấp nghiệp vụ theo D-081 (D-073–D-080 là đầu vào đã duyệt); D-082–D-089 đã duyệt nghiệp vụ thống kê/báo cáo cơ bản; BA-10 đang kiểm định và trình nghiệm thu. Không coi baseline FR-USR/NFR-SEC là đặc tả hoàn chỉnh hoặc đã kiểm thử triển khai.
+BA-09 đã nghiệm thu cấp nghiệp vụ theo D-081 (D-073–D-080 là đầu vào đã duyệt); D-082–D-089 đã duyệt nghiệp vụ thống kê/báo cáo cơ bản; BA-10 đã nghiệm thu cấp nghiệp vụ theo D-090; FR-STAT-01–08 là baseline đầu vào SRS, chưa nghiệm thu SRS. Không coi baseline FR-USR/NFR-SEC là đặc tả hoàn chỉnh hoặc đã kiểm thử triển khai.
 
 Sau khi nhóm nghiệp vụ được duyệt, đặc tả từng yêu cầu với mã, nguồn BRD/quyết định, tác nhân, đầu vào, xử lý, kết quả, ràng buộc và tiêu chí nghiệm thu. Đặc tả yêu cầu phi chức năng về cách ly dữ liệu, phân quyền, bảo mật, hiệu năng, sao lưu và phục hồi khi đến giai đoạn phù hợp. Không thiết kế/lập trình trước khi đủ yêu cầu tương ứng.
 
