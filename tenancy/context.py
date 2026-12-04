@@ -39,5 +39,8 @@ def tenant_transaction(tenant_id):
     with transaction.atomic():
         require_runtime_role()
         with connection.cursor() as cursor:
+            cursor.execute("SELECT current_setting('echurch.tenant_id', true)")
+            if cursor.fetchone()[0]:
+                raise PermissionDenied("Unexpected ambient tenant context")
             cursor.execute("SELECT set_config('echurch.tenant_id', %s, true)", [str(tenant_id)])
         yield

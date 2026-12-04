@@ -32,3 +32,75 @@ class SecurityPrimitiveTests(SimpleTestCase):
         self.assertEqual(len(digest), 64)
         self.assertNotEqual(raw, digest)
         self.assertEqual(token_digest(raw), digest)
+
+from datetime import timedelta
+from django.db import IntegrityError, transaction
+from django.test import TestCase
+from django.utils import timezone
+
+from .challenges import issue, verify_email, reset_password
+from .models import AuthChallenge, User
+
+
+class IdentityChallengeTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="fixture-user", email="Fixture@Example.com", password="Z7!qaLp99VnD"
+        )
+
+    def test_normalized_email_unique(self):
+        self.assertEqual(self.user.email_normalized, "fixture@example.com")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            User.objects.create_user(username="other", email="fixture@EXAMPLE.COM")
+
+    def test_verification_single_use_no_implicit_activation(self):
+        raw = issue(self.user.pk, AuthChallenge.Purpose.VERIFY)
+        challenge = AuthChallenge.objects.get()
+        self.assertEqual(challenge.digest, token_digest(raw))
+        self.assertNotEqual(challenge.digest, raw)
+        self.assertEqual(verify_email(raw), self.user.pk)
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.email_is_verified)
+        self.assertFalse(self.user.can_use_account)
+        with self.assertRaises(ValidationError):
+            verify_email(raw)
+
+    def test_reissue_revokes_old_token_and_expiry(self):
+        old = issue(self.user.pk, AuthChallenge.Purpose.VERIFY)
+        new = issue(self.user.pk, AuthChallenge.Purpose.VERIFY)
+        with self.assertRaises(ValidationError):
+            verify_email(old)
+        AuthChallenge.objects.filter(digest=token_digest(new)).update(expires_at=timezone.now() - timedelta(seconds=1))
+        with self.assertRaises(ValidationError):
+            verify_email(new)
+
+    def test_token_not_valid_after_email_change(self):
+        raw = issue(self.user.pk, AuthChallenge.Purpose.VERIFY)
+        self.user.email = "changed@example.com"
+        self.user.save(update_fields=["email"])
+        with self.assertRaises(ValidationError):
+            verify_email(raw)
+
+    def test_reset_changes_password_epoch_not_state(self):
+        verify_email(issue(self.user.pk, AuthChallenge.Purpose.VERIFY))
+        self.user.refresh_from_db()
+        self.user.account_state = User.State.ACTIVE
+        self.user.save(update_fields=["account_state"])
+        raw = issue(self.user.pk, AuthChallenge.Purpose.RESET)
+        with self.assertRaises(ValidationError):
+            reset_password(raw, "short")
+        reset_password(raw, "J2v$k9xQm8Lz")
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("J2v$k9xQm8Lz"))
+        self.assertEqual(self.user.session_epoch, 1)
+        self.assertTrue(self.user.can_use_account)
+        with self.assertRaises(ValidationError):
+            reset_password(raw, "J2v$k9xQm8Lz")
+
+    def test_pending_or_disabled_cannot_reset(self):
+        with self.assertRaises(ValidationError):
+            issue(self.user.pk, AuthChallenge.Purpose.RESET)
+        self.user.account_state = User.State.DISABLED
+        self.user.save(update_fields=["account_state"])
+        with self.assertRaises(ValidationError):
+            issue(self.user.pk, AuthChallenge.Purpose.VERIFY)
