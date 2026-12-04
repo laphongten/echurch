@@ -2986,7 +2986,8 @@ class RegistrationTests(TransactionTestCase):
             self.assertContains(page,"Manual group one")
             proof=page.context["preview"]["token"]
             with tenant_transaction(tid):
-                self.assertFalse(SubgroupMembership.objects.filter(person_id=group_pk).exists())
+                self.assertFalse(SubgroupMembership.objects.filter(person_id=group_pk,department_id=adult).exists())
+                self.assertEqual(SubgroupMembership.objects.filter(person_id=group_pk,department_id=women,valid_to__isnull=False).count(),1)
             self.assertEqual(client.post(move_path,{**data,"preview":proof},secure=True).status_code,302)
             with self.assertRaises(ValidationError):
                 confirm_group(op_raw,adult,group_pk,data,proof)
@@ -3002,7 +3003,7 @@ class RegistrationTests(TransactionTestCase):
             confirm_group(op_raw,adult,group_pk,data,preview_group(op_raw,adult,group_pk,data)["token"])
             with tenant_transaction(tid):
                 self.assertEqual(BnMembership.objects.get(person_id=group_pk,valid_to__isnull=True).department_id,adult)
-                self.assertEqual(SubgroupMembership.objects.filter(person_id=group_pk).count(),2)
+                self.assertEqual(SubgroupMembership.objects.filter(person_id=group_pk,department_id=adult).count(),2)
                 self.assertFalse(SubgroupMembership.objects.filter(person_id=group_pk,valid_to__isnull=True).exists())
             self.assertEqual(members(op_raw,adult,{"group":"none"})["page"].paginator.count,1)
             revoke_grant(raw,unit_grant,"Fixture complete")
