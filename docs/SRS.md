@@ -388,3 +388,99 @@ Mỗi quyền gắn quỹ và thao tác, không cấp mặc nhiên từ chức d
 
 ### Bàn giao SRS-03
 FR-USR-01–08 đã đặc tả phần chức năng và ma trận quyền theo nguồn. Các nhãn thao tác là yêu cầu logic, không phải mã quyền kỹ thuật/schema hay nhóm mặc định mới. OPEN-SRS-03 được làm rõ ở mức ma trận nghiệp vụ, bổ sung trường/luồng chuyên trách tại SRS-04/08/09; OPEN-SRS-01/04 về xác minh đặc biệt, chính sách và thông số vẫn cần xử lý SRS-10/11 trước khi coi đủ điều kiện tương ứng. Không mở quyền mới hoặc kiểm thử thực tế; không tự chốt thông số.
+
+## SRS-04 — Đặc tả quản lý Tín Hữu, gia đình và người sinh hoạt tại cơ sở
+
+Nguồn [BA-02](BRD.md#ba-02--tín-hữu), D-017/D-020/D-029–D-038/D-041/D-049/D-050/D-076/D-091/D-092. Phạm vi FR-TH-01/02/04–15; FR-TH-03 đã ngừng hiệu lực. Quyền theo FR-USR-02/04/07, không cấp quyền qua quan hệ. Mọi trường lưu tại nguồn được kiểm tra theo tenant, thao tác và quyền từng trường.
+
+### FR-TH-01 — Hồ sơ chính thức
+- Tác nhân: người có quyền tạo/sửa/xem hồ sơ cấp HT; đơn vị được xem hoặc sửa liên hệ theo FR-USR-04. Tiền điều kiện: đúng HT, dùng hồ sơ duy nhất, kiểm tra FR-TH-12 trước tạo.
+- Dữ liệu chính thức (áp dụng cả nhập thủ công và Excel):
+
+| Trường/nhóm | Điều kiện |
+|---|---|
+| Họ tên, giới tính, địa chỉ | Bắt buộc |
+| Ngày sinh | Có thể tạm thiếu; cảnh báo phân Ban/tuổi, không suy đoán |
+| Trạng thái | Bắt buộc; tiếp nhận mới mặc định Đang sinh hoạt; không ghi đè trạng thái đã biết |
+| Ảnh, điện thoại, email, tình trạng hôn nhân | Tùy chọn |
+| Ngày tin Chúa, ngày Báp-tem, nơi Báp-tem | Tùy chọn thông thường; ngày tin Chúa cần ghi nhận đối với mới tin Chúa |
+| Phân loại mới tin Chúa | Theo FR-TH-13, độc lập trạng thái |
+| Mã Tín Hữu | Hệ thống cấp duy nhất cùng HT; ổn định |
+| CP/BN/HN/DN, chức vụ | Quan hệ nguồn, không sao chép thành trường nhập lặp; thay đổi qua nghiệp vụ tương ứng |
+| Gia đình | Liên kết tùy chọn FR-TH-15, trường dùng chung |
+
+- Luồng: tìm/đối chiếu → chọn hồ sơ cũ hoặc tạo mới hợp lệ → kiểm tra trường/quan hệ → ghi nguồn và lịch sử → hiển thị đúng quyền; không có trường nghề nghiệp. Địa chỉ thay đổi không tự chuyển CP. Không yêu cầu tài khoản đăng nhập cho mọi TH. Sai dữ liệu hoặc thiếu trường bắt buộc không lưu chính thức.
+- Kiểm chứng: TC-TH-01a tạo hồ sơ đủ trường bắt buộc; TC-TH-01b thiếu địa chỉ từ chối; TC-TH-01c thiếu ngày sinh tạo cảnh báo, không gán Ban sai; TC-TH-01d cập nhật liên hệ phản ánh ở đơn vị dùng chung; TC-TH-01e không có nghề nghiệp hoặc quyền chéo HT.
+
+### FR-TH-02 — Trạng thái chính thức
+- Tác nhân: người có quyền sửa trạng thái cấp HT. Đầu vào: hồ sơ chính thức, trạng thái mới, ngày hiệu lực; khi Ngưng sinh hoạt ghi ngày bắt đầu ngưng, nguyên nhân (chuyển Hội Thánh khác/bỏ sinh hoạt/lý do khác phù hợp), ghi chú tự do tùy chọn theo D-037. Không tạo trạng thái mới theo nguyên nhân.
+- Luồng: kiểm tra quyền/dữ liệu → ghi trước/sau và hiệu lực → cập nhật danh sách CP/BN theo FR-TH-05; Ngưng sinh hoạt không tự đổi trạng thái cơ sở hoặc tư cách; Qua đời loại khỏi danh sách đang sinh hoạt mọi cơ sở; cảnh báo chức vụ/quyền theo D-060/D-079. Từ Ngưng sinh hoạt sang Đang sinh hoạt dùng hồ sơ cũ, rà soát phân Ban FR-TH-06; CP có thể không có. Không tự khôi phục chức vụ/quyền. Ghi nhận sai trạng thái cần sửa có căn cứ và lịch sử, không đặt quy trình kỷ luật.
+- Hậu điều kiện: đúng ba trạng thái, giữ lịch sử, không xóa hồ sơ, không tạo loại sự kiện Sinh hoạt trở lại hoặc dứt phép thông công.
+- Kiểm chứng: TC-TH-02a ngưng có ngày/nguyên nhân, ghi chú có thể trống; TC-TH-02b quay lại dùng mã cũ, xác định Ban; TC-TH-02c qua đời loại danh sách hoạt động, giữ lịch sử; TC-TH-02d trạng thái HT ngưng không tự ngưng cơ sở; TC-TH-02e người có chức vụ được cảnh báo; TC-TH-02f đơn vị không được sửa trạng thái chính thức.
+
+### FR-TH-04 — Ràng buộc quan hệ CP/BN
+- Tác nhân: người được cấp quyền quan hệ, hệ thống phân Ban. Đầu vào: hồ sơ chính thức, CP đang hoạt động hoặc trống, ngày sinh/cấu hình Ban, Ban Phụ Nữ nếu phù hợp, ngày hiệu lực.
+- Luồng: CP tối đa một, phân bổ thủ công FR-CP-03; Ban chính một cho người đang sinh hoạt, ngoại lệ tạm FR-TH-06; nữ có thể tham gia tối đa một Ban Phụ Nữ bổ sung, không bắt buộc. Ban con theo FR-BN-05. Tách quan hệ độc lập, thay đổi từng quan hệ giữ lịch sử; chuyển CP/BN không thay gia đình/cơ sở, chuyển Ban chính giữ Phụ Nữ bổ sung, không chuyển quỹ.
+- Kiểm chứng: TC-TH-04a không đồng thời hai CP; TC-TH-04b Ban chính và Phụ Nữ được phép cho nữ, từ chối quan hệ bổ sung không phù hợp; TC-TH-04c chuyển CP giữ BN/cơ sở/gia đình; TC-TH-04d chuyển Ban không đổi CP; TC-TH-04e không có Ban chính ngoài ngoại lệ được cảnh báo.
+
+### FR-TH-05 — Danh sách theo trạng thái/quan hệ
+- Tác nhân: người có quyền danh sách. Đầu vào: phạm vi, trạng thái, từ khóa, bộ lọc theo FR-CP-03/FR-BN-07; dữ liệu nguồn tên/giới tính/tuổi/địa chỉ/liên hệ/BN/chức vụ và trường được phép. Luồng: xác định quan hệ hiệu lực tại thời điểm → lọc trạng thái → lọc quyền hàng/trường → hiển thị. Mặc định Đang sinh hoạt; tra Ngưng sinh hoạt/Qua đời theo quan hệ/lịch sử hợp lệ, không lấy hiện trạng thay lịch sử thiếu.
+- Xuất Excel cần quyền riêng và chỉ trường được xem. Thay đổi trạng thái/quan hệ cập nhật danh sách, không tạo bản sao; không suy ra quyền hồ sơ hiện hành từ lịch sử cũ.
+- Kiểm chứng: TC-TH-05a mặc định chỉ đang sinh hoạt; TC-TH-05b lọc trạng thái/lịch sử theo quyền; TC-TH-05c xuất không có quyền bị từ chối; TC-TH-05d thay đổi hồ sơ nguồn phản ánh danh sách.
+
+### FR-TH-06 — Tự phân Ban chính khi tiếp nhận/trở lại
+- Tác nhân: hệ thống, người cấp HT có quyền cấu hình/rà soát. Tiền điều kiện: TH chính thức Đang sinh hoạt; ngày sinh hợp lệ, cấu hình tuổi đầy đủ, không chồng lấn.
+- Luồng: tính tuổi tròn tại ngày tiếp nhận/trở lại → tìm khoảng tuổi hợp lệ duy nhất → ghi Ban chính và hiệu lực; nếu không xác định được thì tạm chưa phân Ban, cảnh báo với lý do và danh sách cần xử lý, không tạo Ban Ngoài BN. Sửa ngày sinh kiểm tra lại, người có quyền xác nhận điều chỉnh nếu cần; cấu hình mới xem trước ảnh hưởng, thực hiện theo D-050, không chuyển theo sinh nhật. Không phụ thuộc việc dự sinh hoạt Ban.
+- Hậu điều kiện: giữ CP, Phụ Nữ, gia đình, cơ sở, lịch sử, chức vụ/quyền; cảnh báo nếu bị ảnh hưởng.
+- Kiểm chứng: TC-TH-06a ngày sinh đủ và đúng mốc tuổi → đúng một Ban; TC-TH-06b thiếu ngày sinh/khoảng tuổi không hợp lệ → ngoại lệ, không tự gán; TC-TH-06c người Ngoài CP vẫn phân Ban; TC-TH-06d sinh nhật không tự chuyển; TC-TH-06e sửa ngày sinh yêu cầu xác nhận điều chỉnh theo quyền.
+
+### FR-TH-07 — Ngoài Chi Phái
+- Tác nhân: hệ thống và người quản lý cấp HT theo quyền. Đầu vào: hồ sơ chính thức, quan hệ CP tại thời điểm. Luồng: không có CP thì thuộc phân loại Ngoài CP; khi có CP thì rời nhóm; chuyển ra CP trống tự trở về nhóm. Danh sách dùng chung chức năng FR-TH-05, thống kê FR-STAT-03. Không tạo đơn vị, quỹ, BDH hay tenant, không ảnh hưởng Ban chính.
+- Kiểm chứng: TC-TH-07a chuyển vào/ra CP đổi phân loại đúng; TC-TH-07b không tạo quỹ/đơn vị mẫu; TC-TH-07c thiếu lịch sử không suy ra Ngoài CP khi thống kê quá khứ.
+
+### FR-TH-08 — Danh sách người sinh hoạt HN/DN
+- Tác nhân: người quản lý cơ sở theo quyền. Đầu vào: cơ sở thuộc HT, hồ sơ chính thức hoặc hồ sơ bổ sung, quan hệ có hiệu lực. Luồng: lấy hai nguồn từ hồ sơ chung, tách tư cách, lọc trạng thái cơ sở; tra cứu/lọc theo quyền; thống kê FR-STAT-05. Không có CP/BN nội bộ và không đổi tư cách/CP/BN ở HT. Tra gia đình chỉ từ TH chính thức liên kết, đúng quyền.
+- Kiểm chứng: TC-TH-08a danh sách có người chính thức và ngoài, tách nhóm; TC-TH-08b người ngoài không tăng tổng TH; TC-TH-08c cùng hồ sơ ở nhiều cơ sở không nhân bản; TC-TH-08d truy cập người/đơn vị khác ngoài quyền bị từ chối.
+
+### FR-TH-09 — Hồ sơ bổ sung và tiếp nhận chính thức
+- Tác nhân: cấp HT hoặc HN/DN có quyền hồ sơ bổ sung; chỉ cấp HT có quyền chuyển tư cách chính thức. Dữ liệu bổ sung: họ tên bắt buộc; ảnh, giới tính, ngày sinh, địa chỉ, điện thoại, HT trực thuộc nếu có, ghi chú tùy chọn. Không tra cứu hồ sơ HT khác, HT trực thuộc chỉ thông tin nguồn đã ghi nhận.
+- Luồng: đối chiếu cùng HT (gồm hồ sơ TH/Mục vụ/bổ sung) → xác minh/tái sử dụng nếu đã có, hoặc tạo hồ sơ bổ sung hợp lệ → quản lý quan hệ FR-TH-10. Khi HT xác nhận tiếp nhận, bổ sung trường chính thức FR-TH-01/11, giữ hồ sơ, lịch sử và quan hệ, cấp mã TH theo nguồn nếu chưa có, áp dụng CP/BN nếu đang sinh hoạt. Người sinh hoạt ngoài không tự trở thành TH.
+- Kiểm chứng: TC-TH-09a chỉ tên bắt buộc cho hồ sơ ngoài; TC-TH-09b tái sử dụng ở cơ sở khác; TC-TH-09c người quản lý HN không đổi tư cách; TC-TH-09d cấp HT tiếp nhận đủ trường, không nhân bản; TC-TH-09e cấm tìm hồ sơ HT khác.
+
+### FR-TH-10 — Quan hệ sinh hoạt cơ sở
+- Tác nhân: người có quyền quan hệ tại cơ sở. Dữ liệu: hồ sơ cùng HT, cơ sở, trạng thái Đang sinh hoạt/Ngưng sinh hoạt, ngày bắt đầu/ngưng, ghi chú, lịch sử hiệu lực. Mỗi người có thể nhiều HN/DN không giới hạn; mỗi cặp người–cơ sở không tạo quan hệ đang hoạt động trùng.
+- Luồng: thêm/tái sử dụng quan hệ → kiểm tra quyền và dữ liệu → ghi thời gian/trạng thái; ngưng một cơ sở không đổi nơi khác/HT, trở lại dùng hồ sơ và lịch sử cũ. Nếu chuyển HT khác và thực tế vẫn sinh hoạt, cấp HT có quyền ghi tư cách ngoài theo nguồn, không tự chuyển dữ liệu sang HT khác. Qua đời đã ghi nhận thì không xuất hiện đang sinh hoạt ở mọi cơ sở cùng HT; giữ lịch sử, không thêm trạng thái thứ ba tại cơ sở.
+- Kiểm chứng: TC-TH-10a một người ở nhiều cơ sở; TC-TH-10b ngưng A giữ B và HT; TC-TH-10c trở lại dùng hồ sơ cũ; TC-TH-10d qua đời loại mọi danh sách hoạt động; TC-TH-10e đổi tư cách có xác nhận giữ lịch sử, không truy cập HT khác.
+
+### FR-TH-11 — Nhập thủ công và Excel
+- Tác nhân: người có quyền nhập hồ sơ chính thức cấp HT. Đầu vào thủ công theo FR-TH-01; file mẫu Excel chứa các trường nguồn được phép nhập, CP tùy chọn bằng tên CP đang hoạt động có sẵn, không nhập lại trường dẫn xuất, mã hệ thống, chức vụ hoặc quan hệ gia đình chưa có quy tắc nhập. Giữ trường bắt buộc đồng nhất.
+- Luồng Excel: tải mẫu → tải file → kiểm tra cấu trúc, dòng, định dạng, bắt buộc, ngày sinh và CP → đối chiếu trùng cả nguồn hiện có và giữa các dòng → hiển thị xem trước kết quả từng dòng, lỗi/nghi trùng/cảnh báo → người có quyền xử lý lỗi/xác minh, chọn tái sử dụng qua nghiệp vụ nguồn nếu phù hợp → xác nhận nhập hợp lệ → ghi kết quả, số dòng đã nhập/không nhập và lý do. Không ghi dữ liệu trước xác nhận; dòng thiếu bắt buộc hoặc nghi trùng chưa xác minh không được tạo chính thức; không tự ghi đè/hợp nhất, không tự tạo CP từ tên sai. Dòng mới CP trống là Ngoài CP; ngày sinh thiếu cảnh báo không tự gán Ban sai.
+- Ngoại lệ: file/dòng không hợp lệ không tạo bản ghi lỗi; quyền/quan hệ được kiểm tra lại tại xác nhận để tránh dữ liệu đã đổi; khi lỗi phát sinh phải ghi rõ kết quả thực tế, không báo nhập thành công phần chưa lưu. Không đặt giới hạn file/định dạng kỹ thuật ngoài Excel ở SRS; kiểm soát file SRS-10.
+- Kiểm chứng: TC-TH-11a xem trước không ghi dữ liệu; TC-TH-11b thiếu địa chỉ/dòng lỗi không nhập chính thức; TC-TH-11c CP sai/ngừng cảnh báo, không tạo CP; TC-TH-11d CP trống đúng Ngoài CP; TC-TH-11e trùng trong file hoặc dữ liệu nguồn không tự ghi đè; TC-TH-11f thu hồi quyền sau xem trước chặn xác nhận; TC-TH-11g thiếu ngày sinh cảnh báo, xử lý đúng ngoại lệ.
+
+### FR-TH-12 — Nhận diện, mã hồ sơ, hợp nhất và xóa
+- Tác nhân: người có quyền đối chiếu/tạo/sửa; hợp nhất/xóa chỉ cấp HT có quyền. Mã TH duy nhất cùng HT, không dùng số điện thoại/CCCD, không đổi khi tên/đơn vị/trạng thái đổi. Đối chiếu tất cả hồ sơ cùng HT kể cả ngưng sinh hoạt.
+- Quy tắc D-036: họ tên + ngày sinh trùng → cảnh báo nghi trùng; điện thoại trùng → cảnh báo kiểm tra; họ tên + địa chỉ trùng → cảnh báo kiểm tra; họ tên trùng → gợi ý; không phát hiện trùng → tạo nếu hợp lệ. Chỉ so trường có giá trị, thiếu dữ liệu không là bằng chứng trùng; phương pháp chuẩn hóa/so khớp kỹ thuật thuộc ARCHITECTURE.
+- Luồng xác minh: người có quyền xác nhận là cùng người để tái sử dụng, hoặc khác người để tạo mới hợp lệ; nếu ngoài phạm vi, chuyển cấp HT, không lộ hồ sơ. Hợp nhất: chọn hồ sơ chính và hồ sơ trùng cùng HT, xem trước trường/quan hệ/chức vụ/lịch sử xung đột trong quyền, xác minh cùng người, người có quyền xác nhận lựa chọn giá trị hợp lệ theo từng trường và xử lý quan hệ theo ràng buộc nguồn; giữ mã chính, tham chiếu truy xuất mã cũ theo quyền và lịch sử hợp lệ. Không tự chọn người/quan hệ khi còn xung đột, không hợp nhất tự động; xung đột gia đình OPEN-SRS-02. Không hợp nhất làm sai giới hạn một CP/Ban chính hay mất lịch sử.
+- Xóa: chỉ cấp HT có quyền, hồ sơ nhập nhầm chưa phát sinh dữ liệu nghiệp vụ liên quan; kiểm tra quan hệ, chức vụ, gia đình, lịch sử/đối tượng phụ thuộc, không xóa nếu có dữ liệu liên quan. Không xóa chỉ vì qua đời/ngưng sinh hoạt; giữ lịch sử thao tác theo D-080.
+- Kiểm chứng: TC-TH-12a mã không đổi; TC-TH-12b 4 dấu hiệu nhận diện đúng, không tự hợp nhất; TC-TH-12c trùng tên nhưng khác người tạo riêng sau xác minh; TC-TH-12d hợp nhất giữ mã chính/lịch sử và không nhân đôi quan hệ; TC-TH-12e xung đột chưa giải quyết không thực hiện; TC-TH-12f không xóa hồ sơ có lịch sử/liên kết; TC-TH-12g không lộ dữ liệu ngoài quyền.
+
+### FR-TH-13 — Mới tin Chúa
+- Tác nhân: người được cấp quyền thuộc linh tại HT. Đầu vào: hồ sơ chính thức, phân loại mới tin Chúa, ngày cầu nguyện tin Chúa dùng trường Ngày tin Chúa đã có. Luồng: ghi phân loại/ngày và lịch sử → nhận diện/lọc theo quyền; kết thúc phân loại chỉ khi HT xác nhận, giữ ngày và lịch sử; không tự kết thúc do thời gian/Báp-tem. Không thay trạng thái, tư cách/CP/BN.
+- Kiểm chứng: TC-TH-13a phân loại ghi ngày cầu nguyện; TC-TH-13b Báp-tem không tự kết thúc; TC-TH-13c xác nhận kết thúc vẫn giữ ngày; TC-TH-13d không mở chức năng chăm sóc riêng.
+
+### FR-TH-14 — Lịch sử hồ sơ
+- Tác nhân: hệ thống từ nghiệp vụ nguồn; người có quyền tra cứu. Dữ liệu: cá nhân, thuộc linh, trạng thái, CP/BN/HN/DN, chức vụ, tiếp nhận/chuyển đổi/hợp nhất, gia đình; trước/sau, ngày hiệu lực, thời điểm cập nhật, người hoặc hệ thống, nguyên nhân/ghi chú theo nghiệp vụ. Không nhập lịch sử lần hai.
+- Luồng: thao tác hợp lệ ghi lịch sử cùng kết quả; tra cứu theo phạm vi/trường/thời điểm, giữ mã chính và nguồn lịch sử khi hợp nhất; thiếu căn cứ quá khứ ghi thiếu, không suy từ hiện trạng. Sửa sai có lịch sử, không sửa/xóa nhật ký thông thường; chính sách lưu giữ OPEN-SRS-04.
+- Kiểm chứng: TC-TH-14a cập nhật ghi trước/sau và hai mốc thời gian; TC-TH-14b hợp nhất/đổi trạng thái không mất lịch sử hợp lệ; TC-TH-14c tra lịch sử đơn vị cũ không mở hồ sơ hiện tại ngoài quyền; TC-TH-14d sửa/xóa lịch sử thường bị chặn.
+
+### FR-TH-15 — Gia đình Tín Hữu
+- Tác nhân: người cấp HT có quyền quản lý nguồn gia đình; đơn vị tra cứu theo FR-USR-04. Dữ liệu gia đình: mã ổn định do hệ thống quản lý, tên, địa chỉ, đúng một Người đại diện gia đình là TH chính thức cùng HT đang liên kết, danh sách thành viên chính thức và quan hệ với người đại diện (Người đại diện gia đình, Vợ, Chồng, Con, Cháu, Ông, Bà, Cha, Mẹ, Khác). Khai báo gia đình không bắt buộc; không đặt đại diện theo giới tính, tuổi hoặc hộ khẩu.
+- Khai báo chưa tin Chúa: Có/Không/Chưa khai báo; Có cho số nguyên dương hoặc chưa biết số; Không tương ứng 0; Chưa khai báo không có số. Từ chối số âm/thập phân hoặc 0 khi Có, không tự suy ra số khi thiếu; không lập hồ sơ/tên/tuổi/giới tính người chưa tin Chúa. Cập nhật một lần ở nguồn gia đình, phản ánh từ hồ sơ thành viên theo quyền.
+- Luồng tạo/liên kết: người có quyền chọn TH hiện có cùng HT → tạo gia đình với thông tin nguồn, chọn đúng một người đại diện liên kết → xác định quan hệ các thành viên → kiểm tra phạm vi và điều kiện → lưu mã và quan hệ/lịch sử. Tra ngược từ bất kỳ thành viên; chỉ hiển thị trường/hồ sơ liên quan được phép. Gia đình không có quan hệ CP/BN/HN/DN độc lập; phạm vi từ thành viên, đổi Ban/Tiễn–Đón không đổi liên kết. Thống kê FR-STAT-09.
+- Luồng đổi đại diện/tách hộ đã có căn cứ: người có quyền chọn người đại diện mới đủ điều kiện, xác định lại quan hệ với đại diện mới, giữ mã và lịch sử; khi kết hôn/tách hộ cho phép tạo gia đình mới/chuyển thành viên theo xác nhận, không tự đổi CP/BN/tư cách/quyền. Không tự tạo người chưa tin Chúa để làm đại diện. Xung đột chưa chốt không được xử lý tự động.
+- OPEN-SRS-02 — cần chủ dự án quyết định: (a) số quan hệ gia đình hiện hành tối đa của một TH; (b) khi đại diện qua đời/chuyển tư cách ra ngoài hoặc chuyển đi, cách giữ hiệu lực/đổi đại diện nếu còn hoặc không còn TH phù hợp; (c) nhập Excel và hợp nhất hồ sơ xung đột quan hệ/đại diện/khai báo số người chưa tin Chúa. Đề xuất tách các trường hợp này để không tự áp quy tắc một hộ pháp lý; trước phê duyệt chỉ đặc tả luồng hợp lệ không xung đột, không tự chặn ghi nhận Qua đời hoặc đổi tư cách đã được duyệt, không tự chọn đại diện hoặc xóa gia đình. Phần phụ thuộc giữ chưa nghiệm thu.
+- Kiểm chứng: TC-TH-15a vợ và hai con là TH, chồng chưa tin Chúa → vợ đại diện, không lập hồ sơ chồng; TC-TH-15b người ngoài tenant/không liên kết/không chính thức không được chọn; TC-TH-15c khai báo Có thiếu số khác 0, Không là 0, Chưa khai báo khác 0; TC-TH-15d thay đại diện hợp lệ giữ mã/lịch sử và quan hệ mới; TC-TH-15e chuyển Ban không đổi gia đình; TC-TH-15f không lộ người thân ngoài quyền qua tra cứu/xuất; TC-TH-15g cùng gia đình được truy xuất từ nhiều thành viên không nhân bản. Các TC về OPEN-SRS-02 chưa chốt kỳ vọng, bổ sung sau quyết định.
+
+### Bàn giao SRS-04
+14/14 mã có phần đặc tả dựa trên nguồn; FR-TH-12/15 còn phần xung đột gia đình OPEN-SRS-02, không coi đã đặc tả hoàn tất. Trạng thái task AWAITING_APPROVAL, phần độc lập tiếp tục SRS-05–10 theo D-093, không bỏ qua điều kiện phụ thuộc. SRS-09 chỉ đặc tả thống kê gia đình từ quan hệ nguồn hợp lệ đã chốt, chưa xử lý tình huống OPEN. SRS-11 không trình nghiệm thu toàn bộ khi còn quyết định bắt buộc chưa giải quyết.
