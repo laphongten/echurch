@@ -1715,3 +1715,129 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 self.assertIsNotNone(Invitation.objects.get(pk=first_id).revoked_at)
                 self.assertIsNone(Invitation.objects.get(pk=second_id).revoked_at)
+
+
+    def test_handover_requires_prepared_successor_and_keeps_independent_sources(self):
+        from django.test import Client
+        from django.core.exceptions import ValidationError
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .grants import create_group, create_grant, preview_handover, confirm_handover, revoke_grant
+        from .models import AuditEvent
+
+        owner = self.pending("handover-owner")
+        successor = self.pending("handover-successor")
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "Handover HT", "Fixture").request_id, owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                successor.active_tenant_id = tid
+                successor.account_state = User.State.ACTIVE
+                successor.is_active = True
+                successor.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member = TenantAccount.objects.create(tenant_id=tid, account=successor, active=True)
+                owner_member = TenantAccount.objects.get(account=owner)
+                old = AccessGrant.objects.get(member=owner_member)
+            with self.assertRaises(ValidationError):
+                preview_handover(raw, old.pk, member.pk, "Fixture")
+            replacement = create_grant(raw, member.pk, old.group_id)
+            with self.assertRaises(ValidationError):
+                preview_handover(raw, old.pk, member.pk, "Fixture")
+            TotpDevice.objects.create(account=successor, encrypted_secret="fixture", confirmed_at=now)
+            token, _ = preview_handover(raw, old.pk, member.pk, "Fixture")
+            revoke_grant(raw, replacement, "Fixture changed")
+            with self.assertRaises(ValidationError):
+                confirm_handover(raw, old.pk, token)
+            replacement = create_grant(raw, member.pk, old.group_id)
+            with tenant_transaction(tid):
+                # Independent viewer grant remains with the outgoing account.
+                group = PermissionGroup.objects.create(tenant_id=tid, name="Independent viewer")
+                GroupPermission.objects.create(tenant_id=tid, group=group, action_code="access.view")
+                independent = AccessGrant.objects.create(tenant_id=tid, group=group, member=owner_member,
+                    issuer=owner, starts_at=now)
+            client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+            client.cookies["echurch_auth"] = raw
+            url = f"/settings/access/grants/{old.pk}/handover/"
+            self.assertEqual(client.get(url, secure=True).status_code, 200)
+            csrf = client.cookies["csrftoken"].value
+            response = client.post(url, {"successor_id": member.pk, "reason": "Fixture transfer",
+                "csrfmiddlewaretoken": csrf}, secure=True)
+            self.assertContains(response, "Xem trước chuyển giao")
+            token = response.context["preview"]
+            with tenant_transaction(tid):
+                self.assertIsNone(AccessGrant.objects.get(pk=old.pk).revoked_at)
+            with self.assertRaises(ValidationError):
+                confirm_handover(raw, independent.pk, token)
+            self.assertRedirects(client.post(url, {"preview": token, "csrfmiddlewaretoken": csrf},
+                secure=True), "/", fetch_redirect_response=False)
+            with tenant_transaction(tid):
+                self.assertIsNotNone(AccessGrant.objects.get(pk=old.pk).revoked_at)
+                self.assertIsNone(AccessGrant.objects.get(pk=replacement).revoked_at)
+                self.assertIsNone(AccessGrant.objects.get(pk=independent.pk).revoked_at)
+                audit = AuditEvent.objects.get(action="access.handover")
+                self.assertEqual(audit.after["successor_grant_id"], replacement)
+            with self.assertRaises(PermissionDenied):
+                confirm_handover(raw, old.pk, token)
+
+
+    def test_concurrent_admin_revocation_preserves_last_admin(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from django.db import connections
+        from django.core.exceptions import ValidationError
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .grants import create_grant, revoke_grant, permanent_admin_exists
+
+        a = self.pending("concurrent-admin-a")
+        b = self.pending("concurrent-admin-b")
+        with self.runtime():
+            tid = activate_registration(begin_registration(a.pk, "Concurrent HT", "Fixture").request_id, a.pk).tenant_id
+            a.refresh_from_db()
+            now = timezone.now()
+            raw_a, digest_a = new_token()
+            raw_b, digest_b = new_token()
+            with tenant_transaction(tid):
+                b.active_tenant_id = tid
+                b.account_state = User.State.ACTIVE
+                b.is_active = True
+                b.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member_b = TenantAccount.objects.create(tenant_id=tid, account=b, active=True)
+                old = AccessGrant.objects.get()
+            for user, digest in ((a, digest_a), (b, digest_b)):
+                TotpDevice.objects.create(account=user, encrypted_secret="fixture", confirmed_at=now)
+                AuthSession.objects.create(account=user, digest=digest, epoch=user.session_epoch,
+                    created_at=now, last_seen=now, second_factor_at=now)
+            second = create_grant(raw_a, member_b.pk, old.group_id)
+
+        barrier = Barrier(2)
+        role = self.role
+
+        def worker(raw, target):
+            db = connections["default"]
+            try:
+                with db.cursor() as cursor:
+                    cursor.execute(f"SET ROLE {role}")
+                    cursor.execute("SET lock_timeout = '5s'")
+                    cursor.execute("SET statement_timeout = '10s'")
+                barrier.wait(timeout=10)
+                try:
+                    revoke_grant(raw, target, "Concurrent fixture")
+                except (PermissionDenied, ValidationError):
+                    return "denied"
+                return "revoked"
+            finally:
+                db.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            one = pool.submit(worker, raw_a, second)
+            two = pool.submit(worker, raw_b, old.pk)
+            self.assertCountEqual([one.result(timeout=20), two.result(timeout=20)], ["revoked", "denied"])
+        with self.runtime(), tenant_transaction(tid):
+            self.assertTrue(permanent_admin_exists(tid, timezone.now()))
+            self.assertEqual(AccessGrant.objects.filter(group_id=old.group_id, revoked_at__isnull=True).count(), 1)

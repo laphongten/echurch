@@ -23,7 +23,7 @@ from tenancy.models import AccessGrant, Invitation, PermissionGroup, Registratio
 from finance.models import Fund
 from tenancy.scope_policy import Scope, scoped_access, permission_tuple_exists
 from tenancy.registration import ADMIN_ACTIONS
-from tenancy.grants import create_business_group, scope_of_grant, preview_grant_change, confirm_grant_change
+from tenancy.grants import create_business_group, scope_of_grant, preview_grant_change, confirm_grant_change, preview_handover, confirm_handover
 from tenancy.invitations import accept_invitation, issue_invitation, revoke_invitation, transfer_invitation, preview_invitation, confirm_invitation, preview_invite_revocation, confirm_invite_revocation
 from tenancy.grants import (create_grant, revoke_grant, create_group, preview_group,
                             confirm_group, actor_actions, group_state, editable_group, edit_grant_expiry, allowed_group)
@@ -35,7 +35,7 @@ from tenancy.account_lifecycle import disable_account, reactivate_account, previ
 from .platform import platform_access, platform_state
 
 from .forms import (FactorForm, LoginForm, RegistrationForm, TokenForm, ResetRequestForm,
-                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm, EditGrantForm, AccountReactivateForm, BusinessGroupForm, BusinessGroupEditForm, RecoveryReviewForm, AccessAuditFilterForm, RecoveryEnrollmentForm, EvidenceUploadForm, EvidenceDispositionForm)
+                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm, EditGrantForm, AccountReactivateForm, BusinessGroupForm, BusinessGroupEditForm, RecoveryReviewForm, AccessAuditFilterForm, RecoveryEnrollmentForm, EvidenceUploadForm, EvidenceDispositionForm, HandoverForm)
 from .models import AuthChallenge, AuthSession, SecurityEvent, TotpDevice, User
 from .challenges import issue, reset_password
 from .limits import request_limit
@@ -210,7 +210,8 @@ def access_overview(request):
         "can_group": principal.admin and "access.group" in actions,
         "can_business_group": principal.admin and set(ADMIN_ACTIONS).issubset(actions),
         "can_grant": principal.admin and "access.grant" in actions,
-        "can_revoke": principal.admin and "access.revoke" in actions})
+        "can_revoke": principal.admin and "access.revoke" in actions,
+        "can_transfer": principal.admin and {"access.transfer", "access.grant", "access.revoke"}.issubset(actions)})
 
 RESET_MESSAGE = "Nếu email đủ điều kiện, hướng dẫn đặt lại mật khẩu sẽ được gửi đến email đó."
 
@@ -779,7 +780,9 @@ def _access_audit_fields(kind, payload):
     fields = []
     if kind == "access_grant":
         for key, label in (("member_id", "Mã thành viên"), ("group_id", "Mã nhóm quyền"),
-                           ("scope_unit_id", "Mã đơn vị"), ("scope_fund_id", "Mã quỹ")):
+                           ("scope_unit_id", "Mã đơn vị"), ("scope_fund_id", "Mã quỹ"),
+                           ("successor_grant_id", "Mã nguồn quyền người nhận"),
+                           ("successor_member_id", "Mã người nhận chuyển giao")):
             value = payload.get(key)
             if type(value) is int and value > 0:
                 fields.append((label, value))
@@ -979,3 +982,43 @@ def platform_evidence_download(request, kind, request_id, evidence_id):
     response["X-Content-Type-Options"] = "nosniff"
     response["Cache-Control"] = "private, no-store"
     return response
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("preview")
+@sensitive_variables("raw", "token")
+def grant_handover(request, grant_id):
+    raw = raw_session(request)
+    with tenant_access(raw, "access.transfer") as principal:
+        now = timezone.now()
+        if not principal.admin or not {"access.grant", "access.revoke"}.issubset(actor_actions(principal, now)):
+            raise PermissionDenied()
+        grant = AccessGrant.objects.filter(pk=grant_id, revoked_at__isnull=True,
+            starts_at__lte=now, group__active=True).select_related("group", "member__account").first()
+        if not grant or (grant.expires_at and grant.expires_at <= now):
+            raise PermissionDenied()
+        allowed_group(principal, grant.group, now, scope=scope_of_grant(grant))
+        if grant.scope_type == "fund":
+            raise PermissionDenied()
+        members = [(str(m.pk), m.account.display_name or m.account.email)
+            for m in TenantAccount.objects.filter(active=True).exclude(pk=grant.member_id)
+                .exclude(account_id=principal.account_id).select_related("account") if m.account.can_use_account]
+        label = grant.member.account.display_name or grant.member.account.email
+        group_name = grant.group.name
+    form = HandoverForm(request.POST or None, members=members)
+    if request.method == "POST" and request.POST.get("preview"):
+        try:
+            confirm_handover(raw, grant_id, request.POST["preview"])
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("home")
+    elif request.method == "POST" and form.is_valid():
+        try:
+            token, impact = preview_handover(raw, grant_id, **form.cleaned_data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return render(request, "accounts/handover.html", {"preview": token, "impact": impact})
+    return render(request, "accounts/handover.html", {"form": form, "label": label, "group": group_name})

@@ -503,3 +503,97 @@ def confirm_grant_change(raw, operation, token, *, grant_id=None):
         preview.consumed_at = now
         preview.save(update_fields=["consumed_at"])
         return result
+
+
+def _handover_target(principal, grant_id, successor_id, reason, now):
+    """Confirm a prepared successor; never copy a credential or invent a grant."""
+    reason = reason.strip()
+    if not reason or len(reason) > 500:
+        raise ValidationError("Cần ghi lý do chuyển giao.")
+    locked_tenant(principal)
+    for action in ("access.transfer", "access.grant", "access.revoke"):
+        recheck_admin(principal, action, now)
+    old = AccessGrant.objects.filter(tenant_id=principal.tenant_id, pk=grant_id,
+        revoked_at__isnull=True, starts_at__lte=now, group__active=True,
+        member__active=True).select_related("group", "member__account").first()
+    if not old or (old.expires_at and old.expires_at <= now):
+        raise PermissionDenied()
+    scope = scope_of_grant(old)
+    tuples = allowed_group(principal, old.group, now, scope=scope)
+    if scope.kind == "fund":
+        raise ValidationError("Chuyển giao tài chính cần đối chiếu sổ và chứng từ trong phân hệ tài chính.")
+    successor = TenantAccount.objects.filter(tenant_id=principal.tenant_id,
+        pk=successor_id, active=True).select_related("account").first()
+    if not successor or successor.pk == old.member_id or successor.account_id == principal.account_id:
+        raise PermissionDenied()
+    account = successor.account
+    if not account.can_use_account or account.active_tenant_id != principal.tenant_id:
+        raise ValidationError("Người nhận chưa có tài khoản hoạt động trong Hội Thánh.")
+    enrolled = TotpDevice.objects.filter(account=account, confirmed_at__isnull=False).exists()
+    if old.group.church_admin and not enrolled:
+        raise ValidationError("Người nhận quản trị phải thiết lập 2FA trước.")
+    replacement = effective_grants(principal.tenant_id, successor.pk, now).filter(
+        group_id=old.group_id, **grant_scope_values(scope)).order_by("pk")
+    # Do not transfer a permanent responsibility to a time-limited source,
+    # or truncate the effective lifetime of an existing responsibility.
+    if old.expires_at is None or old.group.church_admin:
+        replacement = replacement.filter(expires_at__isnull=True)
+    else:
+        from django.db.models import Q
+        replacement = replacement.filter(Q(expires_at__isnull=True) | Q(expires_at__gte=old.expires_at))
+    target = replacement.first()
+    if not target:
+        raise ValidationError("Cần cấp và kiểm tra nguồn quyền tương ứng của người nhận trước khi chuyển giao.")
+    if old.group.church_admin and not permanent_admin_exists(principal.tenant_id, now, exclude=old.pk):
+        raise ValidationError("Không thể làm mất quản trị viên cuối cùng.")
+    state = {"old": _grant_preview_state(old.member, old.group, scope, now, old),
+        "successor": _grant_preview_state(successor, old.group, scope, now, target),
+        "successor_factor": enrolled, "successor_grant": target.pk}
+    impact = {"old_member": old.member.account.display_name or old.member.account.email,
+        "new_member": account.display_name or account.email, "group": old.group.name,
+        "scope": _scope_name(scope), "permissions": sorted([list(pair) for pair in tuples]),
+        "old_expiry": old.expires_at, "new_expiry": target.expires_at, "reason": reason,
+        "other_sources": sum(source["effective"] for source in state["old"]["sources"] if source["id"] != old.pk)}
+    return old, target, state, impact
+
+
+def preview_handover(raw, grant_id, successor_id, reason):
+    with tenant_access(raw, "access.transfer") as principal:
+        locked_tenant(principal)
+        now = timezone.now()
+        old, _, state, impact = _handover_target(principal, grant_id, successor_id, reason, now)
+        token, digest = new_token()
+        GroupChangePreview.objects.create(tenant_id=principal.tenant_id, group=old.group,
+            actor_id=principal.account_id, digest=digest, created_at=now, expires_at=now + timedelta(minutes=30),
+            payload={"operation": "handover", "state": state, "data": {
+                "grant_id": old.pk, "successor_id": int(successor_id), "reason": reason.strip()}})
+        return token, impact
+
+
+def confirm_handover(raw, grant_id, token):
+    if not isinstance(token, str) or len(token) != 43 or not token.isascii():
+        raise ValidationError("Xem trước không hợp lệ hoặc đã hết hạn.")
+    with tenant_access(raw, "access.transfer") as principal:
+        locked_tenant(principal)
+        now = timezone.now()
+        preview = GroupChangePreview.objects.select_for_update().filter(tenant_id=principal.tenant_id,
+            actor_id=principal.account_id, digest=token_digest(token), consumed_at__isnull=True,
+            expires_at__gt=now).first()
+        if not preview or preview.payload.get("operation") != "handover":
+            raise ValidationError("Xem trước không hợp lệ hoặc đã hết hạn.")
+        data = preview.payload["data"]
+        if data["grant_id"] != grant_id:
+            raise ValidationError("Xem trước không thuộc nguồn quyền này.")
+        old, target, state, _ = _handover_target(principal, now=now, **data)
+        _check_grant_preview(preview.payload["state"], state)
+        before = snapshot(old)
+        old.revoked_at = now
+        old.save(update_fields=["revoked_at"])
+        record(principal, "access.revoke", old, before, data["reason"])
+        AuditEvent.objects.create(tenant_id=principal.tenant_id, actor_id=principal.account_id,
+            action="access.handover", object_kind="access_grant", object_id=str(old.pk),
+            result="success", reason=data["reason"], before=before,
+            after={**snapshot(old), "successor_grant_id": target.pk, "successor_member_id": target.member_id})
+        preview.consumed_at = now
+        preview.save(update_fields=["consumed_at"])
+        return target.pk

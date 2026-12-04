@@ -39,4 +39,5 @@ urlpatterns = [
     path("settings/access/members/<int:member_id>/disable/", views.member_disable, name="member_disable"),
     path("settings/access/members/<int:member_id>/reactivate/", views.member_reactivate, name="member_reactivate"),
     path("settings/access/grants/<int:grant_id>/revoke/", views.grant_revoke, name="grant_revoke"),
+    path("settings/access/grants/<int:grant_id>/handover/", views.grant_handover, name="grant_handover"),
 ]
