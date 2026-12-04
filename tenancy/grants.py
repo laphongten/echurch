@@ -27,7 +27,7 @@ def actor_actions(principal, now):
 
 
 def recheck_admin(principal, action, now):
-    grants = effective_grants(principal.tenant_id, principal.member_id, now)
+    grants = effective_grants(principal.tenant_id, principal.member_id, now).filter(scope_type="church", group__scope_types__contains=["church"])
     if not grants.filter(group__church_admin=True).exists() or action not in actor_actions(principal, now):
         raise PermissionDenied("Không đủ thẩm quyền.")
 
@@ -46,7 +46,7 @@ def allowed_group(principal, group, now):
     return tuples
 
 
-def permanent_admin_exists(tenant_id, now, *, exclude=None):
+def permanent_admin_exists(tenant_id, now, *, exclude=None, exclude_member=None):
     grants = AccessGrant.objects.filter(
         tenant_id=tenant_id, group__active=True, group__church_admin=True, scope_type="church",
         group__scope_types__contains=["church"],
@@ -55,6 +55,8 @@ def permanent_admin_exists(tenant_id, now, *, exclude=None):
     ).select_related("member__account", "group")
     if exclude is not None:
         grants = grants.exclude(pk=exclude)
+    if exclude_member is not None:
+        grants = grants.exclude(member_id=exclude_member)
     for grant in grants:
         account = grant.member.account
         if account.active_tenant_id != tenant_id or not account.can_use_account:
@@ -102,7 +104,7 @@ def create_grant(raw, member_id, group_id, *, expires_at=None, reason=""):
             raise ValidationError("Thời hạn cấp quyền không hợp lệ.")
         if group.church_admin and expires_at and not permanent_admin_exists(principal.tenant_id, now):
             raise ValidationError("Phải duy trì quản trị viên không hết hạn.")
-        existing = effective_grants(principal.tenant_id, member.pk, now).filter(group=group)
+        existing = effective_grants(principal.tenant_id, member.pk, now).filter(group=group, scope_type="church")
         if existing.exists():
             raise ValidationError("Nhóm quyền này đang có hiệu lực.")
         grant = AccessGrant.objects.create(
@@ -274,3 +276,31 @@ def confirm_group(raw, group_id, token):
             reason=data["reason"], before=before, after=group_state(group))
         preview.consumed_at = now
         preview.save(update_fields=["consumed_at"])
+
+def edit_grant_expiry(raw, grant_id, *, expires_at, reason):
+    reason = reason.strip()
+    if not reason or len(reason) > 500:
+        raise ValidationError("Cần ghi lý do sửa quyền.")
+    with tenant_access(raw, "access.edit") as principal:
+        locked_tenant(principal)
+        now = timezone.now()
+        recheck_admin(principal, "access.edit", now)
+        recheck_admin(principal, "access.grant", now)
+        # Only currently effective church-scope grants may be edited.
+        grant = AccessGrant.objects.filter(tenant_id=principal.tenant_id, pk=grant_id,
+            scope_type="church", member__active=True, group__active=True,
+            starts_at__lte=now, revoked_at__isnull=True).select_related("group", "member__account").first()
+        if not grant or (grant.expires_at and grant.expires_at <= now):
+            raise ValidationError("Quyền không còn hiệu lực; phải cấp mới.")
+        if grant.member.account_id == principal.account_id or not grant.member.account.can_use_account:
+            raise PermissionDenied()
+        allowed_group(principal, grant.group, now)
+        if expires_at is not None and (timezone.is_naive(expires_at) or expires_at <= now):
+            raise ValidationError("Thời hạn không hợp lệ.")
+        if grant.group.church_admin and expires_at is not None and not permanent_admin_exists(principal.tenant_id, now, exclude=grant.pk):
+            raise ValidationError("Không thể đặt hạn làm mất quản trị viên cuối cùng.")
+        before = snapshot(grant)
+        grant.expires_at = expires_at
+        grant.save(update_fields=["expires_at"])
+        record(principal, "access.edit", grant, before, reason)
+        return grant.pk

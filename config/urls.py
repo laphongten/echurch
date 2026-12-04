@@ -28,5 +28,8 @@ urlpatterns = [
     path("settings/access/invite/", views.invite_user, name="invite_user"),
     path("settings/access/invitations/<int:invite_id>/revoke/", views.invite_revoke, name="invite_revoke"),
     path("settings/access/grant/", views.grant_existing, name="grant_existing"),
+    path("settings/access/grants/<int:grant_id>/edit/", views.grant_edit, name="grant_edit"),
+    path("settings/access/members/<int:member_id>/disable/", views.member_disable, name="member_disable"),
+    path("settings/access/members/<int:member_id>/reactivate/", views.member_reactivate, name="member_reactivate"),
     path("settings/access/grants/<int:grant_id>/revoke/", views.grant_revoke, name="grant_revoke"),
 ]

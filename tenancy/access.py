@@ -47,14 +47,18 @@ def resolved_session(raw, *, require_factor=True):
         deny()
     account_id, tenant_id = hint
     with tenant_transaction(tenant_id):
+        # Serialize tenant authorization and grant mutations before account locks.
+        # Recheck membership and account state after acquiring the lock.
+        tenant = Tenant.objects.select_for_update().filter(pk=tenant_id, state=Tenant.State.ACTIVE).first()
+        if not tenant:
+            deny()
         account = User.objects.select_for_update().get(pk=account_id)
         session = AuthSession.objects.select_for_update().filter(account=account, digest=digest).first()
         if not session or account.active_tenant_id != tenant_id:
             deny()
         now = timezone.now()
-        tenant = Tenant.objects.filter(pk=tenant_id, state=Tenant.State.ACTIVE).first()
         member = TenantAccount.objects.filter(tenant_id=tenant_id, account=account, active=True).first()
-        if not tenant or not member:
+        if not member:
             deny()
         grants = effective_grants(tenant_id, member, now)
         admin = grants.filter(scope_type="church", group__scope_types__contains=["church"], group__church_admin=True).exists() or platform_admin(account, now)

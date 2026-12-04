@@ -794,3 +794,64 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(ChurchStructure.objects.count(), 3)
             self.assertEqual(OrganizationUnit.objects.count(), 0)
             self.assertEqual(ChurchStructure.objects.count(), 0)
+
+    def test_account_disable_reactivate_expiry_and_audit(self):
+        from datetime import timedelta
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from .grants import create_group, create_grant, edit_grant_expiry
+        from .account_lifecycle import disable_account, reactivate_account
+        from .access import tenant_access
+        from .models import AuditEvent
+        admin = self.pending("life-admin")
+        user = self.pending("life-user")
+        with self.runtime():
+            tid = activate_registration(begin_registration(admin.pk, "Life HT", "Fixture").request_id, admin.pk).tenant_id
+            admin.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=admin, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=admin, digest=digest, epoch=admin.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                user.active_tenant_id = tid
+                user.account_state = User.State.ACTIVE
+                user.is_active = True
+                user.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member = TenantAccount.objects.create(tenant_id=tid, account=user, active=True)
+                original = AccessGrant.objects.get()
+            gid = create_group(raw, "Viewer", ["access.view"])
+            grant_id = create_grant(raw, member.pk, gid)
+            expiry = now + timedelta(days=1)
+            edit_grant_expiry(raw, grant_id, expires_at=expiry, reason="Fixture edit")
+            user_raw, user_digest = new_token()
+            AuthSession.objects.create(account=user, digest=user_digest, epoch=user.session_epoch,
+                created_at=now, last_seen=now)
+            with tenant_access(user_raw, "access.view"):
+                pass
+            with self.assertRaises(PermissionDenied):
+                edit_grant_expiry(raw, original.pk, expires_at=expiry, reason="Self")
+            disable_account(raw, member.pk, "Fixture disable")
+            user.refresh_from_db()
+            self.assertEqual(user.account_state, User.State.DISABLED)
+            self.assertFalse(user.can_use_account)
+            with self.assertRaises(PermissionDenied):
+                with tenant_access(user_raw, "access.view"):
+                    pass
+            with self.assertRaises(ValidationError):
+                reactivate_account(raw, member.pk, [], "No review")
+            reactivate_account(raw, member.pk, [gid], "Explicit new rights")
+            user.refresh_from_db()
+            self.assertTrue(user.can_use_account)
+            with self.assertRaises(PermissionDenied):
+                with tenant_access(user_raw, "access.view"):
+                    pass
+            with tenant_transaction(tid):
+                old = AccessGrant.objects.get(pk=grant_id)
+                self.assertIsNotNone(old.revoked_at)
+                self.assertEqual(old.expires_at, expiry)
+                self.assertEqual(AccessGrant.objects.filter(member=member, revoked_at__isnull=True).count(), 1)
+                self.assertTrue(AuditEvent.objects.filter(action="access.account_disable").exists())
+                self.assertTrue(AuditEvent.objects.filter(action="access.account_reactivate").exists())
+                self.assertTrue(AuditEvent.objects.filter(action="access.edit").exists())

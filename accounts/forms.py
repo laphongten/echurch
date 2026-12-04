@@ -134,3 +134,17 @@ class RegistrationReviewForm(forms.Form):
     independent_channel = forms.CharField(label="Kênh liên hệ độc lập đã đối chiếu", max_length=500, required=False)
     verified = forms.BooleanField(label="Đã xác minh căn cứ và thẩm quyền qua kênh độc lập", required=False)
     unresolved_dispute = forms.BooleanField(label="Còn tranh chấp chưa giải quyết", required=False)
+
+class EditGrantForm(forms.Form):
+    expires_at = forms.DateTimeField(label="Hạn dùng (bỏ trống nếu không hết hạn)", required=False,
+                                     widget=forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"))
+    reason = forms.CharField(label="Lý do sửa quyền", max_length=500, widget=forms.Textarea)
+
+
+class AccountReactivateForm(forms.Form):
+    group_ids = forms.MultipleChoiceField(label="Nhóm quyền cấp mới sau rà soát", widget=forms.CheckboxSelectMultiple)
+    reason = forms.CharField(label="Lý do kích hoạt lại", max_length=500, widget=forms.Textarea)
+
+    def __init__(self, *args, groups=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["group_ids"].choices = groups
