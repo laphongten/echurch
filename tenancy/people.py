@@ -52,6 +52,13 @@ class PersonForm(forms.Form):
     reason = forms.CharField(label="Nguyên nhân ngưng sinh hoạt", max_length=500, required=False)
     note = forms.CharField(label="Ghi chú ngưng sinh hoạt", max_length=1000, required=False, widget=forms.Textarea)
     new_believer = forms.BooleanField(label="Tín Hữu mới tin Chúa", required=False)
+    branch = forms.ChoiceField(label="Chi Phái", required=False)
+
+    def __init__(self, *args, branches=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["branch"].choices = [("", "Ngoài Chi Phái"), *((str(pk), name) for pk, name in (branches or []))]
+        if branches is None:
+            self.fields["branch"].widget = forms.HiddenInput()
 
     def clean(self):
         d = super().clean()
@@ -141,8 +148,21 @@ def digest_data(d, candidates):
     return hashlib.sha256(json.dumps([d, candidates], default=encode, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
+def intake_branches(principal):
+    if not (allowed(principal, "cp.allocate") and allowed(principal, "org.view")):
+        return None
+    return list(OrganizationUnit.objects.filter(tenant_id=principal.tenant_id, kind="cp", active=True)
+                .order_by("name", "pk").values_list("pk", "name"))
+
+
 def clean_intake(principal, data):
-    d = clean_fields(PersonForm(data), data)
+    branches = intake_branches(principal)
+    if data.get("branch") and branches is None:
+        raise PermissionDenied()
+    d = clean_fields(PersonForm(data, branches=branches), data)
+    branch_id = int(d["branch"]) if d["branch"] else None
+    d["branch"] = branch_id
+    d["branch_name"] = dict(branches or []).get(branch_id, "Ngoài Chi Phái")
     # Explicit create is necessary; independent field grants are required
     # to submit restricted spiritual/state-reason information.
     if not allowed(principal, "person.view", "identity"):
@@ -162,7 +182,7 @@ def preview_intake(raw, data):
         # Do not return candidate identities, contact data, or counts.
         token = signing.dumps({"tenant": principal.tenant_id, "actor": principal.account_id,
             "digest": digest_data(d, candidates)}, salt="person-intake")
-        return {"token": token, "suspected": bool(candidates)}
+        return {"token": token, "suspected": bool(candidates), "branch_name": d["branch_name"]}
 
 
 def age_at(birth, effective):
@@ -218,6 +238,13 @@ def confirm_intake(raw, data, token, different_person=False):
             action="person.create", object_kind="person", object_id=str(person.pk), result="success",
             before={}, after={"member_code":person.member_code, "allocation_warning":warning,
                              "different_person_confirmed":bool(candidates and different_person)})
+        if d["branch"] is not None:
+            # Same transaction as intake, using the existing CP event writer.
+            # Sequence 2 records the initial allocation after the intake event.
+            from .chi_phai import persist_move
+            persist_move(principal, person, None, d["branch"], effective, 2, "cp.allocate",
+                         {"old":None, "new":d["branch"], "old_name":"Ngoài Chi Phái",
+                          "new_name":d["branch_name"]})
         return person.pk
 
 
