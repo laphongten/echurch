@@ -8,13 +8,13 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 |---|---|
 | Nhánh nguồn chính thức | `main` |
 | Giai đoạn ROADMAP | Requirements Specification — SRS |
-| Active Task | SRS-09 — Thống kê và báo cáo (phần độc lập) |
-| Roadmap Task | SRS-09 |
+| Active Task | SRS-10 — Yêu cầu phi chức năng |
+| Roadmap Task | SRS-10 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | SRS-09 — FR-STAT-01–09 |
+| Resume Task | SRS-10 — NFR-ISO-01/NFR-SEC-01 và các tham số OPEN |
 | Phạm vi được giao | SRS-01–11 theo D-093; đặc tả MVP đã duyệt, kiểm định và báo cáo |
 | Ngoài phạm vi | Nghiệp vụ mới chưa duyệt, BA-05/08, thiết kế, code, production, toàn ROADMAP |
-| Task kế tiếp dự kiến | SRS-10 — Yêu cầu phi chức năng |
+| Task kế tiếp dự kiến | SRS-11 — Kiểm định tổng thể và trình nghiệm thu |
 | Mốc kiểm định | Theo [ROADMAP SRS](docs/ROADMAP.md#kế-hoạch-srs-đã-duyệt-d-093) và AGENTS.md |
 
 ## 2. Phạm vi và căn cứ
@@ -37,3 +37,4 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - SRS-06 COMPLETED: 10 mã, 59 ca dự kiến; [báo cáo SRS-06](docs/reports/SRS-06.md). SRS-07 tiếp tục phần độc lập.
 - SRS-07 COMPLETED: 6 mã, 41 ca dự kiến; [báo cáo SRS-07](docs/reports/SRS-07.md). SRS-08 tiếp tục phần độc lập.
 - SRS-08 COMPLETED: 11 mã, 87 ca dự kiến; [báo cáo SRS-08](docs/reports/SRS-08.md). SRS-09 tiếp tục.
+- SRS-09 COMPLETED phần độc lập: 9 mã, 78 ca dự kiến; [báo cáo SRS-09](docs/reports/SRS-09.md). SRS-10 tiếp tục.
