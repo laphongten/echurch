@@ -2804,7 +2804,7 @@ class RegistrationTests(TransactionTestCase):
                 operator.save(update_fields=["active_tenant","account_state","is_active"])
                 member=TenantAccount.objects.create(tenant_id=tid,account=operator,active=True)
             AuthSession.objects.create(account=operator,digest=op_digest,epoch=operator.session_epoch,created_at=now,last_seen=now)
-            rights=[("org.view",""),("org.create",""),("age.configure",""),("person.create",""),("audit.view","history"),
+            rights=[("org.view",""),("org.create",""),("org.update",""),("age.configure",""),("person.create",""),("audit.view","history"),
                 ("person.view","identity"),("person.view","contact"),("person.view","spiritual"),("person.view","state"),
                 ("person.view","state_reason"),("person.edit_identity","identity"),("person.edit_contact","contact"),
                 ("person.edit_spiritual","spiritual"),("person.edit_state","state"),("person.edit_state","state_reason")]
@@ -2868,7 +2868,61 @@ class RegistrationTests(TransactionTestCase):
             client.cookies["echurch_auth"]=op_raw
             self.assertContains(client.get(f"/people/{pk}/history/",secure=True),"New fixture address")
             self.assertContains(client.get(f"/people/{pk}/edit/contact/",secure=True),"New fixture address")
+            from .departments import create_subgroup
+            from .department_members import members, preview_group, confirm_group
+            from .scope_policy import Scope
+            from .models import SubgroupMembership
+            group1=create_subgroup(op_raw,adult,{"name":"Manual group one","mode":"manual"})
+            group2=create_subgroup(op_raw,adult,{"name":"Manual group two","mode":"manual"})
+            age_group=create_subgroup(op_raw,adult,{"name":"Age group fixture","mode":"age","min_age":16})
+            group_other=create_subgroup(op_raw,child,{"name":"Other group fixture","mode":"manual"})
+            fresh={**intake,"full_name":"Group member fixture","address":"Private group address"}
+            group_pk=confirm_intake(op_raw,fresh,preview_intake(op_raw,fresh)["token"])
+            self.assertEqual(members(op_raw,adult,{})["page"].paginator.count,1)
+            self.assertEqual(members(op_raw,adult,{"state":"deceased"})["page"].paginator.count,1)
             revoke_grant(raw,grant,"Fixture revoke")
+            unit_group=create_business_group(raw,"BN scoped fixture","unit",[
+                ("org.view",""),("person.view","identity"),("person.view","state"),
+                ("person.search","identity"),("bn.assign_group","")])
+            unit_grant=create_grant(raw,member.pk,unit_group,scope=Scope("unit",adult))
+            path=f"/units/departments/{adult}/members/"
+            self.assertContains(client.get(path,secure=True),"Group member fixture")
+            self.assertNotContains(client.get(path,secure=True),"Private group address")
+            self.assertNotContains(client.get(path,secure=True),"Edit person fixture")
+            self.assertEqual(client.get(f"/units/departments/{child}/members/",secure=True).status_code,403)
+            self.assertEqual(client.get(path+"?new_believer=yes",secure=True).status_code,403)
+            self.assertEqual(client.get(path+"?group="+str(group_other),secure=True).status_code,403)
+            self.assertEqual(members(op_raw,adult,{"gender":"female","age_min":"16"})["page"].paginator.count,1)
+            for invalid in (age_group,group_other):
+                with self.assertRaises(ValidationError):
+                    preview_group(op_raw,adult,group_pk,{"group":str(invalid),"effective_on":day})
+            data={"group":str(group1),"effective_on":day}
+            move_path=path+str(group_pk)+"/group/"
+            page=client.post(move_path,data,secure=True)
+            self.assertContains(page,"Manual group one")
+            proof=page.context["preview"]["token"]
+            with tenant_transaction(tid):
+                self.assertFalse(SubgroupMembership.objects.filter(person_id=group_pk).exists())
+            self.assertEqual(client.post(move_path,{**data,"preview":proof},secure=True).status_code,302)
+            with self.assertRaises(ValidationError):
+                confirm_group(op_raw,adult,group_pk,data,proof)
+            data={"group":str(group2),"effective_on":day}
+            proof=preview_group(op_raw,adult,group_pk,data)["token"]
+            revoke_grant(raw,unit_grant,"Remove scoped fixture")
+            with self.assertRaises(PermissionDenied):
+                confirm_group(op_raw,adult,group_pk,data,proof)
+            unit_grant=create_grant(raw,member.pk,unit_group,scope=Scope("unit",adult))
+            confirm_group(op_raw,adult,group_pk,data,preview_group(op_raw,adult,group_pk,data)["token"])
+            self.assertEqual(members(op_raw,adult,{"group":str(group2)})["page"].paginator.count,1)
+            data={"group":"","effective_on":day}
+            confirm_group(op_raw,adult,group_pk,data,preview_group(op_raw,adult,group_pk,data)["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(BnMembership.objects.get(person_id=group_pk,valid_to__isnull=True).department_id,adult)
+                self.assertEqual(SubgroupMembership.objects.filter(person_id=group_pk).count(),2)
+                self.assertFalse(SubgroupMembership.objects.filter(person_id=group_pk,valid_to__isnull=True).exists())
+            self.assertEqual(members(op_raw,adult,{"group":"none"})["page"].paginator.count,1)
+            revoke_grant(raw,unit_grant,"Fixture complete")
+            self.assertEqual(client.get(path,secure=True).status_code,403)
             narrow=create_business_group(raw,"History identity fixture","church",[("audit.view","history"),("person.view","identity")])
             create_grant(raw,member.pk,narrow)
             self.assertNotContains(client.get(f"/people/{pk}/history/",secure=True),"New fixture address")
