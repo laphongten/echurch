@@ -30,7 +30,7 @@ Ngày 04/12/2026. IN_PROGRESS — kiểm định tài liệu sau D-099–D-104, 
 | Kiến trúc/chính sách bắt buộc D-098–D-104 được phê duyệt | PASS cấp quyết định |
 | Đầu ra thiết kế và truy vết 72/72, 479 TC dự kiến | PASS độ bao phủ tài liệu; không phải test phần mềm |
 | Có tiêu chí đo D-095/D-096 | PASS cấp thiết kế |
-| Chứng minh điều kiện khả thi hạ tầng, backup/offsite | PARTIAL E-ASD-01 — inventory cơ bản 04/12 đã có, còn thiếu kết quả backup/region/plan/budget/offsite và capacity |
+| Chứng minh điều kiện khả thi hạ tầng, backup/offsite | PARTIAL E-ASD-01 — inventory và kết quả 3/3 tiến trình backup đã có, còn thiếu snapshot/restore/region/plan/budget/offsite và capacity |
 | Xác định áp dụng chính sách lưu giữ/pháp lý cụ thể | PARTIAL E-ASD-02 — có ma trận nghĩa vụ, còn thiếu thông tin chủ thể, loại tài liệu và nơi lưu |
 | Báo cáo/nguồn/checkpoint nhất quán | Kiểm tra trước commit và read-back sau push |
 | Nghiệm thu giai đoạn | chưa trình, không đạt đầy đủ DoD |
@@ -48,3 +48,7 @@ Kiểm định tập trung phần thay đổi: đối chiếu 72 mã/479 TC base
 ## Tiếp nhận ảnh inventory VPS — 04/12/2026
 
 Snapshot Git ecf00afba937e04488f50baa6ab5309501a369f6. Ảnh terminal lúc 04:07:29 UTC: 2 vCPU, RAM 3,8 GiB/3,1 GiB available, 735 MiB used, swap 2 GiB/0 used, disk 60 GiB, ext4 root 58 GiB/5,7 GiB used/52 GiB available/10%, psql client 16.15, cluster 16 online. Ba timer dev/prod/offsite kích hoạt gần nhất 03/12 19:00:04/19:15:04/19:30:04 UTC, kế tiếp 04/12 19:00/19:15/19:30 UTC. Đọc ảnh trực tiếp; không truy cập VPS qua AI, không lưu ảnh/URL/ID quản trị. Kết quả timer không chứng minh service thành công hoặc khả năng restore; chưa xác minh server minor, region/plan/budget/offsite. Đối chiếu 250−52=198 GiB thiếu nếu media cùng root, chưa kể overhead; không xác định số HT an toàn hoặc giảm quota. Chi tiết và lệnh đọc metadata service tại [ARCHITECTURE](../ARCHITECTURE.md). E-ASD-01 PARTIAL; E-ASD-02 không có bằng chứng mới, vẫn PARTIAL. Giữ ASD-01 IN_PROGRESS, không trình D-105, không sửa VPS/chi phí/decisions hoặc mở giai đoạn khác. Kiểm định tài liệu phần ảnh hưởng và đọc lại Git sau push; không chạy ứng dụng, load, backup, restore.
+
+## Tiếp nhận kết quả backup — 04/12/2026
+
+Snapshot Git ab5902817a3105810317c8ac7eafac67d503b294. Đọc ảnh systemctl show: dev/prod/offsite Result=success, ExecMainCode=1 (CLD_EXITED), ExecMainStatus=0. Bắt đầu 03/12 UTC 19:00:04/19:15:04/19:30:04; kết thúc 19:00:04/19:15:04/19:30:27. Khớp 3/3 timer; offsite 23 giây. PASS cấp tiến trình gần nhất, không phải bằng chứng nội dung snapshot, checksum, offsite copy, RPO/RTO hoặc restore. Không lưu ảnh/URL quản trị, không chạy lệnh trên VPS. E-ASD-01 PARTIAL, cần snapshot/offsite provider/region/quota, VPS region/plan/budget và capacity; E-ASD-02 PARTIAL chưa có xác nhận mới. ASD-01 IN_PROGRESS, chưa trình D-105. Đối chiếu 72 FR/NFR, 479 TC dự kiến và 104 quyết định, không thay baseline, không sửa code/hạ tầng/chi phí. Chi tiết [ARCHITECTURE](../ARCHITECTURE.md).

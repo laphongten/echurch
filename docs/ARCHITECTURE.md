@@ -386,3 +386,17 @@ Capacity: 50×5=250 GiB quota file lý thuyết. Nếu private files cùng files
 E-ASD-01: inventory CPU/RAM/filesystem/major DB và lịch timer VERIFIED từ ảnh; còn OPEN về kết quả backup gần nhất, offsite provider/region/quota, VPS region/plan/budget, dung lượng media/DB dự kiến và phương án đủ capacity. Kiểm tra service chỉ đọc, không chạy lại backup/restore: `for u in echurch-backup-dev echurch-backup-prod echurch-backup-offsite; do echo "=== $u ==="; systemctl show "$u.service" -p Result -p ExecMainCode -p ExecMainStatus -p ExecMainStartTimestamp -p ExecMainExitTimestamp --no-pager; done`. Result/exit status chỉ là bằng chứng kết quả tiến trình gần nhất, cần timestamp khớp timer; không tự suy snapshot có thể restore. Bổ sung tên loại dịch vụ, region và quota/free offsite từ dashboard, chứng cứ snapshot thành công/restore nếu đã có; không gửi mật khẩu, token hoặc config. Chỉ đọc, không phát sinh chi phí. E-ASD-02 không có bằng chứng mới về chủ thể, mục đích kế toán hoặc nơi lưu dữ liệu; giữ PARTIAL.
 
 ASD-01 vẫn IN_PROGRESS; chưa đạt DoD, chưa trình D-105. Không sửa VPS, không chạy test phần mềm/tải/restore, không thay D-099–D-104.
+
+### ASD-01.8 — Kết quả thực thi backup gần nhất (ảnh terminal 04/12/2026)
+
+Ảnh systemctl show do chủ dự án cung cấp, đọc trực tiếp; đối chiếu thời điểm với lịch timer đã ghi ở inventory trước. Không lưu ảnh, URL quản trị hay định danh VPS trong repo public.
+
+| Service | Bắt đầu (UTC, 03/12/2026) | Kết thúc (UTC, 03/12/2026) | Result | ExecMainCode / ExecMainStatus |
+|---|---|---|---|---|
+| echurch-backup-dev | 19:00:04 | 19:00:04 | success | 1 / 0 |
+| echurch-backup-prod | 19:15:04 | 19:15:04 | success | 1 / 0 |
+| echurch-backup-offsite | 19:30:04 | 19:30:27 | success | 1 / 0 |
+
+Thời gian tương ứng 02:00:04, 02:15:04, 02:30:04–02:30:27 ngày 04/12 UTC+7. Hai job local bắt đầu/kết thúc cùng giây theo độ phân giải ảnh; offsite 23 giây. ExecMainCode=1 là tiến trình kết thúc bình thường (CLD_EXITED); ExecMainStatus=0 là mã thoát. Cả ba khớp timestamp lần kích hoạt timer đã ghi; PASS cho kết quả tiến trình gần nhất. Không suy job đã sao lưu đủ nội dung, bản copy thực sự tồn tại ngoài VPS, checksum hoặc restore; không suy RPO từ thời gian job. Không có thao tác chạy lại backup/restore, không thay VPS.
+
+E-ASD-01: đã có inventory và kết quả 3/3 service gần nhất; còn thiếu bằng chứng snapshot/manifest và offsite provider/region/quota, VPS region/plan/budget và phương án capacity. Cần thông tin tổng hợp từ dashboard dịch vụ hiện có (không mật khẩu/token/ID tài khoản), dung lượng tổng/đã dùng/còn trống, mốc bản backup gần nhất và bằng chứng kiểm toàn vẹn/restore nếu có. Giữ D-102: quota lý thuyết 250 GiB, root còn 52 GiB theo ảnh trước; không hạ quota, không nâng cấp hoặc phát sinh chi phí. Chưa kiểm thử tải/khôi phục thực tế, không đánh dấu đạt RPO/RTO. E-ASD-02 vẫn thiếu thông tin chủ thể vận hành, mục đích tài chính và luồng dữ liệu. Cả hai PARTIAL; ASD-01 IN_PROGRESS, chưa trình D-105.
