@@ -98,6 +98,9 @@ class Registration(models.Model):
     address = models.TextField()
     normalized_name = models.TextField()
     normalized_address = models.TextField()
+    # Current normalized identity is separate from the original application.
+    current_normalized_name = models.TextField(blank=True, default="")
+    current_normalized_address = models.TextField(blank=True, default="")
     state = models.CharField(max_length=10, choices=State.choices, default=State.PENDING)
     security_flag = models.BooleanField(default=False)
     activated_tenant = models.OneToOneField(Tenant, null=True, blank=True, on_delete=models.PROTECT)

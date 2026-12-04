@@ -98,11 +98,13 @@ jobs:
         run: |
           python manage.py shell <<'PY'
           from accounts.models import User
-          from tenancy.models import Tenant, ChurchStructure, OrganizationUnit, AccessGrant
+          from tenancy.models import Tenant, ChurchStructure, OrganizationUnit, AccessGrant, Registration
           from finance.models import Fund
           legacy = User.objects.get(username="ci-legacy-fixture")
           assert legacy.email_normalized == "ci-legacy@example.com" and legacy.account_state == "pending"
           tenant = Tenant.objects.get(name="CI fixture")
+          registration = Registration.objects.get(activated_tenant=tenant)
+          assert registration.current_normalized_name == "ci fixture" and registration.current_normalized_address == "fixture address"
           assert set(ChurchStructure.objects.filter(tenant=tenant).values_list("kind", flat=True)) == {"ministry", "bcs", "bts"}
           assert not OrganizationUnit.objects.filter(tenant=tenant).exists()
           grant = AccessGrant.objects.get(tenant=tenant)

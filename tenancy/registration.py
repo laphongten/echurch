@@ -78,6 +78,14 @@ def verify_and_activate(raw):
         return activate_in_scope(request_id, account_id, new_tenant_id)
 
 
+def lock_identity_pairs(*pairs):
+    # Shared lock protocol for activation and an authorized profile rename.
+    keys = sorted({json.dumps(list(pair), ensure_ascii=False) for pair in pairs})
+    with connection.cursor() as cursor:
+        for key in keys:
+            cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [key])
+
+
 def activate_in_scope(request_id, account_id, new_tenant_id):
     account = User.objects.select_for_update().get(pk=account_id)
     registration = Registration.objects.select_for_update().filter(
@@ -94,13 +102,11 @@ def activate_in_scope(request_id, account_id, new_tenant_id):
     if registration.state == Registration.State.REVIEW:
         return Activation(registration.state)
     # Serialize identical normalized name/address pairs across accounts.
-    key = json.dumps([registration.normalized_name, registration.normalized_address], ensure_ascii=False)
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [key])
+    lock_identity_pairs((registration.normalized_name, registration.normalized_address))
     duplicate = Registration.objects.filter(
         state=Registration.State.ACTIVATED,
-        normalized_name=registration.normalized_name,
-        normalized_address=registration.normalized_address,
+        current_normalized_name=registration.normalized_name,
+        current_normalized_address=registration.normalized_address,
     ).exists()
     if duplicate or registration.security_flag:
         registration.state = Registration.State.REVIEW
@@ -136,7 +142,9 @@ def _bootstrap(registration, account, new_tenant_id):
     account.save(update_fields=["active_tenant", "account_state", "is_active"])
     registration.state = Registration.State.ACTIVATED
     registration.activated_tenant = tenant
-    registration.save(update_fields=["state", "activated_tenant"])
+    registration.current_normalized_name = registration.normalized_name
+    registration.current_normalized_address = registration.normalized_address
+    registration.save(update_fields=["state", "activated_tenant", "current_normalized_name", "current_normalized_address"])
     # No other business permissions, no sample units or people. No entry
     # routes exist until authorization/2FA/audit and dependent modules.
     return Activation(registration.state, tenant.pk)
