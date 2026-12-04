@@ -1,6 +1,6 @@
 # Kiến trúc kỹ thuật
 
-Trạng thái: AWAITING_APPROVAL — thiết kế đã kiểm định cấp tài liệu, trình nghiệm thu ASD-01; D-105 điều chỉnh mốc kiểm định, không phải nghiệm thu.
+Trạng thái: COMPLETED — Architecture & System Design đã nghiệm thu D-106 ngày 04/12/2026.
 
 D-093 nghiệm thu BA MVP và mở Requirements Specification; D-097 nghiệm thu SRS và giao thiết kế MVP. D-081 nghiệm thu BA-09 cấp nghiệp vụ; D-082–D-089 đã duyệt nghiệp vụ thống kê/báo cáo cơ bản; BA-10 đã nghiệm thu cấp nghiệp vụ theo D-090; D-091/D-092 bổ sung gia đình Tín Hữu và thống kê HT/BN (FR-TH-15/FR-STAT-09); ràng buộc thống kê là đầu vào thiết kế, chưa nghiệm thu kiến trúc. Chưa nghiệm thu thiết kế phân quyền, bảo mật, báo cáo hoặc kiểm thử triển khai.
 
@@ -120,7 +120,7 @@ Không xác lập ERD, database schema, API, domain model, ma trận quyền ho�
 
 ## ASD-01 — Thiết kế MVP đang thực hiện (D-097)
 
-Trạng thái AWAITING_APPROVAL — D-098–D-105 đã duyệt; thiết kế và tiêu chí kiểm chứng đã đồng bộ, trình nghiệm thu cấp tài liệu; chưa nghiệm thu phần mềm. Các ràng buộc BA/SRS tiếp tục có hiệu lực.
+Trạng thái COMPLETED — D-106 nghiệm thu cấp tài liệu; chưa nghiệm thu phần mềm. Các ràng buộc BA/SRS tiếp tục có hiệu lực.
 
 ### ASD-01.1 — Kiến trúc tổng thể (APPROVED D-098)
 
@@ -335,4 +335,4 @@ Cổng nghiệm thu ASD: D-099–D-104 phải có quyết định, giá trị v�
 
 **Bàn giao thiết kế dự kiến:** UX/UI lấy các màn hình/route .6, ma trận quyền .3 và các luồng .4/.5; không hiển thị thao tác ngoài scope, làm rõ preview/confirm/conflict/empty/partial/denied, kỳ khóa và cảnh báo, gia đình chờ đại diện, thông tin nhạy cảm, 2FA và recovery. Development Planning lấy bảng/constraint/index .2, transaction .3–.5, hợp đồng route .6, baseline .7, ma trận .8; ưu tiên tenant/auth và test deny trước module nghiệp vụ; mỗi yêu cầu tham chiếu TC SRS, bổ sung kiểm chứng D-099–D-104 khi lập kế hoạch kiểm thử, không đổi 479 ca baseline. Bàn giao khi chủ dự án nghiệm thu ASD và giao phạm vi tiếp theo.
 
-**Kết luận cấp tài liệu:** đủ đầu ra thiết kế theo ROADMAP, D-098–D-105 được phê duyệt, 72/72 yêu cầu có truy vết và 479 ca kiểm chứng dự kiến giữ nguyên; không còn blocker từ E-ASD-01/E-ASD-02. ASD-01 AWAITING_APPROVAL, đề xuất nghiệm thu D-106; chưa tự nghiệm thu, chưa mở UX/UI hoặc code. Không tuyên bố đã chạy kiểm thử phần mềm, tải hoặc phục hồi.
+**Kết luận cấp tài liệu:** đủ đầu ra thiết kế theo ROADMAP, D-098–D-105 được phê duyệt, 72/72 yêu cầu có truy vết và 479 ca kiểm chứng dự kiến giữ nguyên; không còn blocker từ E-ASD-01/E-ASD-02. ASD-01 COMPLETED theo D-106; UX/UI Design được giao, xem [UX-01](reports/UX-01.md); chưa mở code. Không tuyên bố đã chạy kiểm thử phần mềm, tải hoặc phục hồi.

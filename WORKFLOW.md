@@ -7,15 +7,15 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Trường | Giá trị |
 |---|---|
 | Nhánh nguồn chính thức | `main` |
-| Giai đoạn ROADMAP | Architecture & System Design |
-| Active Task | ASD-01 — Architecture & System Design MVP |
-| Roadmap Task | ASD-01 |
+| Giai đoạn ROADMAP | UX/UI Design |
+| Active Task | UX-01 — UX/UI Design MVP |
+| Roadmap Task | UX-01 |
 | Trạng thái Roadmap Task | AWAITING_APPROVAL |
-| Resume Task | ASD-01.8 — trình nghiệm thu Architecture & System Design D-106; D-105 đã bỏ các khảo sát không cần thiết, không hỏi lại |
-| Phạm vi được giao | ASD-01.1–.8 theo D-097/D-098/D-099–D-105; thiết kế MVP, xử lý D-095/D-096, kiểm định và trình nghiệm thu; Auto-Approval trong quyền |
-| Ngoài phạm vi | Nghiệp vụ mới chưa duyệt, BA-05/08, UX/UI chi tiết, code, production, toàn ROADMAP |
-| Task kế tiếp dự kiến | UX/UI Design — chỉ sau nghiệm thu ASD và giao phạm vi |
-| Mốc kiểm định | Theo [ROADMAP ASD](docs/ROADMAP.md#kế-hoạch-architecture--system-design-mvp-d-097) và AGENTS.md |
+| Resume Task | UX-01 — trình nghiệm thu D-107 sau thiết kế/kiểm định cấp tài liệu |
+| Phạm vi được giao | UX/UI Design MVP theo D-106, Auto-Approval, đơn giản/thực tế, không thêm nghiệp vụ |
+| Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, Development Planning, code, production, toàn ROADMAP |
+| Task kế tiếp dự kiến | Development Planning — sau nghiệm thu UX/UI và giao phạm vi |
+| Mốc kiểm định | Theo [ROADMAP UX/UI](docs/ROADMAP.md#kế-hoạch-uxui-design-mvp-d-106) và AGENTS.md |
 
 ## 2. Phạm vi và căn cứ
 
@@ -44,3 +44,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 - D-097 APPROVED ngày 04/12/2026: SRS-11 và giai đoạn SRS COMPLETED, 11/11 task, 72 mã, 479 TC dự kiến, không chạy test phần mềm. Chủ dự án giao thiết kế MVP, xem [SRS-11](docs/reports/SRS-11.md). Các ghi nhận trước đó là lịch sử.
 - D-098–D-104 APPROVED: hoàn thành thiết kế vật lý, luồng, quyền, tài chính, giao tiếp và baseline NFR. D-105 APPROVED theo yêu cầu chủ dự án: bỏ E-ASD-01/E-ASD-02 khỏi điều kiện chặn thiết kế/phát triển, không yêu cầu cung cấp thêm các thông tin khảo sát đã bỏ. Giữ bảo mật, mục tiêu và kiểm chứng vận hành đúng mốc. Tái kiểm cấp tài liệu 72/72 FR/NFR, 479 TC dự kiến; ASD-01 AWAITING_APPROVAL, trình nghiệm thu D-106. [ARCHITECTURE](docs/ARCHITECTURE.md), [ASD-01](docs/reports/ASD-01.md). Chưa chạy phần mềm/tải/restore, chưa mở UX/UI/code hoặc production; không đổi VPS/chi phí.
+
+- D-106 APPROVED ngày 04/12/2026: ASD-01 COMPLETED; UX-01 được giao. Đã lập bố cục desktop/mobile, 10 nhóm màn hình tái sử dụng, luồng, wireframe chính, trạng thái và ma trận 72 mã tại [UX-01](docs/reports/UX-01.md); AWAITING_APPROVAL trình D-107. Không thêm nghiệp vụ, không code hoặc chạy test phần mềm, không hỏi lại khảo sát đã bỏ.

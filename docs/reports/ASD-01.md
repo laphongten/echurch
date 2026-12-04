@@ -1,6 +1,6 @@
 # ASD-01 — Architecture & System Design MVP
 
-Ngày 04/12/2026. AWAITING_APPROVAL — trình nghiệm thu cấp tài liệu D-106. Snapshot tiếp quản ece45efbbef2412d50ff085a34ab1202d73a75ea. D-097 nghiệm thu SRS; D-098–D-104 phê duyệt nền, bảo mật và chính sách. D-105 chủ dự án yêu cầu bỏ khảo sát E-ASD-01/E-ASD-02 khỏi điều kiện chặn thiết kế/phát triển; không phải nghiệm thu ASD. Lịch sử các checkpoint cũ nằm trong Git.
+Ngày 04/12/2026. COMPLETED — nghiệm thu cấp tài liệu D-106. Snapshot tiếp quản ece45efbbef2412d50ff085a34ab1202d73a75ea. D-097 nghiệm thu SRS; D-098–D-104 phê duyệt nền, bảo mật và chính sách. D-105 chủ dự án yêu cầu bỏ khảo sát E-ASD-01/E-ASD-02 khỏi điều kiện chặn thiết kế/phát triển; không phải nghiệm thu ASD. Lịch sử các checkpoint cũ nằm trong Git.
 
 ## Kết quả theo subtask
 
@@ -32,6 +32,6 @@ Ngày 04/12/2026. AWAITING_APPROVAL — trình nghiệm thu cấp tài liệu D-
 | Tiêu chí đo D-095/D-096 | PASS cấp thiết kế |
 | Blocker thiết kế | Không còn từ khảo sát đã bỏ |
 | Kiểm định vận hành thực tế | Chưa thực hiện, đúng mốc D-105 |
-| Nghiệm thu ASD | AWAITING_APPROVAL — D-106 |
+| Nghiệm thu ASD | COMPLETED — D-106 APPROVED |
 
-Đề xuất D-106: nghiệm thu Architecture & System Design MVP cấp tài liệu, giữ baseline nghiệp vụ/bảo mật, chuyển UX/UI Design khi chủ dự án phê duyệt và giao phạm vi. Không nghiệm thu phần mềm hay cấp quyền production. Nguồn: [ARCHITECTURE](../ARCHITECTURE.md), [DECISIONS](../DECISIONS.md), [SRS](../SRS.md), [ROADMAP](../ROADMAP.md), [WORKFLOW](../../WORKFLOW.md).
+D-106: chủ dự án phê duyệt nghiệm thu Architecture & System Design MVP cấp tài liệu, giữ baseline nghiệp vụ/bảo mật, giao UX/UI Design; xem [UX-01](UX-01.md). Không nghiệm thu phần mềm hay cấp quyền production. Nguồn: [ARCHITECTURE](../ARCHITECTURE.md), [DECISIONS](../DECISIONS.md), [SRS](../SRS.md), [ROADMAP](../ROADMAP.md), [WORKFLOW](../../WORKFLOW.md).

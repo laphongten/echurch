@@ -29,7 +29,8 @@ Khung kế hoạch: Product Discovery → Business Analysis → Requirements Spe
 | SRS-09 | Thống kê và báo cáo | Định nghĩa chỉ số, thời điểm/kỳ, gia đình, xuất và phạm vi | COMPLETED |
 | SRS-10 | Yêu cầu phi chức năng | Cách ly, bảo mật, dữ liệu, khôi phục, hiệu năng và khả dụng; thông số/chính sách bàn giao thiết kế theo D-096 | COMPLETED |
 | SRS-11 | Kiểm định tổng thể và trình nghiệm thu SRS | Đủ phạm vi/đặc tả, truy vết, xử lý OPEN bắt buộc, kiểm định tập trung và trình nghiệm thu | COMPLETED |
-| ASD-01 | Architecture & System Design MVP | Thiết kế tích hợp, xử lý D-095/D-096, kiểm định và trình nghiệm thu | AWAITING_APPROVAL |
+| ASD-01 | Architecture & System Design MVP | Thiết kế tích hợp, xử lý D-095/D-096, kiểm định và trình nghiệm thu | COMPLETED |
+| UX-01 | UX/UI Design MVP | Bố cục, màn hình, luồng, wireframe và kiểm định tài liệu | AWAITING_APPROVAL |
 
 AWAITING_APPROVAL: đã rà soát và trình nghiệm thu, chưa được chủ dự án nghiệm thu task. PARTIAL: đã có một số quy tắc, chưa nghiệm thu task. NOT_STARTED: chưa mở task chính thức, có thể đã thảo luận. Product Discovery đã có định hướng, chưa đánh dấu nghiệm thu riêng. Kế hoạch SRS-01–11 đã duyệt theo D-093; thực hiện liên tục theo phạm vi/điều kiện phụ thuộc, kiểm định task lớn theo AGENTS.md, trình nghiệm thu giai đoạn ở SRS-11. Thiết kế MVP được giao theo D-097; lập trình chưa giao. SETUP-01 là mã khởi tạo quản trị tài liệu, không thay đổi thứ tự BA.
 
@@ -125,3 +126,11 @@ ASD-01 là task lớn thiết kế tích hợp, gồm các subtask liên tục; 
 Definition of Done: thiết kế cụ thể đủ làm đầu vào UX/UI và lập kế hoạch phát triển; mô hình dữ liệu, luồng, hợp đồng giao tiếp và kiểm soát quyền có thể kiểm chứng; truy vết tất cả 72 mã, có tiêu chí kiểm định cho các điểm D-095/D-096; chính sách/kiến trúc trọng yếu được chủ dự án duyệt; không có blocker thiết kế, báo cáo và checkpoint đồng bộ, nghiệm thu giai đoạn riêng. Không coi tài liệu thiết kế là code/test đã chạy.
 
 - D-098–D-104 APPROVED, hoàn thành thiết kế và truy vết tài liệu. D-105 APPROVED: bỏ khảo sát E-ASD-01/E-ASD-02 làm blocker thiết kế/phát triển; không yêu cầu chủ dự án cung cấp thêm thông tin đó. NFR và tiêu chí kiểm chứng giữ nguyên. Kiểm chứng vận hành ở Testing & Acceptance/Deployment và trước hành động phụ thuộc có rủi ro; không dùng production làm nơi thử nghiệm. ASD-01 AWAITING_APPROVAL, trình nghiệm thu D-106 sau kiểm định cấp tài liệu. UX/UI chỉ mở khi nghiệm thu và giao phạm vi. Xem [ASD-01](reports/ASD-01.md).
+
+- D-106 APPROVED: ASD-01 COMPLETED, UX/UI Design được giao; các checkpoint trước là lịch sử. UX-01 đã lập thiết kế và truy vết, AWAITING_APPROVAL trình D-107; Development Planning/code chưa mở.
+
+## Kế hoạch UX/UI Design MVP (D-106)
+
+UX-01 là một task lớn, gồm các phần thực hiện liên tục: (1) điều hướng, bố cục và thành phần dùng chung; (2) màn hình và luồng theo 10 nhóm U01–U10; (3) wireframe độ trung thực thấp, responsive và trạng thái quyền/lỗi; (4) truy vết, review tổng thể và trình nghiệm thu. Đầu ra duy nhất [UX-01](reports/UX-01.md), không thêm file quản trị hoặc bộ design system riêng. Phụ thuộc ASD-01 COMPLETED, SRS và BRD. Không code ứng dụng, không tạo chức năng mới.
+
+Definition of Done UX-01: màn hình/luồng, dữ liệu và thao tác theo phạm vi SRS, bố cục desktop/mobile, trạng thái rỗng/lỗi/quyền và các luồng rủi ro, wireframe đủ làm đầu vào lập kế hoạch phát triển; ánh xạ 72 mã FR/NFR, không mở quyền/nghiệp vụ mới, nguồn/checkpoint đồng bộ; kiểm định tài liệu và nghiệm thu giai đoạn. Không yêu cầu prototype có code hoặc thiết kế pixel-perfect trước phát triển; kiểm thử hiển thị/tương tác thật tại giai đoạn triển khai tương ứng.
