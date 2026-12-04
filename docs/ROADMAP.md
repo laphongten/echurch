@@ -19,8 +19,8 @@ Khung kế hoạch: Product Discovery → Business Analysis → Requirements Spe
 | BA-10 | Thống kê và báo cáo | MVP cơ bản, gồm cơ sở, gia đình/người chưa tin Chúa cấp HT/BN D-091/D-092; nâng cao giai đoạn 2 | COMPLETED |
 
 | SRS-01 | Chuẩn hóa yêu cầu và ma trận truy vết | Danh mục mã ổn định, đối chiếu BA/BRD/D, khoảng trống và điểm OPEN | COMPLETED |
-| SRS-02 | Hội Thánh và cơ cấu tổ chức | Đăng ký, khởi tạo, hồ sơ HT, Mục vụ và cơ sở; không thiết kế schema | IN_PROGRESS |
-| SRS-03 | Tài khoản, phân quyền và bảo mật | Tác nhân, phạm vi, ma trận thao tác/trường, cấp/thu hồi, trường hợp từ chối | NOT_STARTED |
+| SRS-02 | Hội Thánh và cơ cấu tổ chức | Đăng ký, khởi tạo, hồ sơ HT, Mục vụ và cơ sở; không thiết kế schema | COMPLETED |
+| SRS-03 | Tài khoản, phân quyền và bảo mật | Tác nhân, phạm vi, ma trận thao tác/trường, cấp/thu hồi, trường hợp từ chối | IN_PROGRESS |
 | SRS-04 | Quản lý Tín Hữu | Hồ sơ, trạng thái, nhập Excel, gia đình, quan hệ cơ sở, lịch sử | NOT_STARTED |
 | SRS-05 | Chi Phái | Thành lập, phân bổ/chuyển, Ngoài CP, điều hành, ngừng/xóa | NOT_STARTED |
 | SRS-06 | Ban Ngành và Tiễn–Đón | Hồ sơ Ban, nhóm, tuổi, lịch, ngoại lệ, quản trị | NOT_STARTED |
@@ -90,3 +90,4 @@ BA có thể phân tích phối hợp giữa các nhóm để giải quyết ph�
 - **SRS-11 — Kiểm định tổng thể và trình nghiệm thu SRS:** Đủ phạm vi/đặc tả, truy vết, xử lý OPEN bắt buộc, kiểm định tập trung và trình nghiệm thu. Phụ thuộc toàn bộ đặc tả bắt buộc, rà soát và xử lý OPEN chặn nghiệm thu. Đầu ra: docs/SRS.md và báo cáo task lớn tương ứng; kiểm định tài liệu, không nghiệm thu triển khai.
 
 - SRS-01 COMPLETED theo D-093/Auto-Approval; 72 mã yêu cầu (70 baseline + FR-HT-06/FR-CP-03), ma trận và OPEN tại SRS, [báo cáo SRS-01](reports/SRS-01.md). SRS-02 IN_PROGRESS.
+- SRS-02 COMPLETED trong phần nghiệp vụ đã duyệt; 9 mã đặc tả, OPEN-SRS-01/04 bàn giao SRS-03/10, [báo cáo SRS-02](reports/SRS-02.md). SRS-03 IN_PROGRESS.
