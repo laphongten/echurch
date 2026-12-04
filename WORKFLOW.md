@@ -12,15 +12,15 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Roadmap Task | BA-10 — Thống kê và báo cáo |
 | Trạng thái Roadmap Task | COMPLETED |
 | Resume Task | Chờ chủ dự án nghiệm thu BA MVP và giao Requirements Specification — SRS |
-| Phạm vi BA-10 | Thống kê/báo cáo cơ bản MVP: Tín Hữu, CP, BN, HN/DN, điều hành, tài chính, tổng hợp và quyền xem/xuất; tiếp nhận BA-01/02/03/04/06/07/09 |
+| Phạm vi BA-10 | Thống kê/báo cáo cơ bản MVP: Tín Hữu, CP, BN, HN/DN, điều hành, tài chính, gia đình/người chưa tin Chúa HT/BN (D-091/D-092), tổng hợp và quyền xem/xuất; tiếp nhận BA-01/02/03/04/06/07/09 |
 | Ngoài phạm vi BA-10 | Báo cáo nâng cao, BA-05/08 sau MVP, thay đổi nghiệp vụ đã nghiệm thu khi chưa có quyết định mới, đặc tả/thiết kế/lập trình/production |
 | Task kế tiếp dự kiến | Requirements Specification — SRS, chưa giao thực thi |
 | Mốc kiểm định/nghiệm thu kế tiếp của ROADMAP | Kiểm định tổng thể BA MVP theo phạm vi được giao và [ROADMAP](docs/ROADMAP.md#mốc-hoàn-thành) |
 
 ## 2. Phạm vi được giao và tiếp quản
 
-- Lệnh thực thi gần nhất: chủ dự án ngày 04/12/2026 phê duyệt bổ sung nghiệp vụ gia đình và thống kê HT/BN, yêu cầu cập nhật các file nguồn liên quan (D-091); giữ kết quả BA-10 D-090 và mốc BA MVP chờ nghiệm thu.
-- Phạm vi hiện hành: lưu D-091, đồng bộ bổ sung BA-02/01/03/04/09/10 và baseline, kiểm định phần ảnh hưởng và bàn giao BA MVP/SRS; không mở lại toàn bộ BA đã nghiệm thu. Áp dụng Auto-Approval; không tự duyệt nghiệp vụ mới, nghiệm thu giai đoạn, mở SRS, thiết kế/lập trình hoặc thay đổi hạ tầng/production. Không cấp quyền toàn ROADMAP.
+- Lệnh thực thi gần nhất: chủ dự án ngày 04/12/2026 phê duyệt làm rõ Người đại diện gia đình là Tín Hữu (D-092, điều chỉnh D-091) và yêu cầu cập nhật toàn bộ nguồn liên quan; xử lý thiếu đồng bộ D-091 đã phát hiện qua rà soát.
+- Phạm vi hiện hành: lưu D-092, đồng bộ D-091/D-092 và bổ sung BA-02/01/03/04/09/10 và baseline, kiểm định phần ảnh hưởng và bàn giao BA MVP/SRS; không mở lại toàn bộ BA đã nghiệm thu. Áp dụng Auto-Approval; không tự duyệt nghiệp vụ mới, nghiệm thu giai đoạn, mở SRS, thiết kế/lập trình hoặc thay đổi hạ tầng/production. Không cấp quyền toàn ROADMAP.
 - Khi giao hoặc thay đổi phạm vi, ghi căn cứ yêu cầu/phê duyệt, task hoặc nhóm task được giao, giới hạn, điều kiện và tình trạng hiệu lực. Quyền đã cấp hợp lệ được tiếp quản giữa các phiên cho đến khi hoàn thành, hết hạn theo điều kiện đã cấp, bị thu hồi hoặc thay đổi; kiểm tra lại khi căn cứ, quyền hạn hoặc điều kiện an toàn thay đổi theo AGENTS.md. Không xin lại chỉ vì đổi phiên, AI hoặc công cụ.
 - Khi có việc phát sinh, cập nhật Active Task và giữ Roadmap Task/Resume Task nếu công việc nghiệp vụ đang dang dở. Nếu chủ dự án tạm dừng, giữ trạng thái thực tế của task (IN_PROGRESS nếu còn dang dở và không có blocker/chờ duyệt) và ghi rõ lý do, điểm tiếp tục trong checkpoint; không cần trạng thái PAUSED riêng.
 
@@ -63,4 +63,4 @@ Lưu checkpoint khi có thay đổi điều hướng/phạm vi, tại mốc ti�
 - Kiểm định tổng thể BA MVP: PASS trong phạm vi rà soát tài liệu/truy vết tại commit `7b425428c3c78f263a576564be762fbfa4f2c4a6`; 8/8 BA đã nghiệm thu riêng, 90 quyết định, 68 mã FR/NFR, 371 liên kết nội bộ khớp + 3 tham chiếu SETUP-01 tồn tại, 12/12 đối chiếu quy tắc (11 tự động, 1 kiểm tra lại văn bản). Đồng bộ tham chiếu lỗi thời trong BRD/SRS/ARCHITECTURE; xem [báo cáo BA MVP](docs/reports/BA-MVP.md). Không có blocker nghiệp vụ được phát hiện; SRS/thiết kế/chính sách kỹ thuật còn OPEN. Mốc giai đoạn AWAITING_APPROVAL tại lần kiểm định đó; D-091 bổ sung gia đình được ghi ở checkpoint tiếp theo, không phải nghiệm thu giai đoạn; chưa mở SRS.
 - Tiếp theo: chủ dự án nghiệm thu mốc BA MVP và giao thực hiện Requirements Specification — SRS; chỉ khi có lệnh mới chuyển giai đoạn và ghi quyết định phù hợp. ROADMAP chưa được duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
 
-- Bổ sung D-091: [gia đình](docs/BRD.md#quản-lý-gia-đình-d-091), [thống kê HT/BN](docs/BRD.md#thống-kê-gia-đình-d-091), FR-TH-15/FR-STAT-09; đồng bộ các báo cáo BA liên quan, kiểm định phạm vi bổ sung tại [BA MVP](docs/reports/BA-MVP.md). Giữ 8/8 BA COMPLETED theo các nghiệm thu trước và D-091 đã duyệt; mốc BA MVP vẫn AWAITING_APPROVAL, SRS chưa giao. Tiếp theo chỉ khi chủ dự án nghiệm thu BA MVP và giao SRS.
+- Bổ sung D-091 và làm rõ D-092: Người đại diện gia đình là Tín Hữu chính thức cùng HT, không phải chủ hộ thực tế/pháp lý; [gia đình](docs/BRD.md#quản-lý-gia-đình-d-091), [thống kê HT/BN](docs/BRD.md#thống-kê-gia-đình-d-091), FR-TH-15/FR-STAT-09; đồng bộ các báo cáo BA liên quan, kiểm định phạm vi bổ sung tại [BA MVP](docs/reports/BA-MVP.md). Giữ 8/8 BA COMPLETED theo các nghiệm thu trước và D-091/D-092 đã duyệt; mốc BA MVP vẫn AWAITING_APPROVAL, SRS chưa giao. Tiếp theo chỉ khi chủ dự án nghiệm thu BA MVP và giao SRS.
