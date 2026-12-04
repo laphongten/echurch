@@ -1,5 +1,5 @@
 {% extends "base.html" %}
 {% block content %}<section class="panel narrow"><h1>Xác thực hai bước</h1>
-{% if state == "setup" %}<p>Thiết lập ứng dụng xác thực trước khi sử dụng quyền quản trị.</p><form method="post">{% csrf_token %}<input type="hidden" name="action" value="start"><button type="submit">Tạo mã thiết lập</button></form>{% if secret %}<p>Nhập khóa này vào ứng dụng xác thực:</p><code class="seed">{{ secret }}</code>{% endif %}{% endif %}
+{% if state == "setup" %}<p>Thiết lập ứng dụng xác thực trên điện thoại. Không chia sẻ khóa thiết lập với bất kỳ ai.</p><form method="post">{% csrf_token %}<input type="hidden" name="action" value="start"><button type="submit">Tạo mã thiết lập</button></form>{% if secret %}<p>Nhập khóa này vào ứng dụng xác thực:</p><code class="seed">{{ secret }}</code>{% endif %}{% else %}<p>Nhập mã 6 chữ số từ ứng dụng xác thực hoặc một mã khôi phục chưa sử dụng. Nếu mất cả hai, liên hệ người có thẩm quyền xác minh; không thể đặt lại 2FA chỉ bằng email.</p>{% endif %}
 <form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Xác nhận</button></form>
 <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="secondary">Đăng xuất</button></form></section>{% endblock %}

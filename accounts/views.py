@@ -41,7 +41,7 @@ from .challenges import issue, reset_password
 from .limits import request_limit
 from .security import normalize_email
 from .registration import register_account
-from .sessions import login_password, logout
+from .sessions import login_password, logout, session_account_id
 from .totp import begin_enrollment, confirm_enrollment, verify_second_factor
 
 COOKIE = "echurch_auth"
@@ -93,6 +93,7 @@ def verify(request):
         try:
             result = verify_and_activate(form.cleaned_data["token"])
         except (ValidationError, PermissionDenied):
+            SecurityEvent.objects.create(action="auth.verify", result="denied")
             form.add_error("token", "Yêu cầu không hợp lệ hoặc đã hết hạn.")
         else:
             message = ("Hội Thánh đã được kích hoạt. Đăng nhập để thiết lập xác thực hai bước."
@@ -120,7 +121,7 @@ def login(request, platform=False):
             except PermissionDenied:
                 logout(raw)
         if state:
-            SecurityEvent.objects.create(action="auth.password", result="success")
+            SecurityEvent.objects.create(account_id=session_account_id(raw), action="auth.password", result="success")
             target = ("platform_home" if state == "ready" else "platform_factor") if platform else ("home" if state == "ready" else "factor")
             return auth_cookie(redirect(target), raw)
         SecurityEvent.objects.create(action="auth.password", result="denied")
@@ -154,7 +155,7 @@ def factor(request, platform=False):
             code = form.cleaned_data["code"]
             result = confirm_enrollment(raw, code) if state == "setup" else verify_second_factor(raw, code)
             if result:
-                SecurityEvent.objects.create(action="auth.factor", result="success")
+                SecurityEvent.objects.create(account_id=session_account_id(result.session_token), action="auth.factor", result="success")
                 if result.recovery_codes:
                     response = render(request, "accounts/recovery.html", {"codes": result.recovery_codes, "platform": platform})
                 else:
@@ -301,6 +302,7 @@ def reset_confirm(request):
         try:
             reset_password(form.cleaned_data["token"], form.cleaned_data["password"])
         except ValidationError:
+            SecurityEvent.objects.create(action="auth.reset", result="denied")
             form.add_error(None, "Yêu cầu không hợp lệ, đã hết hạn hoặc mật khẩu không đáp ứng chính sách.")
         else:
             response = render(request, "accounts/message.html", {
@@ -325,7 +327,7 @@ def profile(request):
         name = Tenant.objects.get(pk=principal.tenant_id).name
         email = account.email
         enrolled = TotpDevice.objects.filter(account=account, confirmed_at__isnull=False).exists()
-    return render(request, "accounts/profile.html", {"form": form, "church": name, "email": email, "enrolled": enrolled})
+    return render(request, "accounts/profile.html", {"form": form, "church": name, "email": email, "enrolled": enrolled, "verified": account.email_is_verified})
 
 
 @never_cache
@@ -337,6 +339,7 @@ def change_password(request):
         account = User.objects.get(pk=principal.account_id)
         if request.method == "POST" and form.is_valid():
             if not account.check_password(form.cleaned_data["current_password"]):
+                SecurityEvent.objects.create(account=account, action="auth.password_change", result="denied")
                 form.add_error("current_password", "Mật khẩu hiện tại không đúng.")
             else:
                 try:
@@ -686,9 +689,10 @@ def optional_factor(request):
         elif form.is_valid():
             result = confirm_enrollment(raw, form.cleaned_data["code"])
             if result:
-                SecurityEvent.objects.create(action="auth.factor_enroll", result="success")
+                SecurityEvent.objects.create(account_id=session_account_id(result.session_token), action="auth.factor_enroll", result="success")
                 return auth_cookie(render(request, "accounts/recovery.html", {"codes": result.recovery_codes}),
                                    result.session_token)
+            SecurityEvent.objects.create(action="auth.factor_enroll", result="denied")
             form.add_error("code", "Mã không hợp lệ hoặc đã hết hạn. Đăng nhập lại nếu cần.")
     return render(request, "accounts/factor.html", {"state": "setup", "form": form, "secret": secret})
 

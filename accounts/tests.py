@@ -186,3 +186,28 @@ class SessionAndTotpTests(TestCase):
             for _ in range(5):
                 self.assertIsNone(confirm_enrollment(raw, "invalid"))
             self.assertIsNone(confirm_enrollment(raw, pyotp.TOTP(secret).now()))
+
+
+class PrivateDiagnosticTests(SimpleTestCase):
+    def test_diagnostics_redact_credentials_and_request_values(self):
+        import inspect
+        from django.test import RequestFactory
+        from django.views.debug import get_default_exception_reporter_filter
+
+        fixture_password = "fixture-secret-value"
+        request = RequestFactory().post("/auth/login/", {
+            "password": fixture_password, "unanticipated_field": fixture_password,
+        }, HTTP_AUTHORIZATION=fixture_password, HTTP_X_CUSTOM_HEADER=fixture_password)
+        request.COOKIES["echurch_auth"] = fixture_password
+        diagnostic = get_default_exception_reporter_filter()
+        outputs = [
+            diagnostic.get_cleansed_cookies(request),
+            diagnostic.get_post_parameters(request),
+            diagnostic.get_safe_request_meta(request),
+            diagnostic.get_traceback_frame_variables(request, inspect.currentframe()),
+        ]
+        for output in outputs:
+            self.assertNotIn(fixture_password, repr(output))
+        self.assertEqual(outputs[0]["echurch_auth"], diagnostic.cleansed_substitute)
+        self.assertEqual(outputs[1]["unanticipated_field"], diagnostic.cleansed_substitute)
+        self.assertIn(("fixture_password", diagnostic.cleansed_substitute), outputs[3])

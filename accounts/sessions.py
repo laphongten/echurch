@@ -7,7 +7,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .limits import attempt
-from .models import AuthSession, User
+from .models import AuthSession, SecurityEvent, User
 from .security import normalize_email, new_token, token_digest
 
 
@@ -85,9 +85,10 @@ def locked_session(raw, *, admin):
 def logout(raw):
     pair = locked_session(raw, admin=False)
     if pair:
-        _, session = pair
+        account, session = pair
         session.revoked_at = timezone.now()
         session.save(update_fields=["revoked_at"])
+        SecurityEvent.objects.create(account=account, action="auth.logout", result="success")
 
 
 @transaction.atomic
@@ -99,4 +100,5 @@ def logout_all(raw):
     account.session_epoch += 1
     account.save(update_fields=["session_epoch"])
     AuthSession.objects.filter(account=account, revoked_at__isnull=True).update(revoked_at=timezone.now())
+    SecurityEvent.objects.create(account=account, action="auth.logout_all", result="success")
     return True
