@@ -166,3 +166,5 @@ ECHURCH_EVIDENCE_ROOT = os.environ.get("ECHURCH_EVIDENCE_ROOT", "")
 
 # Suppress credential and tenant payload values in exception diagnostics.
 DEFAULT_EXCEPTION_REPORTER_FILTER = "accounts.error_reporting.PrivateExceptionReporterFilter"
+
+DEFAULT_EXCEPTION_REPORTER = "accounts.error_reporting.PrivateExceptionReporter"

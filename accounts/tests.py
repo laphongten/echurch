@@ -234,3 +234,21 @@ class RequestLimitBoundaryTests(TestCase):
                 self.assertEqual(len(calls), 20)
             with patch("django.utils.timezone.now", return_value=now + timedelta(hours=1)):
                 self.assertEqual(request_limit(kind, "recipient", "source-a", lambda: "fixture"), "fixture")
+
+
+    def test_reporter_suppresses_query_files_and_exception_value(self):
+        from django.test import RequestFactory
+        from django.views.debug import get_exception_reporter_class
+        import sys
+
+        marker = "fixture-private-diagnostic"
+        request = RequestFactory().get("/auth/login/", {"unexpected": marker})
+        try:
+            raise ValueError(marker)
+        except ValueError:
+            reporter = get_exception_reporter_class(request)(request, *sys.exc_info())
+            data = reporter.get_traceback_data()
+        self.assertNotIn(marker, data["exception_value"])
+        self.assertEqual(data["request_GET_items"], [])
+        self.assertEqual(data["request_FILES_items"], [])
+        self.assertIsNone(data["request"])

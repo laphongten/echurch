@@ -200,8 +200,12 @@ def access_overview(request):
     with tenant_access(raw_session(request), "access.view") as principal:
         name = Tenant.objects.get(pk=principal.tenant_id).name
         actions = actor_actions(principal, timezone.now())
-        groups = list(PermissionGroup.objects.filter(active=True))
-        members = list(TenantAccount.objects.filter(active=True).select_related("account").order_by("pk"))
+        group_page = Paginator(PermissionGroup.objects.filter(active=True).order_by("name", "pk"), 50).get_page(request.GET.get("group_page"))
+        groups = list(group_page.object_list)
+        group_page.object_list = groups
+        member_page = Paginator(TenantAccount.objects.filter(active=True).select_related("account").order_by("pk"), 50).get_page(request.GET.get("member_page"))
+        members = list(member_page.object_list)
+        member_page.object_list = members
         now = timezone.now()
         grant_status = request.GET.get("grant_status", "all")
         if grant_status not in ("all", "effective", "expired", "scheduled"):
@@ -239,10 +243,13 @@ def access_overview(request):
                 grant.display_status = "Nguồn đang hiệu lực"
             else:
                 grant.display_status = "Không hiệu lực"
-        invites = list(Invitation.objects.filter(revoked_at__isnull=True, consumed_at__isnull=True,
-                                                 expires_at__gt=timezone.now()).select_related("group", "scope_unit", "scope_fund"))
+        invite_page = Paginator(Invitation.objects.filter(revoked_at__isnull=True, consumed_at__isnull=True,
+            expires_at__gt=now).select_related("group", "scope_unit", "scope_fund").order_by("-created_at", "-pk"), 50).get_page(request.GET.get("invite_page"))
+        invites = list(invite_page.object_list)
+        invite_page.object_list = invites
     return render(request, "accounts/access.html", {"church": name, "groups": groups, "grants": grants,
-        "members": members, "grant_page": grant_page, "grant_status": grant_status, "scope_kind": scope_kind,
+        "members": members, "member_page": member_page, "group_page": group_page, "invite_page": invite_page,
+        "grant_page": grant_page, "grant_status": grant_status, "scope_kind": scope_kind,
         "current_account_id": principal.account_id, "can_edit": principal.admin and {"access.edit", "access.grant"}.issubset(actions),
         "invites": invites, "can_invite": principal.admin and {"access.invite", "access.grant"}.issubset(actions),
         "can_group": principal.admin and "access.group" in actions,
@@ -1071,3 +1078,10 @@ def grant_handover(request, grant_id):
         else:
             return render(request, "accounts/handover.html", {"preview": token, "impact": impact})
     return render(request, "accounts/handover.html", {"form": form, "label": label, "group": group_name})
+
+
+@never_cache
+def permission_denied(request, exception):
+    # Never render exception text or the requested object identifier.
+    # A fresh navigation resolves live rights; do not reuse old page data.
+    return render(request, "accounts/permission_denied.html", status=403)

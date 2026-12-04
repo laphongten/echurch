@@ -677,9 +677,20 @@ class RegistrationTests(TransactionTestCase):
                 "password": data["password"], "csrfmiddlewaretoken": data["csrfmiddlewaretoken"]}, secure=True),
                 "/", fetch_redirect_response=False)
             self.assertContains(recipient.get("/settings/access/", secure=True), "Web viewer")
-            self.assertEqual(recipient.get("/settings/access/groups/create/", secure=True).status_code, 403)
+            denied = recipient.get("/settings/access/groups/create/", secure=True)
+            self.assertContains(denied, "Quyền của bạn có thể đã thay đổi", status_code=403)
+            self.assertNotContains(denied, "Web viewer", status_code=403)
+            self.assertIn("no-store", denied["Cache-Control"])
             self.assertContains(admin_client.get("/settings/access/", {"grant_status": "effective", "scope": "church"}, secure=True), "Nguồn đang hiệu lực")
             self.assertContains(admin_client.get("/settings/access/", {"grant_status": "expired"}, secure=True), "Không có nguồn quyền phù hợp.")
+            with tenant_transaction(tid):
+                PermissionGroup.objects.bulk_create([PermissionGroup(tenant_id=tid, name=f"Fixture paged {i:02d}") for i in range(52)])
+            response = admin_client.get("/settings/access/", {"group_page": 2}, secure=True)
+            self.assertEqual(response.context["group_page"].number, 2)
+            self.assertEqual(response.context["group_page"].paginator.count, 54)
+            self.assertEqual(len(response.context["groups"]), 4)
+            self.assertContains(response, "Phân trang tài khoản")
+            self.assertContains(response, "Phân trang lời mời")
 
     def test_platform_review_only_after_factor_and_evidence(self):
         from accounts.models import AuthSession, PlatformGrant, TotpDevice
@@ -2236,7 +2247,9 @@ class RegistrationTests(TransactionTestCase):
             evidence = RegistrationEvidence.objects.create(review=review, kind="confirmation",
                 reference="Fixture", independent_channel="Fixture")
             action = EvidenceAction.objects.create(registration_evidence=evidence, actor=reviewer, action="hold", reason="Fixture")
-            for row, field in ((security, "result"), (review, "reason"), (action, "reason")):
+            recovery = RecoveryCase.objects.create(registration=req, reviewer=reviewer, target=applicant,
+                outcome="blocked", reason="Fixture")
+            for row, field in ((security, "result"), (review, "reason"), (action, "reason"), (recovery, "reason")):
                 model = type(row)
                 original = getattr(row, field)
                 with self.assertRaises(DatabaseError), transaction.atomic():
