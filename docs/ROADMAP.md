@@ -24,8 +24,8 @@ Khung kế hoạch: Product Discovery → Business Analysis → Requirements Spe
 | SRS-04 | Quản lý Tín Hữu | Hồ sơ, trạng thái, nhập Excel, gia đình, quan hệ cơ sở, lịch sử | AWAITING_APPROVAL |
 | SRS-05 | Chi Phái | Thành lập, phân bổ/chuyển, Ngoài CP, điều hành, ngừng/xóa | COMPLETED |
 | SRS-06 | Ban Ngành và Tiễn–Đón | Hồ sơ Ban, nhóm, tuổi, lịch, ngoại lệ, quản trị | COMPLETED |
-| SRS-07 | Nhân sự điều hành | BCS/BTS/BDH, nhiệm kỳ, kiêm nhiệm, cảnh báo, cơ sở | IN_PROGRESS |
-| SRS-08 | Tài chính | Quỹ, danh mục, giao dịch, khóa, kết chuyển, báo cáo và quyền | NOT_STARTED |
+| SRS-07 | Nhân sự điều hành | BCS/BTS/BDH, nhiệm kỳ, kiêm nhiệm, cảnh báo, cơ sở | COMPLETED |
+| SRS-08 | Tài chính | Quỹ, danh mục, giao dịch, khóa, kết chuyển, báo cáo và quyền | IN_PROGRESS |
 | SRS-09 | Thống kê và báo cáo | Định nghĩa chỉ số, thời điểm/kỳ, gia đình, xuất và phạm vi | NOT_STARTED |
 | SRS-10 | Yêu cầu phi chức năng | Cách ly, bảo mật, dữ liệu, khôi phục, hiệu năng và khả dụng; thông số chưa duyệt là OPEN | NOT_STARTED |
 | SRS-11 | Kiểm định tổng thể và trình nghiệm thu SRS | Đủ phạm vi/đặc tả, truy vết, xử lý OPEN bắt buộc, kiểm định tập trung và trình nghiệm thu | NOT_STARTED |
@@ -95,3 +95,4 @@ BA có thể phân tích phối hợp giữa các nhóm để giải quyết ph�
 - SRS-04 AWAITING_APPROVAL: 14 mã đặc tả phần đã duyệt, OPEN-SRS-02 về gia đình, [báo cáo SRS-04](reports/SRS-04.md); SRS-05 tiếp tục phần độc lập theo D-093.
 - SRS-05 COMPLETED phần độc lập, 3 mã và 21 ca dự kiến; [báo cáo SRS-05](reports/SRS-05.md). SRS-06 IN_PROGRESS.
 - SRS-06 COMPLETED phần độc lập, 10 mã và 59 ca dự kiến; [báo cáo SRS-06](reports/SRS-06.md). SRS-07 IN_PROGRESS.
+- SRS-07 COMPLETED phần độc lập, 6 mã và 41 ca dự kiến; [báo cáo SRS-07](reports/SRS-07.md). SRS-08 IN_PROGRESS.
