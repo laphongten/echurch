@@ -855,3 +855,41 @@ class RegistrationTests(TransactionTestCase):
                 self.assertTrue(AuditEvent.objects.filter(action="access.account_disable").exists())
                 self.assertTrue(AuditEvent.objects.filter(action="access.account_reactivate").exists())
                 self.assertTrue(AuditEvent.objects.filter(action="access.edit").exists())
+
+    def test_authenticated_scope_wrapper_denies_missing_tuple_and_revocation(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .models import OrganizationUnit
+        from .scope_policy import Scope, scoped_access
+
+        first = self.pending("scope-session")
+        with self.runtime():
+            tid = activate_registration(begin_registration(first.pk, "Scope session", "Fixture").request_id, first.pk).tenant_id
+            first.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=first, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=first, digest=digest, epoch=first.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                member = TenantAccount.objects.get()
+                unit = OrganizationUnit.objects.create(tenant_id=tid, kind="bn", name="Ban fixture")
+                group = PermissionGroup.objects.create(tenant_id=tid, name="Fixture scope", scope_types=["unit"])
+                GroupPermission.objects.create(tenant_id=tid, group=group, action_code="person.view", field_group="contact")
+                grant = AccessGrant.objects.create(tenant_id=tid, member=member, group=group, issuer=first, starts_at=now,
+                    scope_type="unit", scope_unit=unit)
+            scope = Scope("unit", unit.pk)
+            with scoped_access(raw, scope, "person.view", "contact", business_guard=lambda target: target.kind == "bn") as (principal, target):
+                self.assertEqual(principal.tenant_id, tid)
+                self.assertEqual(target.pk, unit.pk)
+            for action, field, guard in [("person.view", "spiritual", lambda _: True), ("access.view", "", lambda _: True),
+                                         ("person.view", "contact", lambda _: False)]:
+                with self.assertRaises(PermissionDenied):
+                    with scoped_access(raw, scope, action, field, business_guard=guard):
+                        pass
+            with tenant_transaction(tid):
+                grant.revoked_at = timezone.now()
+                grant.save(update_fields=["revoked_at"])
+            with self.assertRaises(PermissionDenied):
+                with scoped_access(raw, scope, "person.view", "contact", business_guard=lambda _: True):
+                    pass

@@ -5,12 +5,15 @@ resolved_session. The caller must still apply the relevant row/field/business
 restrictions in SRS, including Quản nhiệm, closed funds, historical scopes.
 No business endpoint is enabled by this module.
 """
+from contextlib import contextmanager
 from dataclasses import dataclass
 from django.core.exceptions import PermissionDenied
 from django.utils import timezone
 from finance.models import Fund
 from .models import GroupPermission, OrganizationUnit, Tenant
-from .access import effective_grants
+from .access import effective_grants, resolved_session
+from .registration import ADMIN_ACTIONS
+from accounts.models import SecurityEvent
 
 
 @dataclass(frozen=True)
@@ -55,3 +58,26 @@ def require_scoped_permission(principal, scope, action, field_group="", *, busin
     if not permission_tuple_exists(principal, scope, action, field_group) or not business_guard(target):
         raise PermissionDenied()
     return target
+
+@contextmanager
+def scoped_access(raw, scope, action, field_group="", *, business_guard):
+    """Authenticate, lock tenant, resolve target, check exact tuple and rule.
+
+    Use from a server-side business service only. The guard must check its
+    own row permissions and required business conditions. This wrapper does
+    not grant access by itself and deliberately excludes account admin actions.
+    """
+    actor_id = None
+    try:
+        if action in ADMIN_ACTIONS or action.startswith("platform.") or action in {"recovery.review", "tenant.suspend"}:
+            raise PermissionDenied()
+        with resolved_session(raw) as (principal, session, _, _):
+            actor_id = principal.account_id
+            target = require_scoped_permission(principal, scope, action, field_group,
+                                               business_guard=business_guard)
+            session.last_seen = timezone.now()
+            session.save(update_fields=["last_seen"])
+            yield principal, target
+    except PermissionDenied:
+        SecurityEvent.objects.create(account_id=actor_id, action="access.denied", result="denied")
+        raise

@@ -195,7 +195,7 @@ def access_overview(request):
         invites = list(Invitation.objects.filter(revoked_at__isnull=True, consumed_at__isnull=True,
                                                  expires_at__gt=timezone.now()).select_related("group"))
     return render(request, "accounts/access.html", {"church": name, "groups": groups, "grants": grants,
-        "members": members, "can_edit": principal.admin and {"access.edit", "access.grant"}.issubset(actions),
+        "members": members, "current_account_id": principal.account_id, "can_edit": principal.admin and {"access.edit", "access.grant"}.issubset(actions),
         "invites": invites, "can_invite": principal.admin and {"access.invite", "access.grant"}.issubset(actions),
         "can_group": principal.admin and "access.group" in actions,
         "can_grant": principal.admin and "access.grant" in actions,
@@ -352,7 +352,7 @@ def grant_revoke(request, grant_id):
     with tenant_access(raw, "access.revoke") as principal:
         if not principal.admin:
             raise PermissionDenied()
-        grant = AccessGrant.objects.filter(pk=grant_id, revoked_at__isnull=True).select_related("group", "member__account").first()
+        grant = AccessGrant.objects.filter(pk=grant_id, scope_type="church", revoked_at__isnull=True).select_related("group", "member__account").first()
         if not grant:
             raise PermissionDenied()
         label = grant.group.name + " — " + (grant.member.account.display_name or grant.member.account.email)
