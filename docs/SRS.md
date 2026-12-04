@@ -283,3 +283,108 @@ Nguồn: [BA-01](BRD.md#ba-01--cơ-cấu-tổ-chức), D-017–D-020/D-022–D-0
 
 ### Bàn giao SRS-02
 9/9 mã đã có đặc tả chức năng và ca kiểm chứng. Phần nghiệp vụ xác minh đặc biệt/thông số phát hiện bất thường OPEN-SRS-01 và OPEN-SRS-04 tiếp tục SRS-03/10; thiết kế phương pháp phát hiện thuộc ARCHITECTURE. Không coi các điều kiện chưa chốt là đã duyệt hoặc kiểm chứng kỹ thuật. Quy tắc liên quan CP/BN/HN/DN, tài chính và quyền do mã chủ trì tương ứng đặc tả, không nhân bản.
+
+## SRS-03 — Đặc tả tài khoản, phân quyền và bảo mật
+
+Nguồn [BA-09](BRD.md#ba-09--người-dùng-và-quyền-hạn), D-073–D-080, D-019/D-023/D-024/D-053/D-062/D-089/D-091/D-092. Tác nhân được xác định bởi quyền hợp lệ, không bởi chức danh. Các ma trận dưới đây là giới hạn nghiệp vụ, không phải mặc định cấp quyền hoặc thiết kế RBAC/schema. Khi không ghi rõ quyền cho phép, mặc định từ chối.
+
+### FR-USR-01 — Tài khoản cá nhân
+- Tác nhân: người đăng ký HT, người được mời, quản trị có quyền mời, hệ thống. Dữ liệu: họ tên, email đăng nhập, mật khẩu bắt buộc; điện thoại, ảnh, liên kết hồ sơ nguồn tùy chọn; HT từ quyền cấp, trạng thái/ngày tạo/lần đăng nhập gần nhất do hệ thống quản lý. Mật khẩu do người dùng tự đặt, không cung cấp cho quản trị.
+- Tiền điều kiện: đăng ký HT mới theo FR-HT-01–03 hoặc lời mời HT hiện hữu hợp lệ. Luồng: xác minh email → thiết lập xác thực → kích hoạt theo D-073/D-079 → chỉ truy cập đúng phạm vi. Email có tài khoản thì xác minh và tái sử dụng, không tạo tài khoản theo từng chức vụ; liên kết hồ sơ Tín Hữu/nhân sự nếu có, không đổi tư cách.
+- Ba trạng thái: Chờ kích hoạt (chưa xác nhận lời mời, không truy cập nghiệp vụ); Đang hoạt động (đăng nhập và sử dụng quyền hợp lệ); Đã vô hiệu hóa (chặn mọi truy cập, giữ lịch sử). Trạng thái tài khoản khác trạng thái Tín Hữu. Kích hoạt lại qua FR-USR-07; không tự khôi phục quyền cũ.
+- Một tài khoản HT chỉ hoạt động tại một HT tại một thời điểm, nhiều nhiệm vụ/đơn vị trong HT. Không tự cấp quyền vào HT hiện có, không đăng nhập mạng xã hội/cổng Tín Hữu.
+- Kiểm chứng: TC-USR-01a lời mời chưa xác minh không truy cập; TC-USR-01b email hiện có tái sử dụng sau xác minh; TC-USR-01c một người nhiều nhiệm vụ chỉ một tài khoản; TC-USR-01d tài khoản vô hiệu hóa không đăng nhập, lịch sử giữ; TC-USR-01e không hoạt động đồng thời hai HT.
+
+### FR-USR-02 — Nhóm quyền và quyết định truy cập
+- Tác nhân: quản trị được cấp thẩm quyền, người dùng, hệ thống. Dữ liệu nhóm quyền: tên, tập quyền thao tác, phạm vi có thể cấp; nhiệm vụ/nguồn cấp, đối tượng, phạm vi thực tế, hiệu lực theo FR-USR-07. Mẫu tùy chỉnh gồm quản trị HT, quản lý TH, đơn vị, tài chính, giám sát, chỉ xem; không tự gán cho chức danh. Mẫu quyền tài chính giữ D-078.
+- Luồng quyết định truy cập: (1) xác thực và kiểm tra tài khoản/phiên còn hiệu lực; (2) xác định tenant từ ngữ cảnh đáng tin cậy và đối tượng thực tế, không tin ID client; (3) tìm ít nhất một quyền thao tác còn hiệu lực gắn đúng phạm vi đối tượng; (4) kiểm tra phạm vi hàng/trường, điều kiện nghiệp vụ, giới hạn bắt buộc D-019/D-078 và bảo mật; (5) chỉ cho phép phần hợp lệ, ngược lại từ chối, ghi nhật ký theo D-080. Với thao tác nhiều đối tượng bắt buộc như chuyển quỹ, phải đủ quyền cho tất cả; không thực hiện một phần. Không ghép quyền của phạm vi A với phạm vi B, không dùng quyền HT mặc nhiên mở mọi đơn vị.
+- Tạo/đổi nhóm: người cấp chỉ cấp trong thẩm quyền; trước đổi quyền nhóm hiển thị tác động tài khoản trong quyền xem, xác nhận, ghi trước/sau; ngừng nhóm thu hồi nguồn tương ứng, quyền từ nguồn khác còn hiệu lực giữ nguyên; không xóa nhóm đang dùng. Chặn tự nâng quyền qua sửa nhóm hoặc cấp vượt thẩm quyền.
+- Kiểm chứng: TC-USR-02a xem CP1 + xuất CP2 không cho xuất CP1; TC-USR-02b thiếu thao tác/trường/tenant bị từ chối cả URL trực tiếp; TC-USR-02c ngừng nhóm giữ quyền độc lập khác; TC-USR-02d tự cấp quyền qua sửa nhóm bị từ chối; TC-USR-02e quyền cấp xung đột giới hạn bắt buộc thì giới hạn thắng; TC-USR-02f thay đổi nhóm cảnh báo và ghi lịch sử.
+
+### FR-USR-03 — Hai cấp quản trị
+- Platform Admin theo quyền: xem/quản lý đăng ký, xử lý ngoại lệ FR-HT-02, theo dõi tình trạng/số lượng HT và tài khoản, hỗ trợ khôi phục đặc biệt, tạm ngừng quyền sử dụng khi sự cố. Không mặc nhiên xem/sửa hồ sơ/tài chính nội bộ, không mạo danh, không hợp nhất HT.
+- Church Admin: quản trị tài khoản/nhóm quyền/mời/cấp/thu hồi/vô hiệu hóa trong HT theo thẩm quyền; thiết lập HT, cơ cấu, hồ sơ, tài chính và giám sát chỉ khi có quyền nghiệp vụ tương ứng. Tài khoản đầu tiên sau kích hoạt đủ quyền quản trị người dùng, không mặc nhiên toàn quyền nghiệp vụ.
+- Tiền điều kiện: tài khoản hoạt động, 2FA bắt buộc để dùng quyền quản trị. Chuyển giao cấp quyền người thay, xác minh hoạt động và đủ quyền rồi thu hồi người cũ; giữ lịch sử và quyền độc lập. Không vô hiệu hóa/thu hồi/thay nhóm/hết hạn làm mất quản trị cuối cùng trong điều kiện bình thường. Sự cố xâm nhập: chặn truy cập bị ảnh hưởng, khôi phục đặc biệt theo D-075/D-079, không giữ quyền bị xâm nhập.
+- Khôi phục: người dùng tự đặt lại mật khẩu qua email đã xác minh; nếu mất quản trị cuối cùng, Platform Admin xác minh thẩm quyền đại diện HT, căn cứ/lý do/lịch sử, chỉ cấp lại quyền quản trị đúng phạm vi sau xác minh; không chuyển khi tranh chấp chưa xác minh, không mạo danh hoặc đọc dữ liệu nội bộ. Loại chứng cứ/chính sách xác minh đặc biệt chưa chốt, OPEN-SRS-01/04; không tự tạo quy trình pháp lý.
+- Kiểm chứng: TC-USR-03a Platform Admin không xem hồ sơ TH/giao dịch; TC-USR-03b Church Admin không có quyền tài chính bị từ chối; TC-USR-03c thu hồi người cuối cùng bị chặn; TC-USR-03d chuyển giao hợp lệ giữ lịch sử; TC-USR-03e sự cố chặn truy cập, không tự cấp quyền khi chưa xác minh; TC-USR-03f chưa 2FA không dùng quyền quản trị.
+
+### FR-USR-04 — Ma trận quyền hồ sơ và gia đình
+Tác nhân: người được cấp quyền hồ sơ/quan hệ đúng phạm vi. Đầu vào: hồ sơ/đơn vị, thao tác, tập trường và nguồn quan hệ có hiệu lực. Tiền điều kiện FR-USR-02. Luồng đọc, tìm, chọn, nhập, sửa, hợp nhất, xuất, lịch sử đều kiểm tra phạm vi và trường; cập nhật tại hồ sơ chung, không nhân bản.
+
+| Thao tác | Cấp HT | CP/BN | HN/DN |
+|---|---|---|---|
+| Xem danh sách, chi tiết | Theo quyền | Theo quyền và trường trong phạm vi | Theo quyền và trường trong phạm vi |
+| Tạo TH chính thức/nhập Excel, đổi tư cách | Quyền riêng | Không | Không |
+| Sửa nhận dạng, thuộc linh, trạng thái | Quyền riêng | Không | Không |
+| Cập nhật liên hệ hồ sơ chung | Quyền riêng | Theo quyền | Theo quyền |
+| Phân bổ/chuyển CP | Theo D-041 và quyền | Theo quyền thao tác CP, thông tin chọn tối thiểu | Không |
+| Ban chính/Phụ Nữ/Ban con | Theo D-049/D-050 và quyền | BN theo quyền nhóm, không chuyển Ban chính trái tuổi; CP không quản trị BN | Không |
+| Tạo/tái sử dụng/sửa hồ sơ ngoài, quan hệ cơ sở | Quyền riêng | Không | Theo quyền cơ sở |
+| Hợp nhất/xóa hồ sơ nhập nhầm | Quyền riêng và điều kiện D-036/D-038 | Không | Không |
+| Gia đình | Xem/quản lý nguồn theo quyền | Tra cứu giới hạn phạm vi/trường | Tra cứu giới hạn phạm vi/trường |
+| Xuất/lịch sử | Quyền riêng | Quyền riêng, giới hạn | Quyền riêng, giới hạn |
+
+| Nhóm trường | HT | Đơn vị trực thuộc |
+|---|---|---|
+| Họ tên, ảnh, giới tính, ngày sinh | Xem/sửa theo quyền | Chỉ xem theo quyền |
+| Địa chỉ, điện thoại, email | Xem/sửa theo quyền | Xem/sửa theo quyền |
+| Hôn nhân, ngày tin Chúa/Báp-tem/nơi Báp-tem, phân loại mới tin Chúa | Xem/sửa theo quyền | Xem khi có quyền tương ứng |
+| Trạng thái chính thức | Xem/sửa theo quyền | Chỉ xem theo quyền |
+| Nguyên nhân, ghi chú ngưng sinh hoạt | Xem/sửa theo quyền | Xem khi có quyền tương ứng |
+| Gia đình/đại diện/quan hệ/khai báo chưa tin Chúa | Xem/quản lý theo quyền | Tra cứu theo trường và phạm vi; không tự xem người thân ngoài quyền |
+| Lịch sử | Quyền riêng | Quyền riêng cho lịch sử liên quan, không mặc nhiên xem hiện trạng người đã chuyển |
+
+- Ngoại lệ: nghi trùng chỉ trả thông tin tối thiểu được phép, vượt thẩm quyền chuyển cấp HT; không tự hợp nhất. Từ người thân không mở quyền người khác, dữ liệu tổng hợp/filtration không lộ trường ngoài quyền; tài liệu xuất kiểm tra cả quyền xem và xuất. Không suy ra quyền sửa hồ sơ từ quyền quan hệ sinh hoạt.
+- Hậu điều kiện: cập nhật hồ sơ chung, giữ lịch sử; không tự đổi CP/BN/tư cách/chức vụ do sửa liên hệ. SRS-04 quy định trường/luồng nguồn cụ thể.
+- Kiểm chứng: TC-USR-04a đơn vị sửa liên hệ được phép nhưng không sửa ngày sinh/trạng thái; TC-USR-04b đơn vị không tạo TH chính thức/hợp nhất; TC-USR-04c tìm trùng và chọn chỉ trả dữ liệu tối thiểu; TC-USR-04d người thân ngoài quyền không lộ qua gia đình/xuất; TC-USR-04e người đã chuyển đơn vị không mặc nhiên xem hồ sơ hiện tại; TC-USR-04f xuất thiếu quyền trường không tiết lộ dữ liệu.
+
+### FR-USR-05 — Ma trận quyền cơ cấu và điều hành
+| Thao tác | Cấp HT | CP | BN | HN/DN |
+|---|---|---|---|---|
+| Thành lập đơn vị, xác nhận ngừng, xóa theo điều kiện | Quyền riêng | Không | Không | Không |
+| Cập nhật thông tin đơn vị | Theo quyền | CP mình | BN mình | Cơ sở mình |
+| Quản lý Ban con | Theo quyền | Không | Ban chính theo quyền | Không |
+| Cấu hình tuổi/lịch Tiễn–Đón | Quyền riêng | Không | Không | Không |
+| Rà soát dự kiến Tiễn–Đón | Theo quyền | Không áp dụng | Phần Ban mình | Không áp dụng |
+| Mục vụ, BCS/BTS, nhiệm kỳ/kết quả bầu, phụ trách/Thủ quỹ HN/DN | Quyền riêng | Không | Không | Không |
+| BDH CP/BN, phụ trách Ban con | Theo quyền | BDH CP mình | BDH Ban mình/phụ trách nhóm | Không |
+| Lịch sử tổ chức/nhân sự | Quyền riêng | Đúng phạm vi | Đúng phạm vi | Đúng phạm vi |
+
+- Luồng: xác định đối tượng/loại đơn vị, kiểm tra quyền thao tác riêng, điều kiện nghiệp vụ về nguồn người, thời gian, giới hạn chức vụ, hiệu lực tuổi/lịch và ngừng đơn vị. Khi bổ nhiệm/kết thúc/đổi chức vụ chỉ ghi nhận và cảnh báo rà soát quyền, không cấp/thu hồi quyền mặc nhiên. Tiễn–Đón do hệ thống thực thi D-050, không cấp quyền tự chuyển trái quy tắc.
+- Hậu điều kiện: chỉ thay đổi dữ liệu nghiệp vụ được phép, lưu lịch sử; quyền xác nhận ngừng không cấp quyền xử lý giao dịch hoặc hồ sơ liên quan.
+- Kiểm chứng: TC-USR-05a BN không đổi cấu hình tuổi/lịch hoặc ngày sinh; TC-USR-05b người quản lý CP không lập/xóa đơn vị; TC-USR-05c bổ nhiệm không tăng quyền; TC-USR-05d HN/DN không tạo CP/BN/Mục vụ nội bộ; TC-USR-05e ngừng còn điều kiện hoặc thiếu quyền bị từ chối.
+
+### FR-USR-06 — Ma trận quyền tài chính
+Mỗi quyền gắn quỹ và thao tác, không cấp mặc nhiên từ chức danh. Bảng là thành phần mẫu tùy chỉnh D-078, không phải quyền thực tế của từng tài khoản.
+
+| Thao tác | Mẫu quản lý tài chính | Mẫu nhập liệu | Mẫu giám sát |
+|---|---|---|---|
+| Xem số dư/báo cáo | Có | Có | Có |
+| Xem giao dịch chi tiết | Có | Có | Cấp riêng |
+| Danh mục thu/chi | Có | Không trong mẫu | Không trong mẫu |
+| Nhập giao dịch | Có | Có | Không trong mẫu |
+| Sửa/hủy | Có | Không trong mẫu | Không trong mẫu |
+| Số dư khởi tạo/điều chỉnh/khóa/mở kỳ/tạo quỹ/chuyển/quyết toán | Quyền riêng từng thao tác | Không trong mẫu | Không trong mẫu |
+| Người dâng/chứng từ | Cấp riêng từng trường | Cấp riêng | Cấp riêng |
+| Lịch sử chỉnh sửa | Cấp riêng | Không trong mẫu | Cấp riêng |
+| Xuất | Cấp riêng | Cấp riêng | Cấp riêng |
+
+- Tác nhân: người có quyền tài chính/giám sát tại quỹ. Đầu vào: quỹ, thao tác, giao dịch/đối tượng, trường, kỳ. Kiểm tra quyền FR-USR-02 và điều kiện tài chính. Người giám sát chỉ xem được phạm vi được cấp, không tự mở quyền nhập/sửa. Người dâng không được lộ qua nội dung, tìm kiếm, lịch sử, chứng từ hoặc file nếu không có quyền tương ứng; nếu không thể loại bỏ thông tin bị hạn chế thì không cung cấp phần đó. Quyền nhập thông tin người dâng không cấp quyền tra cứu lịch sử tiền dâng.
+- Giới hạn bắt buộc: Quản nhiệm không thực hiện bất kỳ thao tác ghi tài chính chính HT kể cả kiêm Church Admin; quyền xem/giám sát cũng cần cấp; không tự áp hạn chế chức danh này sang quỹ độc lập. Chuyển/sửa/hủy nội bộ HT cần quyền tương ứng hai quỹ; quyết toán cần quyền quyết toán, nếu có chuyển cần quyền chuyển hai phía; thiếu quyền thì không cập nhật bên nào. Số dư 0 quyết toán không chuyển nếu đủ quyền. Không mở quyền vượt khóa sổ/quỹ đóng/tenant.
+- Kiểm chứng: TC-USR-06a Quản nhiệm kiêm quản trị vẫn không ghi tài chính HT; TC-USR-06b có quyền quỹ CP không ghi quỹ HT; TC-USR-06c giám sát không sửa; TC-USR-06d xem chứng từ/xuất không lộ người dâng; TC-USR-06e thiếu quyền một phía chuyển từ chối toàn bộ; TC-USR-06f quyết toán 0 không cần quyền chuyển, có quyền quyết toán; TC-USR-06g khóa sổ không bị vượt bởi quản trị.
+
+### FR-USR-07 — Cấp, sửa, thu hồi, chuyển giao
+- Tác nhân: người có thẩm quyền cấp quyền, người được mời, hệ thống. Dữ liệu cấp: tài khoản, nhóm/quyền, phạm vi bắt buộc; ngày cấp/người cấp/trạng thái do hệ thống ghi; hạn dùng và ghi chú nhiệm vụ tùy chọn. Sửa/thu hồi có lý do bắt buộc, quyền trước/sau và đối tượng/lịch sử.
+- Luồng cấp: chọn tài khoản hoặc mời email → xác định phạm vi và quyền trong thẩm quyền → xác nhận → chỉ hiệu lực khi tài khoản hoạt động và điều kiện còn đúng. Lời mời một lần có hạn, thu hồi được; hết hạn gửi mới, không tái sử dụng. Không tự nâng quyền. Sửa/thu hồi kiểm tra nguồn cấp, lý do, quản trị cuối cùng, giới hạn bắt buộc; mất hiệu lực ngay cả phiên đang đăng nhập. Hết hạn ghi sự kiện hệ thống. Không hạ quyền nguồn độc lập còn hợp lệ.
+- Chuyển giao: xác minh người thay, cấp quyền phù hợp rồi thu hồi quyền cũ; tài chính đối chiếu sổ/chứng từ/số dư/báo cáo, không tạo quỹ/tồn mới hoặc chuyển mật khẩu/lịch sử. Đổi chức vụ/trạng thái/CP/BN/Tiễn–Đón cảnh báo rà soát quyền; Qua đời cảnh báo vô hiệu hóa; không tự cấp/thu hồi hoặc phục hồi chỉ từ sự kiện, trừ khi điều kiện bắt buộc mất hiệu lực/hết hạn. Ngừng đơn vị xử lý quyền trước xác nhận, giữ tra cứu lịch sử hợp lệ.
+- Chuyển HT: thu hồi toàn bộ quyền HT cũ, giữ lịch sử cũ, HT mới mời/cấp và người dùng xác nhận; không đồng thời hai HT, không chuyển dữ liệu nghiệp vụ; quản trị cuối cùng cần chuyển giao/khôi phục trước chuyển thông thường. Vô hiệu hóa chặn toàn bộ và chấm dứt phiên; kích hoạt lại phải rà soát/xác nhận quyền, không khôi phục quyền hết hạn/thu hồi. Không xóa tài khoản có lịch sử.
+- Kiểm chứng: TC-USR-07a lời mời hết hạn/đã dùng bị từ chối; TC-USR-07b thu hồi nguồn A giữ quyền nguồn B hợp lệ; TC-USR-07c hết hạn chặn ngay; TC-USR-07d không thiết lập hạn làm mất quản trị cuối cùng; TC-USR-07e chuyển HT chặn HT cũ, giữ lịch sử; TC-USR-07f kích hoạt lại không hồi sinh quyền hết hạn; TC-USR-07g chuyển Thủ quỹ giữ sổ, giao dịch, số dư.
+
+### FR-USR-08 — Bảo mật tài khoản, phiên, nhật ký
+- Tác nhân: người dùng, quản trị có quyền, hệ thống. Xác minh email, mật khẩu không đọc lại, 2FA bắt buộc hai cấp quản trị/tùy chọn người khác; tạm chặn thử sai theo chính sách; lời mời/khôi phục một lần có hạn. Khôi phục đặc biệt theo FR-USR-03, không bỏ qua xác minh. Chính sách độ dài mật khẩu, số lần thử, thời hạn, phương thức 2FA/khôi phục chưa chốt: OPEN-SRS-04, SRS-10/ARCHITECTURE; không đặt thông số giả định.
+- Phiên: đăng nhập hợp lệ tạo quyền truy cập theo hiệu lực hiện hành; đăng xuất kết thúc phiên hiện tại, hết hạn phải đăng nhập lại; thu hồi quyền hiệu lực ngay, không dùng quyền snapshot cũ. Vô hiệu hóa/đặt lại mật khẩu chấm dứt phiên cũ; hỗ trợ đăng xuất tất cả thiết bị, chuyển HT chấm dứt quyền HT cũ. Kiểm tra mọi truy cập kể cả link tải/xuất đã tạo trước, không thu hồi được file ngoài hệ thống đã tải.
+- Nhật ký: 3 nhóm nghiệp vụ/phân quyền/bảo mật. Bản ghi theo nguồn gồm người/hệ thống, thời gian, HT/phạm vi, đối tượng, thao tác/kết quả, trước/sau và lý do theo nghiệp vụ; lưu sự kiện tài khoản, quyền, hồ sơ, quan hệ, điều hành, tài chính, khóa/mở/quyết toán, xuất, đăng nhập/khôi phục, bị từ chối và bất thường. Không ghi bí mật, không ghi dữ liệu nhạy cảm thừa, không sửa/xóa qua chức năng thường; quyền xem lịch sử riêng, giới hạn phạm vi/trường. Không mặc định lưu vô hạn; thời hạn/chính sách dữ liệu OPEN.
+- Kiểm chứng: TC-USR-08a admin thiếu 2FA bị chặn; TC-USR-08b thử sai bị tạm chặn theo chính sách đã chốt; TC-USR-08c đặt lại mật khẩu/vô hiệu hóa làm mất hiệu lực phiên cũ; TC-USR-08d link/file đã tạo không tải được sau thu hồi; TC-USR-08e không xem nhật ký ngoài quyền và không sửa/xóa thông thường; TC-USR-08f không ghi mật khẩu/token/danh tính nhạy cảm trái quyền; TC-USR-08g đăng xuất mọi thiết bị chấm dứt phiên; TC-USR-08h hết hạn phiên yêu cầu đăng nhập lại.
+
+### Bàn giao SRS-03
+FR-USR-01–08 đã đặc tả phần chức năng và ma trận quyền theo nguồn. Các nhãn thao tác là yêu cầu logic, không phải mã quyền kỹ thuật/schema hay nhóm mặc định mới. OPEN-SRS-03 được làm rõ ở mức ma trận nghiệp vụ, bổ sung trường/luồng chuyên trách tại SRS-04/08/09; OPEN-SRS-01/04 về xác minh đặc biệt, chính sách và thông số vẫn cần xử lý SRS-10/11 trước khi coi đủ điều kiện tương ứng. Không mở quyền mới hoặc kiểm thử thực tế; không tự chốt thông số.
