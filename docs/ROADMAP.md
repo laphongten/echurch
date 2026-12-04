@@ -27,8 +27,8 @@ Khung kế hoạch: Product Discovery → Business Analysis → Requirements Spe
 | SRS-07 | Nhân sự điều hành | BCS/BTS/BDH, nhiệm kỳ, kiêm nhiệm, cảnh báo, cơ sở | COMPLETED |
 | SRS-08 | Tài chính | Quỹ, danh mục, giao dịch, khóa, kết chuyển, báo cáo và quyền | COMPLETED |
 | SRS-09 | Thống kê và báo cáo | Định nghĩa chỉ số, thời điểm/kỳ, gia đình, xuất và phạm vi | COMPLETED |
-| SRS-10 | Yêu cầu phi chức năng | Cách ly, bảo mật, dữ liệu, khôi phục, hiệu năng và khả dụng; thông số chưa duyệt là OPEN | IN_PROGRESS |
-| SRS-11 | Kiểm định tổng thể và trình nghiệm thu SRS | Đủ phạm vi/đặc tả, truy vết, xử lý OPEN bắt buộc, kiểm định tập trung và trình nghiệm thu | NOT_STARTED |
+| SRS-10 | Yêu cầu phi chức năng | Cách ly, bảo mật, dữ liệu, khôi phục, hiệu năng và khả dụng; thông số chưa duyệt là OPEN | AWAITING_APPROVAL |
+| SRS-11 | Kiểm định tổng thể và trình nghiệm thu SRS | Đủ phạm vi/đặc tả, truy vết, xử lý OPEN bắt buộc, kiểm định tập trung và trình nghiệm thu | IN_PROGRESS |
 
 AWAITING_APPROVAL: đã rà soát và trình nghiệm thu, chưa được chủ dự án nghiệm thu task. PARTIAL: đã có một số quy tắc, chưa nghiệm thu task. NOT_STARTED: chưa mở task chính thức, có thể đã thảo luận. Product Discovery đã có định hướng, chưa đánh dấu nghiệm thu riêng. Kế hoạch SRS-01–11 đã duyệt theo D-093; thực hiện liên tục theo phạm vi/điều kiện phụ thuộc, kiểm định task lớn theo AGENTS.md, trình nghiệm thu giai đoạn ở SRS-11. Thiết kế/lập trình chưa giao. SETUP-01 là mã khởi tạo quản trị tài liệu, không thay đổi thứ tự BA.
 
@@ -98,3 +98,4 @@ BA có thể phân tích phối hợp giữa các nhóm để giải quyết ph�
 - SRS-07 COMPLETED phần độc lập, 6 mã và 41 ca dự kiến; [báo cáo SRS-07](reports/SRS-07.md). SRS-08 IN_PROGRESS.
 - SRS-08 COMPLETED: 11 mã, 87 ca dự kiến; [báo cáo SRS-08](reports/SRS-08.md). SRS-09 IN_PROGRESS.
 - SRS-09 COMPLETED phần độc lập: 9 mã, 78 ca dự kiến; [báo cáo SRS-09](reports/SRS-09.md). SRS-10 IN_PROGRESS.
+- SRS-10 AWAITING_APPROVAL: 2 NFR, 28 ca dự kiến, OPEN-SRS-01/04/05; [báo cáo SRS-10](reports/SRS-10.md). SRS-11 IN_PROGRESS chỉ kiểm định độc lập, chưa đủ điều kiện nghiệm thu tổng thể.
