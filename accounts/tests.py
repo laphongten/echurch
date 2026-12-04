@@ -104,3 +104,78 @@ class IdentityChallengeTests(TestCase):
         self.user.save(update_fields=["account_state"])
         with self.assertRaises(ValidationError):
             issue(self.user.pk, AuthChallenge.Purpose.VERIFY)
+
+from cryptography.fernet import Fernet
+from django.test import override_settings
+import pyotp
+
+from .models import AuthSession, RateBucket, RecoveryCode, TotpDevice
+from .sessions import login_password, locked_session, logout_all
+from .totp import begin_enrollment, confirm_enrollment, verify_second_factor
+
+
+class SessionAndTotpTests(TestCase):
+    def setUp(self):
+        self.password = "Pm9!vJx3a7Ks"
+        self.user = User.objects.create_user(
+            username="fixture-session", email="session@example.com", password=self.password,
+            account_state=User.State.ACTIVE, verified_email="session@example.com", verified_at=timezone.now(),
+        )
+
+    def login(self):
+        return login_password(self.user.email, self.password, "fixture-source")
+
+    def test_login_limit_and_generic_failure(self):
+        for _ in range(5):
+            self.assertIsNone(login_password(self.user.email, "wrong", "fixture-source"))
+        self.assertIsNone(self.login())
+        self.assertFalse(AuthSession.objects.exists())
+        self.assertTrue(RateBucket.objects.exists())
+
+    def test_session_epoch_logout_all(self):
+        a, b = self.login(), self.login()
+        self.assertTrue(a and b)
+        self.assertTrue(logout_all(a))
+        with transaction.atomic():
+            self.assertIsNone(locked_session(a, admin=False))
+            self.assertIsNone(locked_session(b, admin=False))
+
+    def test_admin_idle_and_absolute(self):
+        raw = self.login()
+        AuthSession.objects.filter(digest=token_digest(raw)).update(
+            last_seen=timezone.now() - timedelta(minutes=31)
+        )
+        with transaction.atomic():
+            self.assertIsNone(locked_session(raw, admin=True))
+            self.assertIsNotNone(locked_session(raw, admin=False))
+        AuthSession.objects.filter(digest=token_digest(raw)).update(
+            created_at=timezone.now() - timedelta(hours=25)
+        )
+        with transaction.atomic():
+            self.assertIsNone(locked_session(raw, admin=False))
+
+    def test_totp_encryption_replay_and_recovery(self):
+        with override_settings(ECHURCH_TOTP_KEY=Fernet.generate_key().decode()):
+            raw = self.login()
+            secret = begin_enrollment(raw)
+            self.assertTrue(secret)
+            self.assertNotIn(secret, TotpDevice.objects.get().encrypted_secret)
+            code = pyotp.TOTP(secret).now()
+            recovery = confirm_enrollment(raw, code)
+            self.assertEqual(len(recovery), 10)
+            self.assertEqual(RecoveryCode.objects.count(), 10)
+            self.assertFalse(RecoveryCode.objects.filter(digest__in=recovery).exists())
+            self.assertIsNone(begin_enrollment(raw))
+            next_session = self.login()
+            self.assertIsNone(verify_second_factor(next_session, code))
+            self.assertTrue(verify_second_factor(next_session, recovery[0]))
+            third = self.login()
+            self.assertIsNone(verify_second_factor(third, recovery[0]))
+
+    def test_otp_rate_limit(self):
+        with override_settings(ECHURCH_TOTP_KEY=Fernet.generate_key().decode()):
+            raw = self.login()
+            secret = begin_enrollment(raw)
+            for _ in range(5):
+                self.assertIsNone(confirm_enrollment(raw, "invalid"))
+            self.assertIsNone(confirm_enrollment(raw, pyotp.TOTP(secret).now()))

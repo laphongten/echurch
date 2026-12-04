@@ -68,3 +68,33 @@ class AuthChallenge(models.Model):
         indexes = [
             models.Index(fields=["account", "purpose"], name="auth_challenge_account_kind"),
         ]
+
+class RateBucket(models.Model):
+    """Bounded recent attempt timestamps; keys are keyed digests, not email/IP."""
+    key = models.CharField(max_length=64, unique=True)
+    recent = models.JSONField(default=list)
+    blocked_until = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class AuthSession(models.Model):
+    account = models.ForeignKey(User, on_delete=models.PROTECT)
+    digest = models.CharField(max_length=64, unique=True, editable=False)
+    epoch = models.PositiveBigIntegerField()
+    created_at = models.DateTimeField()
+    last_seen = models.DateTimeField()
+    second_factor_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+
+class TotpDevice(models.Model):
+    account = models.OneToOneField(User, on_delete=models.PROTECT)
+    encrypted_secret = models.TextField(editable=False)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    last_used_step = models.BigIntegerField(null=True, blank=True)
+
+
+class RecoveryCode(models.Model):
+    device = models.ForeignKey(TotpDevice, on_delete=models.PROTECT)
+    digest = models.CharField(max_length=64, unique=True, editable=False)
+    used_at = models.DateTimeField(null=True, blank=True)

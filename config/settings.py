@@ -144,3 +144,7 @@ if not DEBUG:
     SECURE_HSTS_SECONDS = 3600
     SECURE_HSTS_INCLUDE_SUBDOMAINS = False
     SECURE_HSTS_PRELOAD = False
+
+# D-101: independent encryption key supplied only by the execution environment.
+# Missing/invalid key disables TOTP operations; never derive it from SECRET_KEY.
+ECHURCH_TOTP_KEY = os.environ.get("ECHURCH_TOTP_KEY", "")
