@@ -1,0 +1,2 @@
+{% extends "base.html" %}
+{% block content %}<section class="panel"><h1>Thiết lập — Phân quyền</h1><p>Nhóm quyền đang hoạt động:</p><ul>{% for group in groups %}<li>{{ group }}</li>{% empty %}<li>Chưa có nhóm quyền.</li>{% endfor %}</ul><p>Chưa có chức năng cấp hoặc sửa quyền ở màn hình này.</p><a href="{% url 'home' %}">Tổng quan</a></section>{% endblock %}

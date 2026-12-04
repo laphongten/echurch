@@ -1,0 +1,2 @@
+{% extends "base.html" %}
+{% block content %}<section class="panel narrow"><h1>Mã khôi phục</h1><p>Lưu ở nơi an toàn. Mỗi mã chỉ dùng một lần và chỉ hiển thị lần này.</p><ul>{% for code in codes %}<li><code>{{ code }}</code></li>{% endfor %}</ul><a href="{% url 'home' %}">Tiếp tục</a></section>{% endblock %}

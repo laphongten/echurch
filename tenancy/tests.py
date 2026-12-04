@@ -120,7 +120,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -265,3 +265,51 @@ class RegistrationTests(TransactionTestCase):
                 with tenant_access(raw, "access.view"):
                     pass
             self.assertTrue(SecurityEvent.objects.filter(action="access.denied").exists())
+
+    def test_http_registration_login_2fa_and_dashboard(self):
+        import re
+        from cryptography.fernet import Fernet
+        from django.core import mail
+        from django.test import Client, override_settings
+        import pyotp
+        from accounts.models import AuthSession
+        from accounts.security import token_digest
+
+        client = Client(enforce_csrf_checks=True)
+        with self.runtime(), override_settings(
+            EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+            ECHURCH_TOTP_KEY=Fernet.generate_key().decode(),
+        ):
+            self.assertEqual(client.get("/auth/register/", secure=True).status_code, 200)
+            data = {"church": "HT giao diện", "address": "Địa chỉ fixture", "name": "Fixture User",
+                    "email": "web-fixture@example.com", "phone": "", "password": "Z7!qaLp99VnD"}
+            self.assertEqual(client.post("/auth/register/", data, secure=True).status_code, 403)
+            data["csrfmiddlewaretoken"] = client.cookies["csrftoken"].value
+            response = client.post("/auth/register/", data, secure=True)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(len(mail.outbox), 1)
+            raw = re.search(r"#([A-Za-z0-9_-]{43})", mail.outbox[0].body).group(1)
+            self.assertEqual(client.get("/auth/verify/", secure=True).status_code, 200)
+            self.assertEqual(Registration.objects.get().state, Registration.State.PENDING)
+            response = client.post("/auth/verify/", {"token": raw, "csrfmiddlewaretoken": client.cookies["csrftoken"].value}, secure=True)
+            self.assertContains(response, "đã được kích hoạt")
+            self.assertEqual(Registration.objects.get().state, Registration.State.ACTIVATED)
+            response = client.post("/auth/login/", {"email": data["email"], "password": data["password"],
+                                  "csrfmiddlewaretoken": client.cookies["csrftoken"].value}, secure=True)
+            self.assertRedirects(response, "/auth/2fa/", fetch_redirect_response=False)
+            old = client.cookies["echurch_auth"].value
+            self.assertTrue(client.cookies["echurch_auth"]["httponly"])
+            self.assertTrue(client.cookies["echurch_auth"]["secure"])
+            self.assertEqual(client.get("/", secure=True).status_code, 403)
+            response = client.post("/auth/2fa/", {"action": "start", "csrfmiddlewaretoken": client.cookies["csrftoken"].value}, secure=True)
+            secret = response.context["secret"]
+            self.assertTrue(secret)
+            response = client.post("/auth/2fa/", {"code": pyotp.TOTP(secret).now(),
+                                   "csrfmiddlewaretoken": client.cookies["csrftoken"].value}, secure=True)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(len(response.context["codes"]), 10)
+            self.assertNotEqual(client.cookies["echurch_auth"].value, old)
+            self.assertFalse(AuthSession.objects.filter(digest=token_digest(old)).exists())
+            self.assertContains(client.get("/", secure=True), "HT giao diện")
+            self.assertContains(client.get("/settings/access/", secure=True), "Quản trị Hội Thánh")
+            self.assertEqual(client.get("/admin/", secure=True).status_code, 404)
