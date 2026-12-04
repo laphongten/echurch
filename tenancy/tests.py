@@ -2628,6 +2628,61 @@ class RegistrationTests(TransactionTestCase):
                 foreign=Person.objects.create(tenant_id=other,full_name="Foreign fixture",normalized_name="foreign fixture")
             self.assertEqual(client.get(f"/people/{foreign.pk}/",secure=True).status_code,403)
             self.assertEqual(Person.objects.count(),0)
+            from .organization import create_unit
+            from .models import CpMembership, OrganizationUnit, AuditEvent
+            cp = create_unit(op_raw,"cp",{"name":"Intake CP fixture"})
+            cp2 = create_unit(op_raw,"cp",{"name":"Second intake CP fixture"})
+            with tenant_transaction(other):
+                foreign_cp = OrganizationUnit.objects.create(tenant_id=other,kind="cp",name="Foreign CP fixture")
+            cp_data = {**data,"full_name":"CP intake fixture","phone":"","branch":str(cp)}
+            with self.assertRaises(PermissionDenied):
+                preview_intake(op_raw,cp_data)
+            self.assertEqual(client.post("/people/create/",cp_data,secure=True).status_code,403)
+            cp_group = create_business_group(raw,"Intake CP fixture rights","church",[("cp.allocate","")])
+            cp_grant = create_grant(raw,member.pk,cp_group)
+            self.assertContains(client.get("/people/create/",secure=True),"Intake CP fixture")
+            self.assertNotContains(client.get("/people/create/",secure=True),"Foreign CP fixture")
+            for invalid in (foreign_cp.pk,department,9223372036854775807):
+                with self.assertRaises(ValidationError):
+                    preview_intake(op_raw,{**cp_data,"branch":str(invalid)})
+            preview = preview_intake(op_raw,cp_data)
+            self.assertEqual(preview["branch_name"],"Intake CP fixture")
+            with tenant_transaction(tid):
+                self.assertEqual(Person.objects.count(),3)
+                self.assertFalse(CpMembership.objects.exists())
+            with self.assertRaises(ValidationError):
+                confirm_intake(op_raw,{**cp_data,"branch":str(cp2)},preview["token"])
+            revoke_grant(raw,cp_grant,"Intake CP fixture revoke")
+            with self.assertRaises(PermissionDenied):
+                confirm_intake(op_raw,cp_data,preview["token"])
+            cp_grant = create_grant(raw,member.pk,cp_group)
+            with tenant_transaction(tid):
+                OrganizationUnit.objects.filter(pk=cp).update(active=False)
+            with self.assertRaises(ValidationError):
+                confirm_intake(op_raw,cp_data,preview["token"])
+            with tenant_transaction(tid):
+                OrganizationUnit.objects.filter(pk=cp).update(active=True)
+                OrganizationUnit.objects.filter(pk=cp).update(name="Renamed intake CP fixture")
+            with self.assertRaises(ValidationError):
+                confirm_intake(op_raw,cp_data,preview["token"])
+            page = client.post("/people/create/",cp_data,secure=True)
+            self.assertContains(page,"Chi Phái dự kiến: Renamed intake CP fixture")
+            proof = page.context["preview"]["token"]
+            result = client.post("/people/create/",{**cp_data,"preview":proof},secure=True)
+            self.assertEqual(result.status_code,302)
+            with tenant_transaction(tid):
+                person = Person.objects.get(full_name="CP intake fixture")
+                self.assertEqual(CpMembership.objects.get(person=person).branch_id,cp)
+                self.assertEqual(BnMembership.objects.get(person=person).department_id,department)
+                self.assertEqual(list(PersonVersion.objects.filter(person=person).order_by("sequence").values_list("action","sequence")),
+                                 [("intake",1),("cp.allocate",2)])
+                self.assertTrue(AuditEvent.objects.filter(action="cp.allocate",object_id=str(person.pk)).exists())
+                self.assertEqual(Person.objects.count(),4)
+            self.assertEqual(list_people(op_raw,"","active",1,str(cp))["page"].paginator.count,1)
+            self.assertEqual(list_people(op_raw,"","active",1,"outside")["page"].paginator.count,3)
+            with self.assertRaises(ValidationError):
+                confirm_intake(op_raw,cp_data,proof)
+            revoke_grant(raw,cp_grant,"Intake fixture complete")
             revoke_grant(raw,grant,"Fixture revoke")
             self.assertEqual(client.get("/people/",secure=True).status_code,403)
 

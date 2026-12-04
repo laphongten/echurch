@@ -1336,14 +1336,17 @@ def person_detail_view(request, person_id):
 @require_http_methods(["GET","POST"])
 @sensitive_post_parameters()
 def person_create(request):
-    from tenancy.people import PersonForm, preview_intake, confirm_intake, allowed
+    from tenancy.people import PersonForm, preview_intake, confirm_intake, allowed, intake_branches
     from tenancy.organization import authorized
     raw = raw_session(request)
     with authorized(raw,["person.create"]) as (principal,_):
         if not allowed(principal,"person.view","identity"):
             raise PermissionDenied()
+        branches = intake_branches(principal)
     data = {k:v for k,v in request.POST.items() if k not in {"csrfmiddlewaretoken","preview","different_person"}}
-    form = PersonForm(data if request.method=="POST" else None)
+    if data.get("branch") and branches is None:
+        raise PermissionDenied()
+    form = PersonForm(data if request.method=="POST" else None, branches=branches)
     preview = None
     if request.method=="POST" and form.is_valid():
         try:
