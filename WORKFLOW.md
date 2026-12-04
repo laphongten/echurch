@@ -7,15 +7,15 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Trường | Giá trị |
 |---|---|
 | Nhánh nguồn chính thức | `main` |
-| Giai đoạn ROADMAP | UX/UI Design |
-| Active Task | UX-01 — UX/UI Design MVP |
-| Roadmap Task | UX-01 |
+| Giai đoạn ROADMAP | Development Planning |
+| Active Task | DP-01 — Development Planning MVP |
+| Roadmap Task | DP-01 |
 | Trạng thái Roadmap Task | AWAITING_APPROVAL |
-| Resume Task | UX-01 — trình nghiệm thu D-107 sau chỉnh U11 thành bốn mục Thiết lập và kiểm định cấp tài liệu |
-| Phạm vi được giao | UX/UI Design MVP theo D-106, Auto-Approval, đơn giản/thực tế, không thêm nghiệp vụ |
-| Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, Development Planning, code, production, toàn ROADMAP |
-| Task kế tiếp dự kiến | Development Planning — sau nghiệm thu UX/UI và giao phạm vi |
-| Mốc kiểm định | Theo [ROADMAP UX/UI](docs/ROADMAP.md#kế-hoạch-uxui-design-mvp-d-106) và AGENTS.md |
+| Resume Task | DP-01 — trình nghiệm thu D-108 và giao DEV-01–05 để bắt đầu code |
+| Phạm vi được giao | Development Planning MVP theo D-107, Auto-Approval; lập kế hoạch, chưa code |
+| Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, code, testing thực tế, production, toàn ROADMAP |
+| Task kế tiếp dự kiến | DEV-01 — Nền tảng, tài khoản, tenant và quyền, sau D-108 và giao code |
+| Mốc kiểm định | Theo [ROADMAP Development Planning](docs/ROADMAP.md#kế-hoạch-development-planning-và-implementation-mvp-d-107), [DP-01](docs/reports/DP-01.md) và AGENTS.md |
 
 ## 2. Phạm vi và căn cứ
 
@@ -48,3 +48,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - D-106 APPROVED ngày 04/12/2026: ASD-01 COMPLETED; UX-01 được giao. Đã lập bố cục desktop/mobile, 10 nhóm màn hình tái sử dụng, luồng, wireframe chính, trạng thái và ma trận 72 mã tại [UX-01](docs/reports/UX-01.md); AWAITING_APPROVAL trình D-107. Không thêm nghiệp vụ, không code hoặc chạy test phần mềm, không hỏi lại khảo sát đã bỏ.
 
 - UX-01 bổ sung theo yêu cầu chủ dự án: trang Thiết lập Hội Thánh U11 với bốn mục Hội Thánh, Ban Ngành (tuổi, Ban con, Tiễn–Đón, Điều hành và nhiệm kỳ), Tài Chính, Phân quyền; Phụ Nữ là Ban Ngành độc lập dùng chung thiết lập, không mục riêng; dùng liên kết màn hình nguồn. Kiểm tra FR-BN-04/05/06, FR-TH-06 và các yêu cầu liên quan; 11 nhóm giao diện, truy vết 72/72, không đổi SRS/kiến trúc/quyết định. Xem [UX-01](docs/reports/UX-01.md). Giữ AWAITING_APPROVAL D-107, chưa code.
+
+- D-107 APPROVED ngày 04/12/2026: UX-01 COMPLETED, chốt U11 bốn mục Thiết lập; Development Planning được giao. DP-01 đã lập 5 nhóm DEV-01–05, thứ tự phụ thuộc, DoD, kiểm định và ma trận 72/72, 479 TC dự kiến, từ hiện trạng Django/PostgreSQL/CI; AWAITING_APPROVAL D-108. Không code, không chạy CI/test phần mềm, không đổi VPS/chi phí. [DP-01](docs/reports/DP-01.md). DEV-01–05, TA-01, DEP-01 NOT_STARTED.

@@ -30,7 +30,15 @@ Khung kế hoạch: Product Discovery → Business Analysis → Requirements Spe
 | SRS-10 | Yêu cầu phi chức năng | Cách ly, bảo mật, dữ liệu, khôi phục, hiệu năng và khả dụng; thông số/chính sách bàn giao thiết kế theo D-096 | COMPLETED |
 | SRS-11 | Kiểm định tổng thể và trình nghiệm thu SRS | Đủ phạm vi/đặc tả, truy vết, xử lý OPEN bắt buộc, kiểm định tập trung và trình nghiệm thu | COMPLETED |
 | ASD-01 | Architecture & System Design MVP | Thiết kế tích hợp, xử lý D-095/D-096, kiểm định và trình nghiệm thu | COMPLETED |
-| UX-01 | UX/UI Design MVP | Bố cục, màn hình, luồng, wireframe và kiểm định tài liệu | AWAITING_APPROVAL |
+| UX-01 | UX/UI Design MVP | Bố cục, màn hình, luồng, wireframe và kiểm định tài liệu | COMPLETED |
+| DP-01 | Development Planning MVP | Kế hoạch code, phụ thuộc, tiêu chí và truy vết | AWAITING_APPROVAL |
+| DEV-01 | Nền tảng, tài khoản, tenant và quyền | MVP — 13 mã chủ trì, 90 TC baseline; chi tiết DP-01 | NOT_STARTED |
+| DEV-02 | Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt | MVP — 22 mã chủ trì, 121 TC baseline; chi tiết DP-01 | NOT_STARTED |
+| DEV-03 | Điều hành và Tiễn–Đón tự động | MVP — 13 mã chủ trì, 78 TC baseline; chi tiết DP-01 | NOT_STARTED |
+| DEV-04 | Tài chính và vòng đời đơn vị | MVP — 13 mã chủ trì, 99 TC baseline; chi tiết DP-01 | NOT_STARTED |
+| DEV-05 | Báo cáo, hoàn thiện giao diện và tích hợp | MVP — 11 mã chủ trì, 91 TC baseline; chi tiết DP-01 | NOT_STARTED |
+| TA-01 | Testing & Acceptance MVP | Tích hợp, hồi quy, bảo mật, tải, phục hồi và nghiệm thu | NOT_STARTED |
+| DEP-01 | Deployment MVP | Triển khai theo phạm vi production được duyệt | NOT_STARTED |
 
 AWAITING_APPROVAL: đã rà soát và trình nghiệm thu, chưa được chủ dự án nghiệm thu task. PARTIAL: đã có một số quy tắc, chưa nghiệm thu task. NOT_STARTED: chưa mở task chính thức, có thể đã thảo luận. Product Discovery đã có định hướng, chưa đánh dấu nghiệm thu riêng. Kế hoạch SRS-01–11 đã duyệt theo D-093; thực hiện liên tục theo phạm vi/điều kiện phụ thuộc, kiểm định task lớn theo AGENTS.md, trình nghiệm thu giai đoạn ở SRS-11. Thiết kế MVP được giao theo D-097; lập trình chưa giao. SETUP-01 là mã khởi tạo quản trị tài liệu, không thay đổi thứ tự BA.
 
@@ -136,3 +144,11 @@ UX-01 là một task lớn, gồm các phần thực hiện liên tục: (1) đi
 Definition of Done UX-01: màn hình/luồng, dữ liệu và thao tác theo phạm vi SRS, bố cục desktop/mobile, trạng thái rỗng/lỗi/quyền, các luồng rủi ro, thiết lập tập trung tuổi Ban Ngành/lịch Tiễn–Đón và liên kết các cấu hình nguồn, wireframe đủ làm đầu vào lập kế hoạch phát triển; ánh xạ 72 mã FR/NFR, không mở quyền/nghiệp vụ mới, nguồn/checkpoint đồng bộ; kiểm định tài liệu và nghiệm thu giai đoạn. Không yêu cầu prototype có code hoặc thiết kế pixel-perfect trước phát triển; kiểm thử hiển thị/tương tác thật tại giai đoạn triển khai tương ứng.
 
 - Bổ sung UX-01 theo yêu cầu chủ dự án: U11 Thiết lập Hội Thánh gồm bốn mục Hội Thánh, Ban Ngành (tuổi, Ban con, Tiễn–Đón, Điều hành và nhiệm kỳ), Tài Chính, Phân quyền; Phụ Nữ dùng chung thiết lập Ban Ngành, tái sử dụng service/quyền nguồn. Giữ 72 FR/NFR, 479 TC dự kiến, không thêm nghiệp vụ. UX-01 AWAITING_APPROVAL D-107.
+
+- D-107 APPROVED: UX-01 COMPLETED với U11 bốn mục Thiết lập; Development Planning được giao. DP-01 đã lập kế hoạch, AWAITING_APPROVAL D-108; các checkpoint trước là lịch sử. Xem [DP-01](reports/DP-01.md).
+
+## Kế hoạch Development Planning và Implementation MVP (D-107)
+
+DP-01: đọc hiện trạng code và CI, chia năm nhóm DEV-01–05 theo thứ tự phụ thuộc, đầu ra và kiểm định, truy vết từng 72 FR/NFR và 479 TC; nguồn chuyên trách [DP-01](reports/DP-01.md). DoD: kế hoạch đủ bắt đầu code, scope/kiến trúc/UX đã duyệt, không thiếu mã, phụ thuộc và tiêu chí rõ, kiểm định tài liệu và nghiệm thu giai đoạn. D-108 dự kiến nghiệm thu và giao code.
+
+DEV-01–05 là task lớn theo đầu ra tích hợp; thực thi liên tục theo Auto-Approval khi được giao, không duyệt subtask riêng. Phụ thuộc DEV-01 → DEV-02 → DEV-03 → DEV-04 → DEV-05; phạm vi/DoD từng nhóm và ma trận tại DP-01. Không coi baseline TC là đã chạy; quyền và NFR xuyên nhóm kiểm tại bước có hành vi tương ứng. TA-01 sau DEV-05; DEP-01 sau nghiệm thu TA-01 và giao production. Giữ D-105, không đặt thêm khảo sát cản trở code, kiểm chứng vận hành đúng mốc. Không tự mở task code, testing hoặc deployment khi chưa được giao.
