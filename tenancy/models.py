@@ -53,6 +53,8 @@ class OrganizationUnit(models.Model):
     tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
     kind = models.CharField(max_length=4, choices=Kind.choices)
     department_mode = models.CharField(max_length=8, choices=[("age", "Theo tuổi"), ("manual", "Không theo tuổi")], blank=True, default="")
+    # Internal discriminator, selected through the existing classification field.
+    women_supplement = models.BooleanField(default=False)
     name = models.TextField()
     founded_on = models.DateField(null=True, blank=True)
     introduction = models.TextField(blank=True, default="")
@@ -65,6 +67,7 @@ class OrganizationUnit(models.Model):
             models.UniqueConstraint(fields=["tenant", "id"], name="org_unit_tenant_id_unique"),
             models.CheckConstraint(condition=models.Q(kind__in=["cp", "bn", "hn", "dn"]), name="org_unit_kind_valid"),
             models.CheckConstraint(condition=models.Q(department_mode="") | models.Q(kind="bn", department_mode__in=["age", "manual"]), name="org_department_mode_valid"),
+            models.CheckConstraint(condition=models.Q(women_supplement=False) | models.Q(kind="bn", department_mode="manual"), name="org_women_supplement_valid"),
             models.CheckConstraint(condition=models.Q(kind__in=["hn", "dn"]) | models.Q(founded_on__isnull=True, introduction="", address="", contact=""), name="org_unit_base_fields_only"),
         ]
 
