@@ -5,7 +5,7 @@
 <p>Chỉ tìm bằng họ tên đầy đủ hoặc mã Tín Hữu. Kết quả không cấp quyền xem hồ sơ ngoài phạm vi.</p>
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 <form method="post">{% csrf_token %}
-<label for="q">Họ tên hoặc mã Tín Hữu</label><input id="q" name="q" maxlength="250" required>
+<label for="q">Họ tên đầy đủ hoặc mã Tín Hữu (mỗi dòng một mục, tối đa 50)</label><textarea id="q" name="q" maxlength="12550" rows="3" required></textarea>
 <button name="stage" value="pick">Tìm</button></form>
 {% if matches %}
 <form method="post">{% csrf_token %}
