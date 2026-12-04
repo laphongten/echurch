@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-02 — Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt |
 | Roadmap Task | DEV-02 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-02 — triển khai hồ sơ Tín Hữu, tư cách/trạng thái/lịch sử và quan hệ; nối phân bổ tuổi, xem trước ảnh hưởng cấu hình, gia đình, private file và import/merge; xem DEV-02 |
+| Resume Task | DEV-02 — hoàn thiện cập nhật hồ sơ, trạng thái/tư cách/lịch sử, CP/BN/HN/DN và quyền theo quan hệ; xem trước ảnh hưởng tuổi, gia đình, private file và import/merge; xem DEV-02 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-03 — sau DEV-02 đạt DoD, tự tiếp tục theo D-108 |
@@ -88,3 +88,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-02 tiếp quản 04/12/2026: PR #18 merge c4b8676, CI 47327002340 head 4ee0377, 65 test PASS; migration 0019 metadata hiện hành giữ snapshot đăng ký, đối chiếu trùng sau rename, unit-only navigation/filter/deny. DEV-02 IN_PROGRESS, DEV-01 COMPLETED, DEV-03–05 NOT_STARTED. Tiếp tục BN/tuổi, TH, gia đình, private file, import/merge; không deploy/chi phí. [DEV-02](docs/reports/DEV-02.md).
 
 - DEV-02 tiếp quản 04/12/2026: PR #19 merge 2c494ad, CI 47328390066 head 28712d1, 66 test PASS; migration 0020, BN theo tuổi/không theo tuổi, quỹ riêng, Ban con một tầng, cấu hình tuổi current/draft và quyền HT/đơn vị. Còn nối hồ sơ TH/quan hệ, preview ảnh hưởng, gia đình, private file, import/merge. DEV-02 IN_PROGRESS; DEV-01 COMPLETED; DEV-03–05 NOT_STARTED. Không deploy/chi phí. [DEV-02](docs/reports/DEV-02.md).
+
+- DEV-02 tiếp quản 04/12/2026: PR #20 merge 3c22d4e, CI 47329441460 head bce08ac, 67 test PASS; migration 0021 person/capacity/state/version/new believer/BN/subgroup membership; tiếp nhận chính thức preview nghi trùng, mã ổn định, phân Ban hiện hành hoặc cảnh báo, đọc trường theo quyền HT. DEV-02 IN_PROGRESS; còn cập nhật/trạng thái/tư cách, quan hệ và quyền đơn vị, gia đình/private file/import/merge; không deploy/chi phí. [DEV-02](docs/reports/DEV-02.md).
