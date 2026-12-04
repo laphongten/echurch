@@ -21,8 +21,8 @@
 </form>
 <p>Kết quả trong phạm vi bộ lọc và quyền: {{ page.paginator.count }} Tín Hữu.</p>
 <div style="overflow-x:auto"><table><thead><tr><th>Mã Tín Hữu</th><th>Họ tên</th><th>Giới tính</th><th>Tuổi</th><th>Trạng thái</th><th>Chi Phái</th><th>Ban Ngành</th>{% if show_contact %}<th>Địa chỉ</th><th>Điện thoại</th>{% endif %}{% if show_spiritual %}<th>Mới tin Chúa</th>{% endif %}</tr></thead>
-<tbody>{% for p in page.object_list %}<tr><td>{{ p.member_code }}</td><td><a href="{% url 'person_detail' p.pk %}">{{ p.full_name }}</a></td><td>{{ p.gender }}</td><td>{{ p.age|default_if_none:"Chưa khai báo" }}</td><td>{{ p.state }}</td><td>{{ p.branch_name|default_if_none:"—" }}</td><td>{{ p.departments|default_if_none:"—" }}</td>{% if show_contact %}<td>{{ p.address|default:"—" }}</td><td>{{ p.phone|default:"—" }}</td>{% endif %}{% if show_spiritual %}<td>{{ p.new_believer|default:"—" }}</td>{% endif %}</tr>{% empty %}<tr><td colspan="10">Không có Tín Hữu phù hợp.</td></tr>{% endfor %}</tbody></table></div>
-<p>— : không có dữ liệu hiển thị hoặc ngoài phạm vi quyền.</p>
+<tbody>{% for p in page.object_list %}<tr><td>{{ p.member_code }}</td><td><a href="{% url 'person_detail' p.pk %}">{{ p.full_name }}</a></td><td>{{ p.gender }}</td><td>{{ p.age|default_if_none:"Chưa khai báo" }}</td><td>{{ p.state }}</td><td>{{ p.branch_name|default_if_none:"—" }}</td><td>{{ p.departments|default_if_none:"—" }}</td>{% if show_contact %}<td>{{ p.address|default:"Ngoài phạm vi" }}</td><td>{{ p.phone|default:"Ngoài phạm vi" }}</td>{% endif %}{% if show_spiritual %}<td>{{ p.new_believer|default:"Ngoài phạm vi" }}</td>{% endif %}</tr>{% empty %}<tr><td colspan="10">Không có Tín Hữu phù hợp.</td></tr>{% endfor %}</tbody></table></div>
+<p>Thông tin Ban Ngành chỉ gồm các Ban được phép xem.</p>
 {% if page.has_previous %}<a href="?{{ filter_query }}&amp;page={{ page.previous_page_number }}">Trang trước</a>{% endif %} Trang {{ page.number }} / {{ page.paginator.num_pages }} {% if page.has_next %}<a href="?{{ filter_query }}&amp;page={{ page.next_page_number }}">Trang sau</a>{% endif %}
 {% endif %}
 <p><a href="{% url 'home' %}">Tổng quan</a></p>
