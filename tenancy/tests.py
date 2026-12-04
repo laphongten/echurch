@@ -2735,6 +2735,43 @@ class RegistrationTests(TransactionTestCase):
                 confirm_import(op_raw,blob,preview["token"],["2","3"],[])
             with self.assertRaises(ValidationError):
                 preview_import(op_raw,b"not a spreadsheet")
+            from zipfile import ZIP_DEFLATED
+            from unittest.mock import patch
+            from .member_import import parse_xlsx
+            def altered(blob, name, change):
+                output=BytesIO()
+                with ZipFile(BytesIO(blob)) as source, ZipFile(output,"w",ZIP_DEFLATED) as target:
+                    for item in source.infolist():
+                        content=source.read(item.filename)
+                        target.writestr(item.filename,change(content) if item.filename==name else content)
+                return output.getvalue()
+            for invalid in (
+                altered(blob,"xl/worksheets/sheet1.xml",lambda x:x.replace(b"<sheetData>",b"<sheetData><f>1+1</f>")),
+                altered(blob,"xl/worksheets/sheet1.xml",lambda x:b"<!DOCTYPE x>"+x),
+                altered(blob,"xl/_rels/workbook.xml.rels",lambda x:x.replace(b"Target=",b'TargetMode="External" Target=',1)),
+            ):
+                with self.assertRaises(ValidationError):
+                    parse_xlsx(invalid)
+            with patch("tenancy.member_import.MAX_ROWS",1):
+                with self.assertRaises(ValidationError):
+                    parse_xlsx(blob)
+            fresh=excel([{"full_name":"Rollback one fixture","gender":"Nam","address":"Fixture"},
+                         {"full_name":"Rollback two fixture","gender":"Nam","address":"Fixture"}])
+            proof=preview_import(op_raw,fresh)["token"]
+            from .people import persist_intake
+            def fail_second(principal, cleaned, confirmed):
+                if cleaned["full_name"]=="Rollback two fixture":
+                    raise DatabaseError("Fixture forced error")
+                return persist_intake(principal,cleaned,confirmed)
+            with patch("tenancy.member_import.persist_intake",side_effect=fail_second):
+                with self.assertRaises(ValidationError):
+                    confirm_import(op_raw,fresh,proof,["2","3"],[])
+            with tenant_transaction(tid):
+                self.assertFalse(Person.objects.filter(full_name__startswith="Rollback").exists())
+            suspected_file=excel([rows[4]])
+            # XLSX bytes include a timestamp; bind preview to the exact file.
+            confirmed=preview_import(op_raw,suspected_file)
+            self.assertEqual(confirm_import(op_raw,suspected_file,confirmed["token"],["2"],["2"])["saved"],1)
             revoke_grant(raw,import_grant,"Import fixture complete")
             revoke_grant(raw,cp_grant,"Intake fixture complete")
             revoke_grant(raw,grant,"Fixture revoke")
