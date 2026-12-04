@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | ASD-01 — Architecture & System Design MVP |
 | Roadmap Task | ASD-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | ASD-01.8 — bổ sung bằng chứng E-ASD-01 inventory/capacity/offsite và E-ASD-02 áp dụng pháp lý/retention; tái kiểm phần ảnh hưởng, chỉ trình nghiệm thu nếu đạt DoD |
+| Resume Task | ASD-01.8 — tiếp nhận inventory VPS/offsite hiện hành và xác nhận chủ thể/luồng dữ liệu/tài liệu kế toán theo E-ASD-01/02; tái kiểm phần ảnh hưởng; chưa trình D-105 |
 | Phạm vi được giao | ASD-01.1–.8 theo D-097/D-098/D-099–D-104; thiết kế MVP, xử lý D-095/D-096, kiểm định và trình nghiệm thu; Auto-Approval trong quyền |
 | Ngoài phạm vi | Nghiệp vụ mới chưa duyệt, BA-05/08, UX/UI chi tiết, code, production, toàn ROADMAP |
 | Task kế tiếp dự kiến | UX/UI Design — chỉ sau nghiệm thu ASD và giao phạm vi |
@@ -48,3 +48,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - D-098 APPROVED ngày 04/12/2026: giữ nền Django/PostgreSQL, modular monolith, shared DB/schema, tenant_id/FK và quyền server; không bao gồm RLS/chính sách/chi phí. .2–.6 đã lập thiết kế vật lý, flow, quyền, sổ quỹ, route và reporting; .7 có 6 đề xuất D-099–D-104 chưa duyệt; .8 truy vết 72 mã/479 TC dự kiến, chưa chạy phần mềm. ASD-01 AWAITING_APPROVAL; xem [ARCHITECTURE](docs/ARCHITECTURE.md), [ASD-01](docs/reports/ASD-01.md). Còn xác nhận khả năng VPS/quy mô, pháp lý retention và tái kiểm sau phê duyệt; không mở UX/UI/code/production.
 
 - D-099–D-104 APPROVED ngày 04/12/2026: RLS, xác minh, bảo mật, tải/file, backup, lưu giữ. Đồng bộ DECISIONS/ARCHITECTURE/SRS/ROADMAP/WORKFLOW và báo cáo; tái kiểm định tài liệu theo 72 FR/NFR và 479 TC dự kiến, làm rõ RLS/transaction và truy vết từng yêu cầu. E-ASD-01/E-ASD-02 chưa đủ bằng chứng; ASD-01 IN_PROGRESS, chưa trình nghiệm thu, không mở UX/UI/code. Xem [ASD-01](docs/reports/ASD-01.md), [ARCHITECTURE](docs/ARCHITECTURE.md). Không yêu cầu phê duyệt lại 6 quyết định; cần bằng chứng đúng phạm vi.
+
+- Tiếp quản E-ASD-01/02 ngày 04/12/2026: thu hồi baseline lịch sử 24/11 (2 vCPU, 3,8 GiB RAM, 58 GiB root, 55 GiB free lúc chụp, swap 2 GiB sau thiết lập); nguy cơ không đủ 250 GiB quota nếu cấu hình không đổi. Bổ sung capacity gate, cách thu inventory chỉ đọc, ma trận nghĩa vụ pháp lý và chuyển tiếp Luật 07/2026/QH16 hiệu lực 01/01/2027. Cả hai PARTIAL, thiếu bằng chứng hiện hành/chủ thể, không tự đổi D-102/104 hoặc VPS/chi phí. ASD-01 IN_PROGRESS, chưa trình D-105; xem [ARCHITECTURE](docs/ARCHITECTURE.md) và [ASD-01](docs/reports/ASD-01.md).

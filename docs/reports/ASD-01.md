@@ -30,9 +30,17 @@ Ngày 04/12/2026. IN_PROGRESS — kiểm định tài liệu sau D-099–D-104, 
 | Kiến trúc/chính sách bắt buộc D-098–D-104 được phê duyệt | PASS cấp quyết định |
 | Đầu ra thiết kế và truy vết 72/72, 479 TC dự kiến | PASS độ bao phủ tài liệu; không phải test phần mềm |
 | Có tiêu chí đo D-095/D-096 | PASS cấp thiết kế |
-| Chứng minh điều kiện khả thi hạ tầng, backup/offsite | OPEN E-ASD-01 — thiếu inventory và giới hạn chi phí |
-| Xác định áp dụng chính sách lưu giữ/pháp lý cụ thể | OPEN E-ASD-02 — thiếu thông tin chủ thể, loại tài liệu và nơi lưu |
-| Báo cáo/nguồn/checkpoint nhất quán | kiểm tra read-back sau commit |
+| Chứng minh điều kiện khả thi hạ tầng, backup/offsite | PARTIAL E-ASD-01 — có baseline lịch sử, còn thiếu inventory hiện hành/region/budget/offsite |
+| Xác định áp dụng chính sách lưu giữ/pháp lý cụ thể | PARTIAL E-ASD-02 — có ma trận nghĩa vụ, còn thiếu thông tin chủ thể, loại tài liệu và nơi lưu |
+| Báo cáo/nguồn/checkpoint nhất quán | Kiểm tra trước commit và read-back sau push |
 | Nghiệm thu giai đoạn | chưa trình, không đạt đầy đủ DoD |
 
 E-ASD-01: cần inventory chỉ đọc đúng VPS, DB/storage/backup/region/quota/chi phí, đối chiếu capacity. E-ASD-02: cần xác nhận chủ thể vận hành/HT, phân loại tài liệu, căn cứ xử lý, trẻ em, nơi lưu/hold và nghĩa vụ đánh giá tác động. Chi tiết và tiêu chí tiếp nhận tại [ARCHITECTURE](../ARCHITECTURE.md). Không xin phê duyệt lại D-099–D-104; nếu phát sinh thay đổi chính sách/chi phí/kiến trúc trọng yếu thì trình riêng theo AGENTS. Tiếp tục phần độc lập đã hoàn thành, phần thiếu nguồn bị chặn. Chưa trình D-105, không mở UX/UI/code. Tài liệu chỉnh trực tiếp: ARCHITECTURE, DECISIONS, SRS (chỉ bàn giao), ROADMAP, WORKFLOW, ASD-01. Lịch sử Git giữ báo cáo trước.
+
+## Tiếp quản E-ASD-01/E-ASD-02 — 04/12/2026
+
+Snapshot 5e8c794f7b0dc1047b4f9d5f87efce99ef4ba128. Đọc AGENTS → WORKFLOW → nguồn liên quan. Chủ dự án giao xử lý tối đa Auto-Approval, không thay VPS/chi phí. Thu lại bằng chứng lịch sử terminal 24/11/2026: 2 vCPU, RAM 3,8 GiB, root 58 GiB, free 55 GiB lúc chụp, swap 2 GiB sau thiết lập. Không coi là live. Đối chiếu quota 250 GiB với root lịch sử: tối thiểu thiếu 192 GiB nếu cùng filesystem, chưa kể overhead; 55/5=11 chỉ là giới hạn lý thuyết bỏ qua mọi chi phí, không khẳng định khả năng vận hành. Không chứng minh tải 20 rps/RPO/RTO; không dùng máy chủ dự án khác. Chưa có kết nối đúng VPS hoặc inventory mới; không cài connector/agent lên VPS.
+
+Rà soát thêm Luật 91/2025/QH15 Điều 20–23/37/38, các nghĩa vụ có điều kiện 60 ngày/72 giờ, Luật Kế toán và Luật 07/2026/QH16 hiệu lực 01/01/2027; bổ sung ma trận chủ thể/vai trò, căn cứ, trẻ em, đánh giá tác động, luồng xuyên biên giới, sự cố, tài chính, retention/hold. Không xác nhận pháp lý của HT khi thiếu hồ sơ; không thu dữ liệu cá nhân thật. Nguồn, phương thức thu inventory chỉ đọc, điều kiện tiếp nhận và phạm vi tại [ARCHITECTURE](../ARCHITECTURE.md).
+
+Kiểm định tập trung phần thay đổi: đối chiếu 72 mã/479 TC baseline với ma trận, 104 quyết định liên tục và nguyên vẹn; kiểm số học 50×5=250, 250−58=192, 55÷5=11; giữ scope, không đổi AGENTS/BRD/SRS/DECISIONS/code. Chỉ sửa 4 tài liệu hiện hành. Không chạy ứng dụng, CI, load, backup hay restore. Kết luận: E-ASD-01 và E-ASD-02 PARTIAL, phần bằng chứng còn thiếu bị chặn; DoD chưa đạt, ASD-01 IN_PROGRESS, không trình D-105. Cần inventory/offsite hiện hành và xác nhận chủ thể/luồng dữ liệu/kế toán; không cần duyệt lại D-099–104. Không mở UX/UI hoặc code.
