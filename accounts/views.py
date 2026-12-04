@@ -1292,7 +1292,7 @@ def subgroup_rename(request, department_id, subgroup_id):
 @require_http_methods(["GET"])
 def people_list(request):
     from tenancy.people import list_people
-    return render(request,"people/list.html",list_people(raw_session(request),request.GET.get("q",""),request.GET.get("state","active"),request.GET.get("page")))
+    return render(request,"people/list.html",list_people(raw_session(request),request.GET.get("q",""),request.GET.get("state","active"),request.GET.get("page"),request.GET.get("branch","")))
 
 
 @never_cache
@@ -1353,3 +1353,25 @@ def person_history_view(request,person_id):
     from tenancy.people import person_history
     page=person_history(raw_session(request),person_id,request.GET.get("page"))
     return render(request,"people/history.html",{"page":page,"person_id":person_id})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def person_chi_phai(request, person_id):
+    from tenancy.chi_phai import BranchMoveForm, confirm_move, move_form_data, preview_move
+    raw = raw_session(request)
+    meta = move_form_data(raw, person_id)
+    data = {k: v for k, v in request.POST.items() if k not in {"csrfmiddlewaretoken", "preview", "confirm", "preview_again"}}
+    form = BranchMoveForm(data if request.method == "POST" else None,
+                          branches=meta["branches"], initial=meta["initial"])
+    preview = None
+    if request.method == "POST" and form.is_valid():
+        try:
+            if request.POST.get("preview") and "preview_again" not in request.POST:
+                confirm_move(raw, person_id, data, request.POST["preview"], request.POST.get("confirm") == "yes")
+                return redirect("person_detail", person_id=person_id)
+            preview = preview_move(raw, person_id, data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+    return render(request, "people/chi_phai.html",
+                  {"meta": meta, "form": form, "preview": preview, "person_id": person_id})

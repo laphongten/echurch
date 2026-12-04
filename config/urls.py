@@ -8,6 +8,7 @@ urlpatterns = [
     path("people/create/", views.person_create, name="person_create"),
     path("people/<int:person_id>/", views.person_detail_view, name="person_detail"),
     path("people/<int:person_id>/edit/<str:group>/", views.person_edit, name="person_edit"),
+    path("people/<int:person_id>/chi-phai/", views.person_chi_phai, name="person_chi_phai"),
     path("people/<int:person_id>/history/", views.person_history_view, name="person_history"),
     path("units/departments/create/", views.department_create, name="department_create"),
     path("units/departments/<int:department_id>/", views.department_detail_view, name="department_detail"),

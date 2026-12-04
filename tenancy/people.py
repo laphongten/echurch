@@ -19,7 +19,7 @@ from django.utils import timezone
 from accounts.security import normalize_identity
 from .departments import select_department, select_subgroup, version_for
 from .models import (Person, PersonCapacity, MemberState, PersonVersion, NewBelieverPeriod,
-                     BnMembership, SubgroupMembership, AuditEvent, OrganizationUnit, Subgroup)
+                     BnMembership, SubgroupMembership, CpMembership, AuditEvent, OrganizationUnit, Subgroup)
 from .organization import authorized, clean_fields
 from .scope_policy import Scope, permission_tuple_exists
 
@@ -31,7 +31,7 @@ FIELDS = {
 LABELS = {"member_code":"Mã Tín Hữu", "full_name":"Họ tên", "gender":"Giới tính", "birth_date":"Ngày sinh",
           "address":"Địa chỉ", "phone":"Điện thoại", "email":"Email", "marital":"Hôn nhân",
           "belief_date":"Ngày tin Chúa", "baptism_date":"Ngày Báp-tem", "baptism_place":"Nơi Báp-tem",
-          "state":"Trạng thái", "reason":"Nguyên nhân ngưng", "note":"Ghi chú ngưng", "new_believer":"Mới tin Chúa"}
+          "chi_phai":"Chi Phái", "state":"Trạng thái", "reason":"Nguyên nhân ngưng", "note":"Ghi chú ngưng", "new_believer":"Mới tin Chúa"}
 
 class PersonForm(forms.Form):
     full_name = forms.CharField(label="Họ tên", max_length=250)
@@ -193,7 +193,7 @@ def official_query(principal):
             valid_to__isnull=True).values("person_id"))
 
 
-def list_people(raw, query, state, page):
+def list_people(raw, query, state, page, branch=""):
     with authorized(raw, []) as (principal, _):
         if not allowed(principal, "person.view", "identity") or not allowed(principal, "person.view", "state"):
             raise PermissionDenied()
@@ -201,6 +201,22 @@ def list_people(raw, query, state, page):
             state = "active"
         rows = official_query(principal).filter(pk__in=MemberState.objects.filter(state=state,
             valid_to__isnull=True).values("person_id"))
+        can_org = allowed(principal, "org.view")
+        branches = []
+        if can_org:
+            branches = list(OrganizationUnit.objects.filter(tenant_id=principal.tenant_id, kind="cp")
+                            .order_by("name", "pk").values_list("pk", "name"))
+        if branch:
+            if not can_org:
+                raise PermissionDenied()
+            current = CpMembership.objects.filter(tenant_id=principal.tenant_id, valid_to__isnull=True)
+            if branch == "outside":
+                rows = rows.exclude(pk__in=current.values("person_id"))
+            else:
+                known = {str(pk): pk for pk, _name in branches}
+                if branch not in known:
+                    raise PermissionDenied()
+                rows = rows.filter(pk__in=current.filter(branch_id=known[branch]).values("person_id"))
         search = allowed(principal, "person.search", "identity")
         query = query.strip()[:200]
         if query:
@@ -209,7 +225,8 @@ def list_people(raw, query, state, page):
             rows = rows.filter(Q(normalized_name__contains=normalize_identity(query)) | Q(member_code__icontains=query))
         result = Paginator(rows.order_by("normalized_name", "pk").values("pk", "member_code", "full_name"), 50).get_page(page)
         result.object_list = list(result.object_list)
-        return {"page":result, "state":state, "query":query, "can_search":search, "can_create":allowed(principal,"person.create")}
+        return {"page":result, "state":state, "query":query, "can_search":search, "can_create":allowed(principal,"person.create"),
+                "can_org":can_org, "branches":branches, "branch":branch}
 
 
 def person_detail(raw, person_id):
@@ -233,7 +250,12 @@ def person_detail(raw, person_id):
             warning = state.state=="active" and not BnMembership.objects.filter(person=p,kind="primary",valid_to__isnull=True).exists()
         else:
             warning = False
-        return {"fields":result,"warning":warning,"person_id":p.pk,
+        can_branch = False
+        if allowed(principal, "org.view") and allowed(principal, "person.view", "identity"):
+            cp = CpMembership.objects.filter(person=p, valid_to__isnull=True).select_related("branch").first()
+            result.append(("Chi Phái", cp.branch.name if cp else "Ngoài Chi Phái"))
+            can_branch = allowed(principal, "cp.transfer" if cp else "cp.allocate")
+        return {"fields":result,"warning":warning,"person_id":p.pk, "can_branch":can_branch,
                 "edit_groups": [(key, label) for key, label in EDIT_LABELS.items() if can_edit_group(principal, key)],
                 "can_history": allowed(principal, "audit.view", "history") and any(allowed(principal,"person.view",g) for g in (*FIELDS,"state","state_reason"))}
 
@@ -469,6 +491,8 @@ def person_history(raw,person_id,page):
             keys.add("state")
         if allowed(principal,"person.view","state_reason"):
             keys.update(("reason","note"))
+        if allowed(principal, "org.view") and allowed(principal, "person.view", "identity"):
+            keys.add("chi_phai")
         if not keys:
             raise PermissionDenied()
         rows=PersonVersion.objects.filter(person=person).filter(
