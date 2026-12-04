@@ -1513,3 +1513,35 @@ def people_import(request):
             context["error"] = exc.messages[0]
             return render(request, "people/import.html", context, status=400)
     return render(request, "people/import.html", context)
+
+
+@never_cache
+@require_http_methods(["GET"])
+def department_members_view(request, department_id):
+    from tenancy.department_members import members
+    try:
+        context = members(raw_session(request), department_id, request.GET)
+    except ValidationError as exc:
+        return render(request, "organization/members.html", {"error":exc.messages[0],"department_id":department_id}, status=400)
+    return render(request, "organization/members.html", context)
+
+
+@never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+def department_group_move(request, department_id, person_id):
+    from tenancy.department_members import move_form, preview_group, confirm_group
+    raw = raw_session(request)
+    context = move_form(raw, department_id, person_id)
+    if request.method == "POST":
+        data = {"group":request.POST.get("group",""), "effective_on":request.POST.get("effective_on","")}
+        context["data"] = data
+        try:
+            if request.POST.get("preview"):
+                confirm_group(raw,department_id,person_id,data,request.POST["preview"])
+                return redirect("department_members",department_id=department_id)
+            context["preview"] = preview_group(raw,department_id,person_id,data)
+        except ValidationError as exc:
+            context["error"] = exc.messages[0]
+            return render(request,"organization/member_group.html",context,status=400)
+    return render(request,"organization/member_group.html",context)
