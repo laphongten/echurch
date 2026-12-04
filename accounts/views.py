@@ -208,8 +208,9 @@ def home(request):
         can_org = permission_tuple_exists(principal, Scope("church", principal.tenant_id), "org.view")
         from tenancy.organization import visible_units
         can_units = can_org or visible_units(principal).exists()
-        from tenancy.people import can_list_people
+        from tenancy.people import can_list_people, history_branch_options
         can_people = can_list_people(principal)
+        cp_history_units = history_branch_options(principal)
         from tenancy.chi_phai import scoped_branch_options
         cp_move_units = scoped_branch_options(principal)
     try:
@@ -217,7 +218,7 @@ def home(request):
             can_manage = True
     except PermissionDenied:
         can_manage = False
-    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit, "can_org": can_org, "can_units": can_units, "can_people": can_people, "cp_move_units": cp_move_units})
+    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit, "can_org": can_org, "can_units": can_units, "can_people": can_people, "cp_move_units": cp_move_units, "cp_history_units": cp_history_units})
 
 
 @never_cache
@@ -1356,6 +1357,14 @@ def person_history_view(request,person_id):
     from tenancy.people import person_history
     page=person_history(raw_session(request),person_id,request.GET.get("page"))
     return render(request,"people/history.html",{"page":page,"person_id":person_id})
+
+
+@never_cache
+@require_http_methods(["GET"])
+def cp_history_list_view(request, branch_id):
+    from tenancy.people import cp_history_list
+    return render(request, "people/cp_history_list.html",
+                  cp_history_list(raw_session(request), branch_id, request.GET.get("page")))
 
 
 @never_cache
