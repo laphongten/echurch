@@ -1309,6 +1309,23 @@ def people_filters(request):
 
 
 @never_cache
+@require_POST
+@sensitive_post_parameters()
+def people_export(request):
+    from tenancy.people import list_people
+    filters = {key: request.POST.get(key, "") for key in ("gender", "age_min", "age_max", "department", "new_believer")}
+    try:
+        data = list_people(raw_session(request), request.POST.get("q",""), request.POST.get("state","active"),
+                           None, request.POST.get("branch",""), _export=True, **filters)
+    except ValidationError as exc:
+        return render(request, "people/list.html", {"filter_error":exc.messages[0]}, status=400)
+    response = HttpResponse(data, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    response["Content-Disposition"] = 'attachment; filename="tin-huu.xlsx"'
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@never_cache
 @require_http_methods(["GET"])
 def person_detail_view(request, person_id):
     from tenancy.people import person_detail
