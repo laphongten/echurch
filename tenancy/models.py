@@ -257,14 +257,16 @@ class RecoveryCase(models.Model):
     """Platform incident/outcome metadata, not a business record."""
     registration = models.ForeignKey(Registration, on_delete=models.PROTECT)
     reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
-    target = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
-    outcome = models.CharField(max_length=16, choices=[("blocked", "Đã chặn truy cập"), ("restored", "Đã cấp lại quản trị")])
+    target = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    outcome = models.CharField(max_length=16, choices=[("blocked", "Đã chặn truy cập"), ("restored", "Đã cấp lại quản trị"),
+        ("onboarding", "Đã mời người nhận mới"), ("onboarded", "Đã xác minh tài khoản mới")])
     reason = models.TextField()
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         constraints = [
-            models.CheckConstraint(condition=models.Q(outcome__in=["blocked", "restored"]), name="recovery_outcome_valid"),
+            models.CheckConstraint(condition=models.Q(outcome="onboarding", target__isnull=True) |
+                models.Q(outcome__in=["blocked", "restored", "onboarded"], target__isnull=False), name="recovery_outcome_valid"),
         ]
 
 
@@ -278,4 +280,25 @@ class RecoveryEvidence(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(condition=models.Q(kind__in=["appointment", "confirmation"]), name="recovery_evidence_kind_valid"),
+        ]
+
+
+class RecoveryEnrollment(models.Model):
+    """Platform recovery routing, never a grant or a business record."""
+    case = models.OneToOneField(RecoveryCase, on_delete=models.PROTECT)
+    email = models.CharField(max_length=254)
+    digest = models.CharField(max_length=64, unique=True, editable=False, null=True, blank=True)
+    created_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    account = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(expires_at__gt=models.F("created_at")),
+                name="recovery_enrollment_valid_interval"),
+            models.CheckConstraint(condition=models.Q(consumed_at__isnull=True, account__isnull=True) |
+                models.Q(consumed_at__isnull=False, account__isnull=False, revoked_at__isnull=True),
+                name="recovery_enrollment_consumption_valid"),
         ]
