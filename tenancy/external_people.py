@@ -57,10 +57,8 @@ def target(principal,unit,person_id):
     person=rows.filter(pk=person_id).first()
     if person is None:
         raise PermissionDenied()
-    # Keep the source code and required identity fields of former members.
-    # Their full editing is church-only; unit users may still reuse attendance.
-    if unit and person.member_code is not None:
-        raise PermissionDenied()
+    # Former members are still external profiles; preserve their stable code
+    # and required identity fields when updating through the allowed scope.
     return person
 
 
@@ -235,8 +233,6 @@ def prepare_promotion(principal,person_id,data):
         for k in spiritual[:-1]:
             d[k]=getattr(person,k)
         d["new_believer"]=NewBelieverPeriod.objects.filter(person=person,valid_to__isnull=True).exists()
-    if d["state"]!="active":
-        raise ValidationError("Tiếp nhận chính thức trong trạng thái Đang sinh hoạt; cập nhật trạng thái bằng nghiệp vụ riêng.")
     if MemberState.objects.filter(person=person,valid_to__isnull=True).exists():
         raise ValidationError("Hồ sơ có trạng thái chính thức chưa kết thúc; cần xử lý dữ liệu nguồn.")
     effective=d["effective_on"]
