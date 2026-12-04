@@ -114,13 +114,23 @@ def current_cp_id(person):
         valid_to__isnull=True, branch__active=True).values_list("branch_id", flat=True).first()
 
 
+def base_scope_ids(principal, person, requirements):
+    """Current HN/DN relationships, all required tuples at one unit."""
+    from .models import BaseAttendance
+    ids = BaseAttendance.objects.filter(tenant_id=principal.tenant_id, person=person,
+        valid_to__isnull=True, unit__active=True, unit__kind__in=("hn","dn")).values_list("unit_id",flat=True)
+    required = [("org.view",""),("person.view","identity"),("person.view","state"),*requirements]
+    return {unit_id for unit_id in ids if all(permission_tuple_exists(
+        principal,Scope("unit",unit_id),a,f) for a,f in required)}
+
+
 def person_allowed(principal, person, action, field=""):
     if allowed(principal, action, field):
         return True
     branch = current_cp_id(person)
     if branch is not None and branch in cp_scope_ids(principal, action, field):
         return True
-    return bool(current_bn_ids(person) & bn_scope_ids(principal,action,field))
+    return bool(current_bn_ids(person) & bn_scope_ids(principal,action,field)) or bool(base_scope_ids(principal,person,[(action,field)]))
 
 
 def cp_list_scopes(principal):
@@ -576,7 +586,10 @@ def person_detail(raw, person_id):
             if unit.pk in current_ids and member_scope(principal,unit) is not None:
                 bn_list_links.append((unit.pk,unit.name))
         from .external_people import demotion_allowed
-        return {"fields":result,"warning":warning,"person_id":p.pk, "can_branch":can_branch,
+        from .base_attendance import attendance_scope
+        from .models import BaseAttendance
+        base_links = [(u.pk,u.name) for u in OrganizationUnit.objects.filter(tenant_id=principal.tenant_id,kind__in=("hn","dn"),active=True,pk__in=BaseAttendance.objects.filter(tenant_id=principal.tenant_id,person=p,valid_to__isnull=True).values("unit_id")) if attendance_scope(principal,u) is not None]
+        return {"base_links":base_links,"fields":result,"warning":warning,"person_id":p.pk, "can_branch":can_branch,
                 "can_demote":demotion_allowed(principal) and current_state(p).state=="inactive",
                 "bn_history_links":bn_history_links,"bn_list_links":bn_list_links,"can_people_list":can_list_people(principal),
                 "edit_groups": [(key, label) for key, label in EDIT_LABELS.items() if can_edit_group(principal, key, p)],
@@ -597,7 +610,7 @@ def can_edit_group(principal, group, person=None):
         if branch is not None and branch in (cp_scope_ids(principal, "person.view", "contact") & cp_scope_ids(principal, "person.edit_contact", "contact")):
             return True
         return bool(current_bn_ids(person) & bn_scope_ids(principal,"person.view","contact") &
-                    bn_scope_ids(principal,"person.edit_contact","contact"))
+                    bn_scope_ids(principal,"person.edit_contact","contact")) or bool(base_scope_ids(principal,person,[("person.view","contact"),("person.edit_contact","contact")]))
     return (group in EDIT_ACTIONS and allowed(principal, "person.view", group)
             and allowed(principal, EDIT_ACTIONS[group], group)
             and (group != "state" or (allowed(principal,"person.view","state_reason")

@@ -1636,6 +1636,28 @@ def base_members_view(request,unit_id):
 
 
 @never_cache
+@require_http_methods(["POST"])
+@sensitive_post_parameters()
+def base_members_export(request,unit_id):
+    from tenancy.base_attendance import list_attendance
+    try:
+        data=list_attendance(raw_session(request),unit_id,request.POST,export=True)
+    except ValidationError as exc:
+        return render(request,"organization/base_members.html",{"error":exc.messages[0],"unit_id":unit_id},status=400)
+    response=HttpResponse(data,content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    response["Content-Disposition"]='attachment; filename="nguoi-sinh-hoat.xlsx"'
+    response["X-Content-Type-Options"]="nosniff"
+    return response
+
+
+@never_cache
+@require_http_methods(["GET"])
+def base_external_detail(request,unit_id,person_id):
+    from tenancy.base_attendance import external_detail
+    return render(request,"organization/base_external_detail.html",external_detail(raw_session(request),unit_id,person_id))
+
+
+@never_cache
 @require_http_methods(["GET","POST"])
 @sensitive_post_parameters()
 def base_attendance_view(request,unit_id):

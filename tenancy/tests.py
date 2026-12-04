@@ -3436,6 +3436,38 @@ class RegistrationTests(TransactionTestCase):
             self.assertContains(client.get(path,secure=True),"Attendance member fixture")
             self.assertNotContains(client.get(path,secure=True),"Private attendance address")
             self.assertNotContains(client.get(path+str(pk)+"/history/",secure=True),"Fixture leave")
+            self.assertContains(client.get(f"/people/{pk}/",secure=True),"Attendance member fixture")
+            self.assertNotContains(client.get(f"/people/{pk}/",secure=True),"Private attendance address")
+            self.assertEqual(client.get(f"/people/{pk}/edit/contact/",secure=True).status_code,403)
+            self.assertEqual(client.post(path+"export/",{},secure=True).status_code,403)
+            self.assertContains(client.get(path+f"external/{external.pk}/",secure=True),"External attendance fixture")
+            self.assertEqual(client.get(f"/units/{dn}/attendance/external/{external.pk}/",secure=True).status_code,403)
+            export_group=create_business_group(raw,"Base export fixture","unit",rights+[
+                ("person.view","contact"),("person.edit_contact","contact"),("report.export",""),
+                ("report.export","identity"),("report.export","state"),("report.export","contact")])
+            export_grant=create_grant(raw,member.pk,export_group,scope=Scope("unit",hn))
+            self.assertContains(client.get(f"/people/{pk}/",secure=True),"Private attendance address")
+            self.assertEqual(client.get(f"/people/{pk}/edit/identity/",secure=True).status_code,403)
+            change={"address":"Updated base contact fixture","phone":"","email":"","effective_on":day}
+            token=preview_edit(op_raw,pk,"contact",change)["token"]
+            confirm_edit(op_raw,pk,"contact",change,token)
+            self.assertContains(client.get(path+str(pk)+"/history/",secure=True),"Updated base contact fixture")
+            from zipfile import ZipFile
+            from io import BytesIO
+            exported=client.post(path+"export/",{"capacity":"official"},secure=True)
+            self.assertEqual(exported.status_code,200)
+            with ZipFile(BytesIO(exported.content)) as archive:
+                sheet=archive.read("xl/worksheets/sheet1.xml").decode()
+                self.assertIn("Updated base contact fixture",sheet)
+                self.assertNotIn("External attendance fixture",sheet)
+            self.assertEqual(client.post(f"/units/{dn}/attendance/export/",{},secure=True).status_code,403)
+            move(hn,"Attendance member fixture",leave)
+            self.assertEqual(client.get(f"/people/{pk}/",secure=True).status_code,403)
+            self.assertEqual(client.get(f"/people/{pk}/edit/contact/",secure=True).status_code,403)
+            self.assertContains(client.get(path+str(pk)+"/history/",secure=True),"Updated base contact fixture")
+            move(hn,"Attendance member fixture",join)
+            revoke_grant(raw,export_grant,"Fixture revoke export")
+
             self.assertEqual(client.get(f"/units/{dn}/attendance/",secure=True).status_code,403)
             self.assertEqual(client.get(f"/units/{dn}/attendance/{pk}/history/",secure=True).status_code,403)
             with self.assertRaises(PermissionDenied):
@@ -3454,7 +3486,7 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(list_attendance(op_raw,dn,{"state":"inactive"})["page"].paginator.count,1)
             self.assertEqual(pick_person(op_raw,hn,"Attendance member fixture"),[])
             with tenant_transaction(tid):
-                self.assertEqual(BaseAttendance.objects.filter(person_id=pk).count(),3)
+                self.assertEqual(BaseAttendance.objects.filter(person_id=pk).count(),4)
                 self.assertFalse(BaseAttendance.objects.filter(person_id=pk,valid_to__isnull=True).exists())
                 self.assertEqual(BaseAttendance.objects.filter(person_id=external.pk,valid_to__isnull=True).count(),1)
             with tenant_transaction(other):
