@@ -5,6 +5,7 @@ an optional supplementary image, never proof of authorization by itself.
 No production path is configured or created automatically.
 """
 from contextlib import contextmanager
+from datetime import timedelta
 import hashlib
 import io
 import os
@@ -117,34 +118,28 @@ def evidence_summary(raw, kind, request_id, evidence_id):
 
 
 def upload_evidence(raw, kind, request_id, evidence_id, upload):
-    # Keep the directory descriptor open across commit, so a failed DB
-    # transaction can remove only the newly created immutable file.
+    # Write under a random immutable name before linking the DB record.
+    # On an uncertain commit keep the file; inventory flags old orphans.
+    # Never risk removing a file whose DB commit may have succeeded.
     with _private_dir() as directory:
         key = uuid.uuid4()
         filename = key.hex + ".png"
-        written = False
-        try:
-            with _authorized(raw, kind, request_id, evidence_id) as (actor, row, _):
-                if row.storage_key or row.closed_at:
-                    raise ValidationError("Không thay thế chứng cứ đã lưu hoặc hồ sơ đã đóng.")
-                content = _canonical_image(upload)
-                fd = os.open(filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                             0o600, dir_fd=directory)
-                written = True
-                with os.fdopen(fd, "wb") as output:
-                    output.write(content)
-                    output.flush()
-                    os.fsync(output.fileno())
-                os.fsync(directory)
-                row.storage_key = key
-                row.file_digest = hashlib.sha256(content).hexdigest()
-                row.file_size = len(content)
-                row.save(update_fields=["storage_key", "file_digest", "file_size"])
-                _event(actor, row, "upload")
-        except Exception:
-            if written:
-                os.unlink(filename, dir_fd=directory)
-            raise
+        with _authorized(raw, kind, request_id, evidence_id) as (actor, row, _):
+            if row.storage_key or row.closed_at:
+                raise ValidationError("Không thay thế chứng cứ đã lưu hoặc hồ sơ đã đóng.")
+            content = _canonical_image(upload)
+            fd = os.open(filename, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                         0o600, dir_fd=directory)
+            with os.fdopen(fd, "wb") as output:
+                output.write(content)
+                output.flush()
+                os.fsync(output.fileno())
+            os.fsync(directory)
+            row.storage_key = key
+            row.file_digest = hashlib.sha256(content).hexdigest()
+            row.file_size = len(content)
+            row.save(update_fields=["storage_key", "file_digest", "file_size"])
+            _event(actor, row, "upload")
 
 
 def download_evidence(raw, kind, request_id, evidence_id):
@@ -199,3 +194,29 @@ def set_disposition(raw, kind, request_id, evidence_id, *, operation, reason, re
             fields = ["closed_at"]
         row.save(update_fields=fields)
         _event(actor, row, operation, reason)
+
+
+def orphan_inventory(*, now=None):
+    """Read-only: old unlinked UUID files; do not report names or delete."""
+    if not getattr(settings, "ECHURCH_EVIDENCE_ROOT", ""):
+        return None
+    now = now or timezone.now()
+    cutoff = (now - timedelta(days=7)).timestamp()
+    count = 0
+    with _private_dir() as directory:
+        for filename in os.listdir(directory):
+            if len(filename) != 36 or not filename.endswith(".png"):
+                continue
+            try:
+                key = uuid.UUID(hex=filename[:-4])
+                if key.hex + ".png" != filename:
+                    continue
+                st = os.stat(filename, dir_fd=directory, follow_symlinks=False)
+            except (ValueError, FileNotFoundError):
+                continue
+            if not stat.S_ISREG(st.st_mode) or st.st_mtime > cutoff:
+                continue
+            if not (RegistrationEvidence.objects.filter(storage_key=key).exists() or
+                    RecoveryEvidence.objects.filter(storage_key=key).exists()):
+                count += 1
+    return count

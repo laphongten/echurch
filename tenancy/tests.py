@@ -1605,8 +1605,66 @@ class RegistrationTests(TransactionTestCase):
             set_disposition(raw, "registration", second.request_id, evidence.pk, operation="hold", reason="Fixture legal hold")
             self.assertEqual(retention_inventory(now=evidence.closed_at+timedelta(days=100))["registration_evidence_review"], 0)
             self.assertTrue(location.exists())
+            import uuid
+            orphan = Path(root) / (uuid.uuid4().hex + ".png")
+            orphan.write_bytes(b"fixture")
+            old = (now - timedelta(days=8)).timestamp()
+            os.utime(orphan, (old, old))
+            os.utime(location, (old, old))
+            self.assertEqual(retention_inventory(now=now)["evidence_orphan_review"], 1)
+            self.assertTrue(orphan.exists())
             self.assertEqual(EvidenceAction.objects.filter(registration_evidence=evidence, action="upload").count(), 1)
             self.assertEqual(EvidenceAction.objects.filter(registration_evidence=evidence, action="download").count(), 1)
             platform_grant.revoked_at = timezone.now()
             platform_grant.save(update_fields=["revoked_at"])
             self.assertEqual(client.get(url + "download/", secure=True).status_code, 403)
+
+
+    def test_recovery_evidence_requires_review_not_suspension_and_resolution(self):
+        from datetime import timedelta
+        from django.core.exceptions import ValidationError
+        from accounts.models import AuthSession, TotpDevice, PlatformGrant
+        from accounts.security import new_token
+        from .models import RecoveryEvidence, RecoveryCase, EvidenceAction
+        from .recovery import process_recovery
+        from .evidence import evidence_summary, set_disposition
+        from .maintenance import retention_inventory
+
+        admin = self.pending("private-recovery-admin")
+        replacement = self.pending("private-recovery-replacement")
+        reviewer = self.pending("private-recovery-reviewer")
+        reviewer.account_state = User.State.ACTIVE
+        reviewer.is_active = True
+        reviewer.save(update_fields=["account_state", "is_active"])
+        with self.runtime():
+            req = begin_registration(admin.pk, "Private recovery HT", "Fixture")
+            tid = activate_registration(req.request_id, admin.pk).tenant_id
+            with tenant_transaction(tid):
+                replacement.active_tenant_id = tid
+                replacement.account_state = User.State.ACTIVE
+                replacement.is_active = True
+                replacement.save(update_fields=["active_tenant", "account_state", "is_active"])
+                TenantAccount.objects.create(tenant_id=tid, account=replacement, active=True)
+            now = timezone.now()
+            for user in (reviewer, replacement):
+                TotpDevice.objects.create(account=user, encrypted_secret="fixture", confirmed_at=now)
+            raw, digest = new_token()
+            AuthSession.objects.create(account=reviewer, digest=digest, epoch=reviewer.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            PlatformGrant.objects.create(account=reviewer, action_code="tenant.suspend", starts_at=now)
+            kwargs = {"reason": "Fixture verified", "evidence_kind": "confirmation",
+                "evidence_reference": "Fixture", "independent_channel": "Fixture", "verified": True}
+            cid = process_recovery(raw, req.request_id, email=admin.email, operation="block", **kwargs)
+            evidence = RecoveryEvidence.objects.get(case_id=cid)
+            with self.assertRaises(PermissionDenied):
+                evidence_summary(raw, "recovery", req.request_id, evidence.pk)
+            PlatformGrant.objects.create(account=reviewer, action_code="recovery.review", starts_at=now)
+            self.assertFalse(evidence_summary(raw, "recovery", req.request_id, evidence.pk)["has_file"])
+            with self.assertRaises(ValidationError):
+                set_disposition(raw, "recovery", req.request_id, evidence.pk, operation="close", reason="Fixture", resolved=True)
+            process_recovery(raw, req.request_id, email=replacement.email, operation="restore", **kwargs)
+            set_disposition(raw, "recovery", req.request_id, evidence.pk, operation="close", reason="Fixture resolved", resolved=True)
+            evidence.refresh_from_db()
+            self.assertEqual(retention_inventory(now=evidence.closed_at+timedelta(days=90))["recovery_evidence_review"], 1)
+            self.assertEqual(RecoveryCase.objects.count(), 2)
+            self.assertTrue(EvidenceAction.objects.filter(recovery_evidence=evidence, action="close").exists())

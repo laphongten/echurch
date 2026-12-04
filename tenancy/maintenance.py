@@ -48,7 +48,9 @@ def retention_inventory(*, now=None):
         security = now.replace(year=now.year - 1)
     except ValueError:  # Feb 29
         security = now.replace(year=now.year - 1, day=28)
+    from .evidence import orphan_inventory
     result = {
+        "evidence_orphan_review": orphan_inventory(now=now),
         "auth_challenge_review": terminal_tokens(AuthChallenge.objects.filter(digest__isnull=False), tokens).count(),
         "recovery_enrollment_review": terminal_tokens(RecoveryEnrollment.objects.filter(digest__isnull=False), tokens).count(),
         "security_log_review": SecurityEvent.objects.filter(created_at__lte=security).count(),

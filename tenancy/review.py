@@ -1,7 +1,8 @@
 """Manual review of exceptional new-church registration only.
 
 Reviewers attest to verified external evidence, not uploaded identity
-documents. Evidence references are separated from append-only outcome history.
+documents. Optional supplementary images use the separate private evidence
+service. References are separated from append-only outcome history.
 No action here attaches a requester to an existing church.
 """
 import json
