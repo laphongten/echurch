@@ -2823,6 +2823,16 @@ class RegistrationTests(TransactionTestCase):
             proof = preview_edit(op_raw, pk, "contact", contact)
             self.assertEqual(confirm_edit(op_raw, pk, "contact", contact, proof["token"]), pk)
             self.assertIn(("Địa chỉ", "New fixture address"), person_detail(op_raw, pk)["fields"])
+            self.assertEqual(client.get(f"/people/{pk}/history/", secure=True).status_code, 403)
+            history_group = create_business_group(raw, "CP scoped history fixture", "unit", [("audit.view", "history")])
+            history_grant = create_grant(raw, member.pk, history_group, scope=Scope("unit", second))
+            history_path = f"/people/chi-phai/history/{second}/"
+            self.assertContains(client.get(f"/people/{pk}/history/", secure=True), "New fixture address")
+            self.assertNotContains(client.get(f"/people/{pk}/history/", secure=True), "Branch One")
+            self.assertNotContains(client.get(f"/people/{pk}/history/", secure=True), "Ngày tin Chúa")
+            self.assertContains(client.get(history_path, secure=True), "Lịch sử thành viên")
+            self.assertEqual(client.get(f"/people/chi-phai/history/{third}/", secure=True).status_code, 403)
+            self.assertEqual(client.get(f"/people/{pk3}/history/", secure=True).status_code, 403)
             with self.assertRaises(PermissionDenied):
                 preview_edit(op_raw, pk2, "contact", contact)
             from .chi_phai import pick_members, preview_scoped, confirm_scoped
@@ -2878,6 +2888,24 @@ class RegistrationTests(TransactionTestCase):
             third_leave = preview_scoped(op_raw, second, third_selection, outbound)
             self.assertTrue(confirm_scoped(op_raw, second, third_selection, outbound, third_leave["token"], True)[0]["saved"])
             self.assertEqual(client.get(f"/people/{pk3}/", secure=True).status_code, 403)
+            # Historical membership survives leaving, but subsequent profile edits
+            # and the other branch's name must not become visible.
+            former = client.get(f"/people/{pk3}/history/", secure=True)
+            self.assertContains(former, "Branch Two")
+            self.assertNotContains(former, "Branch Three")
+            self.assertNotContains(former, "Hồ sơ hiện tại")
+            self.assertContains(client.get(history_path, secure=True), f"/people/{pk3}/history/")
+            church_contact = create_business_group(raw, "Church contact fixture", "church", [
+                ("person.view", "contact"), ("person.edit_contact", "contact")])
+            contact_grant = create_grant(raw, member.pk, church_contact)
+            changed = {**contact, "address":"Later private contact"}
+            proof = preview_edit(op_raw, pk3, "contact", changed)
+            confirm_edit(op_raw, pk3, "contact", changed, proof["token"])
+            revoke_grant(raw, contact_grant, "Fixture setup complete")
+            self.assertNotContains(client.get(f"/people/{pk3}/history/", secure=True), "Later private contact")
+            revoke_grant(raw, history_grant, "Remove CP history")
+            self.assertEqual(client.get(f"/people/{pk3}/history/", secure=True).status_code, 403)
+            self.assertEqual(client.get(history_path, secure=True).status_code, 403)
             pending = preview_scoped(op_raw, second, selected_cp, inbound)
             revoke_grant(raw, scoped_move_grant, "Remove CP move access")
             with self.assertRaises(PermissionDenied):
