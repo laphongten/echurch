@@ -511,7 +511,9 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
                     "cp_ids":sorted(export_units) if not full_scope else [], "filters":safe_filters,
                     "has_query":bool(query), "rows":len(projected), "fields":[key for key, _ in columns]})
             return data
+        from .external_people import external_scope, promotion_allowed
         return {"page":result, "state":state, "query":query, "can_search":search,
+                "can_external":external_scope(principal,None) is not None or promotion_allowed(principal),
                 "can_create":church_list and allowed(principal,"person.create"),
                 "can_import":allowed(principal,"person.create") and allowed(principal,"person.import") and allowed(principal,"person.view","identity"),
                 "can_org":bool(branches) or (church_list and church_org), "branches":branches, "branch":branch,
