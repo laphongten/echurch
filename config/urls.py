@@ -15,7 +15,10 @@ urlpatterns = [
     path("auth/reset/confirm/", views.reset_confirm, name="reset_confirm"),
     path("auth/profile/", views.profile, name="profile"),
     path("auth/password/", views.change_password, name="change_password"),
+    path("auth/invite/", views.accept_invite, name="accept_invite"),
     path("settings/access/", views.access_overview, name="access_overview"),
+    path("settings/access/invite/", views.invite_user, name="invite_user"),
+    path("settings/access/invitations/<int:invite_id>/revoke/", views.invite_revoke, name="invite_revoke"),
     path("settings/access/grant/", views.grant_existing, name="grant_existing"),
     path("settings/access/grants/<int:grant_id>/revoke/", views.grant_revoke, name="grant_revoke"),
 ]

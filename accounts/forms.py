@@ -77,3 +77,19 @@ class ExistingGrantForm(forms.Form):
 
 class RevokeGrantForm(forms.Form):
     reason = forms.CharField(label="Lý do thu hồi", max_length=500, widget=forms.Textarea)
+
+class InviteForm(forms.Form):
+    email = forms.EmailField(label="Email người được mời")
+    group_id = forms.ChoiceField(label="Nhóm quyền")
+
+    def __init__(self, *args, groups=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["group_id"].choices = groups
+
+
+class AcceptInviteForm(forms.Form):
+    token = forms.CharField(label="Mã lời mời", min_length=43, max_length=43,
+                            widget=forms.PasswordInput(attrs={"autocomplete": "one-time-code"}))
+    name = forms.CharField(label="Họ tên (tài khoản mới)", max_length=200, required=False)
+    password = forms.CharField(label="Mật khẩu (tài khoản mới)", min_length=12, max_length=128,
+                               required=False, strip=False, widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))

@@ -120,7 +120,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -491,3 +491,63 @@ class RegistrationTests(TransactionTestCase):
                 revoke_grant(raw, bootstrap.pk, "Successor not enrolled")
             TotpDevice.objects.create(account=other, encrypted_secret="fixture", confirmed_at=now)
             revoke_grant(raw, bootstrap.pk, "Successor enrolled")
+
+    def test_invite_new_existing_replay_revocation_and_cross_tenant(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from .invitations import issue_invitation, accept_invitation, revoke_invitation
+        from .models import Invitation
+        from .access import tenant_access
+
+        first = self.pending("fixture-invite-admin")
+        foreign = self.pending("fixture-invite-foreign")
+        with self.runtime():
+            req = begin_registration(first.pk, "Invite HT", "Fixture")
+            tid = activate_registration(req.request_id, first.pk).tenant_id
+            req2 = begin_registration(foreign.pk, "Other HT", "Fixture")
+            fid = activate_registration(req2.request_id, foreign.pk).tenant_id
+            first.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=first, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=first, digest=digest, epoch=first.session_epoch,
+                                       created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                group = PermissionGroup.objects.create(tenant_id=tid, name="View")
+                GroupPermission.objects.create(tenant_id=tid, group=group, action_code="access.view")
+                group2 = PermissionGroup.objects.create(tenant_id=tid, name="View second")
+                GroupPermission.objects.create(tenant_id=tid, group=group2, action_code="access.view")
+            target = "invited@example.com"
+            old = issue_invitation(raw, target, group.pk, "fixture-source")
+            token = issue_invitation(raw, target, group.pk, "fixture-source")
+            self.assertEqual(Invitation.objects.count(), 0)
+            with tenant_transaction(fid):
+                self.assertEqual(Invitation.objects.count(), 0)
+            with self.assertRaises(ValidationError):
+                accept_invitation(old, name="Invited", password="J8!vX5pmL3qW")
+            accept_invitation(token, name="Invited", password="J8!vX5pmL3qW")
+            account = User.objects.get(email_normalized=target)
+            self.assertTrue(account.can_use_account)
+            self.assertEqual(account.active_tenant_id, tid)
+            with self.assertRaises(ValidationError):
+                accept_invitation(token, name="Invited", password="J8!vX5pmL3qW")
+            existing_token = issue_invitation(raw, target, group2.pk, "fixture-source")
+            with self.assertRaises(ValidationError):
+                accept_invitation(existing_token, name="Replacement", password="J8!vX5pmL3qW")
+            user_raw, user_digest = new_token()
+            AuthSession.objects.create(account=account, digest=user_digest, epoch=account.session_epoch,
+                                       created_at=now, last_seen=now)
+            accept_invitation(existing_token, session_token=user_raw)
+            self.assertEqual(User.objects.filter(email_normalized=target).count(), 1)
+            with tenant_access(user_raw, "access.view"):
+                pass
+            self.assertIsNone(issue_invitation(raw, target, group2.pk, "fixture-source"))
+            foreign_token = issue_invitation(raw, foreign.email, group.pk, "fixture-source")
+            with self.assertRaises(ValidationError):
+                accept_invitation(foreign_token, name="No transfer", password="J8!vX5pmL3qW")
+            with tenant_transaction(tid):
+                inv = Invitation.objects.get(email=foreign.email)
+            revoke_invitation(raw, inv.pk, "Fixture revoke")
+            with self.assertRaises(ValidationError):
+                accept_invitation(foreign_token, name="No transfer", password="J8!vX5pmL3qW")

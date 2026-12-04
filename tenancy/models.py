@@ -120,3 +120,36 @@ class AuditEvent(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["tenant", "id"], name="audit_event_tenant_id_unique"),
         ]
+
+class InvitationRoute(models.Model):
+    """Global opaque token routing only; no recipient or grant data."""
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    digest = models.CharField(max_length=64, unique=True, editable=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "id"], name="invitation_route_tenant_id_unique"),
+        ]
+
+
+class Invitation(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    route = models.OneToOneField(InvitationRoute, on_delete=models.PROTECT)
+    group = models.ForeignKey(PermissionGroup, on_delete=models.PROTECT)
+    issuer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    email = models.CharField(max_length=254)
+    permission_snapshot = models.JSONField(default=list)
+    admin_snapshot = models.BooleanField(default=False)
+    created_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "id"], name="invitation_tenant_id_unique"),
+            models.CheckConstraint(condition=models.Q(expires_at__gt=models.F("created_at")), name="invitation_valid_interval"),
+        ]
+        indexes = [
+            models.Index(fields=["tenant", "email"], name="invitation_tenant_email_idx"),
+        ]

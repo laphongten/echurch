@@ -14,12 +14,13 @@ from django.views.decorators.debug import sensitive_post_parameters, sensitive_v
 
 from tenancy.access import account_access, session_state, tenant_access
 from tenancy.context import require_runtime_role
-from tenancy.models import AccessGrant, PermissionGroup, Registration, Tenant, TenantAccount
+from tenancy.models import AccessGrant, Invitation, PermissionGroup, Registration, Tenant, TenantAccount
+from tenancy.invitations import accept_invitation, issue_invitation, revoke_invitation
 from tenancy.grants import create_grant, revoke_grant
 from tenancy.registration import verify_and_activate
 
 from .forms import (FactorForm, LoginForm, RegistrationForm, TokenForm, ResetRequestForm,
-                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm)
+                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm)
 from .models import AuthChallenge, AuthSession, SecurityEvent, User
 from .challenges import issue, reset_password
 from .limits import request_limit
@@ -182,7 +183,10 @@ def access_overview(request):
         actions = actor_actions(principal, timezone.now())
         groups = list(PermissionGroup.objects.filter(active=True).values_list("name", flat=True))
         grants = list(AccessGrant.objects.filter(revoked_at__isnull=True).select_related("member__account", "group"))
+        invites = list(Invitation.objects.filter(revoked_at__isnull=True, consumed_at__isnull=True,
+                                                 expires_at__gt=timezone.now()).select_related("group"))
     return render(request, "accounts/access.html", {"church": name, "groups": groups, "grants": grants,
+        "invites": invites, "can_invite": principal.admin and {"access.invite", "access.grant"}.issubset(actions),
         "can_grant": principal.admin and "access.grant" in actions,
         "can_revoke": principal.admin and "access.revoke" in actions})
 
@@ -348,4 +352,67 @@ def grant_revoke(request, grant_id):
             form.add_error(None, exc)
         else:
             return redirect("access_overview")
+    return render(request, "accounts/revoke.html", {"form": form, "grant_label": label})
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+@sensitive_variables("raw", "url")
+def invite_user(request):
+    with tenant_access(raw_session(request), "access.invite") as principal:
+        if not principal.admin:
+            raise PermissionDenied()
+        groups = [(str(g.pk), g.name) for g in PermissionGroup.objects.filter(active=True)]
+    form = InviteForm(request.POST or None, groups=groups)
+    if request.method == "POST" and form.is_valid():
+        try:
+            raw = issue_invitation(raw_session(request), source=request.META.get("REMOTE_ADDR"), **form.cleaned_data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            if raw:
+                url = request.build_absolute_uri(reverse("accept_invite")) + "#" + raw
+                try:
+                    send_mail("Lời mời ECHURCH.SPACE",
+                              "Chỉ xác nhận lời mời từ Hội Thánh mà bạn biết. Mở liên kết: " + url,
+                              settings.DEFAULT_FROM_EMAIL, [form.cleaned_data["email"]])
+                except (OSError, smtplib.SMTPException):
+                    SecurityEvent.objects.create(action="access.invite_mail", result="failed")
+            return render(request, "accounts/message.html", {"title": "Mời người dùng",
+                "message": "Yêu cầu đã được tiếp nhận. Nếu đủ điều kiện, lời mời sẽ được gửi qua email."})
+    return render(request, "accounts/invite.html", {"form": form})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("token", "password")
+def accept_invite(request):
+    form = AcceptInviteForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        data = form.cleaned_data
+        try:
+            accept_invitation(data["token"], name=data["name"], password=data["password"],
+                              session_token=raw_session(request))
+        except (ValidationError, PermissionDenied):
+            form.add_error(None, "Lời mời không hợp lệ, hết hạn hoặc tài khoản chưa đủ điều kiện.")
+        else:
+            return render(request, "accounts/message.html", {"title": "Chấp nhận lời mời",
+                "message": "Đã chấp nhận lời mời. Đăng nhập để sử dụng quyền được cấp."})
+    return render(request, "accounts/accept_invite.html", {"form": form})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def invite_revoke(request, invite_id):
+    with tenant_access(raw_session(request), "access.revoke") as principal:
+        if not principal.admin:
+            raise PermissionDenied()
+        invite = Invitation.objects.filter(pk=invite_id, consumed_at__isnull=True,
+                                           revoked_at__isnull=True).first()
+        if not invite:
+            raise PermissionDenied()
+        label = invite.email
+    form = RevokeGrantForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        revoke_invitation(raw_session(request), invite_id, form.cleaned_data["reason"])
+        return redirect("access_overview")
     return render(request, "accounts/revoke.html", {"form": form, "grant_label": label})
