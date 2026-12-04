@@ -8,10 +8,10 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 |---|---|
 | Nhánh nguồn chính thức | `main` |
 | Giai đoạn ROADMAP | Business Analysis |
-| Active Task | Kiểm định tổng thể giai đoạn Business Analysis MVP |
+| Active Task | BA MVP — chờ nghiệm thu mốc giai đoạn (kiểm định đã đạt) |
 | Roadmap Task | BA-10 — Thống kê và báo cáo |
 | Trạng thái Roadmap Task | COMPLETED |
-| Resume Task | Kiểm định tổng thể BA MVP và chuẩn bị bàn giao SRS |
+| Resume Task | Chờ chủ dự án nghiệm thu BA MVP và giao Requirements Specification — SRS |
 | Phạm vi BA-10 | Thống kê/báo cáo cơ bản MVP: Tín Hữu, CP, BN, HN/DN, điều hành, tài chính, tổng hợp và quyền xem/xuất; tiếp nhận BA-01/02/03/04/06/07/09 |
 | Ngoài phạm vi BA-10 | Báo cáo nâng cao, BA-05/08 sau MVP, thay đổi nghiệp vụ đã nghiệm thu khi chưa có quyết định mới, đặc tả/thiết kế/lập trình/production |
 | Task kế tiếp dự kiến | Requirements Specification — SRS, chưa giao thực thi |
@@ -32,7 +32,7 @@ Nhóm phân tích dự kiến (checkpoint, không phải nghiệp vụ đã duy�
 
 ## 4. Điều hướng mốc kiểm định
 
-Mốc hiện tại: BA-10 COMPLETED D-090; kiểm định tổng thể BA MVP đang thực hiện; BA-01 COMPLETED D-028, BA-02 D-039, BA-03 D-047, BA-04 D-056, BA-06 D-063, BA-07 D-072, BA-09 D-081. Kiểm định tập trung khi hoàn thành task lớn; áp dụng AGENTS.md mục 4.1, 7, 7.1, 8 và 9.
+Mốc hiện tại: BA-10 COMPLETED D-090; kiểm định tổng thể BA MVP đạt cấp tài liệu, chờ nghiệm thu mốc giai đoạn; BA-01 COMPLETED D-028, BA-02 D-039, BA-03 D-047, BA-04 D-056, BA-06 D-063, BA-07 D-072, BA-09 D-081. Kiểm định tập trung khi hoàn thành task lớn; áp dụng AGENTS.md mục 4.1, 7, 7.1, 8 và 9.
 
 ## 5. Checkpoint và bàn giao
 
@@ -60,5 +60,5 @@ Lưu checkpoint khi có thay đổi điều hướng/phạm vi, tại mốc ti�
 - D-080 chốt 2FA bắt buộc hai cấp quản trị, bảo mật tài khoản/phiên/lời mời, cách ly toàn bộ đường truy cập, ba nhóm lịch sử và quyền xem, không ghi bí mật hoặc sửa/xóa thường. 8/8 nhóm đã chốt (100% nhóm nghiệp vụ), kiểm định và nghiệm thu D-081 xem [báo cáo BA-09](docs/reports/BA-09.md).
 - BA-10 COMPLETED theo D-090, mở theo D-081; D-082 đã duyệt BA-10.1: nguồn, thời điểm/kỳ, người duy nhất/lượt, chống trùng, dữ liệu thiếu/chưa có/ngoài quyền khác 0, quyền xem/xuất và tài chính độc lập; xem [BRD](docs/BRD.md#nguyên-tắc-thống-kê-chung-d-082). D-083 đã duyệt BA-10.2: tổng chính thức theo tư cách/ba trạng thái, giới tính/tuổi đang sinh hoạt, mới tin Chúa hiện tại và cầu nguyện trong kỳ; xem [BRD](docs/BRD.md#thống-kê-tín-hữu-cấp-hội-thánh-d-083). D-084 đã duyệt BA-10.3: CP/Ngoài CP, quan hệ hiệu lực, tổng đang sinh hoạt đối chiếu cấp HT, không đếm trùng, lịch sử và quyền; xem [BRD](docs/BRD.md#thống-kê-chi-phái-và-ngoài-chi-phái-d-084). D-085 đã duyệt BA-10.4: BN/Ban con, đối chiếu Ban chính và ngoại lệ, Phụ Nữ không cộng trùng, dự kiến/thực tế Tiễn–Đón và lịch sử; xem [BRD](docs/BRD.md#thống-kê-ban-ngành-ban-con-và-tiễnđón-d-085). D-086 đã duyệt BA-10.5: HN/DN, tư cách chính thức/ngoài, trạng thái cơ sở độc lập, lượt quan hệ và người duy nhất; xem [BRD](docs/BRD.md#thống-kê-hội-nhánh-và-điểm-nhóm-d-086). D-087 đã duyệt BA-10.6: thống kê nhân sự, người/lượt/kiêm nhiệm, BCS/BTS, vị trí trống, cảnh báo, lịch sử và quyền; xem [BRD](docs/BRD.md#thống-kê-nhân-sự-điều-hành-d-087). D-088 đã duyệt BA-10.7: kỳ tài chính, số liệu sổ nguồn, tổng hợp chính HT, theo dõi đơn vị độc lập, cảnh báo và quyền; xem [BRD](docs/BRD.md#thống-kê-tài-chính-và-tổng-hợp-d-088). D-089 đã duyệt BA-10.8: báo cáo tổng quan, quyền xem/xuất, định dạng, bảo mật và bàn giao; xem [BRD](docs/BRD.md#báo-cáo-tổng-quan-quyền-xemxuất-và-bàn-giao-d-089). 8/8 nhóm đã duyệt; kiểm định tập trung đạt cấp BA (12/12 kiểm tra tài liệu, 14/14 mô hình logic giả lập) tại commit `b5eb2ef1a189c5c92db9fb84db47eb8cfe2c4f3d`; xem [báo cáo BA-10](docs/reports/BA-10.md); đã nghiệm thu BA-10 theo D-090.
 - Blocker: không có blocker mở BA-10; thông số bảo mật, thời hạn lưu nhật ký/chính sách dữ liệu và đặc tả/thiết kế còn OPEN tại SRS/ARCHITECTURE trước production.
-- Kiểm định tổng thể BA MVP đang thực hiện; chưa có quyết định nghiệm thu giai đoạn hoặc giao thực thi SRS.
-- Tiếp theo: rà soát tám BA MVP, nguồn/điểm OPEN, phạm vi sau MVP và điều kiện bàn giao SRS, lập báo cáo kết quả. ROADMAP chưa được duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
+- Kiểm định tổng thể BA MVP: PASS trong phạm vi rà soát tài liệu/truy vết tại commit `7b425428c3c78f263a576564be762fbfa4f2c4a6`; 8/8 BA đã nghiệm thu riêng, 90 quyết định, 68 mã FR/NFR, 371 liên kết nội bộ khớp + 3 tham chiếu SETUP-01 tồn tại, 12/12 đối chiếu quy tắc (11 tự động, 1 kiểm tra lại văn bản). Đồng bộ tham chiếu lỗi thời trong BRD/SRS/ARCHITECTURE; xem [báo cáo BA MVP](docs/reports/BA-MVP.md). Không có blocker nghiệp vụ được phát hiện; SRS/thiết kế/chính sách kỹ thuật còn OPEN. Mốc giai đoạn AWAITING_APPROVAL; chưa ghi D-091 hoặc mở SRS.
+- Tiếp theo: chủ dự án nghiệm thu mốc BA MVP và giao thực hiện Requirements Specification — SRS; chỉ khi có lệnh mới chuyển giai đoạn và ghi quyết định phù hợp. ROADMAP chưa được duyệt như lộ trình phát triển mã nguồn hoàn chỉnh.
