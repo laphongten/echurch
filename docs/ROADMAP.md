@@ -31,8 +31,8 @@ Khung kế hoạch: Product Discovery → Business Analysis → Requirements Spe
 | SRS-11 | Kiểm định tổng thể và trình nghiệm thu SRS | Đủ phạm vi/đặc tả, truy vết, xử lý OPEN bắt buộc, kiểm định tập trung và trình nghiệm thu | COMPLETED |
 | ASD-01 | Architecture & System Design MVP | Thiết kế tích hợp, xử lý D-095/D-096, kiểm định và trình nghiệm thu | COMPLETED |
 | UX-01 | UX/UI Design MVP | Bố cục, màn hình, luồng, wireframe và kiểm định tài liệu | COMPLETED |
-| DP-01 | Development Planning MVP | Kế hoạch code, phụ thuộc, tiêu chí và truy vết | AWAITING_APPROVAL |
-| DEV-01 | Nền tảng, tài khoản, tenant và quyền | MVP — 13 mã chủ trì, 90 TC baseline; chi tiết DP-01 | NOT_STARTED |
+| DP-01 | Development Planning MVP | Kế hoạch code, phụ thuộc, tiêu chí và truy vết | COMPLETED |
+| DEV-01 | Nền tảng, tài khoản, tenant và quyền | MVP — 13 mã chủ trì, 90 TC baseline; chi tiết DP-01 | IN_PROGRESS |
 | DEV-02 | Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt | MVP — 22 mã chủ trì, 121 TC baseline; chi tiết DP-01 | NOT_STARTED |
 | DEV-03 | Điều hành và Tiễn–Đón tự động | MVP — 13 mã chủ trì, 78 TC baseline; chi tiết DP-01 | NOT_STARTED |
 | DEV-04 | Tài chính và vòng đời đơn vị | MVP — 13 mã chủ trì, 99 TC baseline; chi tiết DP-01 | NOT_STARTED |
@@ -152,3 +152,5 @@ Definition of Done UX-01: màn hình/luồng, dữ liệu và thao tác theo ph�
 DP-01: đọc hiện trạng code và CI, chia năm nhóm DEV-01–05 theo thứ tự phụ thuộc, đầu ra và kiểm định, truy vết từng 72 FR/NFR và 479 TC; nguồn chuyên trách [DP-01](reports/DP-01.md). DoD: kế hoạch đủ bắt đầu code, scope/kiến trúc/UX đã duyệt, không thiếu mã, phụ thuộc và tiêu chí rõ, kiểm định tài liệu và nghiệm thu giai đoạn. D-108 dự kiến nghiệm thu và giao code.
 
 DEV-01–05 là task lớn theo đầu ra tích hợp; thực thi liên tục theo Auto-Approval khi được giao, không duyệt subtask riêng. Phụ thuộc DEV-01 → DEV-02 → DEV-03 → DEV-04 → DEV-05; phạm vi/DoD từng nhóm và ma trận tại DP-01. Không coi baseline TC là đã chạy; quyền và NFR xuyên nhóm kiểm tại bước có hành vi tương ứng. TA-01 sau DEV-05; DEP-01 sau nghiệm thu TA-01 và giao production. Giữ D-105, không đặt thêm khảo sát cản trở code, kiểm chứng vận hành đúng mốc. Không tự mở task code, testing hoặc deployment khi chưa được giao.
+
+- D-108 APPROVED 04/12/2026: DP-01 COMPLETED; DEV-01–05 được giao thực thi liên tục theo AGENTS.md; DEV-01 IN_PROGRESS, các nhóm phụ thuộc chưa bắt đầu. Không mở TA-01/DEP-01 hoặc production.
