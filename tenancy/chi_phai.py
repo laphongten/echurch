@@ -215,13 +215,15 @@ def scoped_eligible(principal, branch_id, current, direction):
 def pick_members(raw, branch_id, query):
     with authorized(raw, []) as (principal, _):
         scoped_branch(principal, branch_id)
-        query = query.strip()
-        if not query or len(query) > 250:
-            raise ValidationError("Nhập đầy đủ họ tên hoặc mã Tín Hữu.")
+        terms = [term.strip() for term in query.splitlines() if term.strip()]
+        if not 1 <= len(terms) <= BATCH_LIMIT or any(len(term) > 250 for term in terms):
+            raise ValidationError("Nhập từ 1 đến 50 họ tên đầy đủ hoặc mã Tín Hữu, mỗi dòng một mục.")
         # Exact lookup only; never enumerate the church directory, count
         # unreturned matches, or expose contact/spiritual/state data.
-        rows = official_query(principal).filter(
-            Q(normalized_name=normalize_identity(query)) | Q(member_code__iexact=query))
+        predicates = Q(pk__in=[])
+        for term in terms:
+            predicates |= Q(normalized_name=normalize_identity(term)) | Q(member_code__iexact=term)
+        rows = official_query(principal).filter(predicates)
         current = CpMembership.objects.filter(tenant_id=principal.tenant_id, valid_to__isnull=True)
         eligible = Q(pk__in=[])
         if branch_id in cp_scope_ids(principal, "cp.allocate"):
