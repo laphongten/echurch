@@ -246,7 +246,7 @@ def confirm_initial(raw, snapshot):
 
 
 def department_detail(raw, department_id):
-    from .department_members import member_scope
+    from .department_members import member_scope, history_scope
     from .women_members import supplement_scope
     with authorized(raw, ["org.view"], unit_id=department_id) as (principal, unit):
         require_department(unit)
@@ -261,6 +261,7 @@ def department_detail(raw, department_id):
             "current": rows.get((current.pk if current else None, None)), "draft": rows.get((draft.pk if draft else None, None)),
             "groups": groups, "can_manage": can(principal, "org.update", unit), "can_configure": can(principal, "age.configure"),
             "can_members": member_scope(principal, unit) is not None,
+            "can_history":history_scope(principal,unit) is not None,
             "women_supplement":unit.women_supplement,
             "can_supplement":supplement_scope(principal,unit) is not None,
             "can_designate":unit.department_mode=="manual" and not unit.women_supplement
