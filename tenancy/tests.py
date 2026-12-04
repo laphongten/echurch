@@ -120,7 +120,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, finance_fund TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -217,3 +217,51 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(IntegrityError):
                 with tenant_transaction(aid):
                     GroupPermission.objects.create(tenant_id=aid, group_id=other_group_id, action_code="finance.view")
+
+    def test_audit_append_only_and_tenant_scope(self):
+        from .models import AuditEvent
+        user = self.pending("fixture-audit")
+        with self.runtime():
+            req = begin_registration(user.pk, "Audit fixture", "Address")
+            aid = activate_registration(req.request_id, user.pk).tenant_id
+            with tenant_transaction(aid):
+                self.assertEqual(AuditEvent.objects.filter(action="tenant.activate").count(), 1)
+            with self.assertRaises(DatabaseError):
+                with tenant_transaction(aid):
+                    AuditEvent.objects.update(result="modified")
+            self.assertEqual(AuditEvent.objects.count(), 0)
+
+    def test_admin_needs_factor_and_no_business_permissions(self):
+        from accounts.models import AuthSession, TotpDevice, SecurityEvent
+        from accounts.security import new_token
+        from .access import tenant_access, session_state
+
+        user = self.pending("fixture-permissions")
+        with self.runtime():
+            req = begin_registration(user.pk, "Permission fixture", "Address")
+            aid = activate_registration(req.request_id, user.pk).tenant_id
+            user.refresh_from_db()
+            raw, digest = new_token()
+            now = timezone.now()
+            session = AuthSession.objects.create(
+                account=user, digest=digest, epoch=user.session_epoch, created_at=now, last_seen=now,
+            )
+            self.assertEqual(session_state(raw), "setup")
+            with self.assertRaises(PermissionDenied):
+                with tenant_access(raw, "access.view"):
+                    pass
+            TotpDevice.objects.create(account=user, encrypted_secret="test-only-not-a-real-seed", confirmed_at=now)
+            self.assertEqual(session_state(raw), "otp")
+            session.second_factor_at = now
+            session.save(update_fields=["second_factor_at"])
+            with tenant_access(raw, "access.view") as principal:
+                self.assertEqual(principal.tenant_id, aid)
+            with self.assertRaises(PermissionDenied):
+                with tenant_access(raw, "finance.view"):
+                    pass
+            with tenant_transaction(aid):
+                AccessGrant.objects.update(revoked_at=timezone.now())
+            with self.assertRaises(PermissionDenied):
+                with tenant_access(raw, "access.view"):
+                    pass
+            self.assertTrue(SecurityEvent.objects.filter(action="access.denied").exists())

@@ -103,3 +103,18 @@ class AccessGrant(models.Model):
             models.UniqueConstraint(fields=["tenant", "id"], name="access_grant_tenant_id_unique"),
             models.CheckConstraint(condition=models.Q(expires_at__isnull=True) | models.Q(expires_at__gt=models.F("starts_at")), name="access_grant_valid_interval"),
         ]
+
+class AuditEvent(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True)
+    action = models.CharField(max_length=100)
+    object_kind = models.CharField(max_length=100)
+    object_id = models.CharField(max_length=100)
+    result = models.CharField(max_length=16)
+    reason = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "id"], name="audit_event_tenant_id_unique"),
+        ]

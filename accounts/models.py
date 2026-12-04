@@ -1,6 +1,6 @@
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 
 from .security import normalize_email
 
@@ -44,6 +44,21 @@ class User(AbstractUser):
             self.email_normalized = normalize_email(self.email) if self.email.strip() else None
             if fields is not None:
                 kwargs["update_fields"] = set(fields) | {"email_normalized"}
+            if self.pk and not self._state.adding:
+                with transaction.atomic():
+                    old = type(self).objects.select_for_update().get(pk=self.pk)
+                    if old.email_normalized != self.email_normalized:
+                        self.verified_email = ""
+                        self.verified_at = None
+                        self.session_epoch = old.session_epoch + 1
+                        if fields is not None:
+                            kwargs["update_fields"] |= {"verified_email", "verified_at", "session_epoch"}
+                    elif fields is None:
+                        # Ordinary full profile saves must not overwrite a newer security epoch.
+                        self.verified_email = old.verified_email
+                        self.verified_at = old.verified_at
+                        self.session_epoch = old.session_epoch
+                    return super().save(*args, **kwargs)
         super().save(*args, **kwargs)
 
 
@@ -98,3 +113,23 @@ class RecoveryCode(models.Model):
     device = models.ForeignKey(TotpDevice, on_delete=models.PROTECT)
     digest = models.CharField(max_length=64, unique=True, editable=False)
     used_at = models.DateTimeField(null=True, blank=True)
+
+class PlatformGrant(models.Model):
+    """Global platform action; never a grant to church data."""
+    account = models.ForeignKey(User, on_delete=models.PROTECT)
+    action_code = models.CharField(max_length=100)
+    starts_at = models.DateTimeField()
+    expires_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(expires_at__isnull=True) | models.Q(expires_at__gt=models.F("starts_at")), name="platform_grant_valid_interval"),
+        ]
+
+
+class SecurityEvent(models.Model):
+    account = models.ForeignKey(User, on_delete=models.PROTECT, null=True, blank=True)
+    action = models.CharField(max_length=100)
+    result = models.CharField(max_length=16)
+    created_at = models.DateTimeField(auto_now_add=True)

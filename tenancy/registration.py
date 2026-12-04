@@ -15,7 +15,7 @@ from accounts.security import normalize_identity
 from finance.models import Fund
 
 from .context import require_runtime_role, tenant_transaction
-from .models import AccessGrant, GroupPermission, PermissionGroup, Registration, Tenant, TenantAccount
+from .models import AccessGrant, AuditEvent, GroupPermission, PermissionGroup, Registration, Tenant, TenantAccount
 
 ADMIN_ACTIONS = ("access.view", "access.invite", "access.grant", "access.edit",
                  "access.revoke", "access.transfer", "access.group")
@@ -99,6 +99,7 @@ def activate_registration(request_id, account_id):
         Fund.objects.bulk_create([
             Fund(tenant=tenant, kind=kind, name=label) for kind, label in Fund.Kind.choices
         ])
+        AuditEvent.objects.create(tenant=tenant, actor=account, action='tenant.activate', object_kind='tenant', object_id=str(tenant.pk), result='success')
         tenant.state = Tenant.State.ACTIVE
         tenant.save(update_fields=["state"])
         account.active_tenant = tenant

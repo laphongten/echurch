@@ -3,6 +3,7 @@
 Only internal password-session callers may use these functions. No email-only
 re-enrollment, no reset of an already confirmed device.
 """
+from dataclasses import dataclass
 import hmac
 import secrets
 
@@ -15,8 +16,23 @@ import pyotp
 
 from .limits import attempt
 from .models import RecoveryCode, TotpDevice
-from .security import token_digest
+from .security import new_token, token_digest
 from .sessions import locked_session, session_account_id
+
+
+@dataclass(frozen=True)
+class FactorResult:
+    session_token: str
+    recovery_codes: tuple = ()
+
+
+def rotate_after_factor(session, now, recovery=()):
+    raw, digest = new_token()
+    session.digest = digest
+    session.second_factor_at = now
+    session.last_seen = now
+    session.save(update_fields=["digest", "second_factor_at", "last_seen"])
+    return FactorResult(raw, tuple(recovery))
 
 
 def cipher():
@@ -94,10 +110,7 @@ def confirm_enrollment(raw_session, code):
         RecoveryCode.objects.bulk_create([
             RecoveryCode(device=device, digest=token_digest(raw)) for raw in recovery
         ])
-        session.second_factor_at = now
-        session.last_seen = now
-        session.save(update_fields=["second_factor_at", "last_seen"])
-        return recovery
+        return rotate_after_factor(session, now, recovery)
 
     return attempt("otp", [("account", account_id, 5)], 300, 300, operation)
 
@@ -132,9 +145,6 @@ def verify_second_factor(raw_session, code):
                 return None
             recovery.used_at = now
             recovery.save(update_fields=["used_at"])
-        session.second_factor_at = now
-        session.last_seen = now
-        session.save(update_fields=["second_factor_at", "last_seen"])
-        return True
+        return rotate_after_factor(session, now)
 
     return attempt("otp", [("account", account_id, 5)], 300, 300, operation)
