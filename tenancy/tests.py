@@ -652,6 +652,8 @@ class RegistrationTests(TransactionTestCase):
                 "/", fetch_redirect_response=False)
             self.assertContains(recipient.get("/settings/access/", secure=True), "Web viewer")
             self.assertEqual(recipient.get("/settings/access/groups/create/", secure=True).status_code, 403)
+            self.assertContains(admin_client.get("/settings/access/", {"grant_status": "effective", "scope": "church"}, secure=True), "Nguồn đang hiệu lực")
+            self.assertContains(admin_client.get("/settings/access/", {"grant_status": "expired"}, secure=True), "Không có nguồn quyền phù hợp.")
 
     def test_platform_review_only_after_factor_and_evidence(self):
         from accounts.models import AuthSession, PlatformGrant, TotpDevice
@@ -684,6 +686,9 @@ class RegistrationTests(TransactionTestCase):
             session.second_factor_at = now
             session.save(update_fields=["second_factor_at"])
             self.assertContains(client.get("/platform/registrations/", secure=True), "Duplicate HT")
+            self.assertContains(client.get("/platform/registrations/", {"q": "Duplicate"}, secure=True), "Duplicate HT")
+            self.assertNotContains(client.get("/platform/registrations/", {"q": "No match fixture"}, secure=True), "Duplicate HT")
+            self.assertEqual(client.get("/platform/recovery/", {"q": "Duplicate"}, secure=True).status_code, 403)
             self.assertEqual(client.get("/settings/access/", secure=True).status_code, 403)
             self.assertEqual(Tenant.objects.count(), 0)
             with self.assertRaises(ValidationError):
@@ -1841,3 +1846,155 @@ class RegistrationTests(TransactionTestCase):
         with self.runtime(), tenant_transaction(tid):
             self.assertTrue(permanent_admin_exists(tid, timezone.now()))
             self.assertEqual(AccessGrant.objects.filter(group_id=old.group_id, revoked_at__isnull=True).count(), 1)
+
+
+    def _race_runtime(self, *operations):
+        """Independent PostgreSQL sessions; fail on unexpected DB errors/timeouts."""
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from django.db import connections
+        barrier = Barrier(len(operations))
+        role = self.role
+
+        def worker(operation):
+            db = connections["default"]
+            try:
+                with db.cursor() as cursor:
+                    cursor.execute(f"SET ROLE {role}")
+                    cursor.execute("SET lock_timeout = '5s'")
+                    cursor.execute("SET statement_timeout = '10s'")
+                barrier.wait(timeout=10)
+                return operation()
+            finally:
+                db.close()
+
+        with ThreadPoolExecutor(max_workers=len(operations)) as pool:
+            futures = [pool.submit(worker, op) for op in operations]
+            return [future.result(timeout=20) for future in futures]
+
+    def test_concurrent_duplicate_registration_creates_one_tenant(self):
+        a = self.pending("race-registration-a")
+        b = self.pending("race-registration-b")
+        with self.runtime():
+            first = begin_registration(a.pk, "HT Đồng thời", "Địa chỉ A")
+            second = begin_registration(b.pk, "  ht đồng  thời ", "địa chỉ a")
+        results = self._race_runtime(
+            lambda: activate_registration(first.request_id, a.pk),
+            lambda: activate_registration(second.request_id, b.pk),
+        )
+        self.assertCountEqual([result.state for result in results],
+            [Registration.State.ACTIVATED, Registration.State.REVIEW])
+        tid = next(result.tenant_id for result in results if result.tenant_id)
+        with self.runtime(), tenant_transaction(tid):
+            self.assertEqual(TenantAccount.objects.count(), 1)
+            self.assertEqual(AccessGrant.objects.count(), 1)
+            self.assertEqual(Fund.objects.count(), 2)
+        a.refresh_from_db()
+        b.refresh_from_db()
+        self.assertEqual(sum(bool(user.active_tenant_id) for user in (a, b)), 1)
+
+    def test_concurrent_invitation_and_grant_preview_single_use(self):
+        from django.core.exceptions import ValidationError
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token, token_digest
+        from .grants import create_group, preview_grant_change, confirm_grant_change
+        from .invitations import issue_invitation, accept_invitation
+        from .models import Invitation, AuditEvent
+
+        owner = self.pending("race-token-owner")
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "Race token HT", "Fixture").request_id, owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            gid = create_group(raw, "Viewer race", ["access.view"])
+            email = "race-token-recipient@example.com"
+            token = issue_invitation(raw, email, gid, "fixture")
+
+        def accept():
+            try:
+                accept_invitation(token, name="Fixture recipient", password="J8!vX5pmL3qW")
+            except ValidationError:
+                return "denied"
+            return "accepted"
+
+        self.assertCountEqual(self._race_runtime(accept, accept), ["accepted", "denied"])
+        with self.runtime():
+            self.assertEqual(User.objects.filter(email_normalized=email).count(), 1)
+            recipient = User.objects.get(email_normalized=email)
+            with tenant_transaction(tid):
+                member = TenantAccount.objects.get(account=recipient)
+                invite = Invitation.objects.get(route__digest=token_digest(token))
+                self.assertIsNotNone(invite.consumed_at)
+                self.assertEqual(AccessGrant.objects.filter(member=member, group_id=gid).count(), 1)
+                self.assertEqual(AuditEvent.objects.filter(action="access.invite_accept").count(), 1)
+            gid2 = create_group(raw, "Viewer race two", ["access.view"])
+            preview, _ = preview_grant_change(raw, "grant", member_id=member.pk, group_id=gid2)
+
+        def confirm():
+            try:
+                confirm_grant_change(raw, "grant", preview)
+            except ValidationError:
+                return "denied"
+            return "accepted"
+
+        self.assertCountEqual(self._race_runtime(confirm, confirm), ["accepted", "denied"])
+        with self.runtime(), tenant_transaction(tid):
+            self.assertEqual(AccessGrant.objects.filter(member=member, group_id=gid2).count(), 1)
+
+    def test_partial_admin_cannot_disable_target_with_undelegable_pending_invite_or_future_grant(self):
+        from datetime import timedelta
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .grants import create_group, create_grant
+        from .invitations import issue_invitation, revoke_invitation
+        from .account_lifecycle import disable_account
+        from .models import Invitation
+
+        owner = self.pending("authority-owner")
+        partial = self.pending("authority-partial")
+        target = self.pending("authority-target")
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "Authority HT", "Fixture").request_id, owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            limited, limited_digest = new_token()
+            with tenant_transaction(tid):
+                full = PermissionGroup.objects.get(church_admin=True)
+                for user in (partial, target):
+                    user.active_tenant_id = tid
+                    user.account_state = User.State.ACTIVE
+                    user.is_active = True
+                    user.save(update_fields=["active_tenant", "account_state", "is_active"])
+                    TenantAccount.objects.create(tenant_id=tid, account=user, active=True)
+                pm = TenantAccount.objects.get(account=partial)
+                tm = TenantAccount.objects.get(account=target)
+            for user, secret in ((owner, digest), (partial, limited_digest)):
+                TotpDevice.objects.create(account=user, encrypted_secret="fixture", confirmed_at=now)
+                AuthSession.objects.create(account=user, digest=secret, epoch=user.session_epoch,
+                    created_at=now, last_seen=now, second_factor_at=now)
+            limited_group = create_group(raw, "Limited revoke", ["access.view", "access.revoke"])
+            create_grant(raw, pm.pk, limited_group)
+            issue_invitation(raw, target.email, full.pk, "fixture")
+            with self.assertRaises(PermissionDenied):
+                disable_account(limited, tm.pk, "Fixture out of scope")
+            target.refresh_from_db()
+            self.assertTrue(target.can_use_account)
+            with tenant_transaction(tid):
+                invite = Invitation.objects.get(email=target.email)
+                self.assertIsNone(invite.revoked_at)
+            revoke_invitation(raw, invite.pk, "Fixture remove")
+            future_id = create_grant(raw, tm.pk, full.pk)
+            with tenant_transaction(tid):
+                AccessGrant.objects.filter(pk=future_id).update(starts_at=now + timedelta(days=1))
+            with self.assertRaises(PermissionDenied):
+                disable_account(limited, tm.pk, "Fixture out of scope")
+            with tenant_transaction(tid):
+                self.assertIsNone(AccessGrant.objects.get(pk=future_id).revoked_at)
+            disable_account(raw, tm.pk, "Fixture authorized")
+            target.refresh_from_db()
+            self.assertFalse(target.can_use_account)
