@@ -120,7 +120,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -2455,6 +2455,12 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(AgeRule.objects.count(), 0)
             with self.assertRaises(PermissionDenied):
                 create_subgroup(op_raw, foreign.pk, {"name": "Denied", "mode": "manual"})
+            with self.assertRaises(DatabaseError), tenant_transaction(tid):
+                Subgroup.objects.create(tenant_id=tid, department=foreign, name="Invalid FK", mode="manual")
+            with self.assertRaises(DatabaseError), tenant_transaction(tid):
+                current = AgeRuleVersion.objects.get(state="current")
+                AgeRule.objects.create(tenant_id=tid, version=current, department_id=b,
+                    subgroup_id=first_group, min_age=0, max_age=5)
             revoke_grant(raw, grant, "Fixture limit")
             unit_gid = create_business_group(raw, "Unit editor fixture", "unit", [("org.view", ""), ("org.update", "")])
             create_grant(raw, member.pk, unit_gid, scope=Scope("unit", a))
@@ -2463,6 +2469,9 @@ class RegistrationTests(TransactionTestCase):
                 configure_age(op_raw, a, {"min_age": 0, "max_age": 10})
             with self.assertRaises(PermissionDenied):
                 create_subgroup(op_raw, a, {"name": "Age denied", "mode": "age", "min_age": 0})
+            from .departments import rename_subgroup
+            rename_subgroup(op_raw, a, first_group, {"name": "Renamed subgroup"})
+            self.assertContains(client.get(f"/units/departments/{a}/", secure=True), "Renamed subgroup")
             self.assertEqual(client.get("/settings/age/", secure=True).status_code, 403)
             self.assertEqual(client.get(f"/units/departments/{manual}/", secure=True).status_code, 403)
             self.assertEqual(client.get(f"/units/departments/{a}/", secure=True).status_code, 200)

@@ -1265,3 +1265,23 @@ def age_overview(request):
         else:
             return redirect("age_overview")
     return render(request, "organization/age_overview.html", {"data": overview(raw), "error": error})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def subgroup_rename(request, department_id, subgroup_id):
+    from tenancy.departments import SubgroupNameForm, department_detail, rename_subgroup
+    raw = raw_session(request)
+    detail = department_detail(raw, department_id)
+    group = next((g for g in detail["groups"] if g["id"] == subgroup_id), None)
+    if not detail["can_manage"] or not group:
+        raise PermissionDenied()
+    form = SubgroupNameForm(request.POST or None, initial={"name": group["name"]})
+    if request.method == "POST" and form.is_valid():
+        try:
+            rename_subgroup(raw, department_id, subgroup_id, {k: v for k, v in request.POST.items() if k != "csrfmiddlewaretoken"})
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("department_detail", department_id=department_id)
+    return render(request, "organization/department_form.html", {"form": form, "heading": "Đổi tên Ban con"})

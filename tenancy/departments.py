@@ -28,6 +28,10 @@ class DepartmentForm(forms.Form):
         return data
 
 
+class SubgroupNameForm(forms.Form):
+    name = forms.CharField(label="Tên Ban con", max_length=250)
+
+
 class AgeForm(forms.Form):
     min_age = forms.IntegerField(label="Tuổi tối thiểu", min_value=0, max_value=2147483647)
     max_age = forms.IntegerField(label="Tuổi tối đa (để trống nếu không giới hạn)", min_value=0, max_value=2147483647, required=False)
@@ -108,6 +112,21 @@ def create_subgroup(raw, department_id, data):
         return subgroup.pk
 
 
+def rename_subgroup(raw, department_id, subgroup_id, data):
+    with authorized(raw, ["org.view", "org.update"], unit_id=department_id) as (principal, unit):
+        require_department(unit)
+        group = Subgroup.objects.filter(pk=subgroup_id, department=unit, active=True).first()
+        if not group:
+            raise PermissionDenied()
+        cleaned = clean_fields(SubgroupNameForm(data), data)
+        before = {"name": group.name}
+        group.name = cleaned["name"]
+        group.save(update_fields=["name"])
+        AuditEvent.objects.create(tenant_id=principal.tenant_id, actor_id=principal.account_id,
+            action="org.subgroup_update", object_kind="subgroup", object_id=str(group.pk), result="success",
+            before=before, after={"name": group.name, "department_id": unit.pk})
+
+
 def configure_age(raw, department_id, data, subgroup_id=None):
     # Age configuration always requires church-level authority, even for a subgroup.
     with authorized(raw, ["org.view", "age.configure"], unit_id=department_id) as (principal, unit):
@@ -186,7 +205,11 @@ def overview(raw):
         current, draft = (version_for(principal.tenant_id, state) for state in ("current", "draft"))
         rows = version_snapshot(principal.tenant_id, draft)
         token = hashlib.sha256(json.dumps([draft.pk if draft else None, rows], sort_keys=True).encode()).hexdigest()
-        return {"current": version_snapshot(principal.tenant_id, current), "draft": rows,
+        def labels(version):
+            return [{"department_name": r.department.name, "subgroup_name": r.subgroup.name if r.subgroup_id else "",
+                **interval(r)} for r in AgeRule.objects.filter(version=version).select_related("department", "subgroup")
+                .order_by("department_id", "subgroup_id", "pk")] if version else []
+        return {"current": labels(current), "draft": labels(draft),
             "valid": coverage(principal.tenant_id, draft), "initial": current is None, "snapshot": token}
 
 
