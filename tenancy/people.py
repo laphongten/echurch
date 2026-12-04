@@ -270,6 +270,7 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
                 raise PermissionDenied()
             # Restrict the base row set before any filters or counts.
             church_list, scoped = export_church, export_units
+            initial_grants = set(effective_grants(principal.tenant_id, principal.member_id, timezone.now()).values_list("pk", flat=True))
         if state not in ("active", "inactive", "deceased"):
             state = "active"
         current = CpMembership.objects.filter(tenant_id=principal.tenant_id, valid_to__isnull=True)
@@ -283,6 +284,10 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
             visible = visible.filter(pk__in=cp_scope_ids(principal, "org.view"))
         if not church_list:
             visible = visible.filter(pk__in=scoped)
+        if _export and not export_church:
+            # Scope-level export cannot borrow organization view from an
+            # unrelated unit or the church scope.
+            visible = visible.filter(pk__in=cp_scope_ids(principal, "org.view"))
         branch_rows = list(visible.order_by("name", "pk").values_list("pk", "name", "active"))
         branches = [(pk, name) for pk, name, _active in branch_rows]
         if branch:
@@ -350,7 +355,13 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
             rows = rows.filter(pk__in=ids) if new_believer == "yes" else rows.exclude(pk__in=ids)
         # A CP organization grant alone must not disclose another unit's
         # identity. Resolve BN visibility separately from person-row access.
-        departments = list(visible_units(principal).filter(kind="bn").order_by("name", "pk").values_list("pk", "name"))
+        department_query = visible_units(principal).filter(kind="bn")
+        if _export:
+            # BN export will be extended when BN row scope is implemented.
+            # A grant to export a CP is not permission to export BN records.
+            if not (export_church and church_org):
+                department_query = department_query.none()
+        departments = list(department_query.order_by("name", "pk").values_list("pk", "name"))
         department_map = dict(departments)
         bn = BnMembership.objects.filter(tenant_id=principal.tenant_id, valid_to__isnull=True,
                                         department_id__in=department_map)
@@ -399,7 +410,7 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
                     "age":age, "state":dict(MemberState._meta.get_field("state").choices)[state],
                     "branch_name":branch_names.get(cp_id, "Ngoài Chi Phái" if cp_id is None and church_org and church_list else "Ngoài phạm vi"),
                     "departments":", ".join(bn_names.get(pk, [])) or (
-                        "Chưa phân Ban" if church_org else "Chưa có Ban được phép xem")}
+                        "Chưa phân Ban" if church_org and (not _export or export_church) else "Chưa có Ban được phép xem")}
             if contact_church or cp_id in contact_units:
                 item.update(address=row["address"] or "Chưa khai báo", phone=row["phone"] or "Chưa khai báo")
             if spiritual_church or cp_id in spiritual_units:
@@ -413,13 +424,19 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
         if _export:
             from .member_xlsx import member_workbook
             columns = [("member_code", "Mã Tín Hữu"), ("full_name", "Họ tên"),
-                       ("gender", "Giới tính"), ("age", "Tuổi"), ("state", "Trạng thái"),
-                       ("branch_name", "Chi Phái"), ("departments", "Ban Ngành")]
+                       ("gender", "Giới tính"), ("age", "Tuổi"), ("state", "Trạng thái")]
+            if branches or (export_church and church_org):
+                columns.append(("branch_name", "Chi Phái"))
+            if export_church and church_org:
+                columns.append(("departments", "Ban Ngành"))
             if contact_church or export_units & contact_units:
                 columns.extend((("address", "Địa chỉ"), ("phone", "Điện thoại")))
             if spiritual_church or export_units & spiritual_units:
                 columns.append(("new_believer", "Mới tin Chúa"))
-            scope_label = ("Toàn Hội Thánh theo bộ lọc" if export_church
+            full_scope = (export_church and (not query or church_search)
+                          and (not (gender or age_min or age_max) or identity_filter[0])
+                          and (not new_believer or spiritual_filter[0]))
+            scope_label = ("Toàn Hội Thánh theo bộ lọc" if full_scope
                            else "Phạm vi Chi Phái được cấp quyền (một phần)")
             branch_label = dict(branches).get(int(branch), "") if branch.isdecimal() else (
                 "Ngoài Chi Phái" if branch == "outside" else "Tất cả trong phạm vi")
@@ -434,10 +451,15 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
             data = member_workbook(columns, projected, meta)
             if len(data) > 20 * 1024 * 1024:
                 raise ValidationError("File vượt 20 MiB. Hãy thu hẹp bộ lọc.")
+            # The tenant lock serializes grant mutation. Recheck natural grant
+            # expiration before returning bytes as well; never serve a stale file.
+            final_grants = set(effective_grants(principal.tenant_id, principal.member_id, timezone.now()).values_list("pk", flat=True))
+            if not initial_grants.issubset(final_grants):
+                raise PermissionDenied()
             AuditEvent.objects.create(tenant_id=principal.tenant_id, actor_id=principal.account_id,
                 action="report.export", object_kind="person_list", object_id=str(principal.tenant_id),
-                result="success", after={"format":"xlsx", "scope":"church" if export_church else "partial",
-                    "cp_ids":sorted(export_units) if not export_church else [], "filters":safe_filters,
+                result="success", after={"format":"xlsx", "scope":"church" if full_scope else "partial",
+                    "cp_ids":sorted(export_units) if not full_scope else [], "filters":safe_filters,
                     "has_query":bool(query), "rows":len(projected), "fields":[key for key, _ in columns]})
             return data
         return {"page":result, "state":state, "query":query, "can_search":search,
