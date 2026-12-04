@@ -24,6 +24,7 @@ urlpatterns = [
     path("auth/2fa/enroll/", views.optional_factor, name="optional_factor"),
     path("auth/password/", views.change_password, name="change_password"),
     path("auth/invite/", views.accept_invite, name="accept_invite"),
+    path("auth/recovery-enroll/", views.recovery_enrollment, name="recovery_enrollment"),
     path("settings/access/", views.access_overview, name="access_overview"),
     path("settings/access/groups/create/", views.group_create, name="group_create"),
     path("settings/access/groups/business/", views.business_group_create, name="business_group_create"),

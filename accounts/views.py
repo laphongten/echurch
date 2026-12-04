@@ -28,12 +28,12 @@ from tenancy.grants import (create_grant, revoke_grant, create_group, preview_gr
                             confirm_group, actor_actions, group_state, editable_group, edit_grant_expiry, allowed_group)
 from tenancy.registration import verify_and_activate
 from tenancy.review import review_registration
-from tenancy.recovery import process_recovery
+from tenancy.recovery import process_recovery, issue_recovery_enrollment, accept_recovery_enrollment
 from tenancy.account_lifecycle import disable_account, reactivate_account
 from .platform import platform_access, platform_state
 
 from .forms import (FactorForm, LoginForm, RegistrationForm, TokenForm, ResetRequestForm,
-                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm, EditGrantForm, AccountReactivateForm, BusinessGroupForm, BusinessGroupEditForm, RecoveryReviewForm, AccessAuditFilterForm)
+                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm, EditGrantForm, AccountReactivateForm, BusinessGroupForm, BusinessGroupEditForm, RecoveryReviewForm, AccessAuditFilterForm, RecoveryEnrollmentForm)
 from .models import AuthChallenge, AuthSession, SecurityEvent, TotpDevice, User
 from .challenges import issue, reset_password
 from .limits import request_limit
@@ -822,6 +822,8 @@ def platform_recovery_list(request):
 
 @never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters()
+@sensitive_variables("raw", "token", "url", "data")
 def platform_recovery_detail(request, request_id):
     raw = raw_session(request)
     with platform_access(raw) as (_, _, actions, _):
@@ -833,12 +835,49 @@ def platform_recovery_detail(request, request_id):
         history = list(reg.recoverycase_set.order_by("-created_at")[:50])
     form = RecoveryReviewForm(request.POST or None)
     form.fields["operation"].choices = [choice for choice in form.fields["operation"].choices
-        if (choice[0] == "block" and "tenant.suspend" in actions) or (choice[0] == "restore" and "recovery.review" in actions)]
+        if (choice[0] == "block" and "tenant.suspend" in actions) or (choice[0] in ("restore", "onboard") and "recovery.review" in actions)]
     if request.method == "POST" and form.is_valid():
         try:
-            process_recovery(raw, request_id, **form.cleaned_data)
+            data = dict(form.cleaned_data)
+            operation = data.pop("operation")
+            if operation == "onboard":
+                token = issue_recovery_enrollment(raw, request_id, source=request.META.get("REMOTE_ADDR"), **data)
+                if token:
+                    url = request.build_absolute_uri(reverse("recovery_enrollment")) + "#" + token
+                    try:
+                        send_mail("Lời mời khôi phục quản trị ECHURCH.SPACE",
+                            "Hội Thánh: " + reg.name + "\nChỉ xác nhận nếu bạn biết Hội Thánh này. "
+                            "Tạo tài khoản, xác minh 2FA, sau đó chờ duyệt cấp quyền: " + url,
+                            settings.DEFAULT_FROM_EMAIL, [data["email"]])
+                    except (OSError, smtplib.SMTPException):
+                        SecurityEvent.objects.create(action="access.recovery_invite_mail", result="failed")
+                return render(request, "accounts/message.html", {
+                    "title": "Mời người nhận mới",
+                    "message": "Yêu cầu đã được tiếp nhận. Nếu đủ điều kiện, lời mời sẽ được gửi qua email. Chưa cấp quyền quản trị.",
+                })
+            process_recovery(raw, request_id, operation=operation, **data)
         except ValidationError as exc:
             form.add_error(None, exc)
         else:
             return redirect("platform_recovery_detail", request_id=request_id)
     return render(request, "accounts/platform_recovery_detail.html", {"case": reg, "form": form, "history": history})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("token", "password", "confirm_password")
+@sensitive_variables("data")
+def recovery_enrollment(request):
+    form = RecoveryEnrollmentForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        data = form.cleaned_data
+        try:
+            accept_recovery_enrollment(data["token"], name=data["name"], password=data["password"])
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return render(request, "accounts/message.html", {
+                "title": "Đã xác minh tài khoản mới",
+                "message": "Đăng nhập bằng tài khoản mới, vào hồ sơ cá nhân để thiết lập xác thực hai bước (2FA), sau đó liên hệ người đã mời để được duyệt cấp quyền quản trị. Tài khoản chưa có quyền quản trị hoặc nghiệp vụ.",
+            })
+    return render(request, "accounts/recovery_enrollment.html", {"form": form})

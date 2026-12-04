@@ -120,7 +120,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -1297,3 +1297,82 @@ class RegistrationTests(TransactionTestCase):
             confirm_grant_change(raw, "revoke", revoke_token, grant_id=gid)
             with tenant_transaction(tid):
                 self.assertIsNotNone(AccessGrant.objects.get(pk=gid).revoked_at)
+
+
+    def test_recovery_enrollment_no_grant_before_verified_totp_and_review(self):
+        import re
+        from django.core import mail
+        from django.core.exceptions import ValidationError
+        from django.test import Client, override_settings
+        from accounts.models import AuthSession, TotpDevice, PlatformGrant
+        from accounts.security import new_token, token_digest
+        from .models import RecoveryEnrollment, RecoveryCase
+        from .recovery import issue_recovery_enrollment, accept_recovery_enrollment, process_recovery
+        from .access import tenant_access
+
+        admin = self.pending("onboarding-admin")
+        reviewer = self.pending("onboarding-reviewer")
+        reviewer.account_state = User.State.ACTIVE
+        reviewer.is_active = True
+        reviewer.save(update_fields=["account_state", "is_active"])
+        with self.runtime(), override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend"):
+            req = begin_registration(admin.pk, "Onboarding HT", "Fixture")
+            tid = activate_registration(req.request_id, admin.pk).tenant_id
+            now = timezone.now()
+            TotpDevice.objects.create(account=reviewer, encrypted_secret="fixture", confirmed_at=now)
+            raw, digest = new_token()
+            AuthSession.objects.create(account=reviewer, digest=digest, epoch=reviewer.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            for action in ("tenant.suspend", "recovery.review"):
+                PlatformGrant.objects.create(account=reviewer, action_code=action, starts_at=now)
+            email = "onboarding-recipient@example.com"
+            kwargs = {"reason": "Fixture verified", "evidence_kind": "confirmation", "evidence_reference": "Fixture ref",
+                      "independent_channel": "Fixture independent", "verified": True}
+            with self.assertRaises(ValidationError):
+                issue_recovery_enrollment(raw, req.request_id, email=email, source="fixture-source", **kwargs)
+            process_recovery(raw, req.request_id, email=admin.email, operation="block", **kwargs)
+            with self.assertRaises(ValidationError):
+                issue_recovery_enrollment(raw, req.request_id, email=email, source="fixture-source",
+                                          unresolved_dispute=True, **kwargs)
+            with self.assertRaises(ValidationError):
+                issue_recovery_enrollment(raw, req.request_id, email=admin.email, source="fixture-source", **kwargs)
+            first = issue_recovery_enrollment(raw, req.request_id, email=email, source="fixture-source", **kwargs)
+            self.assertFalse(User.objects.filter(email_normalized=email).exists())
+            client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+            client.cookies["echurch_auth"] = raw
+            path = f"/platform/recovery/{req.request_id}/"
+            self.assertEqual(client.get(path, secure=True).status_code, 200)
+            csrf = client.cookies["csrftoken"].value
+            response = client.post(path, {"email": email, "operation": "onboard", **kwargs,
+                "csrfmiddlewaretoken": csrf}, secure=True)
+            self.assertContains(response, "Chưa cấp quyền quản trị")
+            self.assertEqual(len(mail.outbox), 1)
+            token = re.search(r"#([A-Za-z0-9_-]{43})", mail.outbox[0].body).group(1)
+            self.assertNotEqual(first, token)
+            self.assertIsNotNone(RecoveryEnrollment.objects.get(digest=token_digest(first)).revoked_at)
+            with self.assertRaises(ValidationError):
+                accept_recovery_enrollment(first, name="Fixture", password="J8!vX5pmL3qW")
+            recipient_client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+            path = "/auth/recovery-enroll/"
+            self.assertEqual(recipient_client.get(path, secure=True).status_code, 200)
+            data = {"token": token, "name": "Fixture recipient", "password": "J8!vX5pmL3qW",
+                    "confirm_password": "J8!vX5pmL3qW", "csrfmiddlewaretoken": recipient_client.cookies["csrftoken"].value}
+            self.assertContains(recipient_client.post(path, data, secure=True), "Đã xác minh tài khoản mới")
+            with self.assertRaises(ValidationError):
+                accept_recovery_enrollment(token, name="Fixture", password="J8!vX5pmL3qW")
+            recipient = User.objects.get(email_normalized=email)
+            self.assertTrue(recipient.email_is_verified)
+            self.assertEqual(recipient.active_tenant_id, tid)
+            with tenant_transaction(tid):
+                member = TenantAccount.objects.get(account=recipient)
+                self.assertFalse(AccessGrant.objects.filter(member=member).exists())
+            with self.assertRaises(ValidationError):
+                process_recovery(raw, req.request_id, email=email, operation="restore", **kwargs)
+            TotpDevice.objects.create(account=recipient, encrypted_secret="fixture", confirmed_at=now)
+            process_recovery(raw, req.request_id, email=email, operation="restore", **kwargs)
+            recipient.refresh_from_db()
+            with tenant_transaction(tid):
+                grant = AccessGrant.objects.get(member=member)
+                self.assertSetEqual(set(GroupPermission.objects.filter(group=grant.group).values_list("action_code", flat=True)), set(ADMIN_ACTIONS))
+            self.assertEqual(RecoveryCase.objects.filter(registration=req, outcome="onboarded", target=recipient).count(), 1)
+            self.assertEqual(RecoveryCase.objects.filter(registration=req, outcome="restored", target=recipient).count(), 1)
