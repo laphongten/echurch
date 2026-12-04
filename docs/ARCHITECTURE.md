@@ -2,7 +2,7 @@
 
 Trạng thái: nền tảng mã nguồn đã tồn tại; thiết kế chức năng chưa được nghiệm thu.
 
-D-081 nghiệm thu BA-09 cấp nghiệp vụ; D-082–D-089 đã duyệt nghiệp vụ thống kê/báo cáo cơ bản; BA-10 đang kiểm định và trình nghiệm thu. Chưa nghiệm thu thiết kế phân quyền, bảo mật, báo cáo hoặc kiểm thử triển khai.
+D-081 nghiệm thu BA-09 cấp nghiệp vụ; D-082–D-089 đã duyệt nghiệp vụ thống kê/báo cáo cơ bản; BA-10 đã nghiệm thu cấp nghiệp vụ theo D-090; ràng buộc thống kê là đầu vào thiết kế, chưa nghiệm thu kiến trúc. Chưa nghiệm thu thiết kế phân quyền, bảo mật, báo cáo hoặc kiểm thử triển khai.
 
 ## Hiện trạng kiểm tra từ GitHub
 Tại commit nền c1aef413bebf6220c644b6b1052862e05cb89277, repository public laphongten/echurch, nhánh main, có manage.py, config/, accounts/, requirements.txt và .github/workflows/ci.yml. Dependencies thể hiện Django 5.2, Gunicorn, psycopg. CI dùng Python 3.12 và PostgreSQL 16, chạy dependency check, Django check, migration check, migrate và test. Đây là quan sát mã nguồn, không khẳng định CI đã pass, dịch vụ VPS đang chạy hoặc production đã triển khai.
