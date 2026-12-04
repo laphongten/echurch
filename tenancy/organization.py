@@ -7,9 +7,11 @@ from django.core.paginator import Paginator
 from django.utils import timezone
 
 from accounts.models import SecurityEvent
+from accounts.security import normalize_identity
 from finance.models import Fund
-from .access import resolved_session
-from .models import AuditEvent, OrganizationUnit, Tenant
+from .access import resolved_session, effective_grants
+from .models import AuditEvent, GroupPermission, OrganizationUnit, Registration, Tenant
+from .registration import lock_identity_pairs
 from .scope_policy import Scope, permission_tuple_exists
 
 PROFILE_FIELDS = ("name", "address", "short_name", "denomination", "phone", "email",
@@ -101,6 +103,17 @@ def profile(raw, data=None):
         if data is not None:
             cleaned = clean_fields(ChurchProfileForm(data), data)
             before = values(tenant, PROFILE_FIELDS)
+            pair = (normalize_identity(cleaned["name"]), normalize_identity(cleaned["address"]))
+            old_pair = (normalize_identity(tenant.name), normalize_identity(tenant.address))
+            if pair != old_pair:
+                lock_identity_pairs(old_pair, pair)
+                # Update only trusted global identity metadata, not application
+                # snapshot, evidence, or a different tenant's information.
+                changed = Registration.objects.filter(activated_tenant_id=tenant.pk,
+                    state=Registration.State.ACTIVATED).update(
+                        current_normalized_name=pair[0], current_normalized_address=pair[1])
+                if changed != 1:
+                    raise ValidationError("Không tìm thấy nguồn đăng ký Hội Thánh hợp lệ.")
             for field, value in cleaned.items():
                 setattr(tenant, field, value)
             tenant.save(update_fields=list(cleaned))
@@ -137,9 +150,33 @@ def unit_detail(raw, unit_id):
                 "fields": values(unit, BASE_FIELDS), "can_edit": can(principal, "org.update", unit)}
 
 
+def visible_units(principal):
+    """Filter before count, pagination and rendering; never include other scopes."""
+    query = OrganizationUnit.objects.filter(tenant_id=principal.tenant_id)
+    if can(principal, "org.view"):
+        return query
+    groups = GroupPermission.objects.filter(tenant_id=principal.tenant_id,
+        action_code="org.view", field_group="").values("group_id")
+    ids = effective_grants(principal.tenant_id, principal.member_id, timezone.now()).filter(
+        scope_type="unit", group__scope_types__contains=["unit"], group_id__in=groups
+    ).values("scope_unit_id")
+    return query.filter(active=True, pk__in=ids)
+
+
 def unit_list(raw, page_number):
-    with authorized(raw, ["org.view"]) as (principal, _):
-        page = Paginator(OrganizationUnit.objects.filter(tenant_id=principal.tenant_id)
-            .order_by("kind", "name", "pk"), 50).get_page(page_number)
-        page.object_list = list(page.object_list)
-        return page, can(principal, "org.create")
+    actor = None
+    try:
+        with resolved_session(raw) as (principal, session, _, _):
+            actor = principal.account_id
+            church_view = can(principal, "org.view")
+            query = visible_units(principal)
+            if not church_view and not query.exists():
+                raise PermissionDenied()
+            page = Paginator(query.order_by("kind", "name", "pk"), 50).get_page(page_number)
+            page.object_list = list(page.object_list)
+            session.last_seen = timezone.now()
+            session.save(update_fields=["last_seen"])
+            return page, church_view and can(principal, "org.create")
+    except PermissionDenied:
+        SecurityEvent.objects.create(account_id=actor, action="access.denied", result="denied")
+        raise

@@ -2342,3 +2342,33 @@ class RegistrationTests(TransactionTestCase):
             self.assertContains(client.get("/settings/church/", secure=True), "Renamed fixture")
             self.assertContains(client.get("/units/", secure=True), "Chi phái renamed")
             self.assertEqual(client.get(f"/units/{foreign.pk}/", secure=True).status_code, 403)
+            # Rename does not overwrite the declared registration snapshot.
+            reg = Registration.objects.get(activated_tenant_id=tid)
+            self.assertEqual(reg.name, "Organization fixture")
+            self.assertEqual(reg.address, "Fixture")
+            self.assertEqual(reg.current_normalized_name, "renamed fixture")
+            duplicate = self.pending("fixture-org-current-duplicate")
+            result = activate_registration(begin_registration(duplicate.pk, " RENAMED fixture ", "updated fixture").request_id, duplicate.pk)
+            self.assertEqual(result.state, Registration.State.REVIEW)
+            former = self.pending("fixture-org-former-identity")
+            self.assertEqual(activate_registration(begin_registration(former.pk, "Organization fixture", "Fixture").request_id, former.pk).state, Registration.State.ACTIVATED)
+            # Replace the church-scoped source with an exact CP-only grant.
+            from .grants import revoke_grant
+            unit_group = create_business_group(raw, "CP-only fixture", "unit", [("org.view", ""), ("org.update", "")])
+            unit_grant = create_grant(raw, member.pk, unit_group, scope=Scope("unit", cp))
+            with tenant_transaction(tid):
+                church_grant = AccessGrant.objects.get(member=member, group_id=gid).pk
+            revoke_grant(raw, church_grant, "Fixture scoped navigation")
+            response = client.get("/units/", secure=True)
+            self.assertContains(response, "Chi phái renamed")
+            self.assertNotContains(response, "Hội nhánh fixture")
+            self.assertEqual(response.context["page"].paginator.count, 1)
+            self.assertFalse(response.context["can_create"])
+            self.assertContains(client.get("/", secure=True), "Cơ cấu tổ chức")
+            self.assertEqual(client.get("/settings/church/", secure=True).status_code, 403)
+            self.assertEqual(client.get(f"/units/{hn}/", secure=True).status_code, 403)
+            update_unit(op_raw, cp, {"name": "CP scoped edit"})
+            with self.assertRaises(PermissionDenied):
+                update_unit(op_raw, hn, {"name": "Out of scope"})
+            revoke_grant(raw, unit_grant, "Fixture revoke")
+            self.assertEqual(client.get("/units/", secure=True).status_code, 403)

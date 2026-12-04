@@ -206,12 +206,14 @@ def home(request):
         account = User.objects.get(pk=principal.account_id).display_name
         can_audit = permission_tuple_exists(principal, Scope("church", principal.tenant_id), "audit.view", "access")
         can_org = permission_tuple_exists(principal, Scope("church", principal.tenant_id), "org.view")
+        from tenancy.organization import visible_units
+        can_units = can_org or visible_units(principal).exists()
     try:
         with tenant_access(raw, "access.view"):
             can_manage = True
     except PermissionDenied:
         can_manage = False
-    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit, "can_org": can_org})
+    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit, "can_org": can_org, "can_units": can_units})
 
 
 @never_cache
