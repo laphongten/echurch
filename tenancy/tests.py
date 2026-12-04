@@ -1145,3 +1145,64 @@ class RegistrationTests(TransactionTestCase):
                 with scoped_access(raw, Scope("fund", fund.pk), "finance.view", business_guard=lambda _: True):
                     pass
             self.assertEqual(Tenant.objects.count(), 0)
+
+    def test_expiry_audit_and_retention_inventory_are_non_destructive(self):
+        from datetime import timedelta
+        from django.test import Client
+        from accounts.models import AuthSession, TotpDevice, AuthChallenge, SecurityEvent
+        from accounts.security import new_token
+        from .grants import create_business_group, create_grant
+        from .scope_policy import Scope
+        from .maintenance import expired_grant_events, retention_inventory
+        from .models import AuditEvent, RegistrationReview, RegistrationEvidence
+
+        owner = self.pending("audit-owner")
+        reader = self.pending("audit-reader")
+        with self.runtime():
+            req = begin_registration(owner.pk, "Audit HT", "Fixture")
+            tid = activate_registration(req.request_id, owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                reader.active_tenant_id = tid
+                reader.account_state = User.State.ACTIVE
+                reader.is_active = True
+                reader.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member = TenantAccount.objects.create(tenant_id=tid, account=reader, active=True)
+                AuditEvent.objects.create(tenant_id=tid, action="finance.create", object_kind="fixture",
+                    object_id="999", result="success")
+            client = Client()
+            client.cookies["echurch_auth"] = raw
+            self.assertEqual(client.get("/settings/access/audit/", secure=True).status_code, 403)
+            gid = create_business_group(raw, "Audit viewer", "church", [("audit.view", "access")])
+            grant = create_grant(raw, member.pk, gid, expires_at=now + timedelta(days=1), scope=Scope("church", tid))
+            reader_raw, reader_digest = new_token()
+            AuthSession.objects.create(account=reader, digest=reader_digest, epoch=reader.session_epoch,
+                created_at=now, last_seen=now)
+            client.cookies["echurch_auth"] = reader_raw
+            response = client.get("/settings/access/audit/", secure=True)
+            self.assertContains(response, "access.grant")
+            self.assertNotContains(response, "finance.create")
+            self.assertEqual(expired_grant_events(tid, now=now + timedelta(days=2)), 1)
+            self.assertEqual(expired_grant_events(tid, now=now + timedelta(days=2)), 0)
+            with tenant_transaction(tid):
+                self.assertEqual(AuditEvent.objects.filter(action="access.expired", object_id=str(grant)).count(), 1)
+                self.assertIsNone(AccessGrant.objects.get(pk=grant).revoked_at)
+            # No production cleanup; only counts from approved cutoffs.
+            _, token_digest_value = new_token()
+            challenge = AuthChallenge.objects.create(account=reader, purpose="reset", digest=token_digest_value,
+                email_snapshot=reader.email, expires_at=now - timedelta(days=8))
+            event = SecurityEvent.objects.create(account=reader, action="fixture", result="success")
+            review = RegistrationReview.objects.create(registration=req, reviewer=owner, outcome="approved", reason="Fixture")
+            evidence = RegistrationEvidence.objects.create(review=review, kind="confirmation", reference="Fixture", independent_channel="Fixture", hold=True)
+            counts = retention_inventory(now=now + timedelta(days=400))
+            self.assertGreaterEqual(counts["auth_challenge_review"], 1)
+            self.assertGreaterEqual(counts["security_log_review"], 1)
+            self.assertEqual(counts["registration_evidence_review"], 0)
+            self.assertTrue(AuthChallenge.objects.filter(pk=challenge.pk).exists())
+            self.assertTrue(SecurityEvent.objects.filter(pk=event.pk).exists())
+            self.assertTrue(RegistrationEvidence.objects.filter(pk=evidence.pk).exists())

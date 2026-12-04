@@ -18,7 +18,7 @@ from tenancy.access import account_access, session_state, tenant_access
 from tenancy.context import require_runtime_role
 from tenancy.models import AccessGrant, Invitation, PermissionGroup, Registration, Tenant, TenantAccount, OrganizationUnit
 from finance.models import Fund
-from tenancy.scope_policy import Scope, scoped_access
+from tenancy.scope_policy import Scope, scoped_access, permission_tuple_exists
 from tenancy.registration import ADMIN_ACTIONS
 from tenancy.grants import create_business_group, scope_of_grant
 from tenancy.invitations import accept_invitation, issue_invitation, revoke_invitation, transfer_invitation
@@ -180,12 +180,13 @@ def home(request):
     with account_access(raw) as principal:
         name = Tenant.objects.get(pk=principal.tenant_id).name
         account = User.objects.get(pk=principal.account_id).display_name
+        can_audit = permission_tuple_exists(principal, Scope("church", principal.tenant_id), "audit.view", "access")
     try:
         with tenant_access(raw, "access.view"):
             can_manage = True
     except PermissionDenied:
         can_manage = False
-    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage})
+    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit})
 
 
 @never_cache

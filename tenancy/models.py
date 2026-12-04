@@ -246,6 +246,7 @@ class RegistrationEvidence(models.Model):
     kind = models.CharField(max_length=16, choices=[("appointment", "Văn bản bổ nhiệm/ủy quyền"), ("confirmation", "Xác nhận chính thức HT/giáo hội")])
     reference = models.TextField()
     independent_channel = models.TextField()
+    hold = models.BooleanField(default=False)
 
     class Meta:
         constraints = [

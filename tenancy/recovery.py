@@ -11,10 +11,26 @@ from accounts.platform import platform_access
 from accounts.security import normalize_email
 from .context import tenant_transaction, require_runtime_role
 from .access import effective_grants, platform_admin
-from .grants import permanent_admin_exists, snapshot
+from .grants import snapshot
 from .models import (Registration, Tenant, TenantAccount, PermissionGroup,
     GroupPermission, AccessGrant, Invitation, AuditEvent, RecoveryCase, RecoveryEvidence)
 from .registration import ADMIN_ACTIONS
+
+
+def available_admin_exists(tid, now):
+    # Do not treat an active administrator awaiting TOTP enrollment, or one
+    # with a live time-limited grant, as a lost administrator automatically.
+    members = TenantAccount.objects.filter(tenant_id=tid, active=True).select_related('account')
+    for member in members:
+        if not member.account.can_use_account or member.account.active_tenant_id != tid:
+            continue
+        grants = effective_grants(tid, member, now).filter(scope_type='church', group__scope_types__contains=['church'])
+        if not grants.filter(group__church_admin=True).exists():
+            continue
+        actions = set(GroupPermission.objects.filter(group_id__in=grants.values('group_id'), field_group='').values_list('action_code', flat=True))
+        if set(ADMIN_ACTIONS).issubset(actions):
+            return True
+    return False
 
 
 def process_recovery(raw, registration_id, *, email, operation, reason, evidence_kind,
@@ -61,7 +77,7 @@ def process_recovery(raw, registration_id, *, email, operation, reason, evidence
                 account.is_active = False
                 outcome = "blocked"
             else:
-                if permanent_admin_exists(tid, now):
+                if available_admin_exists(tid, now):
                     raise ValidationError("Hội Thánh còn quản trị viên đủ điều kiện; dùng chuyển giao thông thường.")
                 if not account.can_use_account or not TotpDevice.objects.filter(account=account, confirmed_at__isnull=False).exists():
                     raise ValidationError("Người nhận phải có tài khoản đã xác minh và 2FA hoạt động.")
@@ -79,8 +95,10 @@ def process_recovery(raw, registration_id, *, email, operation, reason, evidence
             account.save(update_fields=["session_epoch", "account_state", "is_active"])
             AuthSession.objects.filter(account=account, revoked_at__isnull=True).update(revoked_at=now)
             AuthChallenge.objects.filter(account=account, revoked_at__isnull=True, consumed_at__isnull=True).update(revoked_at=now)
-            Invitation.objects.filter(email=account.email_normalized, revoked_at__isnull=True,
-                                      consumed_at__isnull=True).update(revoked_at=now)
+            for invite in Invitation.objects.filter(email=account.email_normalized, revoked_at__isnull=True, consumed_at__isnull=True):
+                invite.revoked_at = now
+                invite.save(update_fields=["revoked_at"])
+                AuditEvent.objects.create(tenant_id=tid, actor=reviewer, action="access.invite_revoke", object_kind="invitation", object_id=str(invite.pk), result="success", reason="Khôi phục quản trị")
             case = RecoveryCase.objects.create(registration=reg, reviewer=reviewer, target=account,
                                                outcome=outcome, reason=reason)
             RecoveryEvidence.objects.create(case=case, kind=evidence_kind, reference=evidence_reference,
