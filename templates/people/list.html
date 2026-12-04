@@ -5,7 +5,7 @@
 {% if filter_error %}<p role="alert">{{ filter_error }}</p><p><a href="{% url 'people_list' %}">Đặt lại bộ lọc</a></p>{% else %}
 {% if partial_scope %}<p>Danh sách trong phạm vi Chi Phái được cấp quyền.</p>{% endif %}
 {% if can_bulk_cp %}<p><a href="{% url 'people_chi_phai_bulk' %}?{{ filter_query }}&amp;page={{ page.number }}">Phân bổ Chi Phái hàng loạt</a></p>{% endif %}
-{% if can_create %}<p><a href="{% url 'person_create' %}">Thêm Tín Hữu</a></p>{% endif %}
+{% if can_create %}<p><a href="{% url 'person_create' %}">Thêm Tín Hữu</a> · <a href="{% url 'external_people' %}">Hồ sơ bổ sung (theo quyền)</a></p>{% endif %}
 {% if can_import %}<p><a href="{% url 'people_import' %}">Nhập Excel</a></p>{% endif %}
 <form method="get">
 {% if can_search %}<label for="q">Tên hoặc mã</label><input id="q" name="q" value="{{ query }}">{% endif %}
