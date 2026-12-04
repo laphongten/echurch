@@ -450,3 +450,44 @@ class RegistrationTests(TransactionTestCase):
                 event = AuditEvent.objects.filter(action="access.revoke", object_id=str(admin_id)).get()
                 self.assertIsNone(event.before["revoked_at"])
                 self.assertIsNotNone(event.after["revoked_at"])
+
+    def test_admin_transfer_needs_confirmed_successor_and_cross_tenant_denied(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from .grants import create_grant, revoke_grant
+
+        first = self.pending("fixture-transfer-first")
+        other = self.pending("fixture-transfer-other")
+        foreign = self.pending("fixture-transfer-foreign")
+        with self.runtime():
+            req = begin_registration(first.pk, "Transfer HT", "Fixture")
+            tid = activate_registration(req.request_id, first.pk).tenant_id
+            req2 = begin_registration(foreign.pk, "Foreign HT", "Fixture")
+            fid = activate_registration(req2.request_id, foreign.pk).tenant_id
+            first.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=first, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=first, digest=digest, epoch=first.session_epoch,
+                                       created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(fid):
+                foreign_member = TenantAccount.objects.get()
+                foreign_group = PermissionGroup.objects.get()
+            with tenant_transaction(tid):
+                other.active_tenant_id = tid
+                other.account_state = User.State.ACTIVE
+                other.is_active = True
+                other.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member = TenantAccount.objects.create(tenant_id=tid, account=other, active=True)
+                group = PermissionGroup.objects.get()
+                bootstrap = AccessGrant.objects.get()
+            with self.assertRaises(PermissionDenied):
+                create_grant(raw, foreign_member.pk, group.pk)
+            with self.assertRaises(PermissionDenied):
+                create_grant(raw, member.pk, foreign_group.pk)
+            create_grant(raw, member.pk, group.pk)
+            with self.assertRaises(ValidationError):
+                revoke_grant(raw, bootstrap.pk, "Successor not enrolled")
+            TotpDevice.objects.create(account=other, encrypted_secret="fixture", confirmed_at=now)
+            revoke_grant(raw, bootstrap.pk, "Successor enrolled")

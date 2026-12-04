@@ -6,6 +6,7 @@ tuple. Tenant row lock serializes administrator mutations in this service.
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.utils import timezone
 
+from accounts.models import TotpDevice
 from .access import tenant_access, effective_grants
 from .models import AccessGrant, AuditEvent, GroupPermission, PermissionGroup, Tenant, TenantAccount
 from .registration import ADMIN_ACTIONS
@@ -21,6 +22,12 @@ def actor_actions(principal, now):
         tenant_id=principal.tenant_id, group_id__in=grants.values("group_id"),
         field_group="",
     ).values_list("action_code", flat=True))
+
+
+def recheck_admin(principal, action, now):
+    grants = effective_grants(principal.tenant_id, principal.member_id, now)
+    if not grants.filter(group__church_admin=True).exists() or action not in actor_actions(principal, now):
+        raise PermissionDenied("Không đủ thẩm quyền.")
 
 
 def allowed_group(principal, group, now):
@@ -49,7 +56,7 @@ def permanent_admin_exists(tenant_id, now, *, exclude=None):
             continue
         actions = set(GroupPermission.objects.filter(group=grant.group, field_group="")
                       .values_list("action_code", flat=True))
-        if set(ADMIN_ACTIONS).issubset(actions):
+        if set(ADMIN_ACTIONS).issubset(actions) and TotpDevice.objects.filter(account=account, confirmed_at__isnull=False).exists():
             return True
     return False
 
@@ -75,6 +82,7 @@ def create_grant(raw, member_id, group_id, *, expires_at=None, reason=""):
     with tenant_access(raw, "access.grant") as principal:
         locked_tenant(principal)
         now = timezone.now()
+        recheck_admin(principal, "access.grant", now)
         member = TenantAccount.objects.filter(pk=member_id, tenant_id=principal.tenant_id,
                                                active=True).select_related("account").first()
         group = PermissionGroup.objects.filter(pk=group_id, tenant_id=principal.tenant_id,
@@ -106,6 +114,7 @@ def revoke_grant(raw, grant_id, reason):
     with tenant_access(raw, "access.revoke") as principal:
         locked_tenant(principal)
         now = timezone.now()
+        recheck_admin(principal, "access.revoke", now)
         grant = AccessGrant.objects.select_related("group").filter(
             pk=grant_id, tenant_id=principal.tenant_id, revoked_at__isnull=True,
         ).first()
