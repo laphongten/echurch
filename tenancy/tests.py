@@ -322,6 +322,17 @@ class RegistrationTests(TransactionTestCase):
             self.assertContains(client.get("/", secure=True), "HT giao diện")
             self.assertContains(client.get("/settings/access/", secure=True), "Quản trị Hội Thánh")
             self.assertEqual(client.get("/admin/", secure=True).status_code, 404)
+            from accounts.models import SecurityEvent
+            account = User.objects.get(email_normalized=data["email"])
+            for action in ("auth.verify", "auth.password", "auth.factor"):
+                self.assertTrue(SecurityEvent.objects.filter(account=account, action=action, result="success").exists())
+            session_token = client.cookies["echurch_auth"].value
+            self.assertRedirects(client.post("/auth/logout/", {"csrfmiddlewaretoken": client.cookies["csrftoken"].value},
+                secure=True), "/auth/login/", fetch_redirect_response=False)
+            self.assertTrue(SecurityEvent.objects.filter(account=account, action="auth.logout", result="success").exists())
+            logs = repr(list(SecurityEvent.objects.values()))
+            for credential in (data["password"], account.password, raw, old, secret, session_token, *response.context["codes"]):
+                self.assertNotIn(credential, logs)
 
     def test_http_reset_rate_limit_single_use_and_session_revocation(self):
         import re

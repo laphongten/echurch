@@ -88,6 +88,7 @@ def verify_email(raw):
     account.save(update_fields=["verified_email", "verified_at"])
     challenge.consumed_at = now
     challenge.save(update_fields=["consumed_at"])
+    SecurityEvent.objects.create(account=account, action="auth.verify", result="success")
     # Email verification alone does not grant access or activate a tenant.
     return account.pk
 

@@ -163,3 +163,6 @@ ECHURCH_ALLOW_TOKEN_REDACTION = os.environ.get("ECHURCH_ALLOW_TOKEN_REDACTION", 
 
 # D-100: must be an existing service-owned private directory outside repo/static.
 ECHURCH_EVIDENCE_ROOT = os.environ.get("ECHURCH_EVIDENCE_ROOT", "")
+
+# Suppress credential and tenant payload values in exception diagnostics.
+DEFAULT_EXCEPTION_REPORTER_FILTER = "accounts.error_reporting.PrivateExceptionReporterFilter"
