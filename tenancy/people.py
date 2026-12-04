@@ -21,6 +21,8 @@ from .departments import select_department, select_subgroup, version_for
 from .models import (Person, PersonCapacity, MemberState, PersonVersion, NewBelieverPeriod,
                      BnMembership, SubgroupMembership, CpMembership, AuditEvent, OrganizationUnit, Subgroup)
 from .organization import authorized, clean_fields
+from .access import effective_grants
+from .models import GroupPermission
 from .scope_policy import Scope, permission_tuple_exists
 
 FIELDS = {
@@ -71,6 +73,37 @@ class PersonForm(forms.Form):
 
 def allowed(principal, action, field=""):
     return permission_tuple_exists(principal, Scope("church", principal.tenant_id), action, field)
+
+
+def cp_scope_ids(principal, action, field=""):
+    """Only live grants for active CPs; no inference from other unit types."""
+    groups = GroupPermission.objects.filter(tenant_id=principal.tenant_id,
+        action_code=action, field_group=field).values("group_id")
+    ids = effective_grants(principal.tenant_id, principal.member_id, timezone.now()).filter(
+        scope_type="unit", group__scope_types__contains=["unit"], group_id__in=groups
+    ).values("scope_unit_id")
+    return set(OrganizationUnit.objects.filter(tenant_id=principal.tenant_id, kind="cp",
+        active=True, pk__in=ids).values_list("pk", flat=True))
+
+
+def current_cp_id(person):
+    return CpMembership.objects.filter(tenant_id=person.tenant_id, person=person,
+        valid_to__isnull=True, branch__active=True).values_list("branch_id", flat=True).first()
+
+
+def person_allowed(principal, person, action, field=""):
+    if allowed(principal, action, field):
+        return True
+    branch = current_cp_id(person)
+    return branch is not None and branch in cp_scope_ids(principal, action, field)
+
+
+def cp_list_scopes(principal):
+    return cp_scope_ids(principal, "person.view", "identity") & cp_scope_ids(principal, "person.view", "state")
+
+
+def can_list_people(principal):
+    return all(allowed(principal, "person.view", f) for f in ("identity", "state")) or bool(cp_list_scopes(principal))
 
 
 def phone_key(value):
@@ -195,69 +228,81 @@ def official_query(principal):
 
 def list_people(raw, query, state, page, branch=""):
     with authorized(raw, []) as (principal, _):
-        if not allowed(principal, "person.view", "identity") or not allowed(principal, "person.view", "state"):
+        church_list = all(allowed(principal, "person.view", f) for f in ("identity", "state"))
+        scoped = cp_list_scopes(principal)
+        if not church_list and not scoped:
             raise PermissionDenied()
         if state not in ("active", "inactive", "deceased"):
             state = "active"
-        rows = official_query(principal).filter(pk__in=MemberState.objects.filter(state=state,
-            valid_to__isnull=True).values("person_id"))
-        can_org = allowed(principal, "org.view")
-        branch_rows = list(OrganizationUnit.objects.filter(tenant_id=principal.tenant_id, kind="cp")
-                           .order_by("name", "pk").values_list("pk", "name", "active")) if can_org else []
+        current = CpMembership.objects.filter(tenant_id=principal.tenant_id, valid_to__isnull=True)
+        rows = official_query(principal).filter(pk__in=MemberState.objects.filter(
+            tenant_id=principal.tenant_id, state=state, valid_to__isnull=True).values("person_id"))
+        if not church_list:
+            rows = rows.filter(pk__in=current.filter(branch_id__in=scoped).values("person_id"))
+        church_org = allowed(principal, "org.view")
+        visible = OrganizationUnit.objects.filter(tenant_id=principal.tenant_id, kind="cp")
+        if not church_org:
+            visible = visible.filter(pk__in=cp_scope_ids(principal, "org.view"))
+        if not church_list:
+            visible = visible.filter(pk__in=scoped)
+        branch_rows = list(visible.order_by("name", "pk").values_list("pk", "name", "active"))
         branches = [(pk, name) for pk, name, _active in branch_rows]
         if branch:
-            if not can_org:
-                raise PermissionDenied()
-            current = CpMembership.objects.filter(tenant_id=principal.tenant_id, valid_to__isnull=True)
             if branch == "outside":
+                if not (church_list and church_org):
+                    raise PermissionDenied()
                 rows = rows.exclude(pk__in=current.values("person_id"))
             else:
                 known = {str(pk): pk for pk, _name in branches}
                 if branch not in known:
                     raise PermissionDenied()
                 rows = rows.filter(pk__in=current.filter(branch_id=known[branch]).values("person_id"))
-        search = allowed(principal, "person.search", "identity")
+        church_search = church_list and allowed(principal, "person.search", "identity")
+        search_scopes = scoped & cp_scope_ids(principal, "person.search", "identity")
+        search = church_search or bool(search_scopes)
         query = query.strip()[:200]
         if query:
             if not search:
                 raise PermissionDenied()
+            if not church_search:
+                rows = rows.filter(pk__in=current.filter(branch_id__in=search_scopes).values("person_id"))
             rows = rows.filter(Q(normalized_name__contains=normalize_identity(query)) | Q(member_code__icontains=query))
         result = Paginator(rows.order_by("normalized_name", "pk").values("pk", "member_code", "full_name"), 50).get_page(page)
         result.object_list = list(result.object_list)
-        return {"page":result, "state":state, "query":query, "can_search":search, "can_create":allowed(principal,"person.create"),
-                "can_org":can_org, "branches":branches, "branch":branch,
+        return {"page":result, "state":state, "query":query, "can_search":search,
+                "can_create":church_list and allowed(principal,"person.create"),
+                "can_org":bool(branches) or (church_list and church_org), "branches":branches, "branch":branch,
+                "can_outside":church_list and church_org, "partial_scope":not church_list,
                 "active_branches":[(pk, name) for pk, name, active in branch_rows if active],
-                "can_bulk_cp":can_org and (allowed(principal,"cp.transfer") or allowed(principal,"cp.allocate"))}
+                "can_bulk_cp":church_list and church_org and (allowed(principal,"cp.transfer") or allowed(principal,"cp.allocate"))}
 
 
 def person_detail(raw, person_id):
     with authorized(raw, []) as (principal, _):
-        if not any(allowed(principal,"person.view",field) for field in (*FIELDS, "state", "state_reason")):
-            raise PermissionDenied()
         p = official_query(principal).filter(pk=person_id).first()
-        if not p:
+        if not p or not any(person_allowed(principal,p,"person.view",field) for field in (*FIELDS, "state", "state_reason")):
             raise PermissionDenied()
         result = []
         for group, fields in FIELDS.items():
-            if allowed(principal,"person.view",group):
+            if person_allowed(principal,p,"person.view",group):
                 result.extend((LABELS[k], ("Nam" if p.gender=="male" else "Nữ") if k=="gender" else getattr(p,k)) for k in fields)
-        if allowed(principal,"person.view","spiritual"):
+        if person_allowed(principal,p,"person.view","spiritual"):
             result.append((LABELS["new_believer"],"Có" if NewBelieverPeriod.objects.filter(person=p,valid_to__isnull=True).exists() else "Không"))
-        if allowed(principal,"person.view","state"):
+        if person_allowed(principal,p,"person.view","state"):
             state = MemberState.objects.get(person=p,valid_to__isnull=True)
             result.append((LABELS["state"],state.get_state_display()))
-            if allowed(principal,"person.view","state_reason"):
+            if person_allowed(principal,p,"person.view","state_reason"):
                 result.extend(((LABELS["reason"],state.reason),(LABELS["note"],state.note)))
-            warning = state.state=="active" and not BnMembership.objects.filter(person=p,kind="primary",valid_to__isnull=True).exists()
+            warning = allowed(principal,"person.view","state") and state.state=="active" and not BnMembership.objects.filter(person=p,kind="primary",valid_to__isnull=True).exists()
         else:
             warning = False
         can_branch = False
-        if allowed(principal, "org.view") and allowed(principal, "person.view", "identity"):
+        if person_allowed(principal,p,"org.view") and person_allowed(principal,p,"person.view","identity"):
             cp = CpMembership.objects.filter(person=p, valid_to__isnull=True).select_related("branch").first()
             result.append(("Chi Phái", cp.branch.name if cp else "Ngoài Chi Phái"))
-            can_branch = allowed(principal, "cp.transfer" if cp else "cp.allocate")
+            can_branch = allowed(principal, "org.view") and allowed(principal, "person.view", "identity") and allowed(principal, "cp.transfer" if cp else "cp.allocate")
         return {"fields":result,"warning":warning,"person_id":p.pk, "can_branch":can_branch,
-                "edit_groups": [(key, label) for key, label in EDIT_LABELS.items() if can_edit_group(principal, key)],
+                "edit_groups": [(key, label) for key, label in EDIT_LABELS.items() if can_edit_group(principal, key, p)],
                 "can_history": allowed(principal, "audit.view", "history") and any(allowed(principal,"person.view",g) for g in (*FIELDS,"state","state_reason"))}
 
 
@@ -267,7 +312,12 @@ EDIT_FIELDS = {"identity":("full_name","gender","birth_date"), "contact":FIELDS[
                "spiritual":(*FIELDS["spiritual"],"new_believer"), "state":("state","reason","note")}
 
 
-def can_edit_group(principal, group):
+def can_edit_group(principal, group, person=None):
+    if group == "contact" and person is not None:
+        if allowed(principal, "person.view", "contact") and allowed(principal, "person.edit_contact", "contact"):
+            return True
+        branch = current_cp_id(person)
+        return branch is not None and branch in (cp_scope_ids(principal, "person.view", "contact") & cp_scope_ids(principal, "person.edit_contact", "contact"))
     return (group in EDIT_ACTIONS and allowed(principal, "person.view", group)
             and allowed(principal, EDIT_ACTIONS[group], group)
             and (group != "state" or (allowed(principal,"person.view","state_reason")
@@ -296,10 +346,8 @@ def current_state(person):
 
 
 def edit_target(principal, person_id, group):
-    if not can_edit_group(principal, group):
-        raise PermissionDenied()
     person = official_query(principal).filter(pk=person_id).first()
-    if not person:
+    if not person or not can_edit_group(principal, group, person):
         raise PermissionDenied()
     return person
 
@@ -400,6 +448,8 @@ def prepare_edit(principal, person, group, data):
         identity={k:getattr(person,k) for k in ("full_name","birth_date","address","phone")}
         identity.update({k:v for k,v in after.items() if k in identity})
         candidates=[c for c in duplicates(principal.tenant_id,identity) if c[0]!=person.pk]
+        if candidates and group=="contact" and not can_edit_group(principal, "contact"):
+            raise ValidationError("Cần người có thẩm quyền cấp Hội Thánh kiểm tra trước khi lưu.")
     digest=digest_data({"data":d,"before":before,"last":last,"seq":seq,"plan":plan},candidates)
     proof={"tenant":principal.tenant_id,"actor":principal.account_id,"person":person.pk,"group":group,"digest":digest}
     return d,before,after,seq,plan,candidates,proof

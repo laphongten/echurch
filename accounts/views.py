@@ -208,7 +208,8 @@ def home(request):
         can_org = permission_tuple_exists(principal, Scope("church", principal.tenant_id), "org.view")
         from tenancy.organization import visible_units
         can_units = can_org or visible_units(principal).exists()
-        can_people = all(permission_tuple_exists(principal, Scope("church", principal.tenant_id), "person.view", field) for field in ("identity", "state"))
+        from tenancy.people import can_list_people
+        can_people = can_list_people(principal)
     try:
         with tenant_access(raw, "access.view"):
             can_manage = True

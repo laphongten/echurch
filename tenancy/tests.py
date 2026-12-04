@@ -2696,7 +2696,7 @@ class RegistrationTests(TransactionTestCase):
                 ("person.view", "identity"), ("person.view", "state"), ("audit.view", "history"),
             ])
             mover = create_business_group(raw, "Branch mover", "church", [("cp.allocate", ""), ("cp.transfer", "")])
-            create_grant(raw, member.pk, base)
+            base_grant = create_grant(raw, member.pk, base)
             move_grant = create_grant(raw, member.pk, mover)
             first = create_unit(op_raw, "cp", {"name": "Branch One"})
             second = create_unit(op_raw, "cp", {"name": "Branch Two"})
@@ -2783,8 +2783,41 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(sum(row["saved"] for row in results), 1)
             self.assertEqual((count(second), count("outside")), (0, 2))
 
-            denied = preview_move(op_raw, pk, choice(second))
+            # Scoped grants never expose another branch or Ngoài Chi Phái.
+            from .scope_policy import Scope
+            from .people import person_detail, preview_edit, confirm_edit
+            place = preview_move(op_raw, pk, choice(second))
+            self.assertTrue(confirm_move(op_raw, pk, choice(second), place["token"]))
+            scoped_group = create_business_group(raw, "CP scoped fixture", "unit", [
+                ("person.view", "identity"), ("person.view", "state"), ("person.view", "contact"),
+                ("person.search", "identity"), ("person.edit_contact", "contact"), ("org.view", ""),
+            ])
+            scoped_grant = create_grant(raw, member.pk, scoped_group, scope=Scope("unit", second))
+            denied = preview_move(op_raw, pk2, choice(second))
             revoke_grant(raw, move_grant, "Removed fixture permission")
             with self.assertRaises(PermissionDenied):
-                confirm_move(op_raw, pk, choice(second), denied["token"])
-            self.assertEqual(count("outside"), 2)
+                confirm_move(op_raw, pk2, choice(second), denied["token"])
+            self.assertEqual(count("outside"), 1)
+            revoke_grant(raw, base_grant, "Keep CP scope only")
+            self.assertEqual(count(second), 1)
+            self.assertEqual(list_people(op_raw, "Another", "active", 1)["page"].paginator.count, 0)
+            self.assertEqual(list_people(op_raw, "", "active", 1)["page"].paginator.count, 1)
+            for branch in ("outside", str(first), str(foreign.pk)):
+                with self.assertRaises(PermissionDenied):
+                    count(branch)
+            self.assertContains(client.get(f"/people/{pk}/", secure=True), "Fixture member")
+            self.assertNotContains(client.get(f"/people/{pk}/", secure=True), "Ngày tin Chúa")
+            self.assertEqual(client.get(f"/people/{pk2}/", secure=True).status_code, 403)
+            self.assertEqual(client.get(f"/people/{pk}/edit/identity/", secure=True).status_code, 403)
+            contact = {"address":"New fixture address", "phone":"", "email":"", "effective_on":day,
+                       "correction_reason":""}
+            proof = preview_edit(op_raw, pk, "contact", contact)
+            self.assertEqual(confirm_edit(op_raw, pk, "contact", contact, proof["token"]), pk)
+            self.assertIn(("Địa chỉ", "New fixture address"), person_detail(op_raw, pk)["fields"])
+            with self.assertRaises(PermissionDenied):
+                preview_edit(op_raw, pk2, "contact", contact)
+            revoke_grant(raw, scoped_grant, "Remove CP access")
+            with self.assertRaises(PermissionDenied):
+                person_detail(op_raw, pk)
+            with self.assertRaises(PermissionDenied):
+                list_people(op_raw, "", "active", 1)
