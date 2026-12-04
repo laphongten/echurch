@@ -8,13 +8,13 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 |---|---|
 | Nhánh nguồn chính thức | `main` |
 | Giai đoạn ROADMAP | Requirements Specification — SRS |
-| Active Task | SRS-01 — Chuẩn hóa yêu cầu và ma trận truy vết |
-| Roadmap Task | SRS-01 |
+| Active Task | SRS-02 — Hội Thánh và cơ cấu tổ chức |
+| Roadmap Task | SRS-02 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | SRS-01 — rà soát 70 mã baseline và khoảng trống |
+| Resume Task | SRS-02 — đặc tả FR-HT-01–06, FR-MV-01–03 |
 | Phạm vi được giao | SRS-01–11 theo D-093; đặc tả MVP đã duyệt, kiểm định và báo cáo |
 | Ngoài phạm vi | Nghiệp vụ mới chưa duyệt, BA-05/08, thiết kế, code, production, toàn ROADMAP |
-| Task kế tiếp dự kiến | SRS-02 — Hội Thánh và cơ cấu tổ chức |
+| Task kế tiếp dự kiến | SRS-03 — Tài khoản, phân quyền và bảo mật |
 | Mốc kiểm định | Theo [ROADMAP SRS](docs/ROADMAP.md#kế-hoạch-srs-đã-duyệt-d-093) và AGENTS.md |
 
 ## 2. Phạm vi và căn cứ
@@ -29,3 +29,4 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - Nguồn gốc khi mở SRS: `c89ad26dd7f38670e402a5a783226ca962eaf916`. Bắt đầu SRS-01, chưa hoàn thành đặc tả.
 - Điểm cần rà soát: mã yêu cầu hồ sơ HT và thao tác CP, độ bao phủ 70 mã; gia đình (nhiều quan hệ, hiệu lực/thay đại diện khi qua đời/chuyển đi, nhập/hợp nhất xung đột), ma trận quyền, thông số bảo mật, lưu dữ liệu, hiệu năng/khôi phục. Chưa tự phê duyệt.
 - Tiếp theo: chuẩn hóa truy vết, bổ sung yêu cầu có căn cứ rõ ràng, ghi OPEN; kiểm định và tiếp tục SRS-02 theo phạm vi được giao.
+- SRS-01 COMPLETED: 72/72 mã duy nhất và phân nhóm chủ trì, giữ 70 baseline, bổ sung FR-HT-06/FR-CP-03, 5 nhóm OPEN, xem [báo cáo SRS-01](docs/reports/SRS-01.md). Tiếp tục SRS-02 theo D-093.
