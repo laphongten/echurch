@@ -107,20 +107,58 @@ def _issue_locked(principal, email, group_id, source, *, scope=None, grant_expir
 
 
 def revoke_invitation(raw, invite_id, reason):
-    if not reason.strip():
+    with tenant_access(raw, "access.revoke") as principal:
+        return _revoke_invitation_locked(principal, invite_id, reason)
+
+
+def _revoke_invitation_locked(principal, invite_id, reason, *, preview=False, expected=None):
+    reason = reason.strip()
+    if not reason or len(reason) > 500:
         raise ValidationError("Cần ghi lý do thu hồi.")
+    locked_tenant(principal)
+    now = timezone.now()
+    recheck_admin(principal, "access.revoke", now)
+    invite = Invitation.objects.filter(pk=invite_id, consumed_at__isnull=True,
+        revoked_at__isnull=True).select_related("group").first()
+    if not invite:
+        raise PermissionDenied()
+    scope = scope_of_grant(invite)
+    allowed_group(principal, invite.group, now, scope=scope, allow_inactive_scope=True)
+    if preview or expected is not None:
+        state = {"id": invite.pk, "email": invite.email, "group": group_state(invite.group),
+            "scope": [scope.kind, scope.object_id], "issuer": invite.issuer_id,
+            "expires_at": invite.expires_at.isoformat(),
+            "grant_expiry": invite.grant_expires_at.isoformat() if invite.grant_expires_at else None,
+            "permission_snapshot": invite.permission_snapshot}
+        if preview:
+            token = _save_preview(principal.tenant_id, principal.account_id, invite.group,
+                "invite_revoke", state, {"invite_id": invite.pk, "reason": reason}, now)
+            return token, {"email": invite.email, "group": invite.group.name,
+                "scope": scope.kind, "scope_id": scope.object_id, "expiry": invite.expires_at,
+                "permissions": invite.permission_snapshot, "reason": reason}
+        if state != expected:
+            raise ValidationError("Dữ liệu đã thay đổi. Vui lòng xem trước lại.")
+    invite.revoked_at = now
+    invite.save(update_fields=["revoked_at"])
+    event(invite, principal.account_id, "access.invite_revoke", reason)
+
+
+def preview_invite_revocation(raw, invite_id, reason):
+    with tenant_access(raw, "access.revoke") as principal:
+        return _revoke_invitation_locked(principal, invite_id, reason, preview=True)
+
+
+def confirm_invite_revocation(raw, invite_id, token):
     with tenant_access(raw, "access.revoke") as principal:
         locked_tenant(principal)
         now = timezone.now()
-        recheck_admin(principal, "access.revoke", now)
-        invite = Invitation.objects.filter(pk=invite_id, consumed_at__isnull=True,
-                                           revoked_at__isnull=True).select_related("group").first()
-        if not invite:
-            raise PermissionDenied()
-        allowed_group(principal, invite.group, now, scope=scope_of_grant(invite), allow_inactive_scope=True)
-        invite.revoked_at = now
-        invite.save(update_fields=["revoked_at"])
-        event(invite, principal.account_id, "access.invite_revoke", reason)
+        row = _load_preview(principal.tenant_id, principal.account_id, "invite_revoke", token, now)
+        data = row.payload["data"]
+        if data["invite_id"] != invite_id:
+            raise ValidationError("Xem trước không thuộc lời mời này.")
+        _revoke_invitation_locked(principal, expected=row.payload["state"], **data)
+        row.consumed_at = now
+        row.save(update_fields=["consumed_at"])
 
 
 def route_for(raw):

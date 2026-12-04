@@ -11,6 +11,7 @@ from django.core.mail import send_mail
 from django.core.paginator import Paginator
 from django.db.models import Q
 from django.shortcuts import redirect, render
+from django.http import HttpResponse
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
@@ -23,17 +24,18 @@ from finance.models import Fund
 from tenancy.scope_policy import Scope, scoped_access, permission_tuple_exists
 from tenancy.registration import ADMIN_ACTIONS
 from tenancy.grants import create_business_group, scope_of_grant, preview_grant_change, confirm_grant_change
-from tenancy.invitations import accept_invitation, issue_invitation, revoke_invitation, transfer_invitation, preview_invitation, confirm_invitation
+from tenancy.invitations import accept_invitation, issue_invitation, revoke_invitation, transfer_invitation, preview_invitation, confirm_invitation, preview_invite_revocation, confirm_invite_revocation
 from tenancy.grants import (create_grant, revoke_grant, create_group, preview_group,
                             confirm_group, actor_actions, group_state, editable_group, edit_grant_expiry, allowed_group)
 from tenancy.registration import verify_and_activate
 from tenancy.review import review_registration
+from tenancy.evidence import evidence_summary, upload_evidence, download_evidence, set_disposition
 from tenancy.recovery import process_recovery, issue_recovery_enrollment, accept_recovery_enrollment
 from tenancy.account_lifecycle import disable_account, reactivate_account, preview_account_lifecycle, confirm_account_lifecycle
 from .platform import platform_access, platform_state
 
 from .forms import (FactorForm, LoginForm, RegistrationForm, TokenForm, ResetRequestForm,
-                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm, EditGrantForm, AccountReactivateForm, BusinessGroupForm, BusinessGroupEditForm, RecoveryReviewForm, AccessAuditFilterForm, RecoveryEnrollmentForm)
+                    NewPasswordForm, ProfileForm, ChangePasswordForm, ExistingGrantForm, RevokeGrantForm, InviteForm, AcceptInviteForm, GroupForm, RegistrationReviewForm, EditGrantForm, AccountReactivateForm, BusinessGroupForm, BusinessGroupEditForm, RecoveryReviewForm, AccessAuditFilterForm, RecoveryEnrollmentForm, EvidenceUploadForm, EvidenceDispositionForm)
 from .models import AuthChallenge, AuthSession, SecurityEvent, TotpDevice, User
 from .challenges import issue, reset_password
 from .limits import request_limit
@@ -482,20 +484,37 @@ def accept_invite(request):
 
 @never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("preview")
+@sensitive_variables("token", "raw")
 def invite_revoke(request, invite_id):
-    with tenant_access(raw_session(request), "access.revoke") as principal:
+    raw = raw_session(request)
+    with tenant_access(raw, "access.revoke") as principal:
         if not principal.admin:
             raise PermissionDenied()
         invite = Invitation.objects.filter(pk=invite_id, consumed_at__isnull=True,
-                                           revoked_at__isnull=True).first()
+            revoked_at__isnull=True).select_related("group").first()
         if not invite:
             raise PermissionDenied()
+        allowed_group(principal, invite.group, timezone.now(), scope=scope_of_grant(invite), allow_inactive_scope=True)
         label = invite.email
     form = RevokeGrantForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        revoke_invitation(raw_session(request), invite_id, form.cleaned_data["reason"])
-        return redirect("access_overview")
-    return render(request, "accounts/revoke.html", {"form": form, "grant_label": label})
+    if request.method == "POST" and request.POST.get("preview"):
+        try:
+            confirm_invite_revocation(raw, invite_id, request.POST["preview"])
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("access_overview")
+    elif request.method == "POST" and form.is_valid():
+        try:
+            token, impact = preview_invite_revocation(raw, invite_id, form.cleaned_data["reason"])
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return render(request, "accounts/revoke.html", {"preview": token, "invite_impact": impact, "is_invite": True})
+    return render(request, "accounts/revoke.html", {"form": form, "grant_label": label,
+        "preview_required": True, "is_invite": True})
+
 
 @never_cache
 @require_http_methods(["GET", "POST"])
@@ -593,7 +612,7 @@ def platform_registration_detail(request, request_id):
         ).select_related("account").distinct().first()
         if not case or case.account_id == reviewer.pk:
             raise PermissionDenied()
-        history = list(case.registrationreview_set.order_by("-created_at"))
+        history = list(case.registrationreview_set.select_related("registrationevidence").order_by("-created_at"))
     pending = case.state == Registration.State.REVIEW
     if request.method == "POST" and not pending:
         raise PermissionDenied()
@@ -873,7 +892,7 @@ def platform_recovery_detail(request, request_id):
         reg = Registration.objects.filter(request_id=request_id, state=Registration.State.ACTIVATED).first()
         if not reg:
             raise PermissionDenied()
-        history = list(reg.recoverycase_set.order_by("-created_at")[:50])
+        history = list(reg.recoverycase_set.select_related("recoveryevidence").order_by("-created_at")[:50])
     form = RecoveryReviewForm(request.POST or None)
     form.fields["operation"].choices = [choice for choice in form.fields["operation"].choices
         if (choice[0] == "block" and "tenant.suspend" in actions) or (choice[0] in ("restore", "onboard") and "recovery.review" in actions)]
@@ -901,7 +920,7 @@ def platform_recovery_detail(request, request_id):
             form.add_error(None, exc)
         else:
             return redirect("platform_recovery_detail", request_id=request_id)
-    return render(request, "accounts/platform_recovery_detail.html", {"case": reg, "form": form, "history": history})
+    return render(request, "accounts/platform_recovery_detail.html", {"case": reg, "form": form, "history": history, "can_evidence": "recovery.review" in actions})
 
 
 @never_cache
@@ -922,3 +941,41 @@ def recovery_enrollment(request):
                 "message": "Đăng nhập bằng tài khoản mới, vào hồ sơ cá nhân để thiết lập xác thực hai bước (2FA), sau đó liên hệ người đã mời để được duyệt cấp quyền quản trị. Tài khoản chưa có quyền quản trị hoặc nghiệp vụ.",
             })
     return render(request, "accounts/recovery_enrollment.html", {"form": form})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+@sensitive_post_parameters()
+@sensitive_variables("raw")
+def platform_evidence(request, kind, request_id, evidence_id):
+    raw = raw_session(request)
+    summary = evidence_summary(raw, kind, request_id, evidence_id)
+    uploading = request.method == "POST" and request.POST.get("action") == "upload"
+    upload_form = EvidenceUploadForm(request.POST, request.FILES) if uploading else EvidenceUploadForm()
+    disposition = EvidenceDispositionForm(request.POST) if request.method == "POST" and not uploading else EvidenceDispositionForm()
+    if request.method == "POST":
+        form = upload_form if uploading else disposition
+        if form.is_valid():
+            try:
+                if uploading:
+                    upload_evidence(raw, kind, request_id, evidence_id, upload_form.cleaned_data["attachment"])
+                else:
+                    set_disposition(raw, kind, request_id, evidence_id, **disposition.cleaned_data)
+            except ValidationError as exc:
+                form.add_error(None, exc)
+            else:
+                return redirect("platform_evidence", kind=kind, request_id=request_id, evidence_id=evidence_id)
+    return render(request, "accounts/platform_evidence.html", {"evidence": summary,
+        "upload_form": upload_form, "disposition": disposition})
+
+
+@never_cache
+@require_http_methods(["GET"])
+@sensitive_variables("content")
+def platform_evidence_download(request, kind, request_id, evidence_id):
+    content = download_evidence(raw_session(request), kind, request_id, evidence_id)
+    response = HttpResponse(content, content_type="image/png")
+    response["Content-Disposition"] = 'attachment; filename="evidence.png"'
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Cache-Control"] = "private, no-store"
+    return response
