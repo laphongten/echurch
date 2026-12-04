@@ -20,8 +20,8 @@ Khung kế hoạch: Product Discovery → Business Analysis → Requirements Spe
 
 | SRS-01 | Chuẩn hóa yêu cầu và ma trận truy vết | Danh mục mã ổn định, đối chiếu BA/BRD/D, khoảng trống và điểm OPEN | COMPLETED |
 | SRS-02 | Hội Thánh và cơ cấu tổ chức | Đăng ký, khởi tạo, hồ sơ HT, Mục vụ và cơ sở; không thiết kế schema | COMPLETED |
-| SRS-03 | Tài khoản, phân quyền và bảo mật | Tác nhân, phạm vi, ma trận thao tác/trường, cấp/thu hồi, trường hợp từ chối | IN_PROGRESS |
-| SRS-04 | Quản lý Tín Hữu | Hồ sơ, trạng thái, nhập Excel, gia đình, quan hệ cơ sở, lịch sử | NOT_STARTED |
+| SRS-03 | Tài khoản, phân quyền và bảo mật | Tác nhân, phạm vi, ma trận thao tác/trường, cấp/thu hồi, trường hợp từ chối | COMPLETED |
+| SRS-04 | Quản lý Tín Hữu | Hồ sơ, trạng thái, nhập Excel, gia đình, quan hệ cơ sở, lịch sử | IN_PROGRESS |
 | SRS-05 | Chi Phái | Thành lập, phân bổ/chuyển, Ngoài CP, điều hành, ngừng/xóa | NOT_STARTED |
 | SRS-06 | Ban Ngành và Tiễn–Đón | Hồ sơ Ban, nhóm, tuổi, lịch, ngoại lệ, quản trị | NOT_STARTED |
 | SRS-07 | Nhân sự điều hành | BCS/BTS/BDH, nhiệm kỳ, kiêm nhiệm, cảnh báo, cơ sở | NOT_STARTED |
@@ -91,3 +91,4 @@ BA có thể phân tích phối hợp giữa các nhóm để giải quyết ph�
 
 - SRS-01 COMPLETED theo D-093/Auto-Approval; 72 mã yêu cầu (70 baseline + FR-HT-06/FR-CP-03), ma trận và OPEN tại SRS, [báo cáo SRS-01](reports/SRS-01.md). SRS-02 IN_PROGRESS.
 - SRS-02 COMPLETED trong phần nghiệp vụ đã duyệt; 9 mã đặc tả, OPEN-SRS-01/04 bàn giao SRS-03/10, [báo cáo SRS-02](reports/SRS-02.md). SRS-03 IN_PROGRESS.
+- SRS-03 COMPLETED phần chức năng đã duyệt, 8 FR-USR và ma trận quyền, OPEN-SRS-01/04 bàn giao SRS-10/11; [báo cáo SRS-03](reports/SRS-03.md). SRS-04 IN_PROGRESS.
