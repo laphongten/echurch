@@ -120,7 +120,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -158,6 +158,9 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(result.tenant_id):
                 self.assertEqual(Tenant.objects.get().state, Tenant.State.ACTIVE)
                 self.assertEqual(TenantAccount.objects.count(), 1)
+                from .models import ChurchStructure, OrganizationUnit
+                self.assertSetEqual(set(ChurchStructure.objects.values_list("kind", flat=True)), {"ministry", "bcs", "bts"})
+                self.assertFalse(OrganizationUnit.objects.exists())
                 self.assertEqual(AccessGrant.objects.count(), 1)
                 self.assertSetEqual(set(GroupPermission.objects.values_list("action_code", flat=True)), set(ADMIN_ACTIONS))
                 self.assertSetEqual(set(Fund.objects.values_list("name", flat=True)), {"Tự Trị", "Xây Dựng"})
@@ -737,3 +740,57 @@ class RegistrationTests(TransactionTestCase):
             self.assertContains(client.get("/auth/profile/", secure=True), "Đã bật")
             client.cookies["echurch_auth"] = second_raw
             self.assertEqual(client.get("/auth/profile/", secure=True).status_code, 403)
+
+    def test_scoped_permission_exact_tuple_and_same_tenant_constraints(self):
+        from .models import ChurchStructure, OrganizationUnit
+        from .scope_policy import Scope, permission_tuple_exists, require_scoped_permission
+        from .access import Principal
+        first = self.pending("scope-first")
+        other = self.pending("scope-other")
+        with self.runtime():
+            a = activate_registration(begin_registration(first.pk, "Scope A", "A").request_id, first.pk).tenant_id
+            b = activate_registration(begin_registration(other.pk, "Scope B", "B").request_id, other.pk).tenant_id
+            with tenant_transaction(b):
+                foreign = OrganizationUnit.objects.create(tenant_id=b, kind="cp", name="Foreign")
+                foreign_fund = Fund.objects.create(tenant_id=b, kind="unit", unit=foreign, name="Foreign fund")
+            with tenant_transaction(a):
+                member = TenantAccount.objects.get()
+                principal = Principal(first.pk, a, member.pk, True)
+                u1 = OrganizationUnit.objects.create(tenant_id=a, kind="cp", name="CP1")
+                u2 = OrganizationUnit.objects.create(tenant_id=a, kind="cp", name="CP2")
+                f1 = Fund.objects.create(tenant_id=a, kind="unit", unit=u1, name="Fund1")
+                f2 = Fund.objects.create(tenant_id=a, kind="unit", unit=u2, name="Fund2")
+                group1 = PermissionGroup.objects.create(tenant_id=a, name="View", scope_types=["unit"])
+                group2 = PermissionGroup.objects.create(tenant_id=a, name="Export", scope_types=["unit"])
+                group3 = PermissionGroup.objects.create(tenant_id=a, name="Fund", scope_types=["fund"])
+                for group, action, field in [(group1, "report.view", "contact"), (group2, "report.export", "contact"), (group3, "finance.view", "")]:
+                    GroupPermission.objects.create(tenant_id=a, group=group, action_code=action, field_group=field)
+                now = timezone.now()
+                for group, kind, obj in [(group1, "unit", u1), (group2, "unit", u2), (group3, "fund", f1)]:
+                    AccessGrant.objects.create(tenant_id=a, member=member, group=group, issuer=first, starts_at=now,
+                        scope_type=kind, scope_unit=obj if kind == "unit" else None, scope_fund=obj if kind == "fund" else None)
+                self.assertTrue(permission_tuple_exists(principal, Scope("unit", u1.pk), "report.view", "contact"))
+                self.assertFalse(permission_tuple_exists(principal, Scope("unit", u1.pk), "report.export", "contact"))
+                self.assertFalse(permission_tuple_exists(principal, Scope("unit", u1.pk), "report.view", "spiritual"))
+                self.assertFalse(permission_tuple_exists(principal, Scope("unit", u2.pk), "report.view", "contact"))
+                self.assertTrue(permission_tuple_exists(principal, Scope("fund", f1.pk), "finance.view"))
+                self.assertFalse(permission_tuple_exists(principal, Scope("fund", f2.pk), "finance.view"))
+                self.assertFalse(permission_tuple_exists(principal, Scope("church", a), "finance.view"))
+                with self.assertRaises(PermissionDenied):
+                    permission_tuple_exists(principal, Scope("unit", foreign.pk), "report.view", "contact")
+                with self.assertRaises(PermissionDenied):
+                    require_scoped_permission(principal, Scope("fund", f1.pk), "finance.view", business_guard=lambda _: False)
+                self.assertEqual(require_scoped_permission(principal, Scope("fund", f1.pk), "finance.view", business_guard=lambda _: True), f1)
+                for kwargs in ({"scope_type": "unit", "scope_unit": foreign}, {"scope_type": "fund", "scope_fund": foreign_fund},
+                               {"scope_type": "church", "scope_unit": u1}):
+                    with self.assertRaises(IntegrityError), transaction.atomic():
+                        AccessGrant.objects.create(tenant_id=a, member=member, group=group1, issuer=first, starts_at=now, **kwargs)
+                with self.assertRaises(IntegrityError), transaction.atomic():
+                    Fund.objects.create(tenant_id=a, kind="unit", unit=foreign, name="Cross tenant")
+                with self.assertRaises(IntegrityError), transaction.atomic():
+                    Fund.objects.create(tenant_id=a, kind="unit", unit=u1, name="Duplicate fund")
+                AccessGrant.objects.filter(group=group1).update(revoked_at=now)
+                self.assertFalse(permission_tuple_exists(principal, Scope("unit", u1.pk), "report.view", "contact"))
+                self.assertEqual(ChurchStructure.objects.count(), 3)
+            self.assertEqual(OrganizationUnit.objects.count(), 0)
+            self.assertEqual(ChurchStructure.objects.count(), 0)

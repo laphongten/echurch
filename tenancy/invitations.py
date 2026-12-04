@@ -118,7 +118,7 @@ def validate_invitation(route):
     if not TotpDevice.objects.filter(account=issuer, confirmed_at__isnull=False).exists():
         raise invalid()
     grants = effective_grants(tenant.pk, member, now)
-    actor = Principal(issuer.pk, tenant.pk, member.pk, grants.filter(group__church_admin=True).exists())
+    actor = Principal(issuer.pk, tenant.pk, member.pk, grants.filter(scope_type="church", group__scope_types__contains=["church"], group__church_admin=True).exists())
     try:
         recheck_admin(actor, "access.invite", now)
         recheck_admin(actor, "access.grant", now)
@@ -135,7 +135,7 @@ def complete(invite, actor, now, account, member):
         raise invalid()
     if account.active_tenant_id != invite.tenant_id or not member.active:
         raise invalid()
-    if not effective_grants(invite.tenant_id, member, now).filter(group=invite.group).exists():
+    if not effective_grants(invite.tenant_id, member, now).filter(group=invite.group, scope_type="church").exists():
         grant = AccessGrant.objects.create(
             tenant_id=invite.tenant_id, member=member, group=invite.group,
             issuer_id=actor.account_id, starts_at=now,

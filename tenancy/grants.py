@@ -19,7 +19,7 @@ def locked_tenant(principal):
 
 
 def actor_actions(principal, now):
-    grants = effective_grants(principal.tenant_id, principal.member_id, now)
+    grants = effective_grants(principal.tenant_id, principal.member_id, now).filter(scope_type="church", group__scope_types__contains=["church"])
     return set(GroupPermission.objects.filter(
         tenant_id=principal.tenant_id, group_id__in=grants.values("group_id"),
         field_group="",
@@ -35,7 +35,7 @@ def recheck_admin(principal, action, now):
 def allowed_group(principal, group, now):
     tuples = set(GroupPermission.objects.filter(group=group).values_list("action_code", "field_group"))
     actions = actor_actions(principal, now)
-    if not principal.admin or not group.active or not tuples or any(
+    if not principal.admin or not group.active or group.scope_types != ["church"] or not tuples or any(
         field or action not in ADMIN_ACTIONS or action not in actions for action, field in tuples
     ):
         raise PermissionDenied("Không đủ thẩm quyền cấp nhóm quyền này.")
@@ -48,7 +48,8 @@ def allowed_group(principal, group, now):
 
 def permanent_admin_exists(tenant_id, now, *, exclude=None):
     grants = AccessGrant.objects.filter(
-        tenant_id=tenant_id, group__active=True, group__church_admin=True,
+        tenant_id=tenant_id, group__active=True, group__church_admin=True, scope_type="church",
+        group__scope_types__contains=["church"],
         member__active=True, revoked_at__isnull=True, starts_at__lte=now,
         expires_at__isnull=True,
     ).select_related("member__account", "group")
@@ -68,6 +69,7 @@ def permanent_admin_exists(tenant_id, now, *, exclude=None):
 def snapshot(grant):
     return {
         "member_id": grant.member_id, "group_id": grant.group_id,
+        "scope_type": grant.scope_type, "scope_unit_id": grant.scope_unit_id, "scope_fund_id": grant.scope_fund_id,
         "starts_at": grant.starts_at.isoformat(),
         "expires_at": grant.expires_at.isoformat() if grant.expires_at else None,
         "revoked_at": grant.revoked_at.isoformat() if grant.revoked_at else None,
@@ -120,7 +122,7 @@ def revoke_grant(raw, grant_id, reason):
         now = timezone.now()
         recheck_admin(principal, "access.revoke", now)
         grant = AccessGrant.objects.select_related("group").filter(
-            pk=grant_id, tenant_id=principal.tenant_id, revoked_at__isnull=True,
+            pk=grant_id, tenant_id=principal.tenant_id, scope_type="church", revoked_at__isnull=True,
         ).first()
         if not grant:
             raise PermissionDenied("Không thể thu hồi quyền.")
@@ -138,6 +140,7 @@ def group_state(group):
         "name": group.name,
         "active": group.active,
         "admin": group.church_admin,
+        "scope_types": group.scope_types,
         "permissions": [list(p) for p in GroupPermission.objects.filter(group=group)
                         .order_by("action_code", "field_group").values_list("action_code", "field_group")],
     }
