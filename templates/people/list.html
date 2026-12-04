@@ -6,6 +6,7 @@
 {% if partial_scope %}<p>Danh sách trong phạm vi Chi Phái được cấp quyền.</p>{% endif %}
 {% if can_bulk_cp %}<p><a href="{% url 'people_chi_phai_bulk' %}?{{ filter_query }}&amp;page={{ page.number }}">Phân bổ Chi Phái hàng loạt</a></p>{% endif %}
 {% if can_create %}<p><a href="{% url 'person_create' %}">Thêm Tín Hữu</a></p>{% endif %}
+{% if can_import %}<p><a href="{% url 'people_import' %}">Nhập Excel</a></p>{% endif %}
 <form method="get">
 {% if can_search %}<label for="q">Tên hoặc mã</label><input id="q" name="q" value="{{ query }}">{% endif %}
 <label for="state">Trạng thái</label><select name="state" id="state"><option value="active" {% if state == "active" %}selected{% endif %}>Đang sinh hoạt</option><option value="inactive" {% if state == "inactive" %}selected{% endif %}>Ngưng sinh hoạt</option><option value="deceased" {% if state == "deceased" %}selected{% endif %}>Qua đời</option></select>
