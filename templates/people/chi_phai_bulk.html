@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel">
+  <h1>Phân bổ Chi Phái hàng loạt</h1>
+  {% if result %}
+    <h2>Kết quả</h2>
+    <ul>{% for row in result %}<li>{{ row.name }}: {% if row.saved %}Đã lưu {{ row.old }} → {{ row.new }}{% else %}Không thay đổi{% endif %}.</li>{% endfor %}</ul>
+    <a href="{% url 'people_chi_phai_bulk' %}">Chọn nhóm khác</a>
+  {% else %}
+    <p>Chọn tối đa 50 Tín Hữu cùng một Chi Phái đích hoặc chuyển ra Ngoài Chi Phái.</p>
+    {% if not preview %}
+      <form method="get">
+        {% if can_search %}<label for="q">Tên hoặc mã</label><input id="q" name="q" value="{{ query }}">{% endif %}
+        <label for="state">Trạng thái</label>
+        <select id="state" name="state">
+          <option value="active" {% if state == "active" %}selected{% endif %}>Đang sinh hoạt</option>
+          <option value="inactive" {% if state == "inactive" %}selected{% endif %}>Ngưng sinh hoạt</option>
+          <option value="deceased" {% if state == "deceased" %}selected{% endif %}>Qua đời</option>
+        </select>
+        <label for="source-branch">Chi Phái hiện tại</label>
+        <select id="source-branch" name="branch"><option value="">Tất cả</option>
+          <option value="outside" {% if branch == "outside" %}selected{% endif %}>Ngoài Chi Phái</option>
+          {% for id,name in branches %}<option value="{{ id }}" {% if branch == id|stringformat:"s" %}selected{% endif %}>{{ name }}</option>{% endfor %}
+        </select>
+        <button>Lọc</button>
+      </form>
+    {% endif %}
+    <form method="post">
+      {% csrf_token %}
+      {% if not preview %}
+        <fieldset><legend>Tín Hữu trên trang {{ page.number }}</legend>
+          {% for p in page.object_list %}
+            <label><input type="checkbox" name="member" value="{{ p.pk }}" {% if p.pk|stringformat:"s" in selected %}checked{% endif %}> {{ p.full_name }} · {{ p.member_code }}</label><br>
+          {% empty %}<p>Không có hồ sơ phù hợp.</p>{% endfor %}
+        </fieldset>
+      {% else %}
+        <h2>Xem trước, chưa lưu</h2>
+        <ul>{% for row in preview.rows %}
+          <li>{% if row.error %}Hồ sơ #{{ row.id }}: {{ row.error }}{% elif row.changed %}{{ row.name }}: {{ row.old }} → {{ row.new }}{% else %}{{ row.name }}: Không thay đổi{% endif %}.</li>
+        {% endfor %}</ul>
+        {% for id in selected %}<input type="hidden" name="member" value="{{ id }}">{% endfor %}
+      {% endif %}
+      {{ form.as_p }}
+      {% if preview.token %}
+        {% if preview.moving %}
+          <p>Hãy rà soát chức vụ tại các Chi Phái cũ. Thao tác không tự chuyển chức vụ hay quyền.</p>
+          <label><input type="checkbox" name="confirm" value="yes" required> Xác nhận chuyển các Tín Hữu đã thuộc Chi Phái</label>
+        {% endif %}
+        <input type="hidden" name="preview" value="{{ preview.token }}">
+        <button>Lưu thay đổi</button>
+      {% elif preview %}
+        <p role="alert">Chưa thể lưu. Sửa lựa chọn bị lỗi rồi xem trước lại.</p>
+      {% endif %}
+      <button name="preview_again" value="1" formnovalidate>{% if preview %}Xem trước lại{% else %}Xem trước{% endif %}</button>
+    </form>
+    {% if preview %}<a href="?state={{ state }}&amp;branch={{ branch|urlencode }}&amp;q={{ query|urlencode }}&amp;page={{ page.number }}">Chọn lại Tín Hữu</a>{% else %}
+      {% if page.has_previous %}<a href="?state={{ state }}&amp;branch={{ branch|urlencode }}&amp;q={{ query|urlencode }}&amp;page={{ page.previous_page_number }}">Trang trước</a>{% endif %}
+      {% if page.has_next %}<a href="?state={{ state }}&amp;branch={{ branch|urlencode }}&amp;q={{ query|urlencode }}&amp;page={{ page.next_page_number }}">Trang sau</a>{% endif %}
+    {% endif %}
+  {% endif %}
+  <p><a href="{% url 'people_list' %}">Danh sách Tín Hữu</a></p>
+</section>
+{% endblock %}
