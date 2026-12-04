@@ -1668,3 +1668,50 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(retention_inventory(now=evidence.closed_at+timedelta(days=90))["recovery_evidence_review"], 1)
             self.assertEqual(RecoveryCase.objects.count(), 2)
             self.assertTrue(EvidenceAction.objects.filter(recovery_evidence=evidence, action="close").exists())
+
+
+    def test_invitation_revocation_preview_requires_confirmation_and_rejects_wrong_target(self):
+        from django.test import Client
+        from django.core.exceptions import ValidationError
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token, token_digest
+        from .grants import create_group
+        from .invitations import issue_invitation, confirm_invite_revocation, accept_invitation
+        from .models import Invitation
+
+        owner = self.pending("invite-revoke-preview")
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "Invite revoke HT", "Fixture").request_id, owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            gid = create_group(raw, "Viewer fixture", ["access.view"])
+            first = issue_invitation(raw, "revoke-first@example.com", gid, "fixture")
+            second = issue_invitation(raw, "revoke-second@example.com", gid, "fixture")
+            with tenant_transaction(tid):
+                first_id = Invitation.objects.get(route__digest=token_digest(first)).pk
+                second_id = Invitation.objects.get(route__digest=token_digest(second)).pk
+            client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+            client.cookies["echurch_auth"] = raw
+            path = f"/settings/access/invitations/{first_id}/revoke/"
+            client.get(path, secure=True)
+            csrf = client.cookies["csrftoken"].value
+            response = client.post(path, {"reason": "Fixture reason", "csrfmiddlewaretoken": csrf}, secure=True)
+            self.assertContains(response, "Xem trước tác động")
+            token = response.context["preview"]
+            with tenant_transaction(tid):
+                self.assertIsNone(Invitation.objects.get(pk=first_id).revoked_at)
+            with self.assertRaises(ValidationError):
+                confirm_invite_revocation(raw, second_id, token)
+            self.assertRedirects(client.post(path, {"preview": token, "csrfmiddlewaretoken": csrf}, secure=True),
+                "/settings/access/", fetch_redirect_response=False)
+            with self.assertRaises(ValidationError):
+                confirm_invite_revocation(raw, first_id, token)
+            with self.assertRaises(ValidationError):
+                accept_invitation(first, name="Fixture", password="J8!vX5pmL3qW")
+            with tenant_transaction(tid):
+                self.assertIsNotNone(Invitation.objects.get(pk=first_id).revoked_at)
+                self.assertIsNone(Invitation.objects.get(pk=second_id).revoked_at)

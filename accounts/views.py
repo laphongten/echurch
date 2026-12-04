@@ -24,7 +24,7 @@ from finance.models import Fund
 from tenancy.scope_policy import Scope, scoped_access, permission_tuple_exists
 from tenancy.registration import ADMIN_ACTIONS
 from tenancy.grants import create_business_group, scope_of_grant, preview_grant_change, confirm_grant_change
-from tenancy.invitations import accept_invitation, issue_invitation, revoke_invitation, transfer_invitation, preview_invitation, confirm_invitation
+from tenancy.invitations import accept_invitation, issue_invitation, revoke_invitation, transfer_invitation, preview_invitation, confirm_invitation, preview_invite_revocation, confirm_invite_revocation
 from tenancy.grants import (create_grant, revoke_grant, create_group, preview_group,
                             confirm_group, actor_actions, group_state, editable_group, edit_grant_expiry, allowed_group)
 from tenancy.registration import verify_and_activate
@@ -484,20 +484,37 @@ def accept_invite(request):
 
 @never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("preview")
+@sensitive_variables("token", "raw")
 def invite_revoke(request, invite_id):
-    with tenant_access(raw_session(request), "access.revoke") as principal:
+    raw = raw_session(request)
+    with tenant_access(raw, "access.revoke") as principal:
         if not principal.admin:
             raise PermissionDenied()
         invite = Invitation.objects.filter(pk=invite_id, consumed_at__isnull=True,
-                                           revoked_at__isnull=True).first()
+            revoked_at__isnull=True).select_related("group").first()
         if not invite:
             raise PermissionDenied()
+        allowed_group(principal, invite.group, timezone.now(), scope=scope_of_grant(invite), allow_inactive_scope=True)
         label = invite.email
     form = RevokeGrantForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
-        revoke_invitation(raw_session(request), invite_id, form.cleaned_data["reason"])
-        return redirect("access_overview")
-    return render(request, "accounts/revoke.html", {"form": form, "grant_label": label})
+    if request.method == "POST" and request.POST.get("preview"):
+        try:
+            confirm_invite_revocation(raw, invite_id, request.POST["preview"])
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return redirect("access_overview")
+    elif request.method == "POST" and form.is_valid():
+        try:
+            token, impact = preview_invite_revocation(raw, invite_id, form.cleaned_data["reason"])
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return render(request, "accounts/revoke.html", {"preview": token, "invite_impact": impact, "is_invite": True})
+    return render(request, "accounts/revoke.html", {"form": form, "grant_label": label,
+        "preview_required": True, "is_invite": True})
+
 
 @never_cache
 @require_http_methods(["GET", "POST"])
