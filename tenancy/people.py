@@ -8,6 +8,7 @@ import json
 import re
 import uuid
 from datetime import date
+from urllib.parse import urlencode
 
 from django import forms
 from django.core import signing
@@ -20,7 +21,7 @@ from accounts.security import normalize_identity
 from .departments import select_department, select_subgroup, version_for
 from .models import (Person, PersonCapacity, MemberState, PersonVersion, NewBelieverPeriod,
                      BnMembership, SubgroupMembership, CpMembership, AuditEvent, OrganizationUnit, Subgroup)
-from .organization import authorized, clean_fields
+from .organization import authorized, clean_fields, visible_units
 from .access import effective_grants
 from .models import GroupPermission
 from .scope_policy import Scope, permission_tuple_exists
@@ -226,7 +227,27 @@ def official_query(principal):
             valid_to__isnull=True).values("person_id"))
 
 
-def list_people(raw, query, state, page, branch=""):
+def parse_age_bound(value):
+    if value == "":
+        return None
+    if not isinstance(value, str) or not value.isascii() or not value.isdecimal() or len(value) > 4:
+        raise ValidationError("Tuổi phải là số nguyên không âm.")
+    return int(value)
+
+
+def birth_cutoff(today, age):
+    year = today.year - age
+    if year < 1:
+        return None
+    try:
+        return today.replace(year=year)
+    except ValueError:
+        # 29 February -> 28 February in a non-leap birth year.
+        return today.replace(year=year, day=28)
+
+
+def list_people(raw, query, state, page, branch="", *, gender="", age_min="", age_max="", department="", new_believer=""):
+
     with authorized(raw, []) as (principal, _):
         church_list = all(allowed(principal, "person.view", f) for f in ("identity", "state"))
         scoped = cp_list_scopes(principal)
@@ -267,12 +288,103 @@ def list_people(raw, query, state, page, branch=""):
             if not church_search:
                 rows = rows.filter(pk__in=current.filter(branch_id__in=search_scopes).values("person_id"))
             rows = rows.filter(Q(normalized_name__contains=normalize_identity(query)) | Q(member_code__icontains=query))
-        result = Paginator(rows.order_by("normalized_name", "pk").values("pk", "member_code", "full_name"), 50).get_page(page)
-        result.object_list = list(result.object_list)
+        # Filtering is an information disclosure too. Restrict to the
+        # same scope with field view/search permission before counting.
+        def field_filter(group):
+            church = church_list and allowed(principal, "person.view", group) and allowed(principal, "person.search", group)
+            units = scoped & cp_scope_ids(principal, "person.view", group) & cp_scope_ids(principal, "person.search", group)
+            return church, units
+
+        def restrict(rows, permission):
+            church, units = permission
+            if not church and not units:
+                raise PermissionDenied()
+            return rows if church else rows.filter(pk__in=current.filter(branch_id__in=units).values("person_id"))
+
+        identity_filter = field_filter("identity")
+        spiritual_filter = field_filter("spiritual")
+        if gender or age_min or age_max:
+            rows = restrict(rows, identity_filter)
+            if gender and gender not in ("male", "female"):
+                raise ValidationError("Giới tính không hợp lệ.")
+            if gender:
+                rows = rows.filter(gender=gender)
+            lower, upper = parse_age_bound(age_min), parse_age_bound(age_max)
+            if lower is not None and upper is not None and lower > upper:
+                raise ValidationError("Tuổi tối thiểu không được lớn hơn tuổi tối đa.")
+            today = timezone.localdate()
+            rows = rows.filter(birth_date__isnull=False, birth_date__lte=today) if lower is not None or upper is not None else rows
+            if lower is not None:
+                cutoff = birth_cutoff(today, lower)
+                rows = rows.filter(birth_date__lte=cutoff) if cutoff else rows.none()
+            if upper is not None:
+                cutoff = birth_cutoff(today, upper + 1)
+                if cutoff:
+                    rows = rows.filter(birth_date__gt=cutoff)
+        believer_rows = NewBelieverPeriod.objects.filter(tenant_id=principal.tenant_id, valid_to__isnull=True)
+        if new_believer:
+            rows = restrict(rows, spiritual_filter)
+            if new_believer not in ("yes", "no"):
+                raise ValidationError("Phân loại mới tin Chúa không hợp lệ.")
+            ids = believer_rows.values("person_id")
+            rows = rows.filter(pk__in=ids) if new_believer == "yes" else rows.exclude(pk__in=ids)
+        # A CP organization grant alone must not disclose another unit's
+        # identity. Resolve BN visibility separately from person-row access.
+        departments = list(visible_units(principal).filter(kind="bn").order_by("name", "pk").values_list("pk", "name"))
+        department_map = dict(departments)
+        bn = BnMembership.objects.filter(tenant_id=principal.tenant_id, valid_to__isnull=True,
+                                        department_id__in=department_map)
+        if department:
+            known = {str(pk): pk for pk in department_map}
+            if department not in known:
+                raise PermissionDenied()
+            rows = rows.filter(pk__in=bn.filter(department_id=known[department]).values("person_id"))
+
+        # Project only the current page. Use batch queries, not per-person
+        # lookups, and never return unprojected contact or spiritual values.
+        result = Paginator(rows.order_by("normalized_name", "pk").values(
+            "pk", "member_code", "full_name", "gender", "birth_date", "address", "phone"), 50).get_page(page)
+        raw_rows = list(result.object_list)
+        ids = [row["pk"] for row in raw_rows]
+        branch_by_person = dict(current.filter(person_id__in=ids).values_list("person_id", "branch_id"))
+        branch_names = dict(branches)
+        contact_church = allowed(principal, "person.view", "contact")
+        contact_units = cp_scope_ids(principal, "person.view", "contact")
+        spiritual_church = allowed(principal, "person.view", "spiritual")
+        spiritual_units = cp_scope_ids(principal, "person.view", "spiritual")
+        believer_ids = set(believer_rows.filter(person_id__in=ids).values_list("person_id", flat=True))
+        bn_names = {}
+        for pid, did in bn.filter(person_id__in=ids).order_by("kind", "department_id").values_list("person_id", "department_id"):
+            bn_names.setdefault(pid, []).append(department_map[did])
+        today = timezone.localdate()
+        projected = []
+        for row in raw_rows:
+            pk = row["pk"]
+            cp_id = branch_by_person.get(pk)
+            age = age_at(row["birth_date"], today)
+            item = {"pk":pk, "member_code":row["member_code"], "full_name":row["full_name"],
+                    "gender":"Nam" if row["gender"]=="male" else "Nữ",
+                    "age":age, "state":dict(MemberState._meta.get_field("state").choices)[state],
+                    "branch_name":branch_names.get(cp_id, "Ngoài Chi Phái" if cp_id is None and church_org and church_list else None),
+                    "departments":", ".join(bn_names.get(pk, [])) or None}
+            if contact_church or cp_id in contact_units:
+                item.update(address=row["address"], phone=row["phone"])
+            if spiritual_church or cp_id in spiritual_units:
+                item["new_believer"] = "Có" if pk in believer_ids else "Không"
+            projected.append(item)
+        result.object_list = projected
+        filters = {"state":state, "q":query, "branch":branch, "gender":gender, "age_min":age_min,
+                   "age_max":age_max, "department":department, "new_believer":new_believer}
+        filter_query = urlencode({k:v for k,v in filters.items() if v != ""})
         return {"page":result, "state":state, "query":query, "can_search":search,
                 "can_create":church_list and allowed(principal,"person.create"),
                 "can_org":bool(branches) or (church_list and church_org), "branches":branches, "branch":branch,
                 "can_outside":church_list and church_org, "partial_scope":not church_list,
+                "filters":filters, "filter_query":filter_query, "departments":departments,
+                "can_filter_identity":bool(identity_filter[0] or identity_filter[1]),
+                "can_filter_spiritual":bool(spiritual_filter[0] or spiritual_filter[1]),
+                "show_contact":bool(contact_church or scoped & contact_units),
+                "show_spiritual":bool(spiritual_church or scoped & spiritual_units),
                 "active_branches":[(pk, name) for pk, name, active in branch_rows if active],
                 "can_bulk_cp":church_list and church_org and (allowed(principal,"cp.transfer") or allowed(principal,"cp.allocate"))}
 
