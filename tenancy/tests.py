@@ -841,7 +841,28 @@ class RegistrationTests(TransactionTestCase):
                 pass
             with self.assertRaises(PermissionDenied):
                 edit_grant_expiry(raw, original.pk, expires_at=expiry, reason="Self")
-            disable_account(raw, member.pk, "Fixture disable")
+            from django.test import Client
+            from .account_lifecycle import preview_account_lifecycle, confirm_account_lifecycle
+            client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+            client.cookies["echurch_auth"] = raw
+            disable_url = f"/settings/access/members/{member.pk}/disable/"
+            client.get(disable_url, secure=True)
+            csrf = client.cookies["csrftoken"].value
+            response = client.post(disable_url, {"reason": "Fixture disable", "csrfmiddlewaretoken": csrf}, secure=True)
+            self.assertContains(response, "Xem trước tác động")
+            stale = response.context["preview"]
+            user.refresh_from_db()
+            self.assertTrue(user.can_use_account)
+            edit_grant_expiry(raw, grant_id, expires_at=None, reason="Fixture change")
+            with self.assertRaises(ValidationError):
+                confirm_account_lifecycle(raw, "disable", member.pk, stale)
+            edit_grant_expiry(raw, grant_id, expires_at=expiry, reason="Fixture restore expiry")
+            response = client.post(disable_url, {"reason": "Fixture disable", "csrfmiddlewaretoken": csrf}, secure=True)
+            token = response.context["preview"]
+            self.assertRedirects(client.post(disable_url, {"preview": token, "csrfmiddlewaretoken": csrf}, secure=True),
+                "/settings/access/", fetch_redirect_response=False)
+            with self.assertRaises(ValidationError):
+                confirm_account_lifecycle(raw, "disable", member.pk, token)
             user.refresh_from_db()
             self.assertEqual(user.account_state, User.State.DISABLED)
             self.assertFalse(user.can_use_account)
@@ -850,7 +871,14 @@ class RegistrationTests(TransactionTestCase):
                     pass
             with self.assertRaises(ValidationError):
                 reactivate_account(raw, member.pk, [], "No review")
-            reactivate_account(raw, member.pk, [gid], "Explicit new rights")
+            reactivate_url = f"/settings/access/members/{member.pk}/reactivate/"
+            response = client.post(reactivate_url, {"group_ids": [gid], "reason": "Explicit new rights", "csrfmiddlewaretoken": csrf}, secure=True)
+            self.assertContains(response, "Xem trước tác động")
+            user.refresh_from_db()
+            self.assertFalse(user.can_use_account)
+            token = response.context["preview"]
+            self.assertRedirects(client.post(reactivate_url, {"preview": token, "csrfmiddlewaretoken": csrf}, secure=True),
+                "/settings/access/", fetch_redirect_response=False)
             user.refresh_from_db()
             self.assertTrue(user.can_use_account)
             with self.assertRaises(PermissionDenied):

@@ -29,7 +29,7 @@ from tenancy.grants import (create_grant, revoke_grant, create_group, preview_gr
 from tenancy.registration import verify_and_activate
 from tenancy.review import review_registration
 from tenancy.recovery import process_recovery, issue_recovery_enrollment, accept_recovery_enrollment
-from tenancy.account_lifecycle import disable_account, reactivate_account
+from tenancy.account_lifecycle import disable_account, reactivate_account, preview_account_lifecycle, confirm_account_lifecycle
 from .platform import platform_access, platform_state
 
 from .forms import (FactorForm, LoginForm, RegistrationForm, TokenForm, ResetRequestForm,
@@ -667,6 +667,8 @@ def grant_edit(request, grant_id):
 
 @never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("preview")
+@sensitive_variables("raw", "token")
 def member_disable(request, member_id):
     raw = raw_session(request)
     with tenant_access(raw, "access.revoke") as principal:
@@ -675,19 +677,29 @@ def member_disable(request, member_id):
             raise PermissionDenied()
         label = member.account.display_name or member.account.email
     form = RevokeGrantForm(request.POST or None)
-    if request.method == "POST" and form.is_valid():
+    if request.method == "POST" and request.POST.get("preview"):
         try:
-            disable_account(raw, member_id, form.cleaned_data["reason"])
+            confirm_account_lifecycle(raw, "disable", member_id, request.POST["preview"])
         except ValidationError as exc:
             form.add_error(None, exc)
         else:
             return redirect("access_overview")
-    return render(request, "accounts/account_mutation.html", {"form": form, "heading": "Vô hiệu hóa tài khoản", "target": label,
+    elif request.method == "POST" and form.is_valid():
+        try:
+            token, impact = preview_account_lifecycle(raw, "disable", member_id=member_id, **form.cleaned_data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return render(request, "accounts/account_mutation.html", {"heading": "Vô hiệu hóa tài khoản",
+                "preview": token, "lifecycle_impact": impact})
+    return render(request, "accounts/account_mutation.html", {"form": form, "preview_required": True, "heading": "Vô hiệu hóa tài khoản", "target": label,
         "notice": "Chấm dứt các phiên và nguồn quyền cũ, giữ lịch sử. Kích hoạt lại phải cấp quyền mới sau rà soát."})
 
 
 @never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("preview")
+@sensitive_variables("raw", "token")
 def member_reactivate(request, member_id):
     raw = raw_session(request)
     with tenant_access(raw, "access.edit") as principal:
@@ -703,14 +715,22 @@ def member_reactivate(request, member_id):
                 continue
             groups.append((str(group.pk), group.name))
     form = AccountReactivateForm(request.POST or None, groups=groups)
-    if request.method == "POST" and form.is_valid():
+    if request.method == "POST" and request.POST.get("preview"):
         try:
-            reactivate_account(raw, member_id, **form.cleaned_data)
+            confirm_account_lifecycle(raw, "reactivate", member_id, request.POST["preview"])
         except ValidationError as exc:
             form.add_error(None, exc)
         else:
             return redirect("access_overview")
-    return render(request, "accounts/account_mutation.html", {"form": form, "heading": "Kích hoạt lại tài khoản", "target": label,
+    elif request.method == "POST" and form.is_valid():
+        try:
+            token, impact = preview_account_lifecycle(raw, "reactivate", member_id=member_id, **form.cleaned_data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+        else:
+            return render(request, "accounts/account_mutation.html", {"heading": "Kích hoạt lại tài khoản",
+                "preview": token, "lifecycle_impact": impact})
+    return render(request, "accounts/account_mutation.html", {"form": form, "preview_required": True, "heading": "Kích hoạt lại tài khoản", "target": label,
         "notice": "Chọn nhóm quyền cấp mới. Không phục hồi quyền cũ đã hết hạn hoặc bị thu hồi."})
 
 @never_cache
