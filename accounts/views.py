@@ -1296,7 +1296,16 @@ def subgroup_rename(request, department_id, subgroup_id):
 @require_http_methods(["GET"])
 def people_list(request):
     from tenancy.people import list_people
-    return render(request,"people/list.html",list_people(raw_session(request),request.GET.get("q",""),request.GET.get("state","active"),request.GET.get("page"),request.GET.get("branch","")))
+    try:
+        listing = list_people(raw_session(request), request.GET.get("q",""), request.GET.get("state","active"),
+                              request.GET.get("page"), request.GET.get("branch",""), **people_filters(request))
+    except ValidationError as exc:
+        return render(request, "people/list.html", {"filter_error":exc.messages[0]}, status=400)
+    return render(request, "people/list.html", listing)
+
+
+def people_filters(request):
+    return {key: request.GET.get(key, "") for key in ("gender", "age_min", "age_max", "department", "new_believer")}
 
 
 @never_cache
@@ -1396,8 +1405,11 @@ def people_chi_phai_bulk(request):
     from tenancy.people import list_people
 
     raw = raw_session(request)
-    listing = list_people(raw, request.GET.get("q", ""), request.GET.get("state", "active"),
-                          request.GET.get("page"), request.GET.get("branch", ""))
+    try:
+        listing = list_people(raw, request.GET.get("q", ""), request.GET.get("state", "active"),
+                              request.GET.get("page"), request.GET.get("branch", ""), **people_filters(request))
+    except ValidationError as exc:
+        return render(request, "people/list.html", {"filter_error":exc.messages[0]}, status=400)
     if not listing["can_bulk_cp"]:
         raise PermissionDenied()
     # Only active Chi Phái may be offered as a destination; the service
