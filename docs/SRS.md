@@ -574,3 +574,54 @@ Nguồn [BA-04](BRD.md#ba-04--ban-ngành), D-015/D-032/D-033/D-048–D-055/D-060
 
 ### Bàn giao SRS-06
 10/10 mã đặc tả trong nghiệp vụ đã duyệt. Cơ chế thực thi lịch, đồng bộ, thông báo, idempotency và phục hồi ở mức thiết kế chuyển ARCHITECTURE; kiểm chứng ứng dụng chưa chạy. SRS-04 OPEN-SRS-02 không thay nghiệp vụ Ban, thống kê gia đình chỉ từ nguồn hợp lệ. Không tự thiết lập mốc tuổi/ngày hoặc nhóm mẫu.
+
+## SRS-07 — Đặc tả nhân sự điều hành
+
+Nguồn [BA-06](BRD.md#ba-06--điều-hành), D-003/D-016/D-019/D-021/D-027/D-046/D-052/D-057–D-062/D-077/D-079/D-087. Phạm vi FR-BCS-01–04, FR-BTS-01, FR-HN-DN-01; Mục vụ FR-MV-01–03, CP FR-CP-01, BN FR-BN-08. Chức vụ và quyền truy cập độc lập.
+
+### FR-BCS-01 — Thành viên Ban Chấp Sự
+- Tác nhân: người cấp HT có quyền ghi nhận nhân sự, hệ thống. Tiền điều kiện: một BCS của HT, danh sách có thể trống. Đầu vào: Tín Hữu chính thức Đang sinh hoạt cùng HT đã được bầu, ngày bắt đầu và kết thúc khi thôi giữ, nhiệm kỳ nếu có theo FR-BCS-02; không nhập lại họ tên, ảnh, tuổi, điện thoại, CP/BN, chức danh BTS từ nguồn.
+- Luồng: chọn người đủ nguồn và trạng thái → xác nhận kết quả đã bầu/ngày hiệu lực → kiểm tra trùng giai đoạn đảm nhiệm → ghi quan hệ BCS, lịch sử → hiển thị danh sách hiện hành/lịch sử theo quyền. Không yêu cầu thuộc CP/BN cụ thể, không tự xét tuổi, giới tính, Báp-tem, thời gian tin Chúa hay tư cách thuộc linh. Không đặt số lượng tối thiểu/tối đa.
+- Ngoại lệ: người ngoài HT, không chính thức, ngưng/qua đời hoặc trùng quan hệ đang đảm nhiệm không được bổ nhiệm mới. Chuyển CP/BN không mặc nhiên mất BCS; ngưng/qua đời cảnh báo xử lý FR-BCS-03. Kết thúc BCS phải xử lý đồng thời BTS theo FR-BCS-02, không xóa hồ sơ.
+- Kiểm chứng: TC-BCS-01a HT mới danh sách BCS trống; TC-BCS-01b người đủ điều kiện được thêm; TC-BCS-01c từ chối người ngoài/khác HT/trạng thái không đủ; TC-BCS-01d không thêm trùng BCS hiện hành; TC-BCS-01e BTS vẫn là Chấp sự, không đếm thêm; TC-BCS-01f chuyển CP/BN giữ tư cách và quyền không tự đổi.
+
+### FR-BTS-01 — Ban Trị Sự
+- Tác nhân: người cấp HT có quyền điều hành. Đầu vào: Chấp sự đang đảm nhiệm và Đang sinh hoạt của cùng HT, chức danh, ngày bắt đầu/kết thúc. Hai chức danh cơ bản Thư ký và Thủ quỹ HT mỗi chức danh tối đa một người đồng thời, được để trống; chức danh bổ sung linh hoạt, nhiều người nếu không có giới hạn đã duyệt, không giới hạn tổng số. Một người không kiêm cả Thư ký/Thủ quỹ cùng HT.
+- Luồng: thiết lập chức danh bổ sung nếu cần → chọn từ BCS đủ điều kiện → kiểm tra nguồn, hiệu lực, giới hạn → xác nhận/lưu → hiển thị “Chấp sự [Tên] — [Chức danh Ban Trị Sự]”, dữ liệu cá nhân từ hồ sơ nguồn. Thay chức danh kết thúc giai đoạn cũ, ghi mới; thôi BTS giữ tư cách BCS nếu còn đảm nhiệm.
+- Ngoại lệ: không chọn trực tiếp TH chưa thuộc BCS, không cấp quyền tài chính hoặc quản trị từ chức danh; kết thúc BCS xử lý BTS liên quan cùng hiệu lực theo FR-BCS-02.
+- Kiểm chứng: TC-BTS-01a chọn Chấp sự hợp lệ; TC-BTS-01b TH chưa thuộc BCS bị từ chối; TC-BTS-01c vị trí cố định có thể trống, không chồng lấn; TC-BTS-01d một người không kiêm cặp cố định; TC-BTS-01e chức danh bổ sung linh hoạt; TC-BTS-01f thôi BTS không tự mất BCS; TC-BTS-01g hiển thị và đếm người không trùng.
+
+### FR-BCS-02 — Nhiệm kỳ và ghi nhận kết quả
+- Tác nhân: người cấp HT có quyền nhân sự. Dữ liệu nhiệm kỳ: tên và ngày bắt đầu bắt buộc, ngày kết thúc dự kiến và ghi chú tùy chọn, thời điểm thông báo trước nếu có ngày kết thúc dự kiến; danh sách BCS/BTS lấy từ quan hệ nguồn. Không bắt buộc nhiệm kỳ khi khởi tạo, không đặt số năm hoặc số ngày thông báo mặc định chưa duyệt.
+- Luồng ghi nhận bầu: kết quả do HT xác định bên ngoài hệ thống → người có quyền chọn một/nhiều người đủ điều kiện BCS, BTS từ BCS → xác nhận danh sách/ngày hiệu lực → kiểm tra giới hạn/không chồng lấn → cập nhật giai đoạn đảm nhiệm thực tế và lịch sử. Khi ghi hàng loạt, hiển thị trường hợp lỗi và kết quả thực tế, không báo thành công phần chưa ghi. Không bỏ phiếu, ứng cử, kiểm phiếu, tỷ lệ trúng cử.
+- Luồng thay đổi: bổ sung/thay thế/đổi chức danh/kết thúc/tái đắc cử/gia hạn theo xác nhận; kết thúc giai đoạn cũ và ghi giai đoạn mới khi thay đổi, không ghi đè. Kết thúc BCS phải hiển thị BTS còn hiệu lực để người có thẩm quyền xác nhận kết thúc đồng thời, không để chức danh BTS còn hiệu lực khi không còn BCS. Kết thúc BTS không tự kết thúc BCS. Hạn dự kiến chỉ cảnh báo, không tự kết thúc hoặc thu hồi quyền; kết quả nhiệm kỳ mới/gia hạn do HT xác nhận. CP/BN chỉ thời gian đảm nhiệm cơ bản.
+- Kiểm chứng: TC-BCS-02a tạo nhiệm kỳ không có hạn dự kiến; TC-BCS-02b ghi nhận kết quả từng người/hàng loạt đúng nguồn; TC-BCS-02c thay/tái đắc cử giữ các giai đoạn; TC-BCS-02d thôi BCS xử lý đồng thời BTS; TC-BCS-02e đến hạn dự kiến có cảnh báo, không tự kết thúc; TC-BCS-02f không có chức năng bỏ phiếu; TC-BCS-02g nhiệm kỳ không bắt buộc cho CP/BN.
+
+### FR-BCS-03 — Kiêm nhiệm và xử lý chức vụ bị ảnh hưởng
+- Tác nhân: người có quyền điều hành tương ứng, hệ thống cảnh báo. Đầu vào: tổ chức, người, chức danh, hiệu lực, sự kiện nghiệp vụ; kiểm tra nguồn riêng từng chức danh. Kiêm nhiệm liên tổ chức cùng HT được phép nếu đủ điều kiện; không giới hạn tổng số. Các cặp giới hạn:
+
+| Tổ chức | Cặp chức danh | Quy tắc |
+|---|---|---|
+| BTS | Thư ký HT, Thủ quỹ HT | Mỗi vị trí tối đa một người, không một người kiêm cặp |
+| CP | Trưởng CP, Thủ quỹ | Như trên; có thể trống |
+| BN | Trưởng Ban, Thủ quỹ nếu thiết lập | Như trên; cả danh mục tùy chọn |
+| HN/DN | Người phụ trách, Thủ quỹ | Như trên theo FR-HN-DN-01 |
+
+- Luồng sự kiện: chuyển CP → cảnh báo chức vụ ở CP cũ; xác nhận kết thúc khi không còn đủ điều kiện, không tự chuyển chức vụ sang CP mới. Tiễn–Đón vẫn thực hiện đúng tuổi; nếu giữ chức vụ Ban cũ, cảnh báo để người có quyền xác nhận tiếp tục theo ngoại lệ D-052 hoặc kết thúc. Chuyển CP/BN không tự mất BCS/BTS. Ngưng sinh hoạt → cảnh báo xử lý; Qua đời → cảnh báo để xác nhận kết thúc; trở lại không tự khôi phục. Khi ngừng CP/BN/HN/DN, xử lý tất cả chức vụ còn hiệu lực và người phụ trách Ban con liên quan trước xác nhận.
+- Hậu điều kiện: phân biệt cảnh báo chưa xử lý và hiệu lực thực tế; không bổ nhiệm mới người không đủ điều kiện; không tự chấm dứt do cảnh báo, không tự đổi quyền/trạng thái/quỹ. Lưu quyết định xử lý và lịch sử; quyền rà soát FR-USR-07, thống kê FR-STAT-06.
+- Kiểm chứng: TC-BCS-03a một người kiêm hợp lệ tại nhiều tổ chức; TC-BCS-03b vượt giới hạn một chức danh/cặp trong cùng tổ chức bị từ chối; TC-BCS-03c chuyển CP cảnh báo và xác nhận kết thúc, không tự chuyển; TC-BCS-03d Tiễn–Đón không chặn vì chức vụ, xử lý theo ngoại lệ; TC-BCS-03e qua đời cảnh báo, xử lý theo xác nhận; TC-BCS-03f trở lại không tự khôi phục; TC-BCS-03g đơn vị còn chức vụ không đủ điều kiện ngừng; TC-BCS-03h quyền và quỹ không tự đổi.
+
+### FR-HN-DN-01 — Nhân sự phụ trách cơ sở
+- Tác nhân: người cấp HT có quyền phân công. Đầu vào: HN/DN hoạt động, Người phụ trách/Thủ quỹ/nhân sự hỗ trợ, hồ sơ nguồn, ngày bắt đầu/kết thúc. Nguồn: người đang phục vụ Mục vụ của HT (kể cả hồ sơ ngoài chính thức theo D-027), Chấp sự hoặc TH chính thức Đang sinh hoạt cùng HT, đáp ứng điều kiện từng chức vụ. Người ngoài sinh hoạt cơ sở không mặc nhiên đủ điều kiện. Không bắt buộc phụ trách là Chấp sự.
+- Luồng: chọn hồ sơ hợp lệ và vai trò → kiểm tra mỗi chức vụ cố định tối đa một người đồng thời, không kiêm cả hai tại cùng cơ sở, hỗ trợ không giới hạn → xác nhận/lưu → thay người hoặc kết thúc giữ lịch sử. Cho phép một người phụ trách nhiều HN/DN nếu đủ điều kiện. Không tự tạo quan hệ sinh hoạt, tư cách TH/CP/BN hoặc tài khoản/quyền.
+- Trách nhiệm: phụ trách danh sách, theo dõi sinh hoạt, thống kê/báo cáo, tài chính nếu được cấp quyền; thủ quỹ tài chính/thu chi và nghiệp vụ danh sách/thống kê theo quyền; hỗ trợ theo phân công. Tài chính độc lập. Khi không còn đủ điều kiện/kết thúc phục vụ cảnh báo để người có thẩm quyền xử lý, không tự kết thúc hoặc đổi quyền/tư cách; khi đổi nhân sự giữ danh sách, giao dịch, số dư, lịch sử. Không cơ cấu Mục vụ/BCS/BTS/CP/BN riêng.
+- Kiểm chứng: TC-HNDN-01a cơ sở có hai vị trí trống; TC-HNDN-01b Mục vụ ngoài TH đủ điều kiện được phân công, không tăng TH; TC-HNDN-01c người ngoài chỉ vì sinh hoạt không đủ điều kiện; TC-HNDN-01d không kiêm cặp cố định/không chồng lấn; TC-HNDN-01e một người phụ trách nhiều cơ sở; TC-HNDN-01f kết thúc phục vụ cảnh báo, giữ dữ liệu; TC-HNDN-01g chức vụ không tạo quyền/quỹ hoặc quan hệ sinh hoạt.
+
+### FR-BCS-04 — Trách nhiệm và chuyển giao
+- Tác nhân: người ghi nhận nhân sự và người có thẩm quyền cấp/thu hồi quyền; trách nhiệm nghiệp vụ theo D-062, không là quyền mặc nhiên. Dữ liệu: tổ chức, người cũ/mới, chức danh/nhiệm vụ, thời gian hiệu lực, thông tin đối chiếu/bàn giao theo nghiệp vụ nguồn và lịch sử.
+- Trách nhiệm: Quản nhiệm/Phụ tá/Nhân sự Mục vụ theo D-019/D-027; Chấp sự điều hành HT, Thư ký hồ sơ/cơ cấu/tổng hợp báo cáo, Thủ quỹ tài chính HT; Trưởng CP/BN quản lý thành viên/hoạt động, theo dõi tài chính, BN theo dõi Ban con/Tiễn–Đón nhưng không cấu hình lịch/tuổi cấp HT; Thủ quỹ từng đơn vị theo quyền quỹ tương ứng; Ban con phụ trách nhóm, không BDH/quỹ riêng; HN/DN theo FR-HN-DN-01.
+- Luồng chuyển giao: ghi kết thúc/bắt đầu giai đoạn hiệu lực → đối chiếu dữ liệu cần bàn giao → người có thẩm quyền riêng cấp quyền người mới/thu hồi nguồn cũ theo FR-USR-07, xác minh nếu là quản trị cuối cùng; khi tài chính đối chiếu sổ/chứng từ/số dư, không tạo quỹ/tồn mới hoặc chuyển mật khẩu, người thực hiện cũ không đổi. Giữ dữ liệu/lịch sử và quyền độc lập không liên quan. Không mặc nhiên Thủ quỹ HT ghi tiền đơn vị khác; Quản nhiệm không ghi tài chính chính HT kể cả kiêm quản trị.
+- Kiểm chứng: TC-BCS-04a CP/BN chưa đủ số người thường gặp vẫn hợp lệ; TC-BCS-04b đổi chức danh không tự cấp quyền; TC-BCS-04c chuyển Thủ quỹ giữ số dư/lịch sử; TC-BCS-04d Thủ quỹ HT không mặc nhiên ghi CP/BN; TC-BCS-04e Quản nhiệm kiêm quản trị vẫn không ghi tiền HT; TC-BCS-04f không tạo tài khoản chung hoặc chuyển mật khẩu.
+
+### Bàn giao SRS-07
+6/6 mã chuyên trách đã đặc tả; phối hợp SRS-02/03/05/06/08/09. Không thiết kế cơ chế hiệu lực, lịch thông báo, lưu lịch sử vật lý; không kiểm thử phần mềm. Không mở phân hệ công việc, lương, bầu cử trực tuyến hoặc nhân sự chuyên sâu.
