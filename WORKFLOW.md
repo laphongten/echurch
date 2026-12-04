@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-02 — Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt |
 | Roadmap Task | DEV-02 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-02 — triển khai cấu hình Ban Ngành/tuổi, hồ sơ Tín Hữu và quan hệ; private file chung/logo/ảnh tài khoản; kiểm nguồn đăng ký sau đổi tên HT và quyền/điều hướng đơn vị; xem DEV-02 |
+| Resume Task | DEV-02 — triển khai cấu hình Ban Ngành/tuổi và Ban con; hồ sơ Tín Hữu, quan hệ, gia đình, private file chung và import/merge; xem DEV-02 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-03 — sau DEV-02 đạt DoD, tự tiếp tục theo D-108 |
@@ -84,3 +84,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-01 hoàn thành kỹ thuật 04/12/2026: PR #15 merge f797b68, CI 47324937222 head 4debb3f, 64/64 test PASS; U09 phân trang/403, U01 last_login sau đủ yếu tố, U02 metadata totals, diagnostics và recovery append-only. Kiểm định 5 tiêu chí DoD nền tảng DP-01 đạt; DEV-01 COMPLETED, 44 TC PASS/46 NOT_RUN giữ kiểm chứng tích hợp, ảnh tài khoản nối dịch vụ tệp DEV-02, TA/DEP không mở. DEV-02 NOT_STARTED (đủ điều kiện khởi động theo D-108), DEV-03–05 NOT_STARTED. Không deploy/chi phí/dữ liệu thật. [DEV-01](docs/reports/DEV-01.md).
 
 - DEV-02 khởi động 04/12/2026: PR #16 merge c8e0fc3, CI 47325993870 head 57f0e34, 65/65 test PASS, migration 0018 và legacy fixture PASS. Hồ sơ HT 9 trường văn bản/ngày, CP/HN/DN tạo quỹ đơn vị atomic, đổi tên giữ ID/quỹ, quyền org.view/create/update tách riêng, test hai tenant/rollback. DEV-02 IN_PROGRESS; còn private file chung/logo/ảnh/ảnh tài khoản, cấu hình BN, TH/gia đình/quan hệ, import/merge, kiểm tích hợp. Không tạo BN thiếu cấu hình, không ngừng/xóa đơn vị, không deploy/chi phí/dữ liệu thật. [DEV-02](docs/reports/DEV-02.md).
+
+- DEV-02 tiếp quản 04/12/2026: PR #18 merge c4b8676, CI 47327002340 head 4ee0377, 65 test PASS; migration 0019 metadata hiện hành giữ snapshot đăng ký, đối chiếu trùng sau rename, unit-only navigation/filter/deny. DEV-02 IN_PROGRESS, DEV-01 COMPLETED, DEV-03–05 NOT_STARTED. Tiếp tục BN/tuổi, TH, gia đình, private file, import/merge; không deploy/chi phí. [DEV-02](docs/reports/DEV-02.md).
