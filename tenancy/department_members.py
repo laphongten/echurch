@@ -50,8 +50,8 @@ def members(raw, department_id, params):
         if state not in ("active","inactive","deceased"):
             raise ValidationError("Trạng thái không hợp lệ.")
         states = MemberState.objects.filter(tenant_id=principal.tenant_id,state=state,valid_to__isnull=True)
-        rows = official_query(principal).filter(pk__in=relationships.values("person_id"),
-                                              pk__in=states.values("person_id"))
+        rows = official_query(principal).filter(pk__in=relationships.values("person_id")).filter(
+            pk__in=states.values("person_id"))
         groups = list(Subgroup.objects.filter(tenant_id=principal.tenant_id,department=unit,active=True)
                       .order_by("name","pk").values_list("pk","name"))
         group_map = {str(pk):pk for pk,_ in groups}
