@@ -1480,3 +1480,36 @@ def scoped_cp_move(request, branch_id):
             error = exc.messages[0]
     return render(request, "people/chi_phai_scoped.html", {**meta, "matches": matches, "preview": preview,
         "result": result, "error": error, "selected": selected, "direction": direction, "effective": effective})
+
+
+@never_cache
+@require_http_methods(["GET"])
+def people_import_template(request):
+    from tenancy.member_import import import_template
+    data = import_template(raw_session(request))
+    response = HttpResponse(data, content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    response["Content-Disposition"] = 'attachment; filename="mau-nhap-tin-huu.xlsx"'
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+def people_import(request):
+    from tenancy.member_import import import_access, preview_import, confirm_import, read_upload
+    raw = raw_session(request)
+    import_access(raw)
+    context = {}
+    if request.method == "POST":
+        try:
+            data = read_upload(request.FILES.get("file"))
+            if request.POST.get("preview"):
+                context["result"] = confirm_import(raw, data, request.POST["preview"],
+                    request.POST.getlist("selected"), request.POST.getlist("verified"))
+            else:
+                context["preview"] = preview_import(raw, data)
+        except ValidationError as exc:
+            context["error"] = exc.messages[0]
+            return render(request, "people/import.html", context, status=400)
+    return render(request, "people/import.html", context)
