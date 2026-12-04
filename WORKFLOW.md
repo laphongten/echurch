@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | UX-01 — UX/UI Design MVP |
 | Roadmap Task | UX-01 |
 | Trạng thái Roadmap Task | AWAITING_APPROVAL |
-| Resume Task | UX-01 — trình nghiệm thu D-107 sau thiết kế/kiểm định cấp tài liệu |
+| Resume Task | UX-01 — trình nghiệm thu D-107 sau bổ sung Thiết lập Hội Thánh U11 và kiểm định cấp tài liệu |
 | Phạm vi được giao | UX/UI Design MVP theo D-106, Auto-Approval, đơn giản/thực tế, không thêm nghiệp vụ |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, Development Planning, code, production, toàn ROADMAP |
 | Task kế tiếp dự kiến | Development Planning — sau nghiệm thu UX/UI và giao phạm vi |
@@ -46,3 +46,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - D-098–D-104 APPROVED: hoàn thành thiết kế vật lý, luồng, quyền, tài chính, giao tiếp và baseline NFR. D-105 APPROVED theo yêu cầu chủ dự án: bỏ E-ASD-01/E-ASD-02 khỏi điều kiện chặn thiết kế/phát triển, không yêu cầu cung cấp thêm các thông tin khảo sát đã bỏ. Giữ bảo mật, mục tiêu và kiểm chứng vận hành đúng mốc. Tái kiểm cấp tài liệu 72/72 FR/NFR, 479 TC dự kiến; ASD-01 AWAITING_APPROVAL, trình nghiệm thu D-106. [ARCHITECTURE](docs/ARCHITECTURE.md), [ASD-01](docs/reports/ASD-01.md). Chưa chạy phần mềm/tải/restore, chưa mở UX/UI/code hoặc production; không đổi VPS/chi phí.
 
 - D-106 APPROVED ngày 04/12/2026: ASD-01 COMPLETED; UX-01 được giao. Đã lập bố cục desktop/mobile, 10 nhóm màn hình tái sử dụng, luồng, wireframe chính, trạng thái và ma trận 72 mã tại [UX-01](docs/reports/UX-01.md); AWAITING_APPROVAL trình D-107. Không thêm nghiệp vụ, không code hoặc chạy test phần mềm, không hỏi lại khảo sát đã bỏ.
+
+- UX-01 bổ sung theo yêu cầu chủ dự án: trang Thiết lập Hội Thánh U11, cấu hình tuổi tập trung, lịch Tiễn–Đón, cơ cấu, nhiệm kỳ, quỹ/danh mục, phân quyền và liên kết màn hình nguồn. Kiểm tra FR-BN-04/05/06, FR-TH-06 và các yêu cầu liên quan; 11 nhóm giao diện, truy vết 72/72, không đổi SRS/kiến trúc/quyết định. Xem [UX-01](docs/reports/UX-01.md). Giữ AWAITING_APPROVAL D-107, chưa code.
