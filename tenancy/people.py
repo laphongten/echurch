@@ -303,7 +303,7 @@ def person_detail(raw, person_id):
             can_branch = allowed(principal, "org.view") and allowed(principal, "person.view", "identity") and allowed(principal, "cp.transfer" if cp else "cp.allocate")
         return {"fields":result,"warning":warning,"person_id":p.pk, "can_branch":can_branch,
                 "edit_groups": [(key, label) for key, label in EDIT_LABELS.items() if can_edit_group(principal, key, p)],
-                "can_history": allowed(principal, "audit.view", "history") and any(allowed(principal,"person.view",g) for g in (*FIELDS,"state","state_reason"))}
+                "can_history": bool(church_history_keys(principal) or cp_history_periods(principal,p.pk))}
 
 
 EDIT_LABELS = {"identity":"Nhận dạng", "contact":"Liên hệ", "spiritual":"Thuộc linh / hôn nhân", "state":"Trạng thái"}
@@ -525,31 +525,126 @@ def confirm_edit(raw,person_id,group,data,token,verified_distinct=False):
         return person.pk
 
 
+def history_keys(has):
+    keys = set()
+    for group, fields in FIELDS.items():
+        if has("person.view", group):
+            keys.update(fields)
+            if group == "spiritual":
+                keys.add("new_believer")
+    if has("person.view", "state"):
+        keys.add("state")
+    if has("person.view", "state_reason"):
+        keys.update(("reason", "note"))
+    if has("org.view", "") and has("person.view", "identity"):
+        keys.add("chi_phai")
+    return keys
+
+
+def church_history_keys(principal):
+    if not allowed(principal, "audit.view", "history"):
+        return set()
+    return history_keys(lambda action, field: allowed(principal, action, field))
+
+
+def cp_history_keys(principal):
+    # Intersect action and field grants at the SAME unit. A church field grant
+    # cannot be combined with a different unit's history grant.
+    ids = cp_scope_ids(principal, "audit.view", "history")
+    fields = {("person.view", group): cp_scope_ids(principal, "person.view", group)
+              for group in (*FIELDS, "state", "state_reason")}
+    fields[("org.view", "")] = cp_scope_ids(principal, "org.view")
+    return {branch: keys for branch in ids
+            if (keys := history_keys(lambda action, field: branch in fields.get((action, field), set())))}
+
+
+def cp_history_periods(principal, person_id, keys_by_branch=None):
+    keys_by_branch = cp_history_keys(principal) if keys_by_branch is None else keys_by_branch
+    return list(CpMembership.objects.filter(tenant_id=principal.tenant_id,
+        person_id=person_id, branch_id__in=keys_by_branch).order_by("valid_from", "from_sequence"))
+
+
+def history_branch_options(principal):
+    ids = (cp_scope_ids(principal, "audit.view", "history")
+           & cp_scope_ids(principal, "person.view", "identity")
+           & cp_scope_ids(principal, "org.view"))
+    return list(OrganizationUnit.objects.filter(tenant_id=principal.tenant_id, kind="cp",
+        active=True, pk__in=ids).order_by("name", "pk").values_list("pk", "name"))
+
+
+def cp_history_list(raw, branch_id, page):
+    with authorized(raw, []) as (principal, _):
+        branches = dict(history_branch_options(principal))
+        if branch_id not in branches:
+            raise PermissionDenied()
+        # Stable member codes and recorded membership periods only, not
+        # current names, contact information or current membership elsewhere.
+        rows = CpMembership.objects.filter(tenant_id=principal.tenant_id, branch_id=branch_id)
+        result = Paginator(rows.order_by("-valid_from", "-from_sequence", "-pk").values(
+            "person_id", "person__member_code", "valid_from", "from_sequence", "valid_to", "to_sequence"), 50).get_page(page)
+        result.object_list = list(result.object_list)
+        return {"page": result, "branch_name": branches[branch_id]}
+
+
+def history_key_filter(keys):
+    return Q(before__has_any_keys=sorted(keys)) | Q(after__has_any_keys=sorted(keys))
+
+
+def history_period_filter(period, keys):
+    # Dates alone are insufficient when a person moves several times in a day.
+    start = Q(effective_on__gt=period.valid_from) | Q(effective_on=period.valid_from,
+                                                     sequence__gte=period.from_sequence)
+    end = Q() if period.valid_to is None else (Q(effective_on__lt=period.valid_to) |
+          Q(effective_on=period.valid_to, sequence__lt=period.to_sequence))
+    normal = start & end & history_key_filter(keys - {"chi_phai"}) & ~Q(action__in=("cp.allocate", "cp.transfer"))
+    if "chi_phai" not in keys:
+        return normal
+    # Include only relationship events at the actual entry/exit boundary.
+    boundary = Q(effective_on=period.valid_from, sequence=period.from_sequence)
+    if period.valid_to is not None:
+        boundary |= Q(effective_on=period.valid_to, sequence=period.to_sequence)
+    return normal | (boundary & Q(action__in=("cp.allocate", "cp.transfer")) & history_key_filter({"chi_phai"}))
+
+
 def person_history(raw,person_id,page):
     with authorized(raw,[]) as (principal,_):
-        if not allowed(principal,"audit.view","history"):
+        church_keys = church_history_keys(principal)
+        if church_keys and not official_query(principal).filter(pk=person_id).exists():
+            church_keys = set()
+        scoped_keys = cp_history_keys(principal)
+        periods = cp_history_periods(principal, person_id, scoped_keys)
+        if not church_keys and not periods:
             raise PermissionDenied()
-        person=official_query(principal).filter(pk=person_id).first()
-        if not person:
-            raise PermissionDenied()
-        keys=set()
-        for group,fields in FIELDS.items():
-            if allowed(principal,"person.view",group):
-                keys.update(fields)
-                if group=="spiritual":
-                    keys.add("new_believer")
-        if allowed(principal,"person.view","state"):
-            keys.add("state")
-        if allowed(principal,"person.view","state_reason"):
-            keys.update(("reason","note"))
-        if allowed(principal, "org.view") and allowed(principal, "person.view", "identity"):
-            keys.add("chi_phai")
-        if not keys:
-            raise PermissionDenied()
-        rows=PersonVersion.objects.filter(person=person).filter(
-            Q(before__has_any_keys=sorted(keys)) | Q(after__has_any_keys=sorted(keys)))
-        result=Paginator(rows.order_by("-effective_on","-sequence"),50).get_page(page)
-        result.object_list=[{"effective":r.effective_on,"recorded":r.recorded_at,"sequence":r.sequence,
-            "actor":r.actor_id,"fields":[(LABELS[k],r.before.get(k),r.after.get(k)) for k in sorted(keys)
-                if k in r.before or k in r.after]} for r in result.object_list]
+        predicate = history_key_filter(church_keys) if church_keys else Q(pk__in=[])
+        for period in periods:
+            predicate |= history_period_filter(period, scoped_keys[period.branch_id])
+        rows = PersonVersion.objects.filter(tenant_id=principal.tenant_id, person_id=person_id).filter(predicate)
+        result = Paginator(rows.order_by("-effective_on","-sequence"),50).get_page(page)
+        projected = []
+        for row in result.object_list:
+            point = (row.effective_on, row.sequence)
+            keys = set(church_keys)
+            own_before = own_after = False
+            for period in periods:
+                start = (period.valid_from, period.from_sequence)
+                end = (period.valid_to, period.to_sequence) if period.valid_to is not None else None
+                scope_keys = scoped_keys[period.branch_id]
+                if row.action in ("cp.allocate", "cp.transfer"):
+                    if "chi_phai" in scope_keys:
+                        own_before |= point == end
+                        own_after |= point == start
+                elif start <= point and (end is None or point < end):
+                    keys.update(scope_keys - {"chi_phai"})
+            fields = [(LABELS[k], row.before.get(k), row.after.get(k)) for k in sorted(keys)
+                      if k in row.before or k in row.after]
+            if "chi_phai" not in church_keys and (own_before or own_after) and ("chi_phai" in row.before or "chi_phai" in row.after):
+                fields.append((LABELS["chi_phai"], row.before.get("chi_phai") if own_before else "Ngoài phạm vi",
+                               row.after.get("chi_phai") if own_after else "Ngoài phạm vi"))
+            projected.append({"effective":row.effective_on,"recorded":row.recorded_at,"sequence":row.sequence,
+                              "actor":row.actor_id,"fields":fields})
+        result.object_list = projected
+        current = official_query(principal).filter(pk=person_id).first()
+        result.can_current = bool(current and any(person_allowed(principal,current,"person.view",group)
+                                  for group in (*FIELDS,"state","state_reason")))
+        result.partial_scope = not bool(church_keys)
         return result
