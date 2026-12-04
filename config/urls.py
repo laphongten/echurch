@@ -41,3 +41,5 @@ urlpatterns = [
     path("settings/access/grants/<int:grant_id>/revoke/", views.grant_revoke, name="grant_revoke"),
     path("settings/access/grants/<int:grant_id>/handover/", views.grant_handover, name="grant_handover"),
 ]
+
+handler403 = "accounts.views.permission_denied"

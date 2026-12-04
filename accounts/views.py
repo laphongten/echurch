@@ -9,7 +9,7 @@ from django.utils import timezone
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.mail import send_mail
 from django.core.paginator import Paginator
-from django.db.models import F, Q
+from django.db.models import Count, F, Q
 from django.shortcuts import redirect, render
 from django.http import HttpResponse
 from django.urls import reverse
@@ -56,6 +56,17 @@ def auth_cookie(response, token):
 
 def raw_session(request):
     return request.COOKIES.get(COOKIE)
+
+
+def record_completed_login(raw, *, platform):
+    # Use live session/tenant authorization, including required factor,
+    # rather than recording password-only success as a completed login.
+    if platform:
+        with platform_access(raw) as (account, _, _, _):
+            User.objects.filter(pk=account.pk).update(last_login=timezone.now())
+    else:
+        with account_access(raw) as principal:
+            User.objects.filter(pk=principal.account_id).update(last_login=timezone.now())
 
 
 @never_cache
@@ -118,7 +129,10 @@ def login(request, platform=False):
         if raw:
             try:
                 state = platform_state(raw) if platform else session_state(raw)
+                if state == "ready":
+                    record_completed_login(raw, platform=platform)
             except PermissionDenied:
+                state = None
                 logout(raw)
         if state:
             SecurityEvent.objects.create(account_id=session_account_id(raw), action="auth.password", result="success")
@@ -155,6 +169,11 @@ def factor(request, platform=False):
             code = form.cleaned_data["code"]
             result = confirm_enrollment(raw, code) if state == "setup" else verify_second_factor(raw, code)
             if result:
+                try:
+                    record_completed_login(result.session_token, platform=platform)
+                except PermissionDenied:
+                    logout(result.session_token)
+                    return redirect(login_page)
                 SecurityEvent.objects.create(account_id=session_account_id(result.session_token), action="auth.factor", result="success")
                 if result.recovery_codes:
                     response = render(request, "accounts/recovery.html", {"codes": result.recovery_codes, "platform": platform})
@@ -200,8 +219,12 @@ def access_overview(request):
     with tenant_access(raw_session(request), "access.view") as principal:
         name = Tenant.objects.get(pk=principal.tenant_id).name
         actions = actor_actions(principal, timezone.now())
-        groups = list(PermissionGroup.objects.filter(active=True))
-        members = list(TenantAccount.objects.filter(active=True).select_related("account").order_by("pk"))
+        group_page = Paginator(PermissionGroup.objects.filter(active=True).order_by("name", "pk"), 50).get_page(request.GET.get("group_page"))
+        groups = list(group_page.object_list)
+        group_page.object_list = groups
+        member_page = Paginator(TenantAccount.objects.filter(active=True).select_related("account").order_by("pk"), 50).get_page(request.GET.get("member_page"))
+        members = list(member_page.object_list)
+        member_page.object_list = members
         now = timezone.now()
         grant_status = request.GET.get("grant_status", "all")
         if grant_status not in ("all", "effective", "expired", "scheduled"):
@@ -239,10 +262,13 @@ def access_overview(request):
                 grant.display_status = "Nguồn đang hiệu lực"
             else:
                 grant.display_status = "Không hiệu lực"
-        invites = list(Invitation.objects.filter(revoked_at__isnull=True, consumed_at__isnull=True,
-                                                 expires_at__gt=timezone.now()).select_related("group", "scope_unit", "scope_fund"))
+        invite_page = Paginator(Invitation.objects.filter(revoked_at__isnull=True, consumed_at__isnull=True,
+            expires_at__gt=now).select_related("group", "scope_unit", "scope_fund").order_by("-created_at", "-pk"), 50).get_page(request.GET.get("invite_page"))
+        invites = list(invite_page.object_list)
+        invite_page.object_list = invites
     return render(request, "accounts/access.html", {"church": name, "groups": groups, "grants": grants,
-        "members": members, "grant_page": grant_page, "grant_status": grant_status, "scope_kind": scope_kind,
+        "members": members, "member_page": member_page, "group_page": group_page, "invite_page": invite_page,
+        "grant_page": grant_page, "grant_status": grant_status, "scope_kind": scope_kind,
         "current_account_id": principal.account_id, "can_edit": principal.admin and {"access.edit", "access.grant"}.issubset(actions),
         "invites": invites, "can_invite": principal.admin and {"access.invite", "access.grant"}.issubset(actions),
         "can_group": principal.admin and "access.group" in actions,
@@ -327,7 +353,7 @@ def profile(request):
         name = Tenant.objects.get(pk=principal.tenant_id).name
         email = account.email
         enrolled = TotpDevice.objects.filter(account=account, confirmed_at__isnull=False).exists()
-    return render(request, "accounts/profile.html", {"form": form, "church": name, "email": email, "enrolled": enrolled, "verified": account.email_is_verified})
+    return render(request, "accounts/profile.html", {"form": form, "church": name, "email": email, "enrolled": enrolled, "verified": account.email_is_verified, "last_login": account.last_login})
 
 
 @never_cache
@@ -626,7 +652,17 @@ def platform_home(request):
     with platform_access(raw_session(request)) as (_, _, actions, _):
         can_review = "platform.registration.review" in actions
         can_recover = bool({"recovery.review", "tenant.suspend"} & actions)
-    return render(request, "accounts/platform_home.html", {"can_review": can_review, "can_recover": can_recover})
+        # Only the existing registration-review authority sees global
+        # registration/account metadata totals. No tenant table, business
+        # record, individual identity or financial query is used here.
+        registration_counts = {}
+        account_counts = {}
+        if can_review:
+            registration_counts = dict(Registration.objects.values("state").annotate(total=Count("pk")).values_list("state", "total"))
+            account_counts = dict(User.objects.filter(active_tenant_id__isnull=False).values("account_state")
+                .annotate(total=Count("pk")).values_list("account_state", "total"))
+    return render(request, "accounts/platform_home.html", {"can_review": can_review, "can_recover": can_recover,
+        "registration_counts": registration_counts, "account_counts": account_counts})
 
 
 @never_cache
@@ -1071,3 +1107,10 @@ def grant_handover(request, grant_id):
         else:
             return render(request, "accounts/handover.html", {"preview": token, "impact": impact})
     return render(request, "accounts/handover.html", {"form": form, "label": label, "group": group_name})
+
+
+@never_cache
+def permission_denied(request, exception):
+    # Never render exception text or the requested object identifier.
+    # A fresh navigation resolves live rights; do not reuse old page data.
+    return render(request, "accounts/permission_denied.html", status=403)
