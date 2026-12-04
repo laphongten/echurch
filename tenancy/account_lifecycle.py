@@ -64,8 +64,18 @@ def _disable_locked(principal, member_id, reason, *, preview=False, expected=Non
     member, account = target_account(principal, member_id, now)
     if not account.can_use_account:
         raise ValidationError("Tài khoản không ở trạng thái hoạt động.")
-    for grant in effective_grants(principal.tenant_id, member, now).select_related("group"):
+    # Disabling revokes all sources, including future grants and pending
+    # invitations. Check authority over every still-usable source, not
+    # just grants effective at this instant.
+    sources = AccessGrant.objects.filter(member=member, revoked_at__isnull=True, group__active=True).filter(
+        Q(expires_at__isnull=True) | Q(expires_at__gt=now))
+    for grant in sources.select_related("group"):
         allowed_group(principal, grant.group, now, scope=scope_of_grant(grant), allow_inactive_scope=True)
+    invitations = Invitation.objects.filter(email=account.email_normalized, consumed_at__isnull=True,
+        revoked_at__isnull=True, expires_at__gt=now, group__active=True).filter(
+        Q(grant_expires_at__isnull=True) | Q(grant_expires_at__gt=now))
+    for invite in invitations.select_related("group"):
+        allowed_group(principal, invite.group, now, scope=scope_of_grant(invite), allow_inactive_scope=True)
     if not permanent_admin_exists(principal.tenant_id, now, exclude_member=member.pk):
         raise ValidationError("Không thể vô hiệu hóa quản trị viên cuối cùng.")
     if preview or expected is not None:
