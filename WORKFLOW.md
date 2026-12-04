@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-02 — Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt |
 | Roadmap Task | DEV-02 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-02 — quan hệ CP/BN/Ban con/Phụ Nữ và HN/DN, hồ sơ bổ sung/tiếp nhận tư cách, quyền theo quan hệ; nối tác động trạng thái, xem trước tuổi, gia đình, private file và import/merge; xem DEV-02 |
+| Resume Task | DEV-02 — phân bổ/chuyển và lịch sử cấp CP, picker tối thiểu; quan hệ BN/Ban con/Phụ Nữ và HN/DN, hồ sơ bổ sung/tiếp nhận tư cách, quyền theo quan hệ; nối tác động trạng thái, xem trước tuổi, gia đình, private file và import/merge; xem DEV-02 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-03 — sau DEV-02 đạt DoD, tự tiếp tục theo D-108 |
@@ -94,3 +94,4 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-02 tiếp quản 04/12/2026: PR #21 merge ab2457a, CI 47330815714 head 5a313e3, 68 test PASS; cập nhật 4 nhóm trường theo quyền, preview/confirm chống stale, 3 trạng thái và reallocate khi trở lại/sửa DOB, kết thúc mới tin Chúa theo xác nhận, lịch sử sequence và projection. DEV-02 IN_PROGRESS; còn quan hệ CP/BN/HN/DN, tư cách, tác động cơ sở/gia đình/chức vụ, preview kỳ tuổi, private file/import/merge; không deploy/chi phí. [DEV-02](docs/reports/DEV-02.md).
 - DEV-02 checkpoint phân bổ Chi Phái: thêm/chuyển từng Tín Hữu cấp HT có xem trước, xác nhận, lưu quan hệ/lịch sử và lọc Ngoài Chi Phái. Migration 0022 và 69 bài test local PASS; bằng chứng/phần còn lại xem [DEV-02](docs/reports/DEV-02.md). DEV-02 IN_PROGRESS, tiếp tục CP hàng loạt/quyền cấp CP và các quan hệ, hồ sơ gia đình, private file, nhập/hợp nhất; chưa mở DEV-03. Không deploy/chi phí.
 - DEV-02 checkpoint phân bổ CP hàng loạt: chọn tối đa 50 Tín Hữu, xem trước và hiển thị kết quả từng người, tái kiểm toàn lô trước khi ghi cấp HT. Local 69 bài test PASS, xem [DEV-02](docs/reports/DEV-02.md). Còn phạm vi cấp CP, tiếp nhận/Excel, lịch sử tại mốc và các quan hệ/gia đình/tệp. DEV-02 IN_PROGRESS; chưa mở DEV-03, không deploy/chi phí.
+- DEV-02 checkpoint quyền hồ sơ cấp Chi Phái: PR #24 merge `f44e218`, CI [47360783854](https://github.com/laphongten/echurch/actions/runs/47360783854) success, 69 test PASS; danh sách/tìm kiếm lọc theo CP hiện hành trước phân trang, chiếu trường theo quyền, sửa liên hệ đúng scope; chưa mở phân bổ/chuyển từ cấp CP, picker tối thiểu, lịch sử theo phạm vi và quan hệ BN/HN/DN. DEV-02 IN_PROGRESS, DEV-01 COMPLETED, DEV-03–05 NOT_STARTED. Không deploy/chi phí. [DEV-02](docs/reports/DEV-02.md).
