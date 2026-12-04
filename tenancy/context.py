@@ -14,6 +14,7 @@ TENANT_TABLES = (
     "tenancy_invitation", "tenancy_groupchangepreview",
     "tenancy_organizationunit", "tenancy_churchstructure",
     "tenancy_subgroup", "tenancy_ageruleversion", "tenancy_agerule",
+    "tenancy_person", "tenancy_personcapacity", "tenancy_memberstate", "tenancy_personversion", "tenancy_newbelieverperiod", "tenancy_bnmembership", "tenancy_subgroupmembership",
 )
 
 

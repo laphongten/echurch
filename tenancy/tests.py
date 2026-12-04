@@ -120,7 +120,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -2476,3 +2476,88 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(client.get(f"/units/departments/{manual}/", secure=True).status_code, 403)
             self.assertEqual(client.get(f"/units/departments/{a}/", secure=True).status_code, 200)
             self.assertEqual(AgeRule.objects.count(), 0)
+
+
+    def test_person_intake_projection_duplicates_and_initial_allocation(self):
+        from datetime import date
+        from django.core.exceptions import ValidationError
+        from django.test import Client
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .grants import create_business_group, create_grant, revoke_grant
+        from .departments import create_department, overview, confirm_initial
+        from .people import preview_intake, confirm_intake, person_detail, list_people
+        from .models import Person, PersonCapacity, MemberState, PersonVersion, NewBelieverPeriod, BnMembership
+
+        owner, operator, outsider = [self.pending("people-fixture-" + x) for x in ("owner","operator","outsider")]
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk,"People fixture","Fixture").request_id,owner.pk).tenant_id
+            other = activate_registration(begin_registration(outsider.pk,"Other people fixture","Fixture").request_id,outsider.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw,digest = new_token()
+            op_raw,op_digest = new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(tid):
+                operator.active_tenant_id=tid
+                operator.account_state=User.State.ACTIVE
+                operator.is_active=True
+                operator.save(update_fields=["active_tenant","account_state","is_active"])
+                member=TenantAccount.objects.create(tenant_id=tid,account=operator,active=True)
+            AuthSession.objects.create(account=operator,digest=op_digest,epoch=operator.session_epoch,created_at=now,last_seen=now)
+            gid=create_business_group(raw,"People fixture rights","church",[
+                ("org.view",""),("org.create",""),("age.configure",""),("person.create",""),
+                ("person.view","identity"),("person.view","state"),("person.search","identity"),
+                ("person.edit_spiritual","spiritual")])
+            grant=create_grant(raw,member.pk,gid)
+            department=create_department(op_raw,{"name":"All ages fixture","mode":"age","min_age":0})
+            confirm_initial(op_raw,overview(op_raw)["snapshot"])
+            data={"full_name":"Fixture believer","gender":"female","address":"Fixture address",
+                "birth_date":"2000-01-01","phone":"0900000000","state":"active","effective_on":timezone.localdate().isoformat(),
+                "new_believer":True,"belief_date":"2025-01-01"}
+            with self.assertRaises(PermissionDenied):
+                preview_intake(raw,data)
+            with self.assertRaises(ValidationError):
+                preview_intake(op_raw,{**data,"address":""})
+            with self.assertRaises(ValidationError):
+                preview_intake(op_raw,{**data,"belief_date":""})
+            preview=preview_intake(op_raw,data)
+            self.assertFalse(preview["suspected"])
+            pk=confirm_intake(op_raw,data,preview["token"])
+            with self.assertRaises(ValidationError):
+                confirm_intake(op_raw,data,preview["token"])
+            preview=preview_intake(op_raw,data)
+            self.assertTrue(preview["suspected"])
+            with self.assertRaises(ValidationError):
+                confirm_intake(op_raw,data,preview["token"])
+            second=confirm_intake(op_raw,data,preview["token"],True)
+            self.assertNotEqual(pk,second)
+            missing={**data,"full_name":"Missing birth fixture","phone":"","birth_date":"","new_believer":False}
+            third=confirm_intake(op_raw,missing,preview_intake(op_raw,missing)["token"])
+            with tenant_transaction(tid):
+                p=Person.objects.get(pk=pk)
+                self.assertTrue(p.member_code.startswith("TH-"))
+                self.assertEqual(PersonCapacity.objects.filter(kind="official").count(),3)
+                self.assertEqual(MemberState.objects.filter(state="active").count(),3)
+                self.assertEqual(NewBelieverPeriod.objects.count(),2)
+                self.assertEqual(BnMembership.objects.get(person_id=pk).department_id,department)
+                self.assertFalse(BnMembership.objects.filter(person_id=third).exists())
+                self.assertEqual(PersonVersion.objects.get(person_id=third).after["allocation_warning"],"missing_birth")
+                with self.assertRaises(DatabaseError),transaction.atomic():
+                    PersonVersion.objects.filter(person_id=pk).update(action="changed")
+                with self.assertRaises(DatabaseError),transaction.atomic():
+                    PersonVersion.objects.filter(person_id=pk).delete()
+            self.assertTrue(person_detail(op_raw,third)["warning"])
+            self.assertNotIn("Fixture address",repr(person_detail(op_raw,pk)))
+            client=Client()
+            client.cookies["echurch_auth"]=op_raw
+            self.assertContains(client.get("/people/",secure=True),"Fixture believer")
+            self.assertNotContains(client.get(f"/people/{pk}/",secure=True),"0900000000")
+            with tenant_transaction(other):
+                self.assertEqual(Person.objects.count(),0)
+                foreign=Person.objects.create(tenant_id=other,full_name="Foreign fixture",normalized_name="foreign fixture")
+            self.assertEqual(client.get(f"/people/{foreign.pk}/",secure=True).status_code,403)
+            self.assertEqual(Person.objects.count(),0)
+            revoke_grant(raw,grant,"Fixture revoke")
+            self.assertEqual(client.get("/people/",secure=True).status_code,403)
