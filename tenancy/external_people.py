@@ -197,6 +197,9 @@ def external_list(raw,params):
         if q:
             rows=rows.filter(normalized_name__contains=normalize_identity(q))
         page=Paginator(rows.order_by("normalized_name","pk").values("pk","full_name","member_code"),50).get_page(params.get("page"))
+        # Materialize under the tenant transaction; templates must not query
+        # RLS-protected records after the tenant context has been released.
+        page.object_list=list(page.object_list)
         return {"page":page,"q":q,"can_promote":can_promote,"can_manage":can_manage,
                 "can_search":allowed(principal,"person.search","identity"),
                 "can_history":allowed(principal,"audit.view","history") and allowed(principal,"person.view","identity")}
