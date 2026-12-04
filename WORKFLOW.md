@@ -8,13 +8,13 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 |---|---|
 | Nhánh nguồn chính thức | `main` |
 | Giai đoạn ROADMAP | Requirements Specification — SRS |
-| Active Task | SRS-03 — Tài khoản, phân quyền và bảo mật |
-| Roadmap Task | SRS-03 |
+| Active Task | SRS-04 — Quản lý Tín Hữu |
+| Roadmap Task | SRS-04 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | SRS-03 — đặc tả FR-USR-01–08, ma trận quyền |
+| Resume Task | SRS-04 — đặc tả FR-TH, gia đình D-091/D-092 |
 | Phạm vi được giao | SRS-01–11 theo D-093; đặc tả MVP đã duyệt, kiểm định và báo cáo |
 | Ngoài phạm vi | Nghiệp vụ mới chưa duyệt, BA-05/08, thiết kế, code, production, toàn ROADMAP |
-| Task kế tiếp dự kiến | SRS-04 — Quản lý Tín Hữu |
+| Task kế tiếp dự kiến | SRS-05 — Chi Phái |
 | Mốc kiểm định | Theo [ROADMAP SRS](docs/ROADMAP.md#kế-hoạch-srs-đã-duyệt-d-093) và AGENTS.md |
 
 ## 2. Phạm vi và căn cứ
@@ -31,3 +31,4 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - Tiếp theo: chuẩn hóa truy vết, bổ sung yêu cầu có căn cứ rõ ràng, ghi OPEN; kiểm định và tiếp tục SRS-02 theo phạm vi được giao.
 - SRS-01 COMPLETED: 72/72 mã duy nhất và phân nhóm chủ trì, giữ 70 baseline, bổ sung FR-HT-06/FR-CP-03, 5 nhóm OPEN, xem [báo cáo SRS-01](docs/reports/SRS-01.md). Tiếp tục SRS-02 theo D-093.
 - SRS-02 COMPLETED phần đã duyệt: 9/9 mã, 32 ca kiểm chứng dự kiến; [báo cáo SRS-02](docs/reports/SRS-02.md). OPEN-SRS-01/04 tiếp nhận tại SRS-03/10; không chốt ngưỡng/phương thức kỹ thuật. SRS-03 tiếp tục.
+- SRS-03 COMPLETED phần chức năng đã duyệt: 8/8 mã, ma trận quyền, 50 ca kiểm chứng dự kiến; [báo cáo SRS-03](docs/reports/SRS-03.md). OPEN-SRS-01/04 tiếp nhận SRS-10/11, không chốt thông số. SRS-04 tiếp tục.
