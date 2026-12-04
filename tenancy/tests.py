@@ -2947,7 +2947,9 @@ class RegistrationTests(TransactionTestCase):
                 ("org.view",""),("person.view","identity"),("person.view","state"),("person.search","identity"),("bn.supplement","")])
             women_grant=create_grant(raw,member.pk,women_right,scope=Scope("unit",women))
             self.assertEqual(client.get(f"/units/departments/{women2}/women-members/",secure=True).status_code,403)
-            self.assertEqual(client.get(f"/people/{group_pk}/",secure=True).status_code,403)
+            self.assertContains(client.get(f"/people/{group_pk}/",secure=True),"Group member fixture")
+            self.assertNotContains(client.get(f"/people/{group_pk}/",secure=True),"Private group address")
+            self.assertNotContains(client.get(f"/people/{group_pk}/",secure=True),"Adult fixture")
             self.assertNotContains(client.get(f"/units/departments/{women}/members/",secure=True),"Private group address")
             with self.assertRaises(PermissionDenied):
                 designate_women(op_raw,adult)
@@ -3008,6 +3010,54 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(members(op_raw,adult,{"group":"none"})["page"].paginator.count,1)
             revoke_grant(raw,unit_grant,"Fixture complete")
             self.assertEqual(client.get(path,secure=True).status_code,403)
+            bn_profile_group=create_business_group(raw,"BN profile fixture","unit",[
+                ("org.view",""),("person.view","identity"),("person.view","state"),
+                ("person.search","identity"),("person.view","contact"),("person.edit_contact","contact"),
+                ("audit.view","history"),("report.export",""),("report.export","identity"),("report.export","state")])
+            bn_grant=create_grant(raw,member.pk,bn_profile_group,scope=Scope("unit",adult))
+            profile=f"/people/{group_pk}/"
+            history=path+str(group_pk)+"/history/"
+            self.assertContains(client.get(profile,secure=True),"Private group address")
+            self.assertNotContains(client.get(profile,secure=True),"Women fixture")
+            self.assertEqual(client.get(profile+"edit/identity/",secure=True).status_code,403)
+            data={"effective_on":day,"address":"BN updated fixture address","phone":"","email":""}
+            proof=preview_edit(op_raw,group_pk,"contact",data)["token"]
+            confirm_edit(op_raw,group_pk,"contact",data,proof)
+            self.assertContains(client.get(profile,secure=True),"BN updated fixture address")
+            self.assertContains(client.get(history,secure=True),"BN updated fixture address")
+            self.assertNotContains(client.get(history,secure=True),"Women manual group")
+            self.assertContains(client.get(path+"history/",secure=True),"Lịch sử thành viên")
+            self.assertEqual(client.get(f"/units/departments/{women}/members/{group_pk}/history/",secure=True).status_code,403)
+            response=client.post(path+"export/",{"gender":"female"},secure=True)
+            self.assertEqual(response.status_code,200)
+            from zipfile import ZipFile
+            from io import BytesIO
+            with ZipFile(BytesIO(response.content)) as book:
+                sheet=book.read("xl/worksheets/sheet1.xml").decode()
+                self.assertIn("Group member fixture",sheet)
+                self.assertNotIn("BN updated fixture address",sheet)
+                self.assertNotIn("Male supplement fixture",sheet)
+                self.assertNotIn("Women fixture",sheet)
+            self.assertEqual(client.post(path+"export/",{"new_believer":"yes"},secure=True).status_code,403)
+            contact_export=create_business_group(raw,"BN contact export fixture","unit",[("report.export","contact")])
+            export_grant=create_grant(raw,member.pk,contact_export,scope=Scope("unit",adult))
+            response=client.post(path+"export/",{"gender":"female"},secure=True)
+            with ZipFile(BytesIO(response.content)) as book:
+                self.assertIn("BN updated fixture address",book.read("xl/worksheets/sheet1.xml").decode())
+            revoke_grant(raw,export_grant,"Fixture export done")
+            church_grant=create_grant(raw,member.pk,gid)
+            changed={"effective_on":day,"full_name":"Group member fixture","gender":"female","birth_date":"2015-01-01"}
+            confirm_edit(op_raw,group_pk,"identity",changed,preview_edit(op_raw,group_pk,"identity",changed)["token"])
+            later={**data,"address":"Later private BN address"}
+            confirm_edit(op_raw,group_pk,"contact",later,preview_edit(op_raw,group_pk,"contact",later)["token"])
+            revoke_grant(raw,church_grant,"Fixture transfer done")
+            self.assertEqual(client.get(profile,secure=True).status_code,403)
+            self.assertContains(client.get(history,secure=True),"BN updated fixture address")
+            self.assertNotContains(client.get(history,secure=True),"Later private BN address")
+            self.assertNotContains(client.get(history,secure=True),"Hồ sơ hiện tại")
+            revoke_grant(raw,bn_grant,"Fixture BN rights done")
+            self.assertEqual(client.get(history,secure=True).status_code,403)
+            self.assertEqual(client.post(path+"export/",{},secure=True).status_code,403)
             narrow=create_business_group(raw,"History identity fixture","church",[("audit.view","history"),("person.view","identity")])
             create_grant(raw,member.pk,narrow)
             self.assertNotContains(client.get(f"/people/{pk}/history/",secure=True),"New fixture address")

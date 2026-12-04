@@ -94,6 +94,21 @@ def cp_scope_ids(principal, action, field=""):
         active=True, pk__in=ids).values_list("pk", flat=True))
 
 
+def bn_scope_ids(principal, action, field=""):
+    groups = GroupPermission.objects.filter(tenant_id=principal.tenant_id,
+        action_code=action, field_group=field).values("group_id")
+    ids = effective_grants(principal.tenant_id, principal.member_id, timezone.now()).filter(
+        scope_type="unit", group__scope_types__contains=["unit"], group_id__in=groups
+    ).values("scope_unit_id")
+    return set(OrganizationUnit.objects.filter(tenant_id=principal.tenant_id,kind="bn",
+        active=True,pk__in=ids).values_list("pk",flat=True))
+
+
+def current_bn_ids(person):
+    return set(BnMembership.objects.filter(tenant_id=person.tenant_id,person=person,
+        valid_to__isnull=True,department__active=True).values_list("department_id",flat=True))
+
+
 def current_cp_id(person):
     return CpMembership.objects.filter(tenant_id=person.tenant_id, person=person,
         valid_to__isnull=True, branch__active=True).values_list("branch_id", flat=True).first()
@@ -103,7 +118,9 @@ def person_allowed(principal, person, action, field=""):
     if allowed(principal, action, field):
         return True
     branch = current_cp_id(person)
-    return branch is not None and branch in cp_scope_ids(principal, action, field)
+    if branch is not None and branch in cp_scope_ids(principal, action, field):
+        return True
+    return bool(current_bn_ids(person) & bn_scope_ids(principal,action,field))
 
 
 def cp_list_scopes(principal):
@@ -528,7 +545,11 @@ def person_detail(raw, person_id):
         else:
             warning = False
         can_branch = False
-        if person_allowed(principal,p,"org.view") and person_allowed(principal,p,"person.view","identity"):
+        branch_id = current_cp_id(p)
+        church_org = allowed(principal,"org.view") and allowed(principal,"person.view","identity")
+        cp_visible = branch_id is not None and branch_id in (
+            cp_scope_ids(principal,"org.view") & cp_scope_ids(principal,"person.view","identity"))
+        if church_org or cp_visible:
             cp = CpMembership.objects.filter(person=p, valid_to__isnull=True).select_related("branch").first()
             result.append(("Chi Phái", cp.branch.name if cp else "Ngoài Chi Phái"))
             can_branch = allowed(principal, "org.view") and allowed(principal, "person.view", "identity") and allowed(principal, "cp.transfer" if cp else "cp.allocate")
@@ -537,7 +558,23 @@ def person_detail(raw, person_id):
                                valid_to__isnull=True).values_list("kind","department__name"))
             result.append(("Ban chính",departments.get("primary","Chưa phân Ban chính")))
             result.append(("Phụ Nữ bổ sung",departments.get("supplement","Không tham gia")))
+        else:
+            visible_bn = current_bn_ids(p) & bn_scope_ids(principal,"org.view") & bn_scope_ids(principal,"person.view","identity")
+            for kind,name in BnMembership.objects.filter(tenant_id=principal.tenant_id,person=p,
+                    department_id__in=visible_bn,valid_to__isnull=True).values_list("kind","department__name"):
+                result.append(("Ban chính" if kind=="primary" else "Phụ Nữ bổ sung",name))
+        from .department_members import history_scope, member_scope
+        bn_history_links=[]
+        bn_list_links=[]
+        related_ids=BnMembership.objects.filter(tenant_id=principal.tenant_id,person=p).values("department_id")
+        current_ids=current_bn_ids(p)
+        for unit in OrganizationUnit.objects.filter(tenant_id=principal.tenant_id,kind="bn",active=True,pk__in=related_ids):
+            if history_scope(principal,unit) is not None:
+                bn_history_links.append((unit.pk,unit.name))
+            if unit.pk in current_ids and member_scope(principal,unit) is not None:
+                bn_list_links.append((unit.pk,unit.name))
         return {"fields":result,"warning":warning,"person_id":p.pk, "can_branch":can_branch,
+                "bn_history_links":bn_history_links,"bn_list_links":bn_list_links,"can_people_list":can_list_people(principal),
                 "edit_groups": [(key, label) for key, label in EDIT_LABELS.items() if can_edit_group(principal, key, p)],
                 "can_history": bool(church_history_keys(principal) or cp_history_periods(principal,p.pk))}
 
@@ -553,7 +590,10 @@ def can_edit_group(principal, group, person=None):
         if allowed(principal, "person.view", "contact") and allowed(principal, "person.edit_contact", "contact"):
             return True
         branch = current_cp_id(person)
-        return branch is not None and branch in (cp_scope_ids(principal, "person.view", "contact") & cp_scope_ids(principal, "person.edit_contact", "contact"))
+        if branch is not None and branch in (cp_scope_ids(principal, "person.view", "contact") & cp_scope_ids(principal, "person.edit_contact", "contact")):
+            return True
+        return bool(current_bn_ids(person) & bn_scope_ids(principal,"person.view","contact") &
+                    bn_scope_ids(principal,"person.edit_contact","contact"))
     return (group in EDIT_ACTIONS and allowed(principal, "person.view", group)
             and allowed(principal, EDIT_ACTIONS[group], group)
             and (group != "state" or (allowed(principal,"person.view","state_reason")
