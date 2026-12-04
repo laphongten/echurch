@@ -1532,7 +1532,10 @@ def department_members_view(request, department_id):
 def department_group_move(request, department_id, person_id):
     from tenancy.department_members import move_form, preview_group, confirm_group
     raw = raw_session(request)
-    context = move_form(raw, department_id, person_id)
+    try:
+        context = move_form(raw, department_id, person_id)
+    except ValidationError as exc:
+        return render(request,"organization/members.html",{"error":exc.messages[0],"department_id":department_id},status=400)
     if request.method == "POST":
         data = {"group":request.POST.get("group",""), "effective_on":request.POST.get("effective_on","")}
         context["data"] = data
