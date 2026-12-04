@@ -17,6 +17,9 @@ class Migration(migrations.Migration):
             ("to_sequence",models.PositiveIntegerField(null=True,blank=True)),
             ("start_note",models.CharField(max_length=1000,blank=True,default="")),
             ("end_note",models.CharField(max_length=1000,blank=True,default="")),
+            ("end_name",models.CharField(max_length=250,blank=True,default="")),
+            ("end_code",models.CharField(max_length=40,blank=True,default="")),
+            ("end_capacity",models.CharField(max_length=12,blank=True,default="")),
             ("recorded_at",models.DateTimeField(auto_now_add=True)),
             ("actor",models.ForeignKey(on_delete=django.db.models.deletion.PROTECT,to=settings.AUTH_USER_MODEL)),
         ],options={"constraints":[
