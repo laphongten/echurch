@@ -10,8 +10,8 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Giai đoạn ROADMAP | Source Code Development |
 | Active Task | DEV-02 — Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt |
 | Roadmap Task | DEV-02 |
-| Trạng thái Roadmap Task | NOT_STARTED |
-| Resume Task | DEV-02 — khởi tạo hồ sơ HT/đơn vị theo DP-01, tiếp tục person/gia đình/quan hệ, private file chung và ảnh tài khoản bàn giao từ DEV-01; đọc nguồn trước thực thi |
+| Trạng thái Roadmap Task | IN_PROGRESS |
+| Resume Task | DEV-02 — triển khai cấu hình Ban Ngành/tuổi, hồ sơ Tín Hữu và quan hệ; private file chung/logo/ảnh tài khoản; kiểm nguồn đăng ký sau đổi tên HT và quyền/điều hướng đơn vị; xem DEV-02 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-03 — sau DEV-02 đạt DoD, tự tiếp tục theo D-108 |
@@ -82,3 +82,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-01 tiếp quản 04/12/2026: PR #14 merge ca84798, CI 47323508699 head a8224ec, 63 test PASS; tự phát hiện verify lặp bất thường trên pending account, gắn review flag, kiểm source limit/chống spoof header, append-only audit. 90 TC vẫn 44 PASS/46 NOT_RUN; còn rà soát UI/retention/diagnostics, phân định tích hợp và DoD. DEV-01 IN_PROGRESS, DEV-02–05 NOT_STARTED; không deploy/chi phí/dữ liệu thật. [DEV-01](docs/reports/DEV-01.md).
 
 - DEV-01 hoàn thành kỹ thuật 04/12/2026: PR #15 merge f797b68, CI 47324937222 head 4debb3f, 64/64 test PASS; U09 phân trang/403, U01 last_login sau đủ yếu tố, U02 metadata totals, diagnostics và recovery append-only. Kiểm định 5 tiêu chí DoD nền tảng DP-01 đạt; DEV-01 COMPLETED, 44 TC PASS/46 NOT_RUN giữ kiểm chứng tích hợp, ảnh tài khoản nối dịch vụ tệp DEV-02, TA/DEP không mở. DEV-02 NOT_STARTED (đủ điều kiện khởi động theo D-108), DEV-03–05 NOT_STARTED. Không deploy/chi phí/dữ liệu thật. [DEV-01](docs/reports/DEV-01.md).
+
+- DEV-02 khởi động 04/12/2026: PR #16 merge c8e0fc3, CI 47325993870 head 57f0e34, 65/65 test PASS, migration 0018 và legacy fixture PASS. Hồ sơ HT 9 trường văn bản/ngày, CP/HN/DN tạo quỹ đơn vị atomic, đổi tên giữ ID/quỹ, quyền org.view/create/update tách riêng, test hai tenant/rollback. DEV-02 IN_PROGRESS; còn private file chung/logo/ảnh/ảnh tài khoản, cấu hình BN, TH/gia đình/quan hệ, import/merge, kiểm tích hợp. Không tạo BN thiếu cấu hình, không ngừng/xóa đơn vị, không deploy/chi phí/dữ liệu thật. [DEV-02](docs/reports/DEV-02.md).
