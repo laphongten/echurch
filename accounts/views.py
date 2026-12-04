@@ -210,12 +210,14 @@ def home(request):
         can_units = can_org or visible_units(principal).exists()
         from tenancy.people import can_list_people
         can_people = can_list_people(principal)
+        from tenancy.chi_phai import scoped_branch_options
+        cp_move_units = scoped_branch_options(principal)
     try:
         with tenant_access(raw, "access.view"):
             can_manage = True
     except PermissionDenied:
         can_manage = False
-    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit, "can_org": can_org, "can_units": can_units, "can_people": can_people})
+    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit, "can_org": can_org, "can_units": can_units, "can_people": can_people, "cp_move_units": cp_move_units})
 
 
 @never_cache
@@ -1408,3 +1410,32 @@ def people_chi_phai_bulk(request):
     return render(request, "people/chi_phai_bulk.html", {
         **listing, "form": form, "selected": selected, "preview": preview, "result": result,
     })
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+@sensitive_post_parameters()
+def scoped_cp_move(request, branch_id):
+    from tenancy.chi_phai import scoped_meta, pick_members, preview_scoped, confirm_scoped
+    raw = raw_session(request)
+    meta = scoped_meta(raw, branch_id)
+    matches, preview, result, error = [], None, None, None
+    selected = request.POST.getlist("member")
+    direction = request.POST.get("direction", "in")
+    effective = request.POST.get("effective_on", timezone.localdate().isoformat())
+    data = {"direction": direction, "effective_on": effective}
+    if request.method == "POST":
+        try:
+            if request.POST.get("stage") == "pick":
+                matches = pick_members(raw, branch_id, request.POST.get("q", ""))
+            elif request.POST.get("stage") == "confirm":
+                result = confirm_scoped(raw, branch_id, selected, data, request.POST.get("preview", ""),
+                                        request.POST.get("confirm") == "yes")
+            elif request.POST.get("stage") == "preview":
+                preview = preview_scoped(raw, branch_id, selected, data)
+            else:
+                raise ValidationError("Thao tác không hợp lệ.")
+        except ValidationError as exc:
+            error = exc.messages[0]
+    return render(request, "people/chi_phai_scoped.html", {**meta, "matches": matches, "preview": preview,
+        "result": result, "error": error, "selected": selected, "direction": direction, "effective": effective})
