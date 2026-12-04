@@ -5,6 +5,10 @@ from accounts import views
 
 urlpatterns = [
     path("", views.home, name="home"),
+    path("settings/church/", views.church_profile, name="church_profile"),
+    path("units/", views.organization_units, name="organization_units"),
+    path("units/create/<str:kind>/", views.organization_unit_create, name="organization_unit_create"),
+    path("units/<int:unit_id>/", views.organization_unit_detail, name="organization_unit_detail"),
     path("platform/login/", views.login, {"platform": True}, name="platform_login"),
     path("platform/2fa/", views.factor, {"platform": True}, name="platform_factor"),
     path("platform/", views.platform_home, name="platform_home"),

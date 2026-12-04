@@ -8,6 +8,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 
 # Each row: action, scope kinds, allowed field groups (blank = non-field action).
 CATALOG = {
+    "org.view": (("church", "unit"), ("",)),
     "org.create": (("church",), ("",)),
     "org.update": (("church", "unit"), ("",)),
     "org.disable": (("church",), ("",)),

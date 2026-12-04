@@ -1,0 +1,2 @@
+{% extends "base.html" %}
+{% block content %}<section class="panel"><h1>Hồ sơ Hội Thánh</h1>{% if detail.can_edit %}<form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Lưu thông tin</button></form>{% else %}<dl>{% for label,value in detail.fields.items %}<dt>{{ label }}</dt><dd>{{ value|default:"Chưa khai báo" }}</dd>{% endfor %}</dl>{% endif %}<p>Logo và hình ảnh sẽ dùng kho tệp riêng tư chung. Thống kê và nhân sự lấy từ phân hệ nguồn, chưa hiển thị khi chưa có dữ liệu và quyền.</p><a href="{% url 'home' %}">Tổng quan</a></section>{% endblock %}
