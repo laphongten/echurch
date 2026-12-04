@@ -218,34 +218,39 @@ def confirm_intake(raw, data, token, different_person=False):
             raise ValidationError("Thông tin đã thay đổi. Cần xem trước lại.")
         if candidates and not different_person:
             raise ValidationError("Cần xác minh là người khác hoặc tái sử dụng hồ sơ đã có.")
-        effective = d["effective_on"]
-        data_fields = {k:d[k] for k in ("full_name", "gender", "birth_date", "address", "phone", "email",
-            "marital", "belief_date", "baptism_date", "baptism_place")}
-        person = Person.objects.create(tenant_id=principal.tenant_id,
-            member_code="TH-" + uuid.uuid4().hex.upper(), normalized_name=normalize_identity(d["full_name"]),
-            normalized_address=normalize_identity(d["address"]), normalized_phone=phone_key(d["phone"]), **data_fields)
-        common = {"tenant_id":principal.tenant_id, "person":person, "actor_id":principal.account_id, "valid_from":effective}
-        PersonCapacity.objects.create(**common, kind="official")
-        MemberState.objects.create(**common, state=d["state"], reason=d["reason"], note=d["note"])
-        if d["new_believer"]:
-            NewBelieverPeriod.objects.create(**common)
-        warning = allocate_initial(principal, person, effective) if d["state"] == "active" else ""
-        PersonVersion.objects.create(tenant_id=principal.tenant_id, person=person, actor_id=principal.account_id,
-            action="intake", effective_on=effective, sequence=1, before={},
-            after={**{k:encode(v) for k,v in data_fields.items()}, "state":d["state"], "reason":d["reason"],
-                   "note":d["note"], "new_believer":d["new_believer"], "allocation_warning":warning})
-        AuditEvent.objects.create(tenant_id=principal.tenant_id, actor_id=principal.account_id,
-            action="person.create", object_kind="person", object_id=str(person.pk), result="success",
-            before={}, after={"member_code":person.member_code, "allocation_warning":warning,
-                             "different_person_confirmed":bool(candidates and different_person)})
-        if d["branch"] is not None:
-            # Same transaction as intake, using the existing CP event writer.
-            # Sequence 2 records the initial allocation after the intake event.
-            from .chi_phai import persist_move
-            persist_move(principal, person, None, d["branch"], effective, 2, "cp.allocate",
-                         {"old":None, "new":d["branch"], "old_name":"Ngoài Chi Phái",
-                          "new_name":d["branch_name"]})
-        return person.pk
+        return persist_intake(principal, d, bool(candidates and different_person))
+
+
+def persist_intake(principal, d, different_person_confirmed=False):
+    """Called only inside an authorized, locked tenant transaction."""
+    effective = d["effective_on"]
+    data_fields = {k:d[k] for k in ("full_name", "gender", "birth_date", "address", "phone", "email",
+        "marital", "belief_date", "baptism_date", "baptism_place")}
+    person = Person.objects.create(tenant_id=principal.tenant_id,
+        member_code="TH-" + uuid.uuid4().hex.upper(), normalized_name=normalize_identity(d["full_name"]),
+        normalized_address=normalize_identity(d["address"]), normalized_phone=phone_key(d["phone"]), **data_fields)
+    common = {"tenant_id":principal.tenant_id, "person":person, "actor_id":principal.account_id, "valid_from":effective}
+    PersonCapacity.objects.create(**common, kind="official")
+    MemberState.objects.create(**common, state=d["state"], reason=d["reason"], note=d["note"])
+    if d["new_believer"]:
+        NewBelieverPeriod.objects.create(**common)
+    warning = allocate_initial(principal, person, effective) if d["state"] == "active" else ""
+    PersonVersion.objects.create(tenant_id=principal.tenant_id, person=person, actor_id=principal.account_id,
+        action="intake", effective_on=effective, sequence=1, before={},
+        after={**{k:encode(v) for k,v in data_fields.items()}, "state":d["state"], "reason":d["reason"],
+               "note":d["note"], "new_believer":d["new_believer"], "allocation_warning":warning})
+    AuditEvent.objects.create(tenant_id=principal.tenant_id, actor_id=principal.account_id,
+        action="person.create", object_kind="person", object_id=str(person.pk), result="success",
+        before={}, after={"member_code":person.member_code, "allocation_warning":warning,
+                         "different_person_confirmed":different_person_confirmed})
+    if d["branch"] is not None:
+        # Same transaction as intake, using the existing CP event writer.
+        # Sequence 2 records the initial allocation after the intake event.
+        from .chi_phai import persist_move
+        persist_move(principal, person, None, d["branch"], effective, 2, "cp.allocate",
+                     {"old":None, "new":d["branch"], "old_name":"Ngoài Chi Phái",
+                      "new_name":d["branch_name"]})
+    return person.pk
 
 
 def official_query(principal):
@@ -491,6 +496,7 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
             return data
         return {"page":result, "state":state, "query":query, "can_search":search,
                 "can_create":church_list and allowed(principal,"person.create"),
+                "can_import":allowed(principal,"person.create") and allowed(principal,"person.import") and allowed(principal,"person.view","identity"),
                 "can_org":bool(branches) or (church_list and church_org), "branches":branches, "branch":branch,
                 "can_outside":church_list and church_org, "partial_scope":not church_list,
                 "filters":filters, "filter_query":filter_query, "departments":departments, "can_export":can_export,

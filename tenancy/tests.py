@@ -2682,6 +2682,97 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(list_people(op_raw,"","active",1,"outside")["page"].paginator.count,3)
             with self.assertRaises(ValidationError):
                 confirm_intake(op_raw,cp_data,proof)
+            from .member_import import COLUMNS, preview_import, confirm_import
+            from .member_xlsx import member_workbook
+            from django.core.files.uploadedfile import SimpleUploadedFile
+            import_path="/people/import/"
+            def excel(rows):
+                return member_workbook(COLUMNS,rows,[])
+            def upload(blob):
+                return SimpleUploadedFile("fixture.xlsx",blob,content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            rows=[{"full_name":"Excel one fixture","gender":"Nam","address":"Fixture address","branch":"Renamed intake CP fixture","birth_date":"2000-01-01"},
+                  {"full_name":"Excel outside fixture","gender":"Nữ","address":"Fixture address"},
+                  {"full_name":"Missing address fixture","gender":"Nam"},
+                  {"full_name":"Wrong CP fixture","gender":"Nam","address":"Fixture address","branch":"Foreign CP fixture"},
+                  {"full_name":"Fixture believer","gender":"Nữ","address":"Fixture address"},
+                  {"full_name":"Repeated fixture","gender":"Nam","address":"Fixture address"},
+                  {"full_name":"Repeated fixture","gender":"Nam","address":"Fixture address"}]
+            blob=excel(rows)
+            self.assertEqual(client.get(import_path,secure=True).status_code,403)
+            importer=create_business_group(raw,"Import fixture rights","church",[("person.import","")])
+            import_grant=create_grant(raw,member.pk,importer)
+            self.assertEqual(client.get(import_path+"template/",secure=True).status_code,200)
+            page=client.post(import_path,{"file":upload(blob)},secure=True)
+            self.assertContains(page,"Xem trước")
+            preview=page.context["preview"]
+            self.assertEqual(preview["count"],3)
+            self.assertTrue(preview["rows"][1]["warning"])
+            self.assertTrue(preview["rows"][4]["suspected"])
+            with tenant_transaction(tid):
+                self.assertEqual(Person.objects.count(),4)
+            with self.assertRaises(ValidationError):
+                confirm_import(op_raw,blob,preview["token"],["6"],[])
+            with self.assertRaises(ValidationError):
+                confirm_import(op_raw,blob,preview["token"],["4"],[])
+            with self.assertRaises(ValidationError):
+                confirm_import(op_raw,excel(rows[:2]),preview["token"],["2"],[])
+            revoke_grant(raw,import_grant,"Import revoked")
+            with self.assertRaises(PermissionDenied):
+                confirm_import(op_raw,blob,preview["token"],["2"],[])
+            import_grant=create_grant(raw,member.pk,importer)
+            result=client.post(import_path,{"file":upload(blob),"preview":preview["token"],"selected":["2","3"]},secure=True)
+            self.assertContains(result,"Đã nhập 2 dòng")
+            with tenant_transaction(tid):
+                one=Person.objects.get(full_name="Excel one fixture")
+                outside=Person.objects.get(full_name="Excel outside fixture")
+                self.assertEqual(CpMembership.objects.get(person=one).branch_id,cp)
+                self.assertFalse(CpMembership.objects.filter(person=outside).exists())
+                self.assertEqual(BnMembership.objects.get(person=one).department_id,department)
+                self.assertFalse(BnMembership.objects.filter(person=outside).exists())
+                self.assertEqual(Person.objects.count(),6)
+                self.assertTrue(AuditEvent.objects.filter(action="person.import").exists())
+            with self.assertRaises(ValidationError):
+                confirm_import(op_raw,blob,preview["token"],["2","3"],[])
+            with self.assertRaises(ValidationError):
+                preview_import(op_raw,b"not a spreadsheet")
+            from zipfile import ZIP_DEFLATED
+            from unittest.mock import patch
+            from .member_import import parse_xlsx
+            def altered(blob, name, change):
+                output=BytesIO()
+                with ZipFile(BytesIO(blob)) as source, ZipFile(output,"w",ZIP_DEFLATED) as target:
+                    for item in source.infolist():
+                        content=source.read(item.filename)
+                        target.writestr(item.filename,change(content) if item.filename==name else content)
+                return output.getvalue()
+            for invalid in (
+                altered(blob,"xl/worksheets/sheet1.xml",lambda x:x.replace(b"<sheetData>",b"<sheetData><f>1+1</f>")),
+                altered(blob,"xl/worksheets/sheet1.xml",lambda x:b"<!DOCTYPE x>"+x),
+                altered(blob,"xl/_rels/workbook.xml.rels",lambda x:x.replace(b"Target=",b'TargetMode="External" Target=',1)),
+            ):
+                with self.assertRaises(ValidationError):
+                    parse_xlsx(invalid)
+            with patch("tenancy.member_import.MAX_ROWS",1):
+                with self.assertRaises(ValidationError):
+                    parse_xlsx(blob)
+            fresh=excel([{"full_name":"Rollback one fixture","gender":"Nam","address":"Fixture"},
+                         {"full_name":"Rollback two fixture","gender":"Nam","address":"Fixture"}])
+            proof=preview_import(op_raw,fresh)["token"]
+            from .people import persist_intake
+            def fail_second(principal, cleaned, confirmed):
+                if cleaned["full_name"]=="Rollback two fixture":
+                    raise DatabaseError("Fixture forced error")
+                return persist_intake(principal,cleaned,confirmed)
+            with patch("tenancy.member_import.persist_intake",side_effect=fail_second):
+                with self.assertRaises(ValidationError):
+                    confirm_import(op_raw,fresh,proof,["2","3"],[])
+            with tenant_transaction(tid):
+                self.assertFalse(Person.objects.filter(full_name__startswith="Rollback").exists())
+            suspected_file=excel([rows[4]])
+            # XLSX bytes include a timestamp; bind preview to the exact file.
+            confirmed=preview_import(op_raw,suspected_file)
+            self.assertEqual(confirm_import(op_raw,suspected_file,confirmed["token"],["2"],["2"])["saved"],1)
+            revoke_grant(raw,import_grant,"Import fixture complete")
             revoke_grant(raw,cp_grant,"Intake fixture complete")
             revoke_grant(raw,grant,"Fixture revoke")
             self.assertEqual(client.get("/people/",secure=True).status_code,403)

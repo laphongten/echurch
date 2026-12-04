@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel">
+<h1>Nhập Tín Hữu từ Excel</h1>
+<p><a href="{% url 'people_import_template' %}">Tải mẫu Excel</a></p>
+<p>Chỉ dùng file .xlsx theo mẫu, tối đa 5.000 dòng / 10 MiB. Không nhập công thức. Không tự ghi đè hồ sơ hoặc tạo Chi Phái.</p>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<form method="post" enctype="multipart/form-data">{% csrf_token %}
+<label for="file">{% if preview %}Chọn lại đúng file đã xem trước{% else %}File Excel{% endif %}</label>
+<input id="file" name="file" type="file" accept=".xlsx" required>
+{% if preview %}
+<input type="hidden" name="preview" value="{{ preview.token }}">
+<p>Xem trước — chưa lưu hồ sơ. {{ preview.count }} dòng có thể chọn (dòng nghi trùng cần xác minh).</p>
+<table><thead><tr><th>Dòng</th><th>Họ tên</th><th>Chi Phái</th><th>Kết quả kiểm tra</th><th>Chọn nhập</th><th>Xác minh khác người</th></tr></thead><tbody>
+{% for row in preview.rows %}<tr><td>{{ row.number }}</td><td>{{ row.name }}</td><td>{{ row.branch }}</td><td>{% for error in row.errors %}{{ error }} {% endfor %}{% if row.suspected %}Nghi trùng hồ sơ hiện có; đối chiếu tại cấp HT. {% endif %}{{ row.warning }}{% if not row.errors and not row.suspected and not row.warning %}Hợp lệ{% endif %}</td>
+<td>{% if not row.errors %}<input type="checkbox" name="selected" value="{{ row.number }}" {% if not row.suspected %}checked{% endif %} aria-label="Chọn dòng {{ row.number }}">{% endif %}</td><td>{% if row.suspected and not row.errors %}<input type="checkbox" name="verified" value="{{ row.number }}" aria-label="Xác minh khác người dòng {{ row.number }}">{% endif %}</td></tr>{% endfor %}
+</tbody></table>
+<p>Nếu cùng người, bỏ chọn và sử dụng hồ sơ nguồn. Nếu trùng giữa các dòng, sửa file rồi xem trước lại.</p>
+<button>Xác nhận nhập các dòng đã chọn</button>
+{% else %}<button>Xem trước</button>{% endif %}
+</form>
+{% if result %}<h2>Đã nhập {{ result.saved }} dòng; không nhập {{ result.skipped }} dòng</h2>
+<table><thead><tr><th>Dòng</th><th>Họ tên</th><th>Kết quả</th></tr></thead><tbody>
+{% for row in result.rows %}<tr><td>{{ row.number }}</td><td>{{ row.name }}</td><td>{% if row.saved %}Đã nhập{% else %}Không nhập: {% for error in row.errors %}{{ error }} {% empty %}Không được chọn / chưa xác minh{% endfor %}{% endif %}</td></tr>{% endfor %}
+</tbody></table>{% endif %}
+<p><a href="{% url 'people_list' %}">Danh sách Tín Hữu</a></p>
+</section>
+{% endblock %}
