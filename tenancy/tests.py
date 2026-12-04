@@ -602,6 +602,7 @@ class RegistrationTests(TransactionTestCase):
 
     def test_http_invitation_and_group_creation(self):
         import re
+        from .models import Invitation
         from django.core import mail
         from django.test import Client, override_settings
         from accounts.models import AuthSession, TotpDevice
@@ -951,7 +952,28 @@ class RegistrationTests(TransactionTestCase):
                 transfer_invitation(blocked, ar, confirmed=True)
             with tenant_transaction(aid):
                 self.assertIsNone(AccessGrant.objects.get(pk=first_grant.pk).revoked_at)
-            transfer_invitation(token, raw, confirmed=True)
+            from django.test import Client
+            client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+            client.cookies["echurch_auth"] = raw
+            client.get("/auth/invite/", secure=True)
+            csrf = client.cookies["csrftoken"].value
+            response = client.post("/auth/invite/", {"token": token, "confirm_transfer": "on",
+                "csrfmiddlewaretoken": csrf}, secure=True)
+            self.assertContains(response, "Xem trước chuyển Hội Thánh")
+            self.assertContains(response, "Transfer A")
+            self.assertContains(response, "Transfer B")
+            stale = response.context["preview"]
+            with tenant_transaction(aid):
+                self.assertIsNone(AccessGrant.objects.get(pk=old_grant).revoked_at)
+            another = create_group(ar, "Extra source", ["access.view"])
+            create_grant(ar, old_member.pk, another)
+            with self.assertRaises(ValidationError):
+                transfer_invitation(token, raw, confirmed=True, preview_token=stale)
+            response = client.post("/auth/invite/", {"token": token, "confirm_transfer": "on",
+                "csrfmiddlewaretoken": csrf}, secure=True)
+            self.assertContains(response, "Extra source")
+            self.assertContains(client.post("/auth/invite/", {"token": token, "preview": response.context["preview"],
+                "csrfmiddlewaretoken": csrf}, secure=True), "Đã chấp nhận lời mời")
             user.refresh_from_db()
             self.assertEqual(user.active_tenant_id, bid)
             self.assertEqual(user.session_epoch, 1)
