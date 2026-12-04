@@ -2880,6 +2880,7 @@ class RegistrationTests(TransactionTestCase):
             group_pk=confirm_intake(op_raw,fresh,preview_intake(op_raw,fresh)["token"])
             self.assertEqual(members(op_raw,adult,{})["page"].paginator.count,1)
             self.assertEqual(members(op_raw,adult,{"state":"deceased"})["page"].paginator.count,1)
+            self.assertEqual(members(op_raw,adult,{"branch":"outside"})["page"].paginator.count,1)
             revoke_grant(raw,grant,"Fixture revoke")
             unit_group=create_business_group(raw,"BN scoped fixture","unit",[
                 ("org.view",""),("person.view","identity"),("person.view","state"),
@@ -2891,6 +2892,8 @@ class RegistrationTests(TransactionTestCase):
             self.assertNotContains(client.get(path,secure=True),"Edit person fixture")
             self.assertEqual(client.get(f"/units/departments/{child}/members/",secure=True).status_code,403)
             self.assertEqual(client.get(path+"?new_believer=yes",secure=True).status_code,403)
+            self.assertEqual(client.get(path+"?branch=outside",secure=True).status_code,403)
+            self.assertEqual(client.get(path+str(pk)+"/group/",secure=True).status_code,400)
             self.assertEqual(client.get(path+"?group="+str(group_other),secure=True).status_code,403)
             self.assertEqual(members(op_raw,adult,{"gender":"female","age_min":"16"})["page"].paginator.count,1)
             for invalid in (age_group,group_other):
