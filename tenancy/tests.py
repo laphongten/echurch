@@ -3492,7 +3492,7 @@ class RegistrationTests(TransactionTestCase):
             revoke_grant(raw,ext_grant,"External fixture restrict")
             church_grant=create_grant(raw,member.pk,church_group)
             promote_group=create_business_group(raw,"Promote fixture","church",[("person.external_manage",""),("person.change_capacity",""),("cp.allocate",""),
-                ("age.configure",""),("person.view","spiritual"),("person.edit_spiritual","spiritual")])
+                ("org.update",""),("age.configure",""),("person.view","spiritual"),("person.edit_spiritual","spiritual")])
             promote_grant=create_grant(raw,member.pk,promote_group)
             move(dn,"New external fixture",join)
             from .departments import create_department, create_subgroup, overview, confirm_initial
