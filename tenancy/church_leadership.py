@@ -595,7 +595,7 @@ def leadership_roster(raw, *, history=False, page=None, office_page=None, term_p
         def project_member(row):
             item=dict(snapshot(row),name=row.person.full_name,code=row.person.member_code,
                 term=row.term.name if row.term else "",office_labels=[
-                    role_label(o) for o in offices.filter(deacon=row,valid_to__isnull=True).order_by("kind","title","pk")])
+                    role_label(o) for o in offices.filter(deacon=row,valid_to__isnull=not history).order_by("kind","title","pk")])
             if not history and allowed(p,"person.view","state"):
                 state=MemberState.objects.filter(tenant_id=p.tenant_id,person=row.person,valid_to__isnull=True).first()
                 capacity=PersonCapacity.objects.filter(tenant_id=p.tenant_id,person=row.person,valid_to__isnull=True).first()
