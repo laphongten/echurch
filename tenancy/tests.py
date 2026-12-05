@@ -3637,3 +3637,94 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(PersonVersion.objects.filter(person_id=new_pk,action="person.change_capacity").count(),3)
             revoke_grant(raw,promote_grant,"Promotion fixture done")
 
+    def test_family_roster_reverse_lookup_and_representative_lifecycle(self):
+        from django.core.exceptions import ValidationError
+        from django.test import Client
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .grants import create_business_group, create_grant, revoke_grant
+        from .people import preview_intake, confirm_intake, preview_edit, confirm_edit
+        from .models import Person, Family, FamilyMember, FamilyRepresentative, FamilyVersion
+        from .families import preview, confirm, detail
+        owner, operator, other_owner = [self.pending("family-fixture-"+x) for x in ("owner","operator","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Family fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(other_owner.pk,"Other family fixture","Fixture").request_id,other_owner.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            day=timezone.localdate().isoformat()
+            raw,digest=new_token()
+            op_raw,op_digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(tid):
+                operator.active_tenant_id=tid
+                operator.account_state=User.State.ACTIVE
+                operator.is_active=True
+                operator.save(update_fields=["active_tenant","account_state","is_active"])
+                member=TenantAccount.objects.create(tenant_id=tid,account=operator,active=True)
+            AuthSession.objects.create(account=operator,digest=op_digest,epoch=operator.session_epoch,created_at=now,last_seen=now)
+            rights=[("person.create",""),("person.view","identity"),("person.search","identity"),("person.view","state"),
+                ("person.edit_state","state"),("person.edit_state","state_reason"),("person.view","state_reason"),
+                ("family.view","family"),("person.view","family"),("family.manage","family"),("audit.view","history")]
+            gid=create_business_group(raw,"Family editor fixture","church",rights)
+            grant=create_grant(raw,member.pk,gid)
+            def intake(name,gender):
+                data={"full_name":name,"gender":gender,"address":"Address "+name,"state":"active","effective_on":day}
+                return confirm_intake(op_raw,data,preview_intake(op_raw,data)["token"])
+            mother=intake("Fixture mother","female")
+            child=intake("Fixture child","male")
+            with tenant_transaction(tid):
+                code_m=Person.objects.get(pk=mother).member_code
+                code_c=Person.objects.get(pk=child).member_code
+            data={"name":"Fixture family","address":"Fixture family address","declaration":"yes","unbelieving_count":"1",
+                "roster":code_m+" | representative\\n"+code_c+" | child"}
+            with self.assertRaises(PermissionDenied):
+                preview(raw,None,data)
+            with self.assertRaises(ValidationError):
+                preview(op_raw,None,{**data,"unbelieving_count":"0"})
+            proof=preview(op_raw,None,data)["token"]
+            with tenant_transaction(tid):
+                self.assertFalse(Family.objects.exists())
+            pk=confirm(op_raw,None,data,proof)
+            with tenant_transaction(tid):
+                self.assertEqual(FamilyMember.objects.filter(family_id=pk,valid_to__isnull=True).count(),2)
+                self.assertEqual(FamilyRepresentative.objects.get(family_id=pk,valid_to__isnull=True).member.person_id,mother)
+                stable=Family.objects.get(pk=pk).code
+            with self.assertRaises(ValidationError):
+                preview(op_raw,None,data)
+            client=Client()
+            client.cookies["echurch_auth"]=op_raw
+            self.assertContains(client.get(f"/people/{child}/",secure=True),"Fixture mother")
+            self.assertContains(client.get(f"/people/{child}/",secure=True),"Fixture family")
+            self.assertContains(client.get(f"/people/families/{pk}/",secure=True),"Fixture child")
+            def edit_state(person,state,reason=""):
+                d={"state":state,"reason":reason,"effective_on":day}
+                return confirm_edit(op_raw,person,"state",d,preview_edit(op_raw,person,"state",d)["token"])
+            edit_state(mother,"inactive","Fixture inactive")
+            self.assertFalse(detail(op_raw,pk,1)["waiting"])
+            changed={**data,"roster":code_m+" | mother\\n"+code_c+" | representative"}
+            confirm(op_raw,pk,changed,preview(op_raw,pk,changed)["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(Family.objects.get(pk=pk).code,stable)
+                self.assertEqual(FamilyRepresentative.objects.get(family_id=pk,valid_to__isnull=True).member.person_id,child)
+                self.assertEqual(FamilyRepresentative.objects.filter(family_id=pk).count(),2)
+            edit_state(child,"deceased")
+            self.assertTrue(detail(op_raw,pk,1)["waiting"])
+            self.assertContains(client.get(f"/people/{mother}/",secure=True),"Chờ chọn Người đại diện")
+            with tenant_transaction(tid):
+                self.assertFalse(FamilyRepresentative.objects.filter(family_id=pk,valid_to__isnull=True).exists())
+                self.assertEqual(FamilyMember.objects.filter(family_id=pk,valid_to__isnull=True).count(),2)
+            with tenant_transaction(other):
+                self.assertFalse(Family.objects.exists())
+                foreign=Family.objects.create(tenant_id=other,code="GD-foreign-fixture",name="Foreign fixture")
+            self.assertEqual(client.get(f"/people/families/{foreign.pk}/",secure=True).status_code,403)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                FamilyVersion.objects.filter(family_id=pk).update(action="illegal")
+            closed={**data,"roster":"","declaration":"unknown","unbelieving_count":""}
+            confirm(op_raw,pk,closed,preview(op_raw,pk,closed)["token"])
+            with tenant_transaction(tid):
+                self.assertIsNotNone(Family.objects.get(pk=pk).closed_on)
+                self.assertFalse(FamilyMember.objects.filter(family_id=pk,valid_to__isnull=True).exists())
+            revoke_grant(raw,grant,"Fixture revoke")
+            self.assertEqual(client.get(f"/people/families/{pk}/",secure=True).status_code,403)
