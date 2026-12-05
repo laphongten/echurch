@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-03 — Điều hành và Tiễn–Đón tự động |
 | Roadmap Task | DEV-03 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-03 — xác minh CI/merge PR #63 nền Mục vụ; tiếp tục service/preview/quyền/hiệu lực; xem DEV-03 |
+| Resume Task | DEV-03 — xác minh CI/merge PR #64 service Mục vụ; tiếp tục nguồn/UI/lịch sử và liên kết chức vụ; xem DEV-03 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-04 — sau DEV-03 đạt DoD, tự tiếp tục theo D-108 |
@@ -149,3 +149,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-02 checkpoint 05/12/2026: PR #62 CI đầu failure (1 assertion nhãn trạng thái); đã sửa projection tiếng Việt, head `86d567a`, [CI tái kiểm 47518457783](https://github.com/laphongten/echurch/actions/runs/47518457783). Đồng bộ câu TC-BN-01a theo D-053/D-076/D-077 tại SRS commit `594d40b`, không đổi quyền. Chưa merge/chưa đổi ma trận 110/6/5. Kết luận DoD sau tái kiểm. DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
 - DEV-02 COMPLETED 05/12/2026: PR #62 merge `f97236c`, CI 47518457783 success, 74 tests PASS, 2/2 blob SHA khớp. DoD phạm vi DEV-02 đạt; 115 PASS/1 PARTIAL/5 NOT_RUN, 6 TC bàn giao DEV-03/04/05 theo [DEV-02](docs/reports/DEV-02.md). Tiếp tục DEV-03 theo D-108; không production/TA/chi phí.
 - DEV-03 IN_PROGRESS 05/12/2026: [PR #63](https://github.com/laphongten/echurch/pull/63) head `b290af7`, [CI 47520299466](https://github.com/laphongten/echurch/actions/runs/47520299466); nền MinistryAssignment/0028/forced RLS/test DB, chưa merge/chưa mở UI hoặc service. Tiếp tục CI và FR-MV-01–03 theo [DEV-03](docs/reports/DEV-03.md). Không production/chi phí.
+
+- DEV-03 checkpoint 05/12/2026: PR #63 merge `b5927f6`, CI 47520299466 success, 4/4 blob SHA khớp. [PR #64](https://github.com/laphongten/echurch/pull/64) head `882fd4b`, service thêm/đổi/kết thúc/thay Quản nhiệm, preview-confirm, quyền HT và test; CI chưa xác nhận, chưa merge. Tiếp tục CI và nguồn/UI/liên kết theo [DEV-03](docs/reports/DEV-03.md). DEV-03 IN_PROGRESS; không schema/dependency/production/chi phí trong PR #64.
