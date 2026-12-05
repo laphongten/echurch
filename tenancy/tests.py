@@ -283,6 +283,38 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
                 self.assertEqual(AuditEvent.objects.filter(object_kind="ministry_assignment").count(),4)
                 self.assertEqual(PersonVersion.objects.filter(action__startswith="leadership.").count(),5)
+            from django.test import Client
+            client = Client()
+            client.cookies["echurch_auth"] = op_raw
+            admin_client = Client()
+            admin_client.cookies["echurch_auth"] = raw
+            self.assertEqual(admin_client.get("/ministry/",secure=True).status_code,403)
+            self.assertContains(client.get("/",secure=True),"/ministry/")
+            self.assertContains(client.get("/ministry/",secure=True),"chưa có người đảm nhiệm")
+            self.assertEqual(client.get("/ministry/?history=1",secure=True).status_code,403)
+            result = client.post("/ministry/",{"stage":"pick","q":"Foreign fixture"},secure=True)
+            self.assertNotContains(result,"Foreign fixture")
+            result = client.post("/ministry/",{"stage":"pick","q":"External fixture"},secure=True)
+            self.assertContains(result,"External fixture")
+            self.assertContains(result,"Hồ sơ bổ sung")
+            payload = dict(data,person_id=second.pk,kind="assistant",title="UI fixture",
+                duty="Support",service_form="volunteer",operation="assign",stage="preview")
+            result = client.post("/ministry/",payload,secure=True)
+            self.assertContains(result,"Xem trước — chưa lưu")
+            with tenant_transaction(tid):
+                self.assertFalse(MinistryAssignment.objects.filter(valid_to__isnull=True).exists())
+            token_ui = result.context["preview"]["token"]
+            result = client.post("/ministry/",dict(payload,stage="confirm",preview=token_ui),secure=True)
+            self.assertRedirects(result,"/ministry/",fetch_redirect_response=False)
+            self.assertContains(client.get("/ministry/",secure=True),"UI fixture")
+            history_group = create_business_group(raw,"Ministry history fixture","church",[("audit.view","history")])
+            history_grant = create_grant(raw,member.pk,history_group)
+            self.assertContains(client.get("/ministry/?history=1",secure=True),"Updated fixture")
+            revoke_grant(raw,history_grant,"Fixture history revoke")
+            self.assertEqual(client.get("/ministry/?history=1",secure=True).status_code,403)
+            csrf_client = Client(enforce_csrf_checks=True)
+            csrf_client.cookies["echurch_auth"] = op_raw
+            self.assertEqual(csrf_client.post("/ministry/",payload,secure=True).status_code,403)
             token = preview(op_raw,"assign",None,dict(data,kind="assistant"))["token"]
             revoke_grant(raw,grant,"Fixture revoke")
             with self.assertRaises(PermissionDenied):
