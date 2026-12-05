@@ -173,3 +173,6 @@ ECHURCH_EVIDENCE_ROOT = os.environ.get("ECHURCH_EVIDENCE_ROOT", "")
 DEFAULT_EXCEPTION_REPORTER_FILTER = "accounts.error_reporting.PrivateExceptionReporterFilter"
 
 DEFAULT_EXCEPTION_REPORTER = "accounts.error_reporting.PrivateExceptionReporter"
+
+# D-102: explicit existing service-owned directory; no public media mapping.
+ECHURCH_PRIVATE_ROOT = os.environ.get("ECHURCH_PRIVATE_ROOT", "")
