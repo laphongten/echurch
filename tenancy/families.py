@@ -4,10 +4,13 @@ from django import forms
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
+from django.db.models import Q, Count, Sum
+from urllib.parse import urlencode
+from accounts.security import normalize_identity
 from django.utils import timezone
 
 from .models import (Family,FamilyMember,FamilyRepresentative,FamilyVersion,PersonVersion,
-                     MemberState,AuditEvent,OrganizationUnit)
+                     MemberState,AuditEvent,OrganizationUnit,CpMembership,BnMembership,BaseAttendance)
 from .organization import authorized, clean_fields
 from .scope_policy import Scope, permission_tuple_exists
 from .people import (allowed,official_query,current_cp_id,current_bn_ids,base_scope_ids,
@@ -62,6 +65,22 @@ def write_history(p,family,before,action,day):
         object_kind="family",object_id=str(family.pk),result="success",after={"effective_on":day.isoformat()})
 
 
+def projection(p,family,people,*,partial,show_declaration,show_address,manage=False):
+    rep=FamilyRepresentative.objects.filter(tenant_id=p.tenant_id,family=family,valid_to__isnull=True).first()
+    visible=[]
+    for row in current_members(family).filter(person_id__in=people.values("pk")).select_related("person").order_by("person__normalized_name","pk"):
+        visible.append({"id":row.person_id,"name":row.person.full_name,"code":row.person.member_code,
+            "relationship":RELATIONS[row.relationship] if rep else "Chờ xác định theo đại diện mới",
+            "representative":bool(rep and rep.member_id==row.pk)})
+    return {"linked":True,"id":family.pk,"code":family.code,"name":family.name,
+            "address":family.address if show_address else None,
+            "show_address":show_address,"show_declaration":show_declaration,
+            "declaration":DECLARATIONS[family.declaration] if show_declaration else None,
+            "count":family.unbelieving_count if show_declaration else None,
+            "waiting":rep is None if not partial else False,"members":visible,"partial":partial,
+            "can_manage":manage}
+
+
 def reverse_lookup(p,person):
     if not can_view_person(p,person):
         return None
@@ -70,18 +89,17 @@ def reverse_lookup(p,person):
     if not link:
         return {"can_manage":can_manage(p),"linked":False}
     family=link.family
-    source=scope_ids(p,person) if not church_view(p) else None
-    rep=FamilyRepresentative.objects.filter(tenant_id=p.tenant_id,family=family,valid_to__isnull=True).first()
-    visible=[]
-    for row in current_members(family).select_related("person").order_by("person__normalized_name","pk"):
-        if source is not None and not (scope_ids(p,row.person) & source):
-            continue
-        visible.append({"id":row.person_id,"name":row.person.full_name,"code":row.person.member_code,
-            "relationship":RELATIONS[row.relationship] if rep else "Chờ xác định theo đại diện mới",
-            "representative":bool(rep and rep.member_id==row.pk)})
-    return {"linked":True,"id":family.pk,"code":family.code,"name":family.name,"address":family.address,
-            "declaration":DECLARATIONS[family.declaration],"count":family.unbelieving_count,
-            "waiting":rep is None,"members":visible,"partial":source is not None,"can_manage":can_manage(p)}
+    if church_view(p):
+        return projection(p,family,official_query(p),partial=False,show_declaration=True,show_address=True,manage=can_manage(p))
+    source=scope_ids(p,person)
+    # Resolve the matching scope of each related person; never expose a relative
+    # simply because someone in the household is visible.
+    visible_ids=[row.person_id for row in current_members(family).select_related("person")
+                 if scope_ids(p,row.person) & source]
+    bn_ids=OrganizationUnit.objects.filter(tenant_id=p.tenant_id,pk__in=source,kind="bn").values_list("pk",flat=True)
+    return projection(p,family,official_query(p).filter(pk__in=visible_ids),partial=True,
+                      show_declaration=bool(bn_ids),show_address=False)
+
 
 
 class FamilyForm(forms.Form):
@@ -242,18 +260,114 @@ def end_eligibility(p,person,day,seq,*,lost_capacity):
     write_history(p,family,before,"family.capacity" if lost_capacity else "family.death",day)
 
 
-def family_list(raw,page):
+LIST_RIGHTS=(("family.view","family"),("person.view","family"),("person.view","identity"),("person.view","state"))
+
+
+def scope_has(p,scope,rights):
+    return all(permission_tuple_exists(p,scope,a,f) for a,f in rights)
+
+
+def scope_choices(p):
+    church=Scope("church",p.tenant_id)
+    choices=[]
+    if scope_has(p,church,LIST_RIGHTS):
+        choices.append(("church","Hội Thánh",None,church))
+        if scope_has(p,church,[("org.view","")]):
+            choices.append(("outside","Ngoài Chi Phái",None,church))
+    for unit in OrganizationUnit.objects.filter(tenant_id=p.tenant_id,active=True,
+                                                kind__in=("cp","bn","hn","dn")).order_by("kind","name","pk"):
+        scoped=Scope("unit",unit.pk)
+        required=[*LIST_RIGHTS,("org.view","")]
+        authority=church if scope_has(p,church,required) else scoped if scope_has(p,scoped,required) else None
+        if authority:
+            choices.append((str(unit.pk),unit.name,unit,authority))
+    return choices
+
+
+def list_context(p,params):
+    choices=scope_choices(p)
+    if not choices:
+        raise PermissionDenied()
+    selected=params.get("scope") or choices[0][0]
+    match=next((choice for choice in choices if choice[0]==selected),None)
+    if not match:
+        raise PermissionDenied()
+    _,label,unit,authority=match
+    base=bool(unit and unit.kind in ("hn","dn"))
+    state=params.get("state") or ("base" if base else "active")
+    states=[("base","Đang sinh hoạt tại cơ sở")] if base else [
+        ("active","Đang sinh hoạt"),("inactive","Ngưng sinh hoạt"),("deceased","Qua đời"),("all","Mọi trạng thái")]
+    if state not in dict(states):
+        raise ValidationError("Bộ lọc trạng thái không hợp lệ.")
+    people=official_query(p)
+    if base:
+        people=people.filter(pk__in=BaseAttendance.objects.filter(tenant_id=p.tenant_id,unit=unit,
+            valid_to__isnull=True).values("person_id")).exclude(pk__in=MemberState.objects.filter(
+            tenant_id=p.tenant_id,state="deceased",valid_to__isnull=True).values("person_id"))
+    else:
+        if state!="all":
+            people=people.filter(pk__in=MemberState.objects.filter(tenant_id=p.tenant_id,state=state,
+                valid_to__isnull=True).values("person_id"))
+        cp=CpMembership.objects.filter(tenant_id=p.tenant_id,valid_to__isnull=True)
+        if selected=="outside":
+            people=people.exclude(pk__in=cp.values("person_id"))
+        elif unit and unit.kind=="cp":
+            people=people.filter(pk__in=cp.filter(branch=unit).values("person_id"))
+        elif unit and unit.kind=="bn":
+            people=people.filter(pk__in=BnMembership.objects.filter(tenant_id=p.tenant_id,
+                department=unit,valid_to__isnull=True).values("person_id"))
+    search=scope_has(p,authority,[("person.search","identity")])
+    q=params.get("q","").strip()[:200]
+    if q and not search:
+        raise PermissionDenied()
+    links=FamilyMember.objects.filter(tenant_id=p.tenant_id,valid_to__isnull=True,
+        family__closed_on__isnull=True,person_id__in=people.values("pk"))
+    if q:
+        links=links.filter(Q(family__name__icontains=q)|Q(family__code__icontains=q)|
+                           Q(person__normalized_name__contains=normalize_identity(q))|Q(person__member_code__icontains=q))
+    families=Family.objects.filter(tenant_id=p.tenant_id,closed_on__isnull=True,pk__in=links.values("family_id"))
+    sensitive=(selected=="church" or bool(unit and unit.kind=="bn"))
+    stats_allowed=sensitive and scope_has(p,authority,[("family.stats","family"),("report.view","")])
+    return {"choices":choices,"selected":selected,"label":label,"unit":unit,"authority":authority,
+            "state":state,"states":states,"people":people,"families":families,"q":q,"search":search,
+            "sensitive":sensitive,"stats_allowed":stats_allowed}
+
+
+def family_stats(families):
+    # Aggregate on Family rows, not member joins: one code counted once.
+    values=families.aggregate(total=Count("pk"),yes=Count("pk",filter=Q(declaration="yes")),
+        no=Count("pk",filter=Q(declaration="no")),unknown=Count("pk",filter=Q(declaration="unknown")),
+        missing=Count("pk",filter=Q(declaration="yes",unbelieving_count__isnull=True)),
+        declared=Sum("unbelieving_count",filter=Q(declaration="yes")))
+    values["declared"]=values["declared"] or 0
+    values["rate"]=round(100*values["yes"]/values["total"],1) if values["total"] else None
+    return values
+
+
+def family_list(raw,page,params=None):
     with authorized(raw,[]) as (p,_):
-        if not church_view(p):
-            raise PermissionDenied()
-        rows=Family.objects.filter(tenant_id=p.tenant_id,closed_on__isnull=True).order_by("name","pk").values("pk","code","name","declaration","unbelieving_count")
+        ctx=list_context(p,params or {})
+        rows=ctx["families"].order_by("name","pk").values("pk","code","name")
         result=Paginator(rows,50).get_page(page)
         result.object_list=list(result.object_list)
-        return {"page":result,"can_manage":can_manage(p)}
+        query=urlencode({"scope":ctx["selected"],"state":ctx["state"],"q":ctx["q"]})
+        return {"page":result,"can_manage":can_manage(p),"choices":[(k,n) for k,n,_,_ in ctx["choices"]],
+                "scope":ctx["selected"],"scope_label":ctx["label"],"state":ctx["state"],
+                "states":ctx["states"],"q":ctx["q"],"search":ctx["search"],"query":query,
+                "stats":family_stats(ctx["families"]) if ctx["stats_allowed"] else None,
+                "as_of":timezone.localdate()}
 
 
-def detail(raw,family_id,page):
+def detail(raw,family_id,page,params=None):
     with authorized(raw,[]) as (p,_):
+        if params and params.get("scope"):
+            ctx=list_context(p,params)
+            family=ctx["families"].filter(pk=family_id).first()
+            if not family:
+                raise PermissionDenied()
+            if ctx["selected"]!="church" or not church_view(p):
+                return projection(p,family,ctx["people"],partial=True,
+                    show_declaration=ctx["sensitive"],show_address=False)
         if not church_view(p):
             raise PermissionDenied()
         family=Family.objects.filter(tenant_id=p.tenant_id,pk=family_id).first()
@@ -261,7 +375,8 @@ def detail(raw,family_id,page):
             raise PermissionDenied()
         first=current_members(family).select_related("person").first()
         data=reverse_lookup(p,first.person) if first else {"linked":True,"id":family.pk,"code":family.code,"name":family.name,
-            "address":family.address,"declaration":DECLARATIONS[family.declaration],"count":family.unbelieving_count,
+            "address":family.address,"show_address":True,"show_declaration":True,
+            "declaration":DECLARATIONS[family.declaration],"count":family.unbelieving_count,
             "members":[],"waiting":False,"can_manage":False,"closed":True}
         if allowed(p,"audit.view","history"):
             events=FamilyVersion.objects.filter(tenant_id=p.tenant_id,family=family).order_by("-pk")

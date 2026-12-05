@@ -1776,14 +1776,22 @@ def person_demote_view(request,person_id):
 @require_http_methods(["GET"])
 def families_view(request):
     from tenancy.families import family_list
-    return render(request,"people/families.html",family_list(raw_session(request),request.GET.get("page")))
+    try:
+        context=family_list(raw_session(request),request.GET.get("page"),request.GET)
+    except ValidationError as exc:
+        return HttpResponse(exc.messages[0],status=400)
+    return render(request,"people/families.html",context)
 
 
 @never_cache
 @require_http_methods(["GET"])
 def family_detail_view(request,family_id):
     from tenancy.families import detail
-    return render(request,"people/family_detail.html",{"family":detail(raw_session(request),family_id,request.GET.get("page"))})
+    try:
+        family=detail(raw_session(request),family_id,request.GET.get("page"),request.GET)
+    except ValidationError as exc:
+        return HttpResponse(exc.messages[0],status=400)
+    return render(request,"people/family_detail.html",{"family":family})
 
 
 @never_cache
