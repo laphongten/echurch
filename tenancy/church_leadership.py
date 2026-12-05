@@ -197,12 +197,18 @@ def prepare(p,operation,target_id,data):
         if len(ids)!=len(set(ids)):
             raise ValidationError("Danh sách có người trùng.")
         term=term_for(p,d["term_id"],day)
-        for pk in ids:
+        errors=[]
+        for index,pk in enumerate(ids,1):
             person=get_person(p,pk)
-            eligibility[str(pk)]=eligible(p,person,day)
-            if members.filter(person=person,valid_to__isnull=True).exists():
-                raise ValidationError("Đã có Chấp sự đang đảm nhiệm: "+person.full_name)
-            people.append(person)
+            try:
+                eligibility[str(pk)]=eligible(p,person,day)
+                if members.filter(person=person,valid_to__isnull=True).exists():
+                    raise ValidationError("Đã có Chấp sự đang đảm nhiệm.")
+                people.append(person)
+            except ValidationError as exc:
+                errors.append("Dòng "+str(index)+" ("+person.full_name+"): "+"; ".join(exc.messages))
+        if errors:
+            raise ValidationError(errors)
     elif operation in ("renew","end_deacon"):
         old=members.filter(pk=target_id,valid_to__isnull=True).select_related("person").first()
         if old is None:
