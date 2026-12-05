@@ -5,6 +5,32 @@
 <h1>Mục vụ — {% if history %}Lịch sử phục vụ{% else %}Nhân sự hiện hành{% endif %}</h1>
 <p><a href="{% url 'home' %}">Tổng quan</a> · <a href="{% url 'ministry' %}">Hiện hành</a>{% if can_history %} · <a href="{% url 'ministry' %}?history=1">Lịch sử</a>{% endif %}</p>
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if warning_preview %}
+<h2>Xem trước xử lý cảnh báo</h2>
+<p>{{ warning_preview.name }} — {{ warning_preview.cause }}</p>
+<p>{{ warning_preview.resolution }}</p>
+<p>Việc xác nhận chỉ đóng cảnh báo, không thay đổi chức vụ hoặc quyền.</p>
+<form method="post">{% csrf_token %}
+<input type="hidden" name="warning_id" value="{{ warning_id }}">
+<input type="hidden" name="resolution" value="{{ warning_preview.resolution }}">
+<input type="hidden" name="preview" value="{{ warning_preview.token }}">
+<button name="stage" value="warning_confirm">Xác nhận xử lý</button>
+<a href="{% url 'ministry' %}">Hủy</a>
+</form>
+{% endif %}
+{% if warnings %}
+<h2>Cảnh báo chức vụ chưa xử lý</h2>
+{% for warning in warnings %}
+<article><p>{{ warning.name }} — {{ warning.role }} — {{ warning.kind }} ({{ warning.day|date:"d/m/Y" }})</p>
+<p>{% if warning.ended %}Chức vụ đã kết thúc{% else %}Chức vụ còn hiệu lực{% endif %}</p>
+<form method="post">{% csrf_token %}
+<input type="hidden" name="warning_id" value="{{ warning.id }}">
+<label>Quyết định rà soát <textarea name="resolution" maxlength="500" required></textarea></label>
+<button name="stage" value="warning_preview">Xem trước xử lý</button>
+</form></article>
+{% endfor %}
+<p>{% if warning_navigation.previous %}<a href="?warning_page={{ warning_navigation.previous }}&amp;page={{ page_obj.number }}">Trang trước</a>{% endif %} Trang {{ warning_navigation.number }} {% if warning_navigation.next %}<a href="?warning_page={{ warning_navigation.next }}&amp;page={{ page_obj.number }}">Trang sau</a>{% endif %}</p>
+{% endif %}
 {% if preview %}
 <h2>Xem trước — chưa lưu</h2>
 <p>{{ preview.person }} · Ngày hiệu lực {{ preview.effective_on }}</p>
