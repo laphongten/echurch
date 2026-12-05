@@ -244,10 +244,36 @@ class RegistrationTests(TransactionTestCase):
                 preview(raw,dict(data,person_id=foreign.pk))
             with self.assertRaises(PermissionDenied):
                 preview(raw,dict(data,member_id=foreign_member.pk))
-            token=preview(raw,data)["token"]
+            from django.test import Client
+            client=Client()
+            client.cookies["echurch_auth"]=raw
+            limited=Client()
+            limited.cookies["echurch_auth"]=op_raw
+            url=f"/settings/access/members/{owner_member.pk}/person-link/"
+            self.assertEqual(limited.get(url,secure=True).status_code,403)
+            self.assertEqual(client.get(f"/settings/access/members/{foreign_member.pk}/person-link/",secure=True).status_code,403)
+            self.assertContains(client.get("/settings/access/",secure=True),url)
+            self.assertContains(client.get(url,secure=True),"Quản nhiệm hiện hành chưa có liên kết")
+            self.assertNotContains(client.post(url,{"stage":"pick","q":"Foreign fixture"},secure=True),"Foreign fixture")
+            self.assertContains(client.post(url,{"stage":"pick","q":"Pastor fixture"},secure=True),"Pastor fixture")
+            payload={k:v for k,v in data.items() if k!="member_id"}
+            response=client.post(url,dict(payload,stage="preview"),secure=True)
+            self.assertContains(response,"Xem trước — chưa lưu")
+            token=response.context["preview"]["token"]
+            with tenant_transaction(tid):
+                self.assertFalse(AccountPersonLink.objects.exists())
             with self.assertRaises(ValidationError):
                 confirm(raw,dict(data,reason="Changed fixture"),token)
-            link=confirm(raw,data,token)
+            csrf=Client(enforce_csrf_checks=True)
+            csrf.cookies["echurch_auth"]=raw
+            self.assertEqual(csrf.post(url,dict(payload,stage="confirm",preview=token),secure=True).status_code,403)
+            self.assertRedirects(client.post(url,dict(payload,stage="confirm",preview=token),secure=True),url,fetch_redirect_response=False)
+            with tenant_transaction(tid):
+                link=AccountPersonLink.objects.get(member=owner_member).pk
+            self.assertContains(client.get(url,secure=True),"Đã liên kết")
+            self.assertNotContains(client.get(url,secure=True),"Quản nhiệm hiện hành chưa có liên kết")
+            self.assertEqual(client.post(url,dict(payload,stage="unlink"),secure=True).status_code,400)
+            self.assertEqual(client.post(url,dict(payload,stage="preview",person_id=ordinary.pk),secure=True).status_code,400)
             with self.assertRaises(ValidationError):
                 confirm(raw,data,token)
             with self.assertRaises(ValidationError):
