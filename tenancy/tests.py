@@ -5120,6 +5120,57 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(PersonCapacity.objects.get(person_id=outside1,valid_to__isnull=True).kind,"external")
                 self.assertIsNone(Person.objects.get(pk=outside1).member_code)
             self.assertContains(client.get("/people/external/",secure=True),"Đối chiếu / hợp nhất")
+            # TC-TH-12/FR-MV-02: transfer current ministry assignments to
+            # the canonical profile without rewriting completed intervals.
+            from .ministry import preview as role_preview,confirm as role_confirm
+            from .models import MinistryAssignment,AuditEvent
+            role_main=external("Ministry merge fixture","")
+            role_dup=external("Ministry merge fixture","")
+            role_group=create_business_group(raw,"Ministry merge rights fixture","church",[
+                ("leadership.assign",""),("leadership.end","")])
+            role_grant=create_grant(raw,member.pk,role_group)
+            def assign(person,kind,title):
+                values={"person_id":person,"kind":kind,"title":title,"effective_on":day}
+                return role_confirm(op_raw,"assign",None,values,role_preview(op_raw,"assign",None,values)["token"])
+            existing=assign(role_main,"assistant","Shared role fixture")
+            duplicate=assign(role_dup,"assistant","Shared role fixture")
+            pastor=assign(role_dup,"pastor","Pastor fixture")
+            past=assign(role_dup,"staff","Former service fixture")
+            end_data={"effective_on":day}
+            role_confirm(op_raw,"end",past,end_data,role_preview(op_raw,"end",past,end_data)["token"])
+            with tenant_transaction(tid):
+                old_history=MinistryAssignment.objects.filter(pk=past).values().get()
+                existing_role=MinistryAssignment.objects.filter(pk=existing).values().get()
+            role_data={"reason":"Confirmed ministry duplicate fixture","confirmed":"on"}
+            stale=preview(op_raw,role_main,role_dup,role_data)["token"]
+            extra=assign(role_dup,"staff","Additional fixture")
+            with self.assertRaises(ValidationError):
+                confirm(op_raw,role_main,role_dup,role_data,stale)
+            revoke_grant(raw,role_grant,"Role rights revoked fixture")
+            with self.assertRaises(PermissionDenied):
+                preview(op_raw,role_main,role_dup,role_data)
+            role_grant=create_grant(raw,member.pk,role_group)
+            with tenant_transaction(tid):
+                grants_before=list(AccessGrant.objects.order_by("pk").values())
+            proof=preview(op_raw,role_main,role_dup,role_data)
+            self.assertTrue(any("Mục vụ" in item for item in proof["summary"]))
+            self.assertEqual(confirm(op_raw,role_main,role_dup,role_data,proof["token"]),role_main)
+            with tenant_transaction(tid):
+                self.assertFalse(MinistryAssignment.objects.filter(person_id=role_dup,valid_to__isnull=True).exists())
+                self.assertEqual(MinistryAssignment.objects.filter(person_id=role_main,valid_to__isnull=True).count(),3)
+                self.assertEqual(MinistryAssignment.objects.filter(pk=past).values().get(),old_history)
+                self.assertEqual(MinistryAssignment.objects.filter(pk=existing).values().get(),existing_role)
+                for role_id in (pastor,extra):
+                    old_role=MinistryAssignment.objects.get(pk=role_id)
+                    new_role=MinistryAssignment.objects.get(person_id=role_main,kind=old_role.kind,
+                        title=old_role.title,valid_to__isnull=True)
+                    self.assertEqual((old_role.valid_to,old_role.to_sequence),(new_role.valid_from,new_role.from_sequence))
+                self.assertIsNotNone(MinistryAssignment.objects.get(pk=duplicate).valid_to)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants_before)
+                self.assertEqual(PersonCapacity.objects.get(person_id=role_main,valid_to__isnull=True).kind,"external")
+                self.assertFalse(PersonCapacity.objects.filter(person_id=role_dup,valid_to__isnull=True).exists())
+                self.assertEqual(AuditEvent.objects.filter(action="leadership.merge").count(),3)
+            revoke_grant(raw,role_grant,"End ministry merge test")
             photo_source=intake("Duplicate fixture","Source address")
             with TemporaryDirectory() as root,override_settings(ECHURCH_PRIVATE_ROOT=root):
                 def file(color):
