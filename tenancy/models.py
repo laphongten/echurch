@@ -145,6 +145,22 @@ class Person(models.Model):
         ]
 
 
+class PersonMerge(models.Model):
+    """Immutable alias: the original duplicate and its history remain intact."""
+    tenant = models.ForeignKey(Tenant,on_delete=models.PROTECT)
+    canonical = models.ForeignKey(Person,on_delete=models.PROTECT,related_name="merged_aliases")
+    duplicate = models.OneToOneField(Person,on_delete=models.PROTECT,related_name="merge_alias")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    effective_on = models.DateField()
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    decision = models.JSONField(default=dict)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=~models.Q(canonical=models.F("duplicate")),name="person_merge_distinct"),
+        ]
+
+
 class PersonCapacity(models.Model):
     tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
     person = models.ForeignKey(Person, on_delete=models.PROTECT)
