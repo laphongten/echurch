@@ -14,7 +14,7 @@ class Migration(migrations.Migration):
         ],options={"constraints":[
             models.UniqueConstraint(fields=["tenant","id"],name="family_tenant_id"),
             models.UniqueConstraint(fields=["tenant","code"],name="family_code_unique"),
-            models.CheckConstraint(condition=~models.Q(name="") & (models.Q(declaration="unknown",unbelieving_count__isnull=True) | models.Q(declaration="no",unbelieving_count=0) | (models.Q(declaration="yes") & (models.Q(unbelieving_count__isnull=True) | models.Q(unbelieving_count__gt=0)))),name="family_declaration_valid"),
+            models.CheckConstraint(condition=~models.Q(name="") & (models.Q(declaration="unknown",unbelieving_count__isnull=True) | models.Q(declaration="no",unbelieving_count=0,unbelieving_count__isnull=False) | (models.Q(declaration="yes") & (models.Q(unbelieving_count__isnull=True) | models.Q(unbelieving_count__gt=0)))),name="family_declaration_valid"),
         ]}),
         migrations.CreateModel(name="FamilyMember",fields=[("id",models.BigAutoField(auto_created=True,primary_key=True,serialize=False,verbose_name="ID")),("tenant",models.ForeignKey(on_delete=django.db.models.deletion.PROTECT,to="tenancy.tenant")),("family",models.ForeignKey(on_delete=django.db.models.deletion.PROTECT,to="tenancy.family")),("person",models.ForeignKey(on_delete=django.db.models.deletion.PROTECT,to="tenancy.person")),("relationship",models.CharField(max_length=16)),("valid_from",models.DateField()),("from_sequence",models.PositiveIntegerField(default=1)),("valid_to",models.DateField(null=True,blank=True)),("to_sequence",models.PositiveIntegerField(null=True,blank=True)),("recorded_at",models.DateTimeField(auto_now_add=True)),("actor",models.ForeignKey(on_delete=django.db.models.deletion.PROTECT,to=settings.AUTH_USER_MODEL))],
         options={"constraints":[
@@ -45,7 +45,11 @@ ALTER TABLE tenancy_familymember ADD CONSTRAINT family_member_same_tenant FOREIG
 ALTER TABLE tenancy_familymember ADD CONSTRAINT family_person_same_tenant FOREIGN KEY (tenant_id,person_id) REFERENCES tenancy_person(tenant_id,id) ON DELETE RESTRICT;
 ALTER TABLE tenancy_familyrepresentative ADD CONSTRAINT family_rep_same_tenant FOREIGN KEY (tenant_id,family_id) REFERENCES tenancy_family(tenant_id,id) ON DELETE RESTRICT;
 ALTER TABLE tenancy_familyrepresentative ADD CONSTRAINT family_rep_member_same_family FOREIGN KEY (tenant_id,family_id,member_id) REFERENCES tenancy_familymember(tenant_id,family_id,id) ON DELETE RESTRICT;
-ALTER TABLE tenancy_familyversion ADD CONSTRAINT family_version_same_tenant FOREIGN KEY (tenant_id,family_id) REFERENCES tenancy_family(tenant_id,id) ON DELETE RESTRICT;""","""ALTER TABLE tenancy_familyversion DROP CONSTRAINT family_version_same_tenant;
+ALTER TABLE tenancy_familyversion ADD CONSTRAINT family_version_same_tenant FOREIGN KEY (tenant_id,family_id) REFERENCES tenancy_family(tenant_id,id) ON DELETE RESTRICT;
+CREATE FUNCTION family_version_append_only() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION 'Family history is append-only'; END; $;
+CREATE TRIGGER family_version_immutable BEFORE UPDATE OR DELETE ON tenancy_familyversion FOR EACH ROW EXECUTE FUNCTION family_version_append_only();""","""DROP TRIGGER family_version_immutable ON tenancy_familyversion;
+DROP FUNCTION family_version_append_only();
+ALTER TABLE tenancy_familyversion DROP CONSTRAINT family_version_same_tenant;
 ALTER TABLE tenancy_familyrepresentative DROP CONSTRAINT family_rep_member_same_family;
 ALTER TABLE tenancy_familyrepresentative DROP CONSTRAINT family_rep_same_tenant;
 ALTER TABLE tenancy_familymember DROP CONSTRAINT family_person_same_tenant;
