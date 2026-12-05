@@ -281,9 +281,9 @@ Kết luận: DEV-02 IN_PROGRESS; DEV-01 COMPLETED nền tảng, DEV-03–05 NOT
 | FR-HT-06 | abc | — | d | #16/#18/#42: profile, metadata, ảnh; nhân sự nguồn DEV-03. |
 | FR-TH-01 | abcde | — | — | #20/#24/#33/#37/#42: intake, quyền, ảnh; kiểm projection dùng chung và không nghề nghiệp. |
 | FR-TH-02 | b | acdf | e | #21/#34/#36/#38/#39: trạng thái/tư cách; chức vụ DEV-03. |
-| FR-TH-04 | abcd | e | — | #22–26/#32/#38/#41: cần hồi quy tích hợp mọi quan hệ. |
+| FR-TH-04 | abcde | — | — | #22–26/#32/#38/#41: cần hồi quy tích hợp mọi quan hệ. |
 | FR-TH-05 | ac | bd | — | #20/#26–28/#33/#37: lịch sử/bộ lọc tích hợp còn rà soát, chức vụ DEV-03. |
-| FR-TH-06 | ace | bd | — | #19–21/#38: tuổi và DOB; kiểm biên/ngoại lệ, sinh nhật. |
+| FR-TH-06 | abcde | — | — | #19–21/#38: tuổi và DOB; kiểm biên/ngoại lệ, sinh nhật. |
 | FR-TH-07 | a | b | c | #22–30: Ngoài CP; quá khứ DEV-05. |
 | FR-TH-08 | cd | ab | — | #34–37: cơ sở và scope; đối chiếu tổng HT. |
 | FR-TH-09 | d | abce | — | #35–37: hồ sơ bổ sung và tiếp nhận; kiểm deny/chia sẻ. |
@@ -296,11 +296,11 @@ Kết luận: DEV-02 IN_PROGRESS; DEV-01 COMPLETED nền tảng, DEV-03–05 NOT
 | FR-CP-03 | abcdefgj | i | h | #22–30: phân bổ, revoke/replay; điều kiện ngừng DEV-04. |
 | FR-BN-01 | b | ac | — | #19/#33: quyền; đối chiếu cách hiểu sửa tên/liên hệ với FR-TH-01/USR-04, không tự mở quyền identity. |
 | FR-BN-02 | — | abd | c | #19–21/#31–33: nguồn chung; chức vụ DEV-03. |
-| FR-BN-04 | bcde | af | — | #19/#38: age draft/preview; kỳ hiệu lực DEV-03. |
+| FR-BN-04 | abcdef | — | — | #19/#38: age draft/preview; kỳ hiệu lực DEV-03. |
 | FR-BN-05 | abcd | efg | — | #19/#31/#32: nhóm và Phụ Nữ; hồi quy Tiễn–Đón DEV-03. |
 | FR-BN-07 | abcde | — | — | #31/#33/#40: danh sách, xuất, gia đình; kiểm đủ bộ lọc/lý do. |
 
-Tổng đối chiếu sơ bộ (cập nhật sau PR #56): 79 PASS, 37 PARTIAL, 5 NOT_RUN = 121. Tiếp tục kiểm mã/test thực tế và xử lý các điểm thiếu trong phạm vi DEV-02, ưu tiên quyền trường BN, tích hợp scope/tenant, lọc/lịch sử, Excel/gia đình; kiểm chứng bàn giao DEV-01 ảnh tài khoản. Các phụ thuộc chức vụ/Tiễn–Đón DEV-03, ngừng/quyết toán DEV-04, báo cáo lịch sử DEV-05 và vận hành TA/DEP không tự coi PASS. DEV-02 IN_PROGRESS; chưa đạt kết luận DoD, không mở DEV-03. Không production/chi phí/dữ liệu thật.
+Tổng đối chiếu sơ bộ (cập nhật sau PR #57): 84 PASS, 32 PARTIAL, 5 NOT_RUN = 121. Tiếp tục kiểm mã/test thực tế và xử lý các điểm thiếu trong phạm vi DEV-02, ưu tiên quyền trường BN, tích hợp scope/tenant, lọc/lịch sử, Excel/gia đình; kiểm chứng bàn giao DEV-01 ảnh tài khoản. Các phụ thuộc chức vụ/Tiễn–Đón DEV-03, ngừng/quyết toán DEV-04, báo cáo lịch sử DEV-05 và vận hành TA/DEP không tự coi PASS. DEV-02 IN_PROGRESS; chưa đạt kết luận DoD, không mở DEV-03. Không production/chi phí/dữ liệu thật.
 
 ## Checkpoint kiểm thử bổ sung phân quyền Ban Ngành — 05/12/2026
 
@@ -357,3 +357,5 @@ Tổng đối chiếu sơ bộ (cập nhật sau PR #56): 79 PASS, 37 PARTIAL, 5
 
 - [PR #57](https://github.com/laphongten/echurch/pull/57), head `091a35550e379f943b99bd65fab1409f8bab1a79`, base `4b89b22340f3bbd2ebf2e460cfd357fdeada8610`, [CI 47502029626](https://github.com/laphongten/echurch/actions/runs/47502029626). Bổ sung 61 dòng tenancy/tests.py; TC-TH-04e/06b/06d và BN-04a/f: từ chối trường tạo Ban ngoài mẫu, giữ hồ sơ và cảnh báo khi thiếu DOB/cấu hình tuổi khuyết/chồng lấn, kiểm sinh nhật vượt biên bằng ngày giả lập không tự đổi Ban hoặc lịch sử, nhập mới vẫn dùng cấu hình hiện hành thay vì bản nháp. Chưa xác nhận CI cuối, chưa merge/chưa đổi ma trận 79 PASS/37 PARTIAL/5 NOT_RUN. Không mở cơ chế Tiễn–Đón định kỳ DEV-03.
 - Tiếp theo: xác minh CI PR #57, sửa/tái kiểm nếu cần, merge đúng head và kiểm blob; đối chiếu assertion và tiếp tục kiểm nhóm nguồn hồ sơ/tư cách, phạm vi quyền/lịch sử. DEV-02 IN_PROGRESS; không schema/dependency/production/chi phí/dữ liệu thật.
+
+- Kết quả cuối PR #57: CI 47502029626/job 145617976634 completed/success, Ran 74 tests in 62.854s; main sau base chỉ đổi 2 file checkpoint. Squash merge `1f483bd771184a4c4fd16cc790136e42801a348f`, 1/1 blob SHA khớp head. TC-TH-04e/06b/06d và BN-04a/f PASS sơ bộ đối với ngoại lệ thiếu DOB/cấu hình, cảnh báo, đọc hồ sơ/danh sách tại sinh nhật vượt biên không tự chuyển và nhập mới dùng cấu hình hiện hành. Không suy diễn đã kiểm job Tiễn–Đón DEV-03. Ma trận 84 PASS/32 PARTIAL/5 NOT_RUN. Tiếp tục nhóm tư cách/hồ sơ bổ sung và quyền/lịch sử; DEV-02 IN_PROGRESS.
