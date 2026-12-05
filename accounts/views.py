@@ -1958,9 +1958,9 @@ def person_mistaken_view(request,person_id):
 @require_http_methods(["GET", "POST"])
 @sensitive_post_parameters()
 def ministry_view(request):
-    from tenancy.ministry import roster, pick_source, preview, confirm
+    from tenancy.ministry import roster, pick_source, preview, confirm, preview_warning, confirm_warning
     raw = raw_session(request)
-    context = roster(raw, history=request.GET.get("history") == "1", page=request.GET.get("page"))
+    context = roster(raw, history=request.GET.get("history") == "1", page=request.GET.get("page"), warning_page=request.GET.get("warning_page"))
     if request.method == "POST":
         if context["history"]:
             raise PermissionDenied()
@@ -1969,6 +1969,16 @@ def ministry_view(request):
             if stage == "pick":
                 context["matches"] = pick_source(raw, request.POST.get("q", ""))
                 context["searched"] = True
+            elif stage in ("warning_preview","warning_confirm"):
+                key=request.POST.get("warning_id","")
+                if not key.isascii() or not key.isdecimal() or len(key)>18:
+                    raise ValidationError("Mã cảnh báo không hợp lệ.")
+                data={k:v for k,v in request.POST.items() if k not in {"csrfmiddlewaretoken","stage","warning_id","preview"}}
+                if stage=="warning_confirm":
+                    confirm_warning(raw,int(key),data,request.POST.get("preview",""))
+                    return redirect("ministry")
+                context["warning_preview"]=preview_warning(raw,int(key),data)
+                context["warning_id"]=key
             elif stage in ("preview", "confirm"):
                 operation = request.POST.get("operation")
                 old = request.POST.get("assignment_id", "")
