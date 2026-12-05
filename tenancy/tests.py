@@ -5703,7 +5703,7 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(AuditEvent.objects.filter(action="leadership.merge").count(),3)
             # Same-source BCS/BTS merge: transfer and retain history, reject
             # conflicting fixed offices before any source rows are closed.
-            from .models import DeaconMembership,BtsAssignment,LeadershipTerm,DeaconWarning
+            from .models import DeaconMembership,BtsAssignment
             bcs_main=intake("Deacon merge fixture","Fixture")
             bcs_dup=intake("Deacon merge fixture","Fixture")
             other_deacon=intake("Deacon merge fixture","Fixture")
@@ -5735,6 +5735,24 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 self.assertIsNone(BtsAssignment.objects.get(pk=treasurer.pk).valid_to)
                 self.assertFalse(PersonMerge.objects.filter(duplicate_id=other_deacon).exists())
+            from .church_leadership import preview as bcs_preview,confirm as bcs_confirm
+            bcs_confirm(op_raw,"end_office",treasurer.pk,end_data,bcs_preview(op_raw,"end_office",treasurer.pk,end_data)["token"])
+            with tenant_transaction(tid):
+                # Identical active membership and additional role deduplicate;
+                # neither closed source history nor canonical rows are rewritten.
+                left_extra=BtsAssignment.objects.create(tenant_id=tid,deacon=canonical,kind="additional",
+                    title="Shared fixture",valid_from=today,actor=operator)
+                right_extra=BtsAssignment.objects.create(tenant_id=tid,deacon=conflict,kind="additional",
+                    title="Shared fixture",valid_from=today,actor=operator)
+                old_left=BtsAssignment.objects.filter(pk=left_extra.pk).values().get()
+            proof=preview(op_raw,bcs_main,other_deacon,bcs_data)
+            self.assertEqual(confirm(op_raw,bcs_main,other_deacon,bcs_data,proof["token"]),bcs_main)
+            with tenant_transaction(tid):
+                self.assertEqual(DeaconMembership.objects.filter(person_id=bcs_main,valid_to__isnull=True).count(),1)
+                self.assertEqual(BtsAssignment.objects.filter(deacon=canonical,kind="additional",title="Shared fixture",valid_to__isnull=True).count(),1)
+                self.assertEqual(BtsAssignment.objects.filter(pk=left_extra.pk).values().get(),old_left)
+                self.assertIsNotNone(BtsAssignment.objects.get(pk=right_extra.pk).valid_to)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grant_snapshot)
             revoke_grant(raw,role_grant,"End ministry merge test")
             photo_source=intake("Duplicate fixture","Source address")
             with TemporaryDirectory() as root,override_settings(ECHURCH_PRIVATE_ROOT=root):
