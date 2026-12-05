@@ -429,11 +429,13 @@ class RegistrationTests(TransactionTestCase):
                 people=[]
                 for index,state in enumerate(("active","active","active","inactive","external")):
                     person=Person.objects.create(tenant_id=tid,full_name=f"Leadership fixture {index}",
-                        normalized_name=f"leadership fixture {index}",address="Fixture")
+                        normalized_name=f"leadership fixture {index}",address="Fixture",gender="female",
+                        member_code=f"TH-LEAD-{index}" if state!="external" else None)
                     PersonCapacity.objects.create(tenant_id=tid,person=person,kind="external" if state=="external" else "official",
                         valid_from=day,actor=owner)
                     if state!="external":
-                        MemberState.objects.create(tenant_id=tid,person=person,state=state,valid_from=day,actor=owner)
+                        MemberState.objects.create(tenant_id=tid,person=person,state=state,valid_from=day,actor=owner,
+                            reason="Fixture inactive" if state=="inactive" else "")
                     PersonVersion.objects.create(tenant_id=tid,person=person,actor=owner,action="intake",
                         effective_on=day,sequence=1)
                     people.append(person)
