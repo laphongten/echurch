@@ -226,3 +226,51 @@ def download(raw,key):
         AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,action="file.image_download",
             object_kind="private_file",object_id=str(row.pk),result="success",after={"kind":row.kind})
         return content
+
+
+def storage_inventory(*, now=None):
+    """Internal read-only D-104 review; never authorize deletion from a count.
+
+    Scan all registered tenants (including inactive tenants and retired links)
+    under their own RLS context. No cross-tenant bypass or filenames in output.
+    Snapshot is advisory, not an atomic backup or proof of orphan eligibility.
+    """
+    from .context import require_runtime_role,tenant_transaction
+    from .models import Registration,Tenant
+    require_runtime_role()
+    if not getattr(settings,"ECHURCH_PRIVATE_ROOT",""):
+        return None
+    now=now or timezone.now()
+    cutoff=(now-timedelta(days=7)).timestamp()
+    result={"old_unlinked_review":0,"missing_linked_review":0,"unsafe_linked_review":0}
+    with private_dir() as directory:
+        candidates=set()
+        for name in os.listdir(directory):
+            if len(name)!=36 or not name.endswith(".png"):
+                continue
+            try:
+                key=uuid.UUID(hex=name[:-4])
+                if filename(key)!=name:
+                    continue
+                info=os.stat(name,dir_fd=directory,follow_symlinks=False)
+            except (ValueError,FileNotFoundError):
+                continue
+            if stat.S_ISREG(info.st_mode) and info.st_uid==os.geteuid() and not stat.S_IMODE(info.st_mode)&0o077 and info.st_mtime<=cutoff:
+                candidates.add(key)
+        tenant_ids=list(Registration.objects.filter(state=Registration.State.ACTIVATED)
+                        .order_by().values_list("activated_tenant_id",flat=True).distinct())
+        for tid in tenant_ids:
+            with tenant_transaction(tid):
+                if not Tenant.objects.select_for_update().filter(pk=tid).exists():
+                    raise PermissionDenied("Private-file inventory registry mismatch.")
+                for key,size in PrivateFile.objects.filter(tenant_id=tid).values_list("storage_key","size").iterator(chunk_size=1000):
+                    candidates.discard(key)
+                    try:
+                        info=os.stat(filename(key),dir_fd=directory,follow_symlinks=False)
+                    except FileNotFoundError:
+                        result["missing_linked_review"]+=1
+                        continue
+                    if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid() or stat.S_IMODE(info.st_mode)&0o077 or info.st_size!=size:
+                        result["unsafe_linked_review"]+=1
+        result["old_unlinked_review"]=len(candidates)
+    return result

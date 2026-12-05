@@ -4080,6 +4080,42 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(PermissionDenied):
                 download(op_raw,new_key)
             self.assertTrue(original.exists())
+            # D-104: review-only inventory, including retired and other-tenant links.
+            from datetime import timedelta
+            from hashlib import sha256
+            from .private_files import storage_inventory
+            from .maintenance import retention_inventory
+            orphan=Path(root)/filename(uuid.uuid4())
+            recent=Path(root)/filename(uuid.uuid4())
+            other_key=uuid.uuid4()
+            other_file=Path(root)/filename(other_key)
+            missing_key=uuid.uuid4()
+            for path in (orphan,recent,other_file):
+                path.write_bytes(b"fixture")
+                path.chmod(0o600)
+            old=(now-timedelta(days=8)).timestamp()
+            for path in (orphan,other_file,Path(root)/filename(key),original):
+                os.utime(path,(old,old))
+            with tenant_transaction(other):
+                PrivateFile.objects.create(tenant_id=other,kind="church_logo",storage_key=other_key,
+                    size=7,digest=sha256(b"fixture").hexdigest(),uploader_id=stranger.pk)
+                PrivateFile.objects.create(tenant_id=other,kind="church_image",storage_key=missing_key,
+                    size=7,digest=sha256(b"fixture").hexdigest(),uploader_id=stranger.pk)
+            link=Path(root)/filename(uuid.uuid4())
+            link.symlink_to(orphan)
+            with override_settings(ECHURCH_PRIVATE_ROOT=""):
+                self.assertIsNone(storage_inventory(now=now))
+            before=set(Path(root).iterdir())
+            counts=storage_inventory(now=now)
+            self.assertEqual(counts,{"old_unlinked_review":1,"missing_linked_review":1,"unsafe_linked_review":1})
+            self.assertEqual(retention_inventory(now=now)["private_file_review"],counts)
+            self.assertEqual(set(Path(root).iterdir()),before)
+            self.assertEqual(other_file.read_bytes(),b"fixture")
+            self.assertEqual(orphan.read_bytes(),b"fixture")
+            with tenant_transaction(other):
+                self.assertEqual(PrivateFile.objects.count(),2)
+            with tenant_transaction(tid):
+                self.assertTrue(PrivateFile.objects.filter(storage_key=key,retired_at__isnull=False).exists())
             revoke_grant(raw,grant,"Private fixture finished")
 
 
