@@ -106,7 +106,7 @@ class TenantRLSTests(TransactionTestCase):
         from .context import TENANT_TABLES, require_runtime_role
         later=("tenancy_baseattendance","tenancy_family","tenancy_familymember",
                "tenancy_familyrepresentative","tenancy_familyversion","tenancy_privatefile",
-               "tenancy_personmerge","tenancy_ministryassignment","tenancy_accountpersonlink","tenancy_ministrywarning","tenancy_leadershipterm","tenancy_deaconmembership","tenancy_btsassignment","tenancy_btsrole")
+               "tenancy_personmerge","tenancy_ministryassignment","tenancy_accountpersonlink","tenancy_ministrywarning","tenancy_leadershipterm","tenancy_deaconmembership","tenancy_btsassignment","tenancy_btsrole","tenancy_deaconwarning")
         self.assertTrue(set(later).issubset(TENANT_TABLES))
         with self.runtime():
             require_runtime_role()
@@ -143,7 +143,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink, tenancy_ministrywarning, tenancy_leadershipterm, tenancy_deaconmembership, tenancy_btsassignment, tenancy_btsrole TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink, tenancy_ministrywarning, tenancy_leadershipterm, tenancy_deaconmembership, tenancy_btsassignment, tenancy_btsrole, tenancy_deaconwarning TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -400,6 +400,92 @@ class RegistrationTests(TransactionTestCase):
                 confirm_warning(raw,pending.pk,data,token)
             with tenant_transaction(tid):
                 self.assertIsNone(MinistryWarning.objects.get(pk=pending.pk).resolved_at)
+
+    def test_deacon_warning_source_and_term_reminders(self):
+        from datetime import timedelta
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from .models import (Person, PersonCapacity, MemberState, PersonVersion, LeadershipTerm,
+            DeaconMembership, BtsAssignment, DeaconWarning, AuditEvent)
+        from .church_leadership import (record_deacon_warnings, review_queue, preview_warning,
+            confirm_warning, preview, confirm)
+        from .people import preview_edit, confirm_edit
+
+        owner, outsider = [self.pending("deacon-warning-"+k) for k in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Deacon review fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(outsider.pk,"Other deacon review fixture","Fixture").request_id,outsider.pk).tenant_id
+            owner.refresh_from_db()
+            day=timezone.localdate()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Deacon review fixture rights")
+                for action,field in (("org.view",""),("leadership.review",""),("leadership.end",""),
+                    ("person.view","identity"),("person.view","state"),("person.view","state_reason"),
+                    ("person.edit_state","state"),("person.edit_state","state_reason")):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
+                grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,starts_at=now)
+                person=Person.objects.create(tenant_id=tid,full_name="Deacon review source",normalized_name="deacon review source",
+                    member_code="TH-WARN-BCS",gender="female",address="Fixture")
+                PersonCapacity.objects.create(tenant_id=tid,person=person,kind="official",valid_from=day,actor=owner)
+                MemberState.objects.create(tenant_id=tid,person=person,state="active",valid_from=day,actor=owner)
+                PersonVersion.objects.create(tenant_id=tid,person=person,actor=owner,action="intake",effective_on=day,sequence=1)
+                term=LeadershipTerm.objects.create(tenant_id=tid,name="Due term",starts_on=day,
+                    expected_end=day+timedelta(days=1),notice_on=day,actor=owner)
+                future=LeadershipTerm.objects.create(tenant_id=tid,name="No current members",starts_on=day,
+                    expected_end=day,actor=owner)
+                deacon=DeaconMembership.objects.create(tenant_id=tid,person=person,term=term,valid_from=day,actor=owner)
+                office=BtsAssignment.objects.create(tenant_id=tid,deacon=deacon,kind="secretary",valid_from=day,actor=owner)
+                grants=list(AccessGrant.objects.order_by("pk").values())
+            self.assertEqual([row["id"] for row in review_queue(raw)["terms"]],[term.pk])
+            self.assertFalse(review_queue(raw)["warnings"])
+            def edit_state(state,reason=""):
+                d={"effective_on":day.isoformat(),"state":state,"reason":reason}
+                return confirm_edit(raw,person.pk,"state",d,preview_edit(raw,person.pk,"state",d)["token"])
+            edit_state("inactive","Fixture")
+            with tenant_transaction(tid):
+                warning=DeaconWarning.objects.get(deacon=deacon,kind="inactive")
+                record_deacon_warnings(warning.cause_event)
+                self.assertEqual(DeaconWarning.objects.count(),1)
+                self.assertEqual([row["id"] for row in warning.affected_offices],[office.pk])
+                self.assertIsNone(DeaconMembership.objects.get(pk=deacon.pk).valid_to)
+                self.assertIsNone(BtsAssignment.objects.get(pk=office.pk).valid_to)
+            with tenant_transaction(other):
+                self.assertFalse(DeaconWarning.objects.exists())
+            self.assertEqual([row["id"] for row in review_queue(raw)["warnings"]],[warning.pk])
+            data={"resolution":"Rà soát fixture"}
+            token=preview_warning(raw,warning.pk,data)["token"]
+            with self.assertRaises(ValidationError):
+                confirm_warning(raw,warning.pk,{"resolution":"Changed"},token)
+            confirm_warning(raw,warning.pk,data,token)
+            self.assertFalse(review_queue(raw)["warnings"])
+            edit_state("deceased")
+            with tenant_transaction(tid):
+                dead=DeaconWarning.objects.get(deacon=deacon,kind="deceased")
+                self.assertIsNone(DeaconMembership.objects.get(pk=deacon.pk).valid_to)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
+            with self.assertRaises(ValidationError):
+                preview_warning(raw,dead.pk,data)
+            end={"effective_on":day}
+            proof=preview(raw,"end_deacon",deacon.pk,end)
+            self.assertEqual([row["id"] for row in proof["closing"]],[office.pk])
+            confirm(raw,"end_deacon",deacon.pk,end,proof["token"])
+            self.assertFalse(review_queue(raw)["terms"])
+            token=preview_warning(raw,dead.pk,data)["token"]
+            with tenant_transaction(tid):
+                grant.revoked_at=timezone.now()
+                grant.save(update_fields=["revoked_at"])
+            with self.assertRaises(PermissionDenied):
+                confirm_warning(raw,dead.pk,data,token)
+            with tenant_transaction(tid):
+                self.assertIsNone(DeaconWarning.objects.get(pk=dead.pk).resolved_at)
+                self.assertTrue(AuditEvent.objects.filter(object_kind="deacon_warning",object_id=str(warning.pk)).exists())
 
     def test_church_leadership_election_and_office_lifecycle(self):
         from accounts.models import AuthSession, TotpDevice
