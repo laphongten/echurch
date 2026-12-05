@@ -3739,7 +3739,7 @@ class RegistrationTests(TransactionTestCase):
             roster=list_attendance(op_raw,hn,{})["page"].object_list
             self.assertEqual({row["id"]:row["official"] for row in roster},{pk:True,external.pk:False})
             self.assertEqual([row["id"] for row in list_attendance(op_raw,hn,{"capacity":"official"})["page"].object_list],[pk])
-            self.assertEqual([row["id"] for row in list_people(op_raw,"","active",1)["page"].object_list],[pk])
+            self.assertEqual([row["pk"] for row in list_people(op_raw,"","active",1)["page"].object_list],[pk])
             move(hn,"Attendance member fixture",leave)
             self.assertEqual(list_attendance(op_raw,hn,{"state":"inactive"})["page"].paginator.count,1)
             self.assertNotContains(client.get(path+"?state=inactive",secure=True),"Private attendance address")
