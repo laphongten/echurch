@@ -2838,6 +2838,33 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(confirm_import(op_raw,fresh,proof,["2","3"],[])["saved"],2)
             with tenant_transaction(tid):
                 self.assertEqual(Person.objects.filter(full_name__startswith="Rollback").count(),2)
+            # TC-TH-11c / TC-CP-03e: unknown, inactive and newly
+            # deactivated CPs must never cause automatic CP creation or intake.
+            branch_blob=excel([
+                {"full_name":"Closed branch intake fixture","gender":"Nam","address":"Fixture","branch":"Second intake CP fixture"},
+                {"full_name":"Unknown branch intake fixture","gender":"Nữ","address":"Fixture","branch":"Unknown branch fixture"},
+            ])
+            prior=preview_import(op_raw,branch_blob)
+            self.assertEqual(prior["count"],1)
+            with tenant_transaction(tid):
+                OrganizationUnit.objects.filter(pk=cp2).update(active=False)
+                units_before=list(OrganizationUnit.objects.order_by("pk").values())
+                funds_before=list(Fund.objects.order_by("pk").values())
+                people_before=list(Person.objects.order_by("pk").values())
+                links_before=list(CpMembership.objects.order_by("pk").values())
+            with self.assertRaises(ValidationError):
+                confirm_import(op_raw,branch_blob,prior["token"],["2"],[])
+            reviewed=preview_import(op_raw,branch_blob)
+            self.assertEqual(reviewed["count"],0)
+            for row in reviewed["rows"]:
+                self.assertIn("Chi Phái không tồn tại, ngừng hoạt động hoặc ngoài quyền.",row["errors"])
+                with self.assertRaises(ValidationError):
+                    confirm_import(op_raw,branch_blob,reviewed["token"],[str(row["number"])],[])
+            with tenant_transaction(tid):
+                self.assertEqual(list(OrganizationUnit.objects.order_by("pk").values()),units_before)
+                self.assertEqual(list(Fund.objects.order_by("pk").values()),funds_before)
+                self.assertEqual(list(Person.objects.order_by("pk").values()),people_before)
+                self.assertEqual(list(CpMembership.objects.order_by("pk").values()),links_before)
             revoke_grant(raw,import_grant,"Import fixture complete")
             revoke_grant(raw,cp_grant,"Intake fixture complete")
             revoke_grant(raw,grant,"Fixture revoke")
@@ -4074,7 +4101,40 @@ class RegistrationTests(TransactionTestCase):
                 self.assertTrue(FamilyVersion.objects.filter(family_id=split_id,action="family.split_in").exists())
             self.assertContains(client.get(f"/people/{split_adult}/",secure=True),split_data["name"])
             self.assertContains(client.get(f"/people/families/{split_id}/",secure=True),"Tách hộ — tạo gia đình mới")
-            revoke_grant(raw,grant,"Fixture revoke")
+            # TC-BN-07e: family lookup and member export must not expose
+            # relatives who are outside the assigned department.
+            bn_family_right=create_business_group(raw,"BN family lookup fixture","unit",[
+                ("org.view",""),("family.view","family"),("person.view","identity"),
+                ("person.view","state"),("person.view","family"),("person.search","identity"),
+                ("report.export",""),("report.export","identity"),("report.export","state")])
+            bn_family_grant=create_grant(raw,member.pk,bn_family_right,scope=Scope("unit",bn.pk))
+            revoke_grant(raw,grant,"Fixture restrict to BN")
+            scoped=detail(op_raw,split_id,1,{"scope":str(bn.pk)})
+            self.assertEqual([row["id"] for row in scoped["members"]],[split_adult])
+            self.assertFalse(scoped["show_address"])
+            self.assertFalse(scoped["can_manage"])
+            self.assertNotIn("history",scoped)
+            self.assertIsNone(family_list(op_raw,1,{"scope":str(bn.pk)})["stats"])
+            self.assertEqual(family_list(op_raw,1,{"scope":str(bn.pk),"q":"Split fixture child"})["page"].paginator.count,0)
+            self.assertContains(client.get(f"/people/{split_adult}/",secure=True),split_data["name"])
+            self.assertNotContains(client.get(f"/people/{split_adult}/",secure=True),"Split fixture child")
+            self.assertEqual(client.get(f"/people/{split_child}/",secure=True).status_code,403)
+            self.assertEqual(client.get(f"/people/families/{split_id}/",secure=True).status_code,403)
+            self.assertEqual(client.get(f"/people/families/{foreign.pk}/?scope={bn.pk}",secure=True).status_code,403)
+            scoped_url=f"/people/families/{split_id}/?scope={bn.pk}"
+            self.assertNotContains(client.get(scoped_url,secure=True),"Split fixture child")
+            self.assertEqual(client.get(f"/people/families/{source_id}/?scope={bn.pk}",secure=True).status_code,403)
+            from io import BytesIO
+            from zipfile import ZipFile
+            exported=client.post(f"/units/departments/{bn.pk}/members/export/",{},secure=True)
+            self.assertEqual(exported.status_code,200)
+            with ZipFile(BytesIO(exported.content)) as book:
+                sheet=book.read("xl/worksheets/sheet1.xml").decode()
+                self.assertIn("Split fixture adult",sheet)
+                self.assertNotIn("Split fixture child",sheet)
+                self.assertNotIn(codes[split_child],sheet)
+            revoke_grant(raw,bn_family_grant,"Fixture BN lookup revoke")
+            self.assertEqual(client.get(scoped_url,secure=True).status_code,403)
             self.assertEqual(client.get(f"/people/families/{pk}/",secure=True).status_code,403)
 
 
