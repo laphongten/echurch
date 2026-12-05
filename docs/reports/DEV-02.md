@@ -289,9 +289,9 @@ Kết luận: DEV-02 IN_PROGRESS; DEV-01 COMPLETED nền tảng, DEV-03–05 NOT
 | FR-TH-09 | abcde | — | — | #35–37: hồ sơ bổ sung và tiếp nhận; kiểm deny/chia sẻ. |
 | FR-TH-10 | abcde | — | — | #34–38: quan hệ cơ sở và chuyển tư cách; tích hợp gia đình #39–41. |
 | FR-TH-11 | abcdefg | — | — | #30/#48: preview/replay; rà từng lỗi dòng, trùng, DOB. |
-| FR-TH-12 | ade | bcfg | — | #20/#43–45: merge/nhập nhầm; xung đột chức vụ DEV-03; kiểm từng tín hiệu. |
+| FR-TH-12 | abcdefg | — | — | #20/#43–45: merge/nhập nhầm; xung đột chức vụ DEV-03; kiểm từng tín hiệu. |
 | FR-TH-13 | abc | d | — | #20/#21: ngày cầu nguyện, kết thúc và giữ lịch sử; rà phạm vi. |
-| FR-TH-14 | ad | bc | — | #21/#26/#33/#37/#43: append-only và lịch sử scope; cần kiểm hồi quy. |
+| FR-TH-14 | abd | c | — | #21/#26/#33/#37/#43: append-only và lịch sử scope; cần kiểm hồi quy. |
 | FR-TH-15 | abcdeghijklmn | f | — | #39–41/#43–44/#47: gia đình, split, merge; kiểm Excel không tự tạo/gộp, projection và chuyển Ban. |
 | FR-CP-03 | abcdefgj | i | h | #22–30: phân bổ, revoke/replay; điều kiện ngừng DEV-04. |
 | FR-BN-01 | b | ac | — | #19/#33: quyền; đối chiếu cách hiểu sửa tên/liên hệ với FR-TH-01/USR-04, không tự mở quyền identity. |
@@ -300,7 +300,7 @@ Kết luận: DEV-02 IN_PROGRESS; DEV-01 COMPLETED nền tảng, DEV-03–05 NOT
 | FR-BN-05 | abcd | efg | — | #19/#31/#32: nhóm và Phụ Nữ; hồi quy Tiễn–Đón DEV-03. |
 | FR-BN-07 | abcde | — | — | #31/#33/#40: danh sách, xuất, gia đình; kiểm đủ bộ lọc/lý do. |
 
-Tổng đối chiếu sơ bộ (cập nhật sau PR #58): 95 PASS, 21 PARTIAL, 5 NOT_RUN = 121. Tiếp tục kiểm mã/test thực tế và xử lý các điểm thiếu trong phạm vi DEV-02, ưu tiên quyền trường BN, tích hợp scope/tenant, lọc/lịch sử, Excel/gia đình; kiểm chứng bàn giao DEV-01 ảnh tài khoản. Các phụ thuộc chức vụ/Tiễn–Đón DEV-03, ngừng/quyết toán DEV-04, báo cáo lịch sử DEV-05 và vận hành TA/DEP không tự coi PASS. DEV-02 IN_PROGRESS; chưa đạt kết luận DoD, không mở DEV-03. Không production/chi phí/dữ liệu thật.
+Tổng đối chiếu sơ bộ (cập nhật sau PR #59): 100 PASS, 16 PARTIAL, 5 NOT_RUN = 121. Tiếp tục kiểm mã/test thực tế và xử lý các điểm thiếu trong phạm vi DEV-02, ưu tiên quyền trường BN, tích hợp scope/tenant, lọc/lịch sử, Excel/gia đình; kiểm chứng bàn giao DEV-01 ảnh tài khoản. Các phụ thuộc chức vụ/Tiễn–Đón DEV-03, ngừng/quyết toán DEV-04, báo cáo lịch sử DEV-05 và vận hành TA/DEP không tự coi PASS. DEV-02 IN_PROGRESS; chưa đạt kết luận DoD, không mở DEV-03. Không production/chi phí/dữ liệu thật.
 
 ## Checkpoint kiểm thử bổ sung phân quyền Ban Ngành — 05/12/2026
 
@@ -373,3 +373,5 @@ Tổng đối chiếu sơ bộ (cập nhật sau PR #58): 95 PASS, 21 PARTIAL, 5
 
 - [PR #59](https://github.com/laphongten/echurch/pull/59), head `cf7b91463133494bb96f464b1267ce91e7e47b35`, base `0aef8b8174280b3421db7c68d5b81c31d77fe7b8`, [CI 47507550793](https://github.com/laphongten/echurch/actions/runs/47507550793). Bổ sung 80 dòng tenancy/tests.py; TC-TH-12b/c/f/g và 14b: đủ bốn dấu hiệu trùng, dữ liệu thiếu không là bằng chứng, xác minh khác người trước tạo riêng, không tự hợp nhất/ghi đè, giữ nguyên bản ghi lịch sử trước hợp nhất; từ chối hợp nhất/tra cứu tenant khác, giới hạn dữ liệu cảnh báo và quyền trường lịch sử; chặn hủy hồ sơ đã sửa hoặc liên kết. Chưa xác nhận CI cuối, chưa merge/chưa đổi ma trận 95 PASS/21 PARTIAL/5 NOT_RUN. Không đổi schema/dependency/chính sách.
 - Tiếp theo: xác minh CI PR #59, sửa/tái kiểm nếu cần, merge đúng head và kiểm blob; đối chiếu assertion, tiếp tục quyền/lịch sử đơn vị cũ, projection nguồn CP/BN, gia đình theo phạm vi và các tiêu chí còn thiếu. DEV-02 IN_PROGRESS; không production/chi phí/dữ liệu thật.
+
+- Kết quả cuối PR #59: CI 47507550793/job 145635175200 completed/success, Ran 74 tests in 63.548s; main sau base chỉ đổi 2 file checkpoint. Squash merge `65d5a14b82fe5d8bce380d6f6ce171e877725b7d`, 1/1 blob SHA khớp head. TC-TH-12b/c/f/g và 14b PASS sơ bộ khi đối chiếu cả kiểm thử cũ về trạng thái: đúng bốn tín hiệu, không tự hợp nhất, xác minh khác người, giữ nguyên lịch sử trước hợp nhất, từ chối hủy hồ sơ có dữ liệu liên quan và chặn ngoài quyền. Các tác động chức vụ vẫn cần kiểm tại DEV-03. Ma trận 100 PASS/16 PARTIAL/5 NOT_RUN. Tiếp tục phạm vi CP/BN, lịch sử đơn vị cũ và gia đình. DEV-02 IN_PROGRESS.
