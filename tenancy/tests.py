@@ -3591,6 +3591,13 @@ class RegistrationTests(TransactionTestCase):
                 original_code=Person.objects.get(pk=new_pk).member_code
                 self.assertEqual(BnMembership.objects.get(person_id=new_pk,valid_to__isnull=True).department_id,dept)
                 self.assertEqual(SubgroupMembership.objects.get(person_id=new_pk,valid_to__isnull=True).subgroup_id,subgroup)
+            from .families import preview as preview_family,confirm as confirm_family
+            from .models import Family,FamilyMember,FamilyRepresentative
+            family_group=create_business_group(raw,"Capacity family fixture","church",[
+                ("person.view","family"),("family.view","family"),("family.manage","family"),("person.search","identity")])
+            family_grant=create_grant(raw,member.pk,family_group)
+            family_data={"name":"Capacity family fixture","declaration":"unknown","roster":original_code+" | representative"}
+            family_pk=confirm_family(op_raw,None,family_data,preview_family(op_raw,None,family_data)["token"])
             inactive={"state":"inactive","reason":"Chuyển Hội Thánh khác","effective_on":day}
             confirm_edit(op_raw,new_pk,"state",inactive,preview_edit(op_raw,new_pk,"state",inactive)["token"])
             self.assertEqual(list_people(op_raw,"","inactive",1)["page"].paginator.count,1)
@@ -3611,6 +3618,9 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(Person.objects.get(pk=new_pk).member_code,original_code)
                 self.assertEqual(PersonCapacity.objects.get(person_id=new_pk,valid_to__isnull=True).kind,"external")
                 self.assertFalse(MemberState.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
+                self.assertFalse(FamilyMember.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
+                self.assertFalse(FamilyRepresentative.objects.filter(family_id=family_pk,valid_to__isnull=True).exists())
+                self.assertIsNotNone(Family.objects.get(pk=family_pk).closed_on)
                 self.assertFalse(CpMembership.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
                 self.assertFalse(BnMembership.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
                 self.assertFalse(SubgroupMembership.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
@@ -3635,6 +3645,8 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(Person.objects.get(pk=new_pk).belief_date.isoformat(),"2025-01-01")
                 self.assertEqual(BaseAttendance.objects.filter(person_id=new_pk,valid_to__isnull=True).count(),2)
                 self.assertEqual(PersonVersion.objects.filter(person_id=new_pk,action="person.change_capacity").count(),3)
+                self.assertFalse(FamilyMember.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
+            revoke_grant(raw,family_grant,"Capacity family fixture complete")
             revoke_grant(raw,promote_grant,"Promotion fixture done")
 
     def test_family_roster_reverse_lookup_and_representative_lifecycle(self):
@@ -3740,6 +3752,22 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(client.get(f"/people/families/{pk}/",secure=True).status_code,403)
             revoke_grant(raw,scope_grant,"Scoped fixture complete")
             grant=create_grant(raw,member.pk,gid)
+            from .families import pick_members,preview_transfer,confirm_transfer
+            destination_person=intake("Fixture destination","female")
+            with tenant_transaction(tid):
+                dest_person_code=Person.objects.get(pk=destination_person).member_code
+            dest_data={"name":"Fixture second family","declaration":"yes","unbelieving_count":"",
+                       "roster":dest_person_code+" | representative"}
+            self.assertEqual(pick_members(op_raw,pk,"Fixture destination")[0]["member_code"],dest_person_code)
+            self.assertEqual(pick_members(op_raw,None,"Fixture mother"),[])
+            dest_id=confirm(op_raw,None,dest_data,preview(op_raw,None,dest_data)["token"])
+            with tenant_transaction(tid):
+                dest_code=Family.objects.get(pk=dest_id).code
+            transfer={"member_code":code_m,"destination_code":dest_code,"relationship":"other"}
+            with self.assertRaises(ValidationError):
+                preview_transfer(op_raw,pk,transfer)
+            totals=family_list(op_raw,1,{"scope":"church"})["stats"]
+            self.assertEqual((totals["total"],totals["yes"],totals["missing"],totals["declared"]),(2,2,1,1))
             def edit_state(person,state,reason=""):
                 d={"state":state,"reason":reason,"effective_on":day}
                 return confirm_edit(op_raw,person,"state",d,preview_edit(op_raw,person,"state",d)["token"])
@@ -3757,9 +3785,25 @@ class RegistrationTests(TransactionTestCase):
             edit_state(child,"deceased")
             self.assertTrue(detail(op_raw,pk,1)["waiting"])
             self.assertContains(client.get(f"/people/{mother}/",secure=True),"Chờ chọn Người đại diện")
+            transfer_preview=preview_transfer(op_raw,pk,transfer)
+            self.assertFalse(transfer_preview["closing"])
+            self.assertContains(client.post(f"/people/families/{pk}/transfer/",transfer,secure=True),"Fixture second family")
+            with tenant_transaction(tid):
+                self.assertEqual(FamilyMember.objects.get(person_id=mother,valid_to__isnull=True).family_id,pk)
+            self.assertEqual(confirm_transfer(op_raw,pk,transfer,transfer_preview["token"]),dest_id)
+            with self.assertRaises(ValidationError):
+                confirm_transfer(op_raw,pk,transfer,transfer_preview["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(FamilyMember.objects.get(person_id=mother,valid_to__isnull=True).family_id,dest_id)
+                self.assertEqual(FamilyMember.objects.filter(person_id=mother,valid_to__isnull=True).count(),1)
+                self.assertEqual(CpMembership.objects.get(person_id=mother,valid_to__isnull=True).branch_id,cp.pk)
+                self.assertEqual(Family.objects.get(pk=pk).unbelieving_count,1)
+                self.assertIsNone(Family.objects.get(pk=dest_id).unbelieving_count)
+            self.assertContains(client.get(f"/people/families/{pk}/",secure=True),"Chuyển thành viên đi")
+            self.assertContains(client.get(f"/people/families/{dest_id}/",secure=True),"Tiếp nhận thành viên")
             with tenant_transaction(tid):
                 self.assertFalse(FamilyRepresentative.objects.filter(family_id=pk,valid_to__isnull=True).exists())
-                self.assertEqual(FamilyMember.objects.filter(family_id=pk,valid_to__isnull=True).count(),2)
+                self.assertEqual(FamilyMember.objects.filter(family_id=pk,valid_to__isnull=True).count(),1)
             with tenant_transaction(other):
                 self.assertFalse(Family.objects.exists())
                 foreign=Family.objects.create(tenant_id=other,code="GD-foreign-fixture",name="Foreign fixture")
