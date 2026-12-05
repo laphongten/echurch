@@ -1,6 +1,6 @@
 """Mục vụ: tenant-locked preview/confirm on existing source profiles.
 
-No endpoint or permission grant is enabled here. External profiles can be
+No permission grant is enabled here. External profiles can be
 created with the existing church-only external_people service.
 """
 from django import forms
@@ -126,6 +126,10 @@ def preview(raw, operation, assignment_id, data):
         old, person, d, day, seq, proof = prepare(p, operation, assignment_id, data)
         return {"token": signing.dumps(proof, salt=SALT), "person": person.full_name,
                 "old": snapshot(old) if old else None, "effective_on": day.isoformat(),
+                "old_name": old.person.full_name if old else None,
+                "old_kind_label": old.get_kind_display() if old else None,
+                "new_kind_label": dict(MinistryAssignment._meta.get_field("kind").choices).get(d.get("kind")),
+                "new_form_label": dict(MinistryAssignment._meta.get_field("service_form").choices).get(d.get("service_form")),
                 "new": d, "rights_change": False}
 
 
@@ -152,3 +156,73 @@ def confirm(raw, operation, assignment_id, data, token):
             action=action, object_kind="ministry_assignment", object_id=str((new or old).pk),
             result="success", before=before, after=after)
         return (new or old).pk
+
+
+def can_view(p):
+    return allowed(p, "org.view") and allowed(p, "person.view", "identity")
+
+
+def roster(raw, *, history=False, page=None):
+    from django.core.paginator import Paginator
+    from .models import MemberState
+    from .private_files import image_meta
+    from .external_people import external_scope
+    with authorized(raw, ["org.view"]) as (p, _):
+        require_identity(p)
+        if history and not allowed(p, "audit.view", "history"):
+            raise PermissionDenied()
+        rows = MinistryAssignment.objects.filter(tenant_id=p.tenant_id)
+        current_pastor = rows.filter(kind="pastor", valid_to__isnull=True).first()
+        rows = rows.filter(valid_to__isnull=not history).select_related("person").order_by(
+            "-valid_from", "-from_sequence", "-pk")
+        page_obj = Paginator(rows, 25).get_page(page)
+        contact = allowed(p, "person.view", "contact")
+        state_visible = allowed(p, "person.view", "state")
+        assign = allowed(p, "leadership.assign") and allowed(p, "person.search", "identity")
+        end = allowed(p, "leadership.end")
+        projected = []
+        for row in page_obj:
+            person = row.person
+            item = {**snapshot(row), "name": person.full_name,
+                    "kind_label": row.get_kind_display(), "form_label": row.get_service_form_display()}
+            if contact:
+                item["contact"] = [v for v in (person.phone, person.email, person.address) if v]
+            if allowed(p, "file.download"):
+                item["photo"] = image_meta(p, "person_photo", person.pk)["key"]
+            if state_visible and not history:
+                state = MemberState.objects.filter(person=person, valid_to__isnull=True).first()
+                if state and state.state in ("inactive", "deceased"):
+                    item["warning"] = state.get_state_display()
+            projected.append(item)
+        return {"rows": projected, "page_obj": {"number": page_obj.number,
+                    "previous": page_obj.previous_page_number() if page_obj.has_previous() else None,
+                    "next": page_obj.next_page_number() if page_obj.has_next() else None},
+                "history": history, "can_history": allowed(p, "audit.view", "history"),
+                "can_assign": assign, "can_end": end, "can_change": assign and end,
+                "can_external": assign and external_scope(p, None) is not None,
+                "pastor_id": current_pastor.pk if current_pastor else None,
+                "today": timezone.localdate().isoformat(),
+                "kinds": MinistryAssignment._meta.get_field("kind").choices,
+                "forms": MinistryAssignment._meta.get_field("service_form").choices}
+
+
+def pick_source(raw, query):
+    from accounts.security import normalize_identity
+    with authorized(raw, ["org.view", "leadership.assign"]) as (p, _):
+        require_identity(p)
+        if not allowed(p, "person.search", "identity"):
+            raise PermissionDenied()
+        q = query.strip()
+        if not q or len(q) > 250:
+            raise ValidationError("Nhập họ tên đầy đủ hoặc mã Tín Hữu.")
+        capacities = PersonCapacity.objects.filter(tenant_id=p.tenant_id, valid_to__isnull=True)
+        rows = Person.objects.filter(tenant_id=p.tenant_id, pk__in=capacities.values("person_id")).exclude(
+            pk__in=PersonMerge.objects.filter(tenant_id=p.tenant_id).values("duplicate_id")
+        ).filter(Q(normalized_name=normalize_identity(q)) | Q(member_code__iexact=q))
+        matches = list(rows.order_by("pk").values("pk", "full_name", "member_code")[:51])
+        if len(matches) > 50:
+            raise ValidationError("Dùng mã Tín Hữu để xác định hồ sơ.")
+        kinds = dict(capacities.filter(person_id__in=[row["pk"] for row in matches]).values_list("person_id", "kind"))
+        for row in matches:
+            row["capacity"] = "Tín Hữu" if kinds[row["pk"]] == "official" else "Hồ sơ bổ sung"
+        return matches

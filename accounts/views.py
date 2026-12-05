@@ -210,6 +210,8 @@ def home(request):
         can_units = can_org or visible_units(principal).exists()
         from tenancy.people import can_list_people, history_branch_options
         can_people = can_list_people(principal)
+        from tenancy.ministry import can_view as can_view_ministry
+        can_ministry = can_view_ministry(principal)
         cp_history_units = history_branch_options(principal)
         from tenancy.chi_phai import scoped_branch_options
         cp_move_units = scoped_branch_options(principal)
@@ -218,7 +220,7 @@ def home(request):
             can_manage = True
     except PermissionDenied:
         can_manage = False
-    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit, "can_org": can_org, "can_units": can_units, "can_people": can_people, "cp_move_units": cp_move_units, "cp_history_units": cp_history_units})
+    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit, "can_org": can_org, "can_units": can_units, "can_people": can_people, "can_ministry": can_ministry, "cp_move_units": cp_move_units, "cp_history_units": cp_history_units})
 
 
 @never_cache
@@ -1947,3 +1949,39 @@ def person_mistaken_view(request,person_id):
             form.add_error(None,exc)
     context["form"]=form
     return render(request,"people/mistaken.html",context)
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+@sensitive_post_parameters()
+def ministry_view(request):
+    from tenancy.ministry import roster, pick_source, preview, confirm
+    raw = raw_session(request)
+    context = roster(raw, history=request.GET.get("history") == "1", page=request.GET.get("page"))
+    if request.method == "POST":
+        if context["history"]:
+            raise PermissionDenied()
+        stage = request.POST.get("stage")
+        try:
+            if stage == "pick":
+                context["matches"] = pick_source(raw, request.POST.get("q", ""))
+                context["searched"] = True
+            elif stage in ("preview", "confirm"):
+                operation = request.POST.get("operation")
+                old = request.POST.get("assignment_id", "")
+                if old and (not old.isascii() or not old.isdecimal() or len(old) > 18):
+                    raise ValidationError("Mã chức vụ không hợp lệ.")
+                assignment_id = int(old) if old else None
+                data = {k: v for k, v in request.POST.items() if k not in {
+                    "csrfmiddlewaretoken", "stage", "operation", "assignment_id", "preview"}}
+                if stage == "confirm":
+                    confirm(raw, operation, assignment_id, data, request.POST.get("preview", ""))
+                    return redirect("ministry")
+                context["preview"] = preview(raw, operation, assignment_id, data)
+                context.update(operation=operation, assignment_id=old, confirmation_fields=data.items())
+            else:
+                raise ValidationError("Thao tác không hợp lệ.")
+        except ValidationError as exc:
+            context["error"] = exc.messages[0]
+            return render(request, "organization/ministry.html", context, status=400)
+    return render(request, "organization/ministry.html", context)
