@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-02 — Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt |
 | Roadmap Task | DEV-02 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-02 — PR #59 đã merge; kiểm phạm vi CP/BN, lịch sử đơn vị cũ và gia đình; xem DEV-02 |
+| Resume Task | DEV-02 — xác minh CI/merge PR #60 gia đình/phạm vi/lịch sử, tiếp tục dữ liệu nguồn CP/BN và DoD; xem DEV-02 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-03 — sau DEV-02 đạt DoD, tự tiếp tục theo D-108 |
@@ -141,3 +141,4 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-02 checkpoint 05/12/2026: [PR #58](https://github.com/laphongten/echurch/pull/58) merge `32148c3`, [CI tái kiểm 47504864477](https://github.com/laphongten/echurch/actions/runs/47504864477) success, 74 tests PASS, 1/1 blob SHA khớp. TC-TH-02a/d/f, 08a/b, 09a/b/c/e, 10e, 15b PASS sơ bộ; ma trận 95 PASS/21 PARTIAL/5 NOT_RUN. Tiếp tục nhận diện/hợp nhất/quyền/lịch sử. DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
 - DEV-02 checkpoint 05/12/2026: [PR #59](https://github.com/laphongten/echurch/pull/59) head `cf7b914`, [CI 47507550793](https://github.com/laphongten/echurch/actions/runs/47507550793) chưa xác nhận kết quả cuối; kiểm bốn tín hiệu trùng, xác minh khác người, lịch sử bất biến, chặn hủy hồ sơ có lịch sử/liên kết và deny ngoài quyền. Chưa merge/chưa đổi ma trận. DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
 - DEV-02 checkpoint 05/12/2026: [PR #59](https://github.com/laphongten/echurch/pull/59) merge `65d5a14`, [CI 47507550793](https://github.com/laphongten/echurch/actions/runs/47507550793) success, 74 tests PASS, 1/1 blob SHA khớp. TC-TH-12b/c/f/g, 14b PASS sơ bộ; ma trận 100 PASS/16 PARTIAL/5 NOT_RUN. Tiếp tục CP/BN, lịch sử đơn vị cũ và gia đình. DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
+- DEV-02 checkpoint 05/12/2026: [PR #60](https://github.com/laphongten/echurch/pull/60) head `96a079f`, [CI 47514480607](https://github.com/laphongten/echurch/actions/runs/47514480607) chưa xác nhận kết quả cuối; kiểm tra cứu/xuất gia đình theo CP/HN/DN, lịch sử đơn vị cũ và bộ lọc CP. Chưa merge/chưa đổi ma trận 100/16/5. DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
