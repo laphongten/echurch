@@ -2054,10 +2054,23 @@ def leadership_view(request):
                     raise ValidationError("Mã chức vụ không hợp lệ.")
                 target=int(old) if old else None
                 data={k:v for k,v in request.POST.items() if k not in
-                    {"csrfmiddlewaretoken","stage","operation","target_id","preview","new_role"}}
+                    {"csrfmiddlewaretoken","stage","operation","target_id","preview","new_role","batch_role","office_role"}}
                 if stage=="preview":
                     if operation=="elect":
                         data["people"]=" ".join(request.POST.getlist("people"))
+                    if operation=="batch_office":
+                        rows=[]
+                        for value in request.POST.getlist("batch_role"):
+                            parts=value.split("|",2)
+                            if len(parts)!=3:
+                                raise ValidationError("Dòng chức danh không hợp lệ.")
+                            rows.append(dict(deacon_id=parts[0],kind=parts[1],title=parts[2]))
+                        data["rows"]=json.dumps(rows,ensure_ascii=False)
+                    if operation=="change_office":
+                        parts=request.POST.get("office_role","").split("|",1)
+                        if len(parts)!=2:
+                            raise ValidationError("Chọn chức danh mới.")
+                        data.update(kind=parts[0],title=parts[1])
                     if operation=="renew":
                         roles=[]
                         for value in request.POST.getlist("new_role"):
@@ -2070,6 +2083,10 @@ def leadership_view(request):
                         if target is None:
                             raise ValidationError("Chọn cảnh báo.")
                         result=service.preview_warning(raw,target,data)
+                    elif operation=="batch_office":
+                        if target is not None:
+                            raise ValidationError("Không chọn chức vụ cũ khi ghi hàng loạt.")
+                        result=service.preview_office_batch(raw,data)
                     else:
                         result=service.preview(raw,operation,target,data)
                     context.update(preview=result,operation=operation,target_id=old,
@@ -2079,6 +2096,10 @@ def leadership_view(request):
                         if target is None:
                             raise ValidationError("Chọn cảnh báo.")
                         service.confirm_warning(raw,target,data,request.POST.get("preview",""))
+                    elif operation=="batch_office":
+                        if target is not None:
+                            raise ValidationError("Không chọn chức vụ cũ khi ghi hàng loạt.")
+                        service.confirm_office_batch(raw,data,request.POST.get("preview",""))
                     else:
                         service.confirm(raw,operation,target,data,request.POST.get("preview",""))
                     return redirect("leadership")
