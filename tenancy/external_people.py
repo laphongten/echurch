@@ -189,6 +189,7 @@ def external_list(raw,params):
         can_manage=external_scope(principal,None) is not None
         can_promote=promotion_allowed(principal)
         from .person_merge import can_merge
+        from .mistaken_records import can_delete
         merge=can_manage and can_merge(principal)
         if not can_manage and not can_promote:
             raise PermissionDenied()
@@ -207,7 +208,7 @@ def external_list(raw,params):
         # RLS-protected records after the tenant context has been released.
         page.object_list=list(page.object_list)
         return {"page":page,"q":q,"can_promote":can_promote,"can_manage":can_manage,
-                "can_merge":merge,"can_search":allowed(principal,"person.search","identity"),
+                "can_delete":can_manage and can_delete(principal),"can_merge":merge,"can_search":allowed(principal,"person.search","identity"),
                 "can_history":allowed(principal,"audit.view","history") and allowed(principal,"person.view","identity")}
 
 
