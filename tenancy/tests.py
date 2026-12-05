@@ -4206,6 +4206,64 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(dict(FamilyMember.objects.filter(family_id=lifecycle_id,valid_to__isnull=True).values_list("person_id","relationship")),
                     {wife:"mother",first_child:"representative",second_child:"other"})
                 self.assertEqual(FamilyVersion.objects.filter(family_id=lifecycle_id).count(),6)
+            # TC-TH-04c/d, TC-CP-03d/f and TC-TH-15e:
+            # exercise the actual CP transfer and DOB-correction services
+            # on a member with an existing family and base attendance.
+            from .departments import create_department,overview,confirm_initial
+            from .organization import create_unit
+            from .chi_phai import preview_move,confirm_move
+            relationship_group=create_business_group(raw,"Integrated relationship fixture","church",[
+                ("org.create",""),("org.update",""),("age.configure",""),("cp.allocate",""),("cp.transfer",""),
+                ("person.edit_identity","identity"),("person.view","contact"),("person.edit_contact","contact")])
+            relationship_grant=create_grant(raw,member.pk,relationship_group)
+            young=create_department(op_raw,{"name":"Lifecycle young fixture","mode":"age","min_age":0,"max_age":15})
+            adult=create_department(op_raw,{"name":"Lifecycle adult fixture","mode":"age","min_age":16})
+            confirm_initial(op_raw,overview(op_raw)["snapshot"])
+            second_cp=create_unit(op_raw,"cp",{"name":"Lifecycle second CP fixture"})
+            with tenant_transaction(tid):
+                BaseAttendance.objects.create(tenant_id=tid,person_id=second_child,unit=hn,
+                    valid_from=timezone.localdate(),actor_id=operator.pk)
+            family_before=family_database_snapshot()
+            def relation_rows(model):
+                with tenant_transaction(tid):
+                    return list(model.objects.filter(person_id=second_child).order_by("pk").values())
+            base_before=relation_rows(BaseAttendance)
+            def correct_birth(birth):
+                data={"effective_on":day,"full_name":"Lifecycle second child fixture","gender":"female","birth_date":birth}
+                return confirm_edit(op_raw,second_child,"identity",data,preview_edit(op_raw,second_child,"identity",data)["token"])
+            def move_cp(branch):
+                data={"branch":str(branch),"effective_on":day}
+                proof=preview_move(op_raw,second_child,data)
+                self.assertTrue(confirm_move(op_raw,second_child,data,proof["token"],confirmed=True))
+            correct_birth("2000-01-01")
+            with tenant_transaction(tid):
+                self.assertEqual(BnMembership.objects.get(person_id=second_child,valid_to__isnull=True,kind="primary").department_id,adult)
+            move_cp(cp.pk)
+            bn_before=relation_rows(BnMembership)
+            move_cp(second_cp)
+            self.assertEqual(relation_rows(BnMembership),bn_before)
+            self.assertEqual(relation_rows(BaseAttendance),base_before)
+            self.assertEqual(family_database_snapshot(),family_before)
+            cp_before=relation_rows(CpMembership)
+            correct_birth(timezone.localdate().replace(month=1,day=1).isoformat())
+            with tenant_transaction(tid):
+                self.assertEqual(BnMembership.objects.get(person_id=second_child,valid_to__isnull=True,kind="primary").department_id,young)
+            self.assertEqual(relation_rows(CpMembership),cp_before)
+            self.assertEqual(relation_rows(BaseAttendance),base_before)
+            self.assertEqual(family_database_snapshot(),family_before)
+            contact={"effective_on":day,"address":"Lifecycle changed contact fixture","phone":"","email":""}
+            confirm_edit(op_raw,second_child,"contact",contact,preview_edit(op_raw,second_child,"contact",contact)["token"])
+            self.assertEqual(relation_rows(CpMembership),cp_before)
+            bn_before=relation_rows(BnMembership)
+            move_cp("")
+            with tenant_transaction(tid):
+                self.assertFalse(CpMembership.objects.filter(person_id=second_child,valid_to__isnull=True).exists())
+                self.assertEqual(CpMembership.objects.filter(person_id=second_child).count(),2)
+            self.assertEqual(relation_rows(BnMembership),bn_before)
+            self.assertEqual(relation_rows(BaseAttendance),base_before)
+            self.assertEqual(family_database_snapshot(),family_before)
+            self.assertContains(client.get(f"/people/{second_child}/",secure=True),lifecycle_code)
+            revoke_grant(raw,relationship_grant,"Integrated relationship fixture complete")
             revoke_grant(raw,grant,"Lifecycle fixture complete")
 
 
