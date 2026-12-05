@@ -834,8 +834,8 @@ def confirm_edit(raw,person_id,group,data,token,verified_distinct=False):
         if plan:
             history_after["allocation"]=plan
         if impact:
-            history_after["state_impact"]={"preserved_cp_count":len(impact["cp"]),
-                "preserved_bn_count":len(impact["bn"]), "base_count":len(impact["bases"]),
+            history_after["state_impact"]={"prior_cp_count":len(impact["cp"]),
+                "prior_bn_count":len(impact["bn"]), "base_count":len(impact["bases"]),
                 "closed_bases":len(impact["bases"]) if after["state"]=="deceased" else 0,
                 "review_leadership":impact["review_leadership"]}
         if d["correction_reason"]:
