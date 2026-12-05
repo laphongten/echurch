@@ -3866,6 +3866,90 @@ class RegistrationTests(TransactionTestCase):
                 preview_transfer(op_raw,pk,transfer)
             totals=family_list(op_raw,1,{"scope":"church"})["stats"]
             self.assertEqual((totals["total"],totals["yes"],totals["missing"],totals["declared"]),(2,2,1,1))
+            # D-094 / TC-TH-15l: importing people must not create, merge,
+            # relink or modify either existing family, even with matching
+            # addresses or a confirmed different person with the same name.
+            from .member_import import COLUMNS, preview_import, confirm_import
+            from .member_xlsx import member_workbook
+            from .models import PersonVersion
+
+            def family_database_snapshot():
+                with tenant_transaction(tid):
+                    return {
+                        model.__name__: list(model.objects.order_by("pk").values())
+                        for model in (Family, FamilyMember, FamilyRepresentative, FamilyVersion)
+                    }
+
+            def linked_source_snapshot():
+                with tenant_transaction(tid):
+                    return {
+                        model.__name__: list(model.objects.filter(
+                            person_id__in=(mother, child, destination_person)).order_by("pk").values())
+                        for model in (CpMembership, BnMembership, BaseAttendance, PersonVersion)
+                    }
+
+            with tenant_transaction(tid):
+                person_before=list(Person.objects.order_by("pk").values())
+            families_before=family_database_snapshot()
+            relations_before=linked_source_snapshot()
+            rows=[
+                {"full_name":"Import shared address fixture","gender":"Nữ","address":"Address Fixture mother"},
+                {"full_name":"Fixture destination","gender":"Nữ","address":"Address Fixture destination"},
+            ]
+            blob=member_workbook(COLUMNS,rows,[])
+            import_right=create_business_group(raw,"Family import fixture","church",[("person.import","")])
+            import_grant=create_grant(raw,member.pk,import_right)
+            # Family columns are not part of the approved import template.
+            invalid=member_workbook((*COLUMNS,("family_code","Mã gia đình")),
+                [{**rows[0],"family_code":stable}],[])
+            with self.assertRaises(ValidationError):
+                preview_import(op_raw,invalid)
+            reviewed=preview_import(op_raw,blob)
+            self.assertEqual(reviewed["count"],2)
+            self.assertFalse(reviewed["rows"][0]["suspected"])
+            self.assertTrue(reviewed["rows"][1]["suspected"])
+            self.assertNotIn(stable,str(reviewed["rows"]))
+            self.assertNotIn(dest_code,str(reviewed["rows"]))
+            self.assertEqual(family_database_snapshot(),families_before)
+            self.assertEqual(linked_source_snapshot(),relations_before)
+            with tenant_transaction(tid):
+                self.assertEqual(list(Person.objects.order_by("pk").values()),person_before)
+            with self.assertRaises(ValidationError):
+                confirm_import(op_raw,blob,reviewed["token"],["2","3"],[])
+            self.assertEqual(family_database_snapshot(),families_before)
+            # Unit-only family access cannot be used to import official people.
+            scope_grant=create_grant(raw,member.pk,scope_group,scope=Scope("unit",hn.pk))
+            revoke_grant(raw,grant,"Fixture restrict to unit")
+            revoke_grant(raw,import_grant,"Fixture revoke import")
+            with self.assertRaises(PermissionDenied):
+                preview_import(op_raw,blob)
+            with self.assertRaises(PermissionDenied):
+                confirm_import(op_raw,blob,reviewed["token"],["2","3"],["3"])
+            self.assertEqual(client.get("/people/import/",secure=True).status_code,403)
+            self.assertEqual(family_database_snapshot(),families_before)
+            revoke_grant(raw,scope_grant,"Fixture restore church scope")
+            grant=create_grant(raw,member.pk,gid)
+            import_grant=create_grant(raw,member.pk,import_right)
+            result=confirm_import(op_raw,blob,reviewed["token"],["2","3"],["3"])
+            self.assertEqual(result["saved"],2)
+            self.assertEqual(family_database_snapshot(),families_before)
+            self.assertEqual(linked_source_snapshot(),relations_before)
+            self.assertEqual(family_list(op_raw,1,{"scope":"church"})["stats"],totals)
+            with tenant_transaction(tid):
+                old_ids=[row["id"] for row in person_before]
+                self.assertEqual(list(Person.objects.filter(pk__in=old_ids).order_by("pk").values()),person_before)
+                imported=list(Person.objects.exclude(pk__in=old_ids).order_by("pk"))
+                self.assertEqual(len(imported),2)
+                self.assertEqual({p.full_name for p in imported},{"Import shared address fixture","Fixture destination"})
+                self.assertFalse(FamilyMember.objects.filter(person_id__in=[p.pk for p in imported]).exists())
+                self.assertEqual(Person.objects.filter(full_name="Fixture destination").count(),2)
+            with tenant_transaction(other):
+                self.assertFalse(Person.objects.exists())
+                self.assertFalse(Family.objects.exists())
+            with self.assertRaises(ValidationError):
+                confirm_import(op_raw,blob,reviewed["token"],["2","3"],["3"])
+            self.assertEqual(family_database_snapshot(),families_before)
+            revoke_grant(raw,import_grant,"Family import fixture complete")
             def edit_state(person,state,reason=""):
                 d={"state":state,"reason":reason,"effective_on":day}
                 return confirm_edit(op_raw,person,"state",d,preview_edit(op_raw,person,"state",d)["token"])
