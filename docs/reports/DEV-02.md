@@ -279,7 +279,7 @@ Kết luận: DEV-02 IN_PROGRESS; DEV-01 COMPLETED nền tảng, DEV-03–05 NOT
 |---|---|---|---|---|
 | FR-HT-04 | ad | bc | — | #16/#19: tạo đơn vị, quỹ atomic, deny; cần test riêng DN và cấu trúc cấm. |
 | FR-HT-06 | c | ab | d | #16/#18/#42: profile, metadata, ảnh; nhân sự nguồn DEV-03. |
-| FR-TH-01 | abc | de | — | #20/#24/#33/#37/#42: intake, quyền, ảnh; kiểm projection dùng chung và không nghề nghiệp. |
+| FR-TH-01 | abcd | e | — | #20/#24/#33/#37/#42: intake, quyền, ảnh; kiểm projection dùng chung và không nghề nghiệp. |
 | FR-TH-02 | b | acdf | e | #21/#34/#36/#38/#39: trạng thái/tư cách; chức vụ DEV-03. |
 | FR-TH-04 | ab | cde | — | #22–26/#32/#38/#41: cần hồi quy tích hợp mọi quan hệ. |
 | FR-TH-05 | ac | bd | — | #20/#26–28/#33/#37: lịch sử/bộ lọc tích hợp còn rà soát, chức vụ DEV-03. |
@@ -298,9 +298,9 @@ Kết luận: DEV-02 IN_PROGRESS; DEV-01 COMPLETED nền tảng, DEV-03–05 NOT
 | FR-BN-02 | — | abd | c | #19–21/#31–33: nguồn chung; chức vụ DEV-03. |
 | FR-BN-04 | bcde | af | — | #19/#38: age draft/preview; kỳ hiệu lực DEV-03. |
 | FR-BN-05 | abcd | efg | — | #19/#31/#32: nhóm và Phụ Nữ; hồi quy Tiễn–Đón DEV-03. |
-| FR-BN-07 | d | abce | — | #31/#33/#40: danh sách, xuất, gia đình; kiểm đủ bộ lọc/lý do. |
+| FR-BN-07 | cd | abe | — | #31/#33/#40: danh sách, xuất, gia đình; kiểm đủ bộ lọc/lý do. |
 
-Tổng đối chiếu sơ bộ: 50 PASS, 65 PARTIAL, 6 NOT_RUN = 121. Tiếp tục kiểm mã/test thực tế và xử lý các điểm thiếu trong phạm vi DEV-02, ưu tiên quyền trường BN, tích hợp scope/tenant, lọc/lịch sử, Excel/gia đình; kiểm chứng bàn giao DEV-01 ảnh tài khoản. Các phụ thuộc chức vụ/Tiễn–Đón DEV-03, ngừng/quyết toán DEV-04, báo cáo lịch sử DEV-05 và vận hành TA/DEP không tự coi PASS. DEV-02 IN_PROGRESS; chưa đạt kết luận DoD, không mở DEV-03. Không production/chi phí/dữ liệu thật.
+Tổng đối chiếu sơ bộ (cập nhật sau PR #50): 52 PASS, 63 PARTIAL, 6 NOT_RUN = 121. Tiếp tục kiểm mã/test thực tế và xử lý các điểm thiếu trong phạm vi DEV-02, ưu tiên quyền trường BN, tích hợp scope/tenant, lọc/lịch sử, Excel/gia đình; kiểm chứng bàn giao DEV-01 ảnh tài khoản. Các phụ thuộc chức vụ/Tiễn–Đón DEV-03, ngừng/quyết toán DEV-04, báo cáo lịch sử DEV-05 và vận hành TA/DEP không tự coi PASS. DEV-02 IN_PROGRESS; chưa đạt kết luận DoD, không mở DEV-03. Không production/chi phí/dữ liệu thật.
 
 ## Checkpoint kiểm thử bổ sung phân quyền Ban Ngành — 05/12/2026
 
@@ -308,3 +308,5 @@ Tổng đối chiếu sơ bộ: 50 PASS, 65 PARTIAL, 6 NOT_RUN = 121. Tiếp t�
 - Đối chiếu TC-BN-01a có câu “sửa tên/liên hệ Ban viên” dễ hiểu sai với D-076/FR-USR-04: đơn vị chỉ sửa liên hệ hồ sơ chính thức, được đổi tên Ban theo D-077, không được sửa họ tên TH. Giữ ma trận quyền đã duyệt; chưa chỉnh SRS/DECISIONS hoặc tự cấp quyền identity. Chờ CI và đối chiếu assertion trước khi cập nhật trạng thái TC.
 - Rà lại bằng chứng hiện hành: test_person_intake_projection_duplicates_and_initial_allocation có nhập Excel cảnh báo thiếu DOB, nghi trùng, thiếu quyền, giữ CP/Ngoài CP và rollback/replay; còn cần kiểm trực tiếp family count/roster không đổi khi import (TC-TH-15l). Bàn giao ảnh tài khoản DEV-01: test_private_images_quota_validation_and_live_permissions trên main có put avatar, UI profile hiện key, người khác bị từ chối tải, chủ tài khoản tải HTTP 200; đã qua CI #49. Chưa kiểm đủ chuyển HT/thu hồi phiên và vận hành kho thật. Không mở lại DEV-01.
 - Tiếp theo: kiểm CI PR #50, sửa/tái kiểm nếu lỗi, merge đúng head và đối chiếu blob, cập nhật ma trận theo bằng chứng; bổ sung Excel/gia đình và tích hợp các scope, không đổi 50/65/6 sơ bộ trước khi xác minh. DEV-02 IN_PROGRESS, DEV-03–05 NOT_STARTED; không production/chi phí/dữ liệu thật.
+
+- Kết quả cuối PR #50: CI 47493166610/job 145590264384 completed/success, Ran 74 tests in 78.660s, toàn bộ bước PASS; main sau base chỉ có 2 commit checkpoint docs. Squash merge `63f44b241afe3eeedce5b09ec4b04f02d41e38c2`, 1/1 blob SHA trùng head kiểm thử. Xác minh assertion cụ thể: TC-BN-07c lọc ngưng, không chiếu reason/note khi thiếu quyền, grant sai Ban không mở reason, đúng Ban chiếu reason — PASS; TC-TH-01d cập nhật contact phản ánh hồ sơ/detail/danh sách Ban viên và lưu cùng Person — PASS (cùng bằng chứng CP/HN/DN trước đó). TC-BN-01a có bằng chứng đổi tên Ban và sửa contact, deny đổi tên TH theo D-076; giữ PARTIAL do câu chữ TC chưa nhất quán, không mở quyền. TC-BN-01c giữ PARTIAL vì chưa kiểm toàn bộ đường tạo tenant/quỹ; các ca TC-TH-04/05/14 và BN khác giữ phân loại trước đó nếu chưa có bằng chứng trọn vẹn. Cập nhật sơ bộ 52 PASS/63 PARTIAL/6 NOT_RUN; không phải 121 test độc lập. Tiếp tục TC-TH-15l import không tạo/gộp gia đình và kiểm quyền liên phân hệ. DEV-02 IN_PROGRESS.
