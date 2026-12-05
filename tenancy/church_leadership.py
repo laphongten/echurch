@@ -4,10 +4,11 @@ All mutations are tenant-locked, signed preview/confirm and append history.
 No grant or account change follows an office.
 """
 from django import forms
+from accounts.security import normalize_identity
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.utils import timezone
-from .models import (AuditEvent, BtsAssignment, DeaconMembership, LeadershipTerm,
+from .models import (AuditEvent, BtsAssignment, BtsRole, DeaconMembership, LeadershipTerm,
     MemberState, Person, PersonCapacity, PersonMerge, PersonVersion)
 from .organization import authorized, clean_fields
 from .people import allowed, close_period, digest_data, next_position
@@ -126,18 +127,46 @@ def role_label(row):
     return row.title if row.kind=="additional" else row.get_kind_display()
 
 
+class RoleForm(forms.Form):
+    name=forms.CharField(max_length=250)
+
+
+def prepare_role(p,data):
+    require(p,"leadership.assign")
+    name=clean_fields(RoleForm(data),data)["name"]
+    normalized=normalize_identity(name)
+    fixed_names={normalize_identity(label) for value,label in BtsAssignment._meta.get_field("kind").choices if value in FIXED}
+    if not normalized or len(normalized)>250 or normalized in fixed_names or normalized in {
+        normalize_identity("Thư ký"),normalize_identity("Thủ quỹ")}:
+        raise ValidationError("Dùng chức danh cố định hoặc nhập tên bổ sung hợp lệ.")
+    if BtsRole.objects.filter(tenant_id=p.tenant_id,normalized_name=normalized).exists():
+        raise ValidationError("Chức danh bổ sung đã được thiết lập.")
+    return {"name":name,"normalized_name":normalized}
+
+
+def configured_role(p,title):
+    role=BtsRole.objects.filter(tenant_id=p.tenant_id,normalized_name=normalize_identity(title)).first()
+    if not role:
+        raise ValidationError("Chức danh bổ sung chưa được thiết lập tại Hội Thánh.")
+    return role
+
+
 def prepare(p,operation,target_id,data):
-    forms_by_op={"term":TermForm,"elect":ElectionForm,"renew":RenewForm,
+    forms_by_op={"role":RoleForm,"term":TermForm,"elect":ElectionForm,"renew":RenewForm,
         "end_deacon":EndForm,"assign_office":OfficeForm,"change_office":OfficeForm,
         "replace_office":OfficeForm,"end_office":EndForm}
     if operation not in forms_by_op:
         raise ValidationError("Thao tác không hợp lệ.")
-    actions=("leadership.assign",) if operation in ("term","elect","assign_office") else (
+    actions=("leadership.assign",) if operation in ("role","term","elect","assign_office") else (
         ("leadership.end",) if operation in ("end_deacon","end_office") else ("leadership.assign","leadership.end"))
     require(p,*actions)
     d=clean_fields(forms_by_op[operation](data),data)
-    if operation in ("term","elect","assign_office") and target_id is not None:
+    if operation in ("role","term","elect","assign_office") and target_id is not None:
         raise ValidationError("Thao tác thêm không nhận chức vụ cũ.")
+    if operation=="role":
+        d=prepare_role(p,data)
+        return {"data":d,"proof":{"tenant":p.tenant_id,"actor":p.account_id,"operation":operation,
+            "digest":digest_data(d,[])},"names":[],"closing":[]}
     if operation=="term":
         if d["expected_end"] and d["expected_end"]<d["starts_on"]:
             raise ValidationError("Hạn dự kiến trước ngày bắt đầu.")
@@ -159,6 +188,7 @@ def prepare(p,operation,target_id,data):
     term=None
     closing=[]
     eligibility={}
+    selected_role=None
     if operation=="elect":
         tokens=d["people"].replace(","," ").split()
         if not tokens or any(not x.isascii() or not x.isdecimal() or len(x)>18 or int(x)<1 for x in tokens):
@@ -196,8 +226,9 @@ def prepare(p,operation,target_id,data):
             eligibility[str(member.person_id)]=eligible(p,member.person,day)
             if member.valid_from>day:
                 raise ValidationError("Chưa đảm nhiệm Chấp sự tại ngày hiệu lực.")
-            if d["kind"]=="additional" and not d["title"]:
-                raise ValidationError("Nhập chức danh bổ sung.")
+            if d["kind"]=="additional":
+                selected_role=configured_role(p,d["title"])
+                d["title"]=selected_role.name
             if d["kind"] in FIXED and d["title"]:
                 raise ValidationError("Dùng tên chức danh cố định.")
             if operation=="change_office":
@@ -226,7 +257,8 @@ def prepare(p,operation,target_id,data):
     proof={"tenant":p.tenant_id,"actor":p.account_id,"operation":operation,
         "digest":digest_data({"target":target_id,"data":d,"day":day,"seq":seq,"heads":heads,
         "people":[[obj.pk,obj.full_name] for obj in people],"eligibility":eligibility,"term":term_snapshot(term),
-        "members":[snapshot(row) for row in member_history],"offices":[snapshot(row) for row in office_history]},[])}
+        "members":[snapshot(row) for row in member_history],"offices":[snapshot(row) for row in office_history],
+        "role":selected_role.pk if selected_role else None},[])}
     return {"data":d,"proof":proof,"people":people,"names":[obj.full_name for obj in people],
         "old":old,"member":member,"term":term,"day":day,"seq":seq,"closing":closing}
 
@@ -245,6 +277,11 @@ def confirm(raw,operation,target_id,data,token):
         plan=prepare(p,operation,target_id,data)
         check_token(token,SALT,plan["proof"])
         d=plan["data"]
+        if operation=="role":
+            row=BtsRole.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,**d)
+            AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,action="leadership.assign",
+                object_kind="bts_role",object_id=str(row.pk),result="success",after={"name":row.name})
+            return [row.pk]
         if operation=="term":
             row=LeadershipTerm.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,**d)
             AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,
@@ -281,3 +318,89 @@ def confirm(raw,operation,target_id,data,token):
             result="success",before={"old":before,"closed_bts":closed},
             after={"created":after,"operation":operation,"effective_on":day.isoformat(),"sequence":seq})
         return [row.pk for row in created] if created else [old.pk]
+
+
+class OfficeBatchForm(forms.Form):
+    rows=forms.JSONField()
+    effective_on=forms.DateField()
+    elected=forms.BooleanField()
+
+
+def prepare_office_batch(p,data):
+    require(p,"leadership.assign")
+    d=clean_fields(OfficeBatchForm(data),data)
+    rows=d["rows"]
+    if not isinstance(rows,list) or not 1<=len(rows)<=100:
+        raise ValidationError("Chọn từ 1 đến 100 dòng kết quả trong mỗi lần ghi.")
+    plans=[]
+    errors=[]
+    fixed_roles=set()
+    fixed_people=set()
+    extras=set()
+    for index,row in enumerate(rows,1):
+        try:
+            if not isinstance(row,dict) or set(row)-{"deacon_id","kind","title"}:
+                raise ValidationError("Dòng dữ liệu không hợp lệ.")
+            plan=prepare(p,"assign_office",None,dict(row,effective_on=d["effective_on"],elected=True))
+            role=plan["data"]
+            member=plan["member"]
+            if role["kind"] in FIXED:
+                if role["kind"] in fixed_roles or member.person_id in fixed_people:
+                    raise ValidationError("Trùng vị trí hoặc kiêm cặp Thư ký/Thủ quỹ trong danh sách.")
+                fixed_roles.add(role["kind"])
+                fixed_people.add(member.person_id)
+            else:
+                key=(member.person_id,role["title"])
+                if key in extras:
+                    raise ValidationError("Chức danh bổ sung bị trùng trong danh sách.")
+                extras.add(key)
+            plans.append(plan)
+        except ValidationError as exc:
+            errors.append("Dòng "+str(index)+": "+"; ".join(exc.messages))
+        except PermissionDenied:
+            # Do not disclose whether a foreign or inaccessible ID exists.
+            raise PermissionDenied()
+    if errors:
+        raise ValidationError(errors)
+    proof={"tenant":p.tenant_id,"actor":p.account_id,"operation":"batch_office",
+        "digest":digest_data({"rows":[plan["proof"] for plan in plans],"day":d["effective_on"]},[])}
+    return plans,proof
+
+
+def preview_office_batch(raw,data):
+    with authorized(raw,["org.view"]) as (p,_):
+        plans,proof=prepare_office_batch(p,data)
+        return {"token":signing.dumps(proof,salt=SALT),"effective_on":plans[0]["day"].isoformat(),
+            "rows":[{"name":plan["member"].person.full_name,"kind":plan["data"]["kind"],
+                "title":plan["data"]["title"]} for plan in plans],"rights_change":False}
+
+
+def confirm_office_batch(raw,data,token):
+    with authorized(raw,["org.view"]) as (p,_):
+        plans,proof=prepare_office_batch(p,data)
+        check_token(token,SALT,proof)
+        day=plans[0]["day"]
+        seq=max(plan["seq"] for plan in plans)
+        by_person={}
+        created=[]
+        for plan in plans:
+            member=plan["member"]
+            row=BtsAssignment.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,deacon=member,
+                kind=plan["data"]["kind"],title=plan["data"]["title"],valid_from=day,from_sequence=seq)
+            created.append(row)
+            by_person.setdefault(member.person_id,[]).append(snapshot(row))
+        for person_id,items in by_person.items():
+            PersonVersion.objects.create(tenant_id=p.tenant_id,person_id=person_id,actor_id=p.account_id,
+                action="leadership.assign",effective_on=day,sequence=seq,
+                before={},after={"church_leadership":items,"operation":"batch_office"})
+        AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,action="leadership.assign",
+            object_kind="church_leadership",object_id=str(created[0].pk),result="success",
+            after={"created":[snapshot(row) for row in created],"operation":"batch_office",
+                "effective_on":day.isoformat(),"sequence":seq})
+        return [row.pk for row in created]
+
+
+def configured_titles(raw):
+    with authorized(raw,["org.view"]) as (p,_):
+        require(p)
+        return list(BtsRole.objects.filter(tenant_id=p.tenant_id).order_by("normalized_name").values("id","name"))
