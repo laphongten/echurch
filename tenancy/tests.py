@@ -3666,7 +3666,7 @@ class RegistrationTests(TransactionTestCase):
             AuthSession.objects.create(account=operator,digest=op_digest,epoch=operator.session_epoch,created_at=now,last_seen=now)
             rights=[("person.create",""),("person.view","identity"),("person.search","identity"),("person.view","state"),
                 ("person.edit_state","state"),("person.edit_state","state_reason"),("person.view","state_reason"),
-                ("family.view","family"),("person.view","family"),("family.manage","family"),("audit.view","history")]
+                ("family.view","family"),("person.view","family"),("family.manage","family"),("audit.view","history"),("org.view",""),("family.stats","family"),("report.view","")]
             gid=create_business_group(raw,"Family editor fixture","church",rights)
             grant=create_grant(raw,member.pk,gid)
             def intake(name,gender):
@@ -3698,11 +3698,56 @@ class RegistrationTests(TransactionTestCase):
             self.assertContains(client.get(f"/people/{child}/",secure=True),"Fixture mother")
             self.assertContains(client.get(f"/people/{child}/",secure=True),"Fixture family")
             self.assertContains(client.get(f"/people/families/{pk}/",secure=True),"Fixture child")
+            from .families import family_list
+            from .models import OrganizationUnit,CpMembership,BnMembership,BaseAttendance
+            from .scope_policy import Scope
+            with tenant_transaction(tid):
+                cp=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="Family CP fixture")
+                bn=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",name="Family BN fixture",department_mode="manual")
+                hn=OrganizationUnit.objects.create(tenant_id=tid,kind="hn",name="Family HN fixture")
+                dn=OrganizationUnit.objects.create(tenant_id=tid,kind="dn",name="Family DN fixture")
+                CpMembership.objects.create(tenant_id=tid,person_id=mother,branch=cp,valid_from=timezone.localdate(),actor_id=operator.pk)
+                for person_id in (mother,child):
+                    BnMembership.objects.create(tenant_id=tid,person_id=person_id,department=bn,kind="primary",valid_from=timezone.localdate(),actor_id=operator.pk)
+                BaseAttendance.objects.create(tenant_id=tid,person_id=mother,unit=hn,valid_from=timezone.localdate(),actor_id=operator.pk)
+                BaseAttendance.objects.create(tenant_id=tid,person_id=child,unit=dn,valid_from=timezone.localdate(),actor_id=operator.pk)
+            for scope in ("church","outside",str(cp.pk),str(bn.pk),str(hn.pk),str(dn.pk)):
+                listed=family_list(op_raw,1,{"scope":scope})
+                self.assertEqual(listed["page"].paginator.count,1)
+                if scope in ("church",str(bn.pk)):
+                    self.assertEqual(listed["stats"],{"total":1,"yes":1,"no":0,"unknown":0,"missing":0,"declared":1,"rate":100.0})
+                else:
+                    self.assertIsNone(listed["stats"])
+            self.assertEqual(family_list(op_raw,1,{"scope":str(cp.pk),"q":"Fixture child"})["page"].paginator.count,0)
+            self.assertEqual(family_list(op_raw,1,{"scope":str(bn.pk),"q":"Fixture child"})["page"].paginator.count,1)
+            self.assertIsNone(family_list(op_raw,1,{"scope":"church","q":"No match"})["stats"]["rate"])
+            cp_view=detail(op_raw,pk,1,{"scope":str(cp.pk)})
+            self.assertEqual([m["id"] for m in cp_view["members"]],[mother])
+            self.assertIsNone(cp_view["count"])
+            self.assertFalse(cp_view["show_address"])
+            self.assertNotContains(client.get(f"/people/families/{pk}/?scope={cp.pk}",secure=True),"Fixture child")
+            self.assertNotContains(client.get(f"/people/families/{pk}/?scope={cp.pk}",secure=True),"Fixture family address")
+            scope_group=create_business_group(raw,"Scoped family fixture","unit",[
+                ("org.view",""),("family.view","family"),("person.view","identity"),("person.view","state"),("person.view","family")])
+            scope_grant=create_grant(raw,member.pk,scope_group,scope=Scope("unit",hn.pk))
+            revoke_grant(raw,grant,"Test scoped only")
+            self.assertEqual(family_list(op_raw,1,{"scope":str(hn.pk)})["page"].paginator.count,1)
+            self.assertIsNone(family_list(op_raw,1,{"scope":str(hn.pk)})["stats"])
+            self.assertEqual(client.get(f"/people/families/?scope={dn.pk}",secure=True).status_code,403)
+            self.assertEqual(client.get(f"/people/families/?scope={hn.pk}&q=Fixture+child",secure=True).status_code,403)
+            self.assertNotContains(client.get(f"/people/{mother}/",secure=True),"Fixture child")
+            self.assertNotContains(client.get(f"/people/{mother}/",secure=True),"Số người chưa tin Chúa")
+            self.assertEqual(client.get(f"/people/families/{pk}/",secure=True).status_code,403)
+            revoke_grant(raw,scope_grant,"Scoped fixture complete")
+            grant=create_grant(raw,member.pk,gid)
             def edit_state(person,state,reason=""):
                 d={"state":state,"reason":reason,"effective_on":day}
                 return confirm_edit(op_raw,person,"state",d,preview_edit(op_raw,person,"state",d)["token"])
             edit_state(mother,"inactive","Fixture inactive")
             self.assertFalse(detail(op_raw,pk,1)["waiting"])
+            self.assertEqual(family_list(op_raw,1,{"scope":str(cp.pk)})["page"].paginator.count,0)
+            self.assertEqual(family_list(op_raw,1,{"scope":str(hn.pk)})["page"].paginator.count,1)
+            self.assertEqual(family_list(op_raw,1,{"scope":str(cp.pk),"state":"inactive"})["page"].paginator.count,1)
             changed={**data,"roster":code_m+" | mother\n"+code_c+" | representative"}
             confirm(op_raw,pk,changed,preview(op_raw,pk,changed)["token"])
             with tenant_transaction(tid):
