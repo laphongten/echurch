@@ -120,10 +120,10 @@ def plan_relations(p,main,dup,chosen,day):
         key=lambda r:tuple(getattr(r,k) for k in keys)
         left={key(r):r for r in current(model,main)}
         right={key(r):r for r in current(model,dup)}
-        signature.append((label,[row_signature(r,(*keys,*fields)) for r in left.values()],
-                          [row_signature(r,(*keys,*fields)) for r in right.values()]))
+        signature.append((label,[row_signature(r,(*keys,*fields)) for r in sorted(left.values(),key=lambda row:row.pk)],
+                          [row_signature(r,(*keys,*fields)) for r in sorted(right.values(),key=lambda row:row.pk)]))
         combined[model]={**right,**left}
-        for k,r in right.items():
+        for k,r in sorted(right.items()):
             prior=left.get(k)
             if prior and row_data(prior,fields)!=row_data(r,fields):
                 blocks.append(label+": hai quan hệ hiện hành xung đột; xử lý tại nghiệp vụ nguồn trước.")
@@ -235,12 +235,12 @@ def prepare(p,main_id,duplicate_id,data):
         "believer":believer,"desired_believer":desired_believer,"proof":proof,"state":right_state}
 
 
-def meta(raw,main_id,duplicate_id):
+def meta(raw,main_id,duplicate_id,data=None):
     with authorized(raw,[]) as (p,_):
         main,dup=pair(p,main_id,duplicate_id)
         if photo(main) or photo(dup):
             require(p,"file.download")
-        return {"main":main,"duplicate":dup,"form":MergeForm(main=main,dup=dup)}
+        return {"main":main,"duplicate":dup,"form":MergeForm(data,main=main,dup=dup)}
 
 
 def preview(raw,main_id,duplicate_id,data):
