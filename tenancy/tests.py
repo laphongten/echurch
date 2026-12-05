@@ -2797,6 +2797,32 @@ class RegistrationTests(TransactionTestCase):
             # XLSX bytes include a timestamp; bind preview to the exact file.
             confirmed=preview_import(op_raw,suspected_file)
             self.assertEqual(confirm_import(op_raw,suspected_file,confirmed["token"],["2"],["2"])["saved"],1)
+            # Successful confirmation is consumed even if the duplicate fingerprint
+            # returns to its original value (e.g. after correction of an earlier intake).
+            replay_blob=excel([{"full_name":"Replay fixture","gender":"Nam","address":"Fixture"}])
+            with patch("tenancy.member_import.duplicates",return_value=[]):
+                replay_proof=preview_import(op_raw,replay_blob)["token"]
+                separate_proof=preview_import(op_raw,replay_blob)["token"]
+                self.assertNotEqual(replay_proof,separate_proof)
+                self.assertEqual(confirm_import(op_raw,replay_blob,replay_proof,["2"],[])["saved"],1)
+                with self.assertRaisesMessage(ValidationError,"Lần xác nhận này đã được sử dụng"):
+                    confirm_import(op_raw,replay_blob,replay_proof,["2"],[])
+            from django.core import signing
+            from hashlib import sha256
+            signed=signing.loads(replay_proof,salt="person-import")
+            marker=sha256(signed.pop("nonce").encode("ascii")).hexdigest()
+            with tenant_transaction(tid):
+                self.assertEqual(Person.objects.filter(full_name="Replay fixture").count(),1)
+                event=AuditEvent.objects.get(action="person.import",after__confirmation_digest=marker)
+                self.assertEqual(event.after["saved"],1)
+                self.assertNotIn(replay_proof,str(event.after))
+            with self.assertRaisesMessage(ValidationError,"Xem trước cũ hoặc không hợp lệ"):
+                confirm_import(op_raw,replay_blob,signing.dumps(signed,salt="person-import"),["2"],[])
+            # A failed batch did not consume its confirmation; retry the same
+            # signed preview once after the injected database failure is removed.
+            self.assertEqual(confirm_import(op_raw,fresh,proof,["2","3"],[])["saved"],2)
+            with tenant_transaction(tid):
+                self.assertEqual(Person.objects.filter(full_name__startswith="Rollback").count(),2)
             revoke_grant(raw,import_grant,"Import fixture complete")
             revoke_grant(raw,cp_grant,"Intake fixture complete")
             revoke_grant(raw,grant,"Fixture revoke")

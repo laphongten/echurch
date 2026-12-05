@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from hashlib import sha256
 from io import BytesIO
 import re
+import secrets
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile, BadZipFile
 
@@ -258,6 +259,8 @@ def prepare(principal, data):
 def preview_import(raw,data):
     with authorized(raw,ACTIONS) as (principal,_):
         plans,rows,proof = prepare(principal,data)
+        # Each preview is a distinct operation, even with identical file bytes.
+        proof["nonce"]=secrets.token_hex(16)
         return {"rows":rows,"count":len(plans),"token":signing.dumps(proof,salt=SALT)}
 
 
@@ -268,8 +271,21 @@ def confirm_import(raw,data,token,selected,verified):
             signed = signing.loads(token,salt=SALT,max_age=1800)
         except signing.BadSignature as exc:
             raise ValidationError("Xem trước không hợp lệ hoặc hết hạn.") from exc
+        if not isinstance(signed,dict):
+            raise ValidationError("Xem trước không hợp lệ.")
+        nonce=signed.pop("nonce",None)
+        if not isinstance(nonce,str) or not re.fullmatch(r"[0-9a-f]{32}",nonce):
+            raise ValidationError("Xem trước cũ hoặc không hợp lệ; cần xem trước lại.")
         if signed != proof:
             raise ValidationError("File, dữ liệu hoặc quyền đã thay đổi; cần xem trước lại.")
+        # resolved_session holds the tenant guard lock throughout this transaction.
+        # The append-only success audit consumes this nonce in the same commit as
+        # the imported rows. Never retain the raw signed token or raw nonce.
+        confirmation_digest=sha256(nonce.encode("ascii")).hexdigest()
+        if AuditEvent.objects.filter(tenant_id=principal.tenant_id,actor_id=principal.account_id,
+                action="person.import",object_kind="person_list",object_id=proof["file"],result="success",
+                after__confirmation_digest=confirmation_digest).exists():
+            raise ValidationError("Lần xác nhận này đã được sử dụng; cần xem trước lại.")
         def numbers(values):
             if len(values)>MAX_ROWS or any(not re.fullmatch(r"[1-9][0-9]{0,4}",v) for v in values):
                 raise ValidationError("Lựa chọn dòng không hợp lệ.")
@@ -293,5 +309,6 @@ def confirm_import(raw,data,token,selected,verified):
             row["saved"] = row["number"] in ids
         AuditEvent.objects.create(tenant_id=principal.tenant_id,actor_id=principal.account_id,
             action="person.import",object_kind="person_list",object_id=proof["file"],result="success",
-            after={"rows":len(rows),"saved":len(ids),"skipped":len(rows)-len(ids)})
+            after={"rows":len(rows),"saved":len(ids),"skipped":len(rows)-len(ids),
+                   "confirmation_digest":confirmation_digest})
         return {"rows":rows,"saved":len(ids),"skipped":len(rows)-len(ids)}
