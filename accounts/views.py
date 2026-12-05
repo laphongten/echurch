@@ -1841,6 +1841,27 @@ def family_transfer_view(request,family_id):
 
 
 @never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+def family_split_view(request,family_id):
+    from tenancy.families import FamilyForm,split_meta,preview_split,confirm_split
+    raw=raw_session(request)
+    context=split_meta(raw,family_id)
+    data={k:v for k,v in request.POST.items() if k not in {"csrfmiddlewaretoken","preview"}}
+    form=FamilyForm(data if request.method=="POST" else None,initial=context["initial"])
+    if request.method=="POST" and form.is_valid():
+        try:
+            if request.POST.get("preview"):
+                pk=confirm_split(raw,family_id,data,request.POST["preview"])
+                return redirect("family_detail",family_id=pk)
+            context["preview"]=preview_split(raw,family_id,data)
+        except ValidationError as exc:
+            form.add_error(None,exc)
+    context["form"]=form
+    return render(request,"people/family_split.html",context)
+
+
+@never_cache
 @require_http_methods(["GET"])
 @sensitive_variables("content")
 def private_image_download(request,key):

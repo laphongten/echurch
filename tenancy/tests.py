@@ -3838,6 +3838,83 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 self.assertIsNotNone(Family.objects.get(pk=pk).closed_on)
                 self.assertFalse(FamilyMember.objects.filter(family_id=pk,valid_to__isnull=True).exists())
+            # FR-TH-15h: split into a new household atomically, with explicit roles.
+            from .families import preview_split,confirm_split
+            from .models import PersonVersion
+            split_parent=intake("Split fixture parent","female")
+            split_adult=intake("Split fixture adult","male")
+            split_child=intake("Split fixture child","female")
+            with tenant_transaction(tid):
+                codes=dict(Person.objects.filter(pk__in=[split_parent,split_adult,split_child]).values_list("pk","member_code"))
+            source_data={"name":"Split fixture source","declaration":"yes","unbelieving_count":"2",
+                         "roster":codes[split_parent]+" | representative\n"+codes[split_adult]+" | child\n"+codes[split_child]+" | grandchild"}
+            source_id=confirm(op_raw,None,source_data,preview(op_raw,None,source_data)["token"])
+            split_data={"name":"Split fixture new family","declaration":"unknown","unbelieving_count":"",
+                        "roster":codes[split_adult]+" | representative\n"+codes[split_child]+" | child"}
+            split_path=f"/people/families/{source_id}/split/"
+            self.assertContains(client.get(split_path,secure=True),"Split fixture adult")
+            self.assertEqual(client.get(f"/people/families/{foreign.pk}/split/",secure=True).status_code,403)
+            with self.assertRaises(PermissionDenied):
+                preview_split(raw,source_id,split_data)
+            for invalid in (
+                {**split_data,"roster":codes[split_parent]+" | representative"},
+                {**split_data,"roster":codes[split_child]+" | child"},
+                {**split_data,"roster":dest_person_code+" | representative"},
+                {**split_data,"roster":source_data["roster"]},
+                {**split_data,"declaration":"yes","unbelieving_count":"0"},
+            ):
+                with self.assertRaises(ValidationError):
+                    preview_split(op_raw,source_id,invalid)
+            with tenant_transaction(tid):
+                CpMembership.objects.create(tenant_id=tid,person_id=split_adult,branch=cp,valid_from=timezone.localdate(),actor_id=operator.pk)
+                BnMembership.objects.create(tenant_id=tid,person_id=split_adult,department=bn,kind="primary",valid_from=timezone.localdate(),actor_id=operator.pk)
+                BaseAttendance.objects.create(tenant_id=tid,person_id=split_adult,unit=hn,valid_from=timezone.localdate(),actor_id=operator.pk)
+                source_code=Family.objects.get(pk=source_id).code
+            self.assertContains(client.post(split_path,split_data,secure=True),"Xác nhận tách hộ")
+            proof=preview_split(op_raw,source_id,split_data)["token"]
+            with tenant_transaction(tid):
+                self.assertFalse(Family.objects.filter(name=split_data["name"]).exists())
+                self.assertEqual(FamilyMember.objects.filter(family_id=source_id,valid_to__isnull=True).count(),3)
+            with self.assertRaises(ValidationError):
+                confirm_split(op_raw,source_id,{**split_data,"name":"Changed name"},proof)
+            revoke_grant(raw,grant,"Split fixture revoke")
+            with self.assertRaises(PermissionDenied):
+                confirm_split(op_raw,source_id,split_data,proof)
+            grant=create_grant(raw,member.pk,gid)
+            proof=preview_split(op_raw,source_id,split_data)["token"]
+            # Simulated second-member write error must roll back all prior writes.
+            original_create=FamilyMember.objects.create
+            def fail_second(**kwargs):
+                if kwargs.get("person").pk==max(split_adult,split_child):
+                    raise RuntimeError("fixture split rollback")
+                return original_create(**kwargs)
+            with patch("tenancy.families.FamilyMember.objects.create",side_effect=fail_second):
+                with self.assertRaises(RuntimeError):
+                    confirm_split(op_raw,source_id,split_data,proof)
+            with tenant_transaction(tid):
+                self.assertFalse(Family.objects.filter(name=split_data["name"]).exists())
+                self.assertEqual(FamilyMember.objects.filter(family_id=source_id,valid_to__isnull=True).count(),3)
+            split_id=confirm_split(op_raw,source_id,split_data,proof)
+            with self.assertRaises(ValidationError):
+                confirm_split(op_raw,source_id,split_data,proof)
+            with tenant_transaction(tid):
+                self.assertEqual(Family.objects.get(pk=source_id).code,source_code)
+                self.assertEqual(Family.objects.get(pk=source_id).unbelieving_count,2)
+                self.assertIsNone(Family.objects.get(pk=split_id).unbelieving_count)
+                self.assertEqual(FamilyRepresentative.objects.get(family_id=split_id,valid_to__isnull=True).member.person_id,split_adult)
+                self.assertEqual(FamilyRepresentative.objects.get(family_id=source_id,valid_to__isnull=True).member.person_id,split_parent)
+                self.assertEqual(FamilyMember.objects.filter(family_id=source_id,valid_to__isnull=True).count(),1)
+                for pid in (split_adult,split_child):
+                    self.assertEqual(FamilyMember.objects.get(person_id=pid,valid_to__isnull=True).family_id,split_id)
+                    self.assertEqual(FamilyMember.objects.filter(person_id=pid).count(),2)
+                    self.assertTrue(PersonVersion.objects.filter(person_id=pid,action="family.split").exists())
+                self.assertEqual(CpMembership.objects.get(person_id=split_adult,valid_to__isnull=True).branch_id,cp.pk)
+                self.assertEqual(BnMembership.objects.get(person_id=split_adult,valid_to__isnull=True).department_id,bn.pk)
+                self.assertEqual(BaseAttendance.objects.get(person_id=split_adult,valid_to__isnull=True).unit_id,hn.pk)
+                self.assertTrue(FamilyVersion.objects.filter(family_id=source_id,action="family.split_out").exists())
+                self.assertTrue(FamilyVersion.objects.filter(family_id=split_id,action="family.split_in").exists())
+            self.assertContains(client.get(f"/people/{split_adult}/",secure=True),split_data["name"])
+            self.assertContains(client.get(f"/people/families/{split_id}/",secure=True),"Tách hộ — tạo gia đình mới")
             revoke_grant(raw,grant,"Fixture revoke")
             self.assertEqual(client.get(f"/people/families/{pk}/",secure=True).status_code,403)
 

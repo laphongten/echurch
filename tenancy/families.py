@@ -150,11 +150,9 @@ def meta(raw,family_id=None,person_id=None):
         return {"initial":initial,"relations":list(RELATIONS.items()),"family_id":family_id}
 
 
-def prepare(p,family_id,data):
-    family=target(p,family_id)
-    d=clean_fields(FamilyForm(data),data)
+def parse_roster(value):
     roster={}
-    for line in d.pop("roster").splitlines():
+    for line in value.splitlines():
         if not line.strip():
             continue
         parts=[v.strip() for v in line.split("|")]
@@ -163,6 +161,13 @@ def prepare(p,family_id,data):
         roster[parts[0]]=parts[1]
     if len(roster)>1000:
         raise ValidationError("Hãy cập nhật không quá 1.000 thành viên mỗi lần.")
+    return roster
+
+
+def prepare(p,family_id,data):
+    family=target(p,family_id)
+    d=clean_fields(FamilyForm(data),data)
+    roster=parse_roster(d.pop("roster"))
     people={r.member_code:r for r in official_query(p).filter(member_code__in=roster)}
     if len(people)!=len(roster):
         raise ValidationError("Có mã không phải Tín Hữu chính thức trong Hội Thánh.")
@@ -485,6 +490,83 @@ def confirm_transfer(raw,family_id,data,token):
         return destination.pk
 
 
+def split_meta(raw,family_id):
+    with authorized(raw,[]) as (p,_):
+        source=target(p,family_id)
+        return {"family_id":source.pk,"source_name":source.name,"members":transfer_choices(source),
+                "relations":list(RELATIONS.items()),"initial":{"declaration":"unknown"}}
+
+
+def prepare_split(p,family_id,data):
+    source=target(p,family_id)
+    d=clean_fields(FamilyForm(data),data)
+    roster=parse_roster(d.pop("roster"))
+    rep_codes=[code for code,rel in roster.items() if rel=="representative"]
+    if not roster or len(rep_codes)!=1:
+        raise ValidationError("Gia đình mới cần đúng một Người đại diện.")
+    links={row.person.member_code:row for row in current_members(source).select_related("person")}
+    if not set(roster).issubset(links):
+        raise ValidationError("Chỉ chọn Tín Hữu đang liên kết gia đình nguồn.")
+    chosen=[links[code] for code in roster]
+    if official_query(p).filter(pk__in=[row.person_id for row in chosen]).count()!=len(chosen):
+        raise ValidationError("Thành viên phải còn tư cách Tín Hữu chính thức.")
+    rep_person=links[rep_codes[0]].person
+    if not MemberState.objects.filter(tenant_id=p.tenant_id,person=rep_person,
+            valid_to__isnull=True).exclude(state="deceased").exists():
+        raise ValidationError("Người đại diện mới phải đủ điều kiện.")
+    old_rep=FamilyRepresentative.objects.filter(tenant_id=p.tenant_id,family=source,
+        valid_to__isnull=True).select_related("member").first()
+    closing=len(chosen)==len(links)
+    if closing:
+        raise ValidationError("Tách hộ phải giữ lại thành viên gia đình nguồn. Nếu chỉ đổi tên hoặc đại diện, hãy cập nhật gia đình hiện có.")
+    if old_rep and old_rep.member.person_id in {row.person_id for row in chosen}:
+        raise ValidationError("Hãy chọn Người đại diện thay thế cho gia đình nguồn trước khi tách hộ.")
+    day=timezone.localdate()
+    positions={row.person_id:next_position(row.person,day) for row in chosen}
+    before=snapshot(source)
+    proof={"tenant":p.tenant_id,"actor":p.account_id,"family":source.pk,
+           "digest":digest_data({"data":d,"roster":roster,"source":before,
+                "links":sorted((row.person_id,row.pk) for row in chosen),
+                "positions":positions,"day":day},[])}
+    return source,d,roster,chosen,positions,before,day,proof
+
+
+def preview_split(raw,family_id,data):
+    with authorized(raw,[]) as (p,_):
+        source,d,roster,chosen,positions,before,day,proof=prepare_split(p,family_id,data)
+        return {"token":signing.dumps(proof,salt="family-split"),"source":source.name,
+                "destination":d["name"],"members":[(row.person.full_name,RELATIONS[roster[row.person.member_code]]) for row in chosen],
+                "declaration":DECLARATIONS[d["declaration"]],"count":d["unbelieving_count"],
+                "remaining":len(before["members"])-len(chosen)}
+
+
+def confirm_split(raw,family_id,data,token):
+    with authorized(raw,[]) as (p,_):
+        source,d,roster,chosen,positions,before,day,proof=prepare_split(p,family_id,data)
+        try:
+            submitted=signing.loads(token,salt="family-split",max_age=1800)
+        except signing.BadSignature as exc:
+            raise ValidationError("Xem trước không hợp lệ hoặc hết hạn.") from exc
+        if submitted!=proof:
+            raise ValidationError("Dữ liệu đã thay đổi; cần xem trước lại.")
+        destination=Family.objects.create(tenant_id=p.tenant_id,code="GD-"+uuid.uuid4().hex.upper(),**d)
+        for row in sorted(chosen,key=lambda r:r.person_id):
+            seq,_=positions[row.person_id]
+            close_period(row,day,seq)
+            relation=roster[row.person.member_code]
+            member=FamilyMember.objects.create(tenant_id=p.tenant_id,family=destination,person=row.person,
+                relationship=relation,valid_from=day,from_sequence=seq,actor_id=p.account_id)
+            if relation=="representative":
+                FamilyRepresentative.objects.create(tenant_id=p.tenant_id,family=destination,member=member,
+                    valid_from=day,from_sequence=seq,actor_id=p.account_id)
+            PersonVersion.objects.create(tenant_id=p.tenant_id,person=row.person,actor_id=p.account_id,
+                action="family.split",effective_on=day,sequence=seq,
+                before={"family_link":True},after={"family_link":True})
+        write_history(p,source,before,"family.split_out",day)
+        write_history(p,destination,{},"family.split_in",day)
+        return destination.pk
+
+
 def history_projection(p,rows):
     ids=set()
     for row in rows:
@@ -494,7 +576,8 @@ def history_projection(p,rows):
     people=dict(Person.objects.filter(tenant_id=p.tenant_id,pk__in=ids).values_list("pk","member_code"))
     labels={"family.manage":"Cập nhật gia đình","family.capacity":"Thay đổi tư cách Tín Hữu",
             "family.death":"Đại diện qua đời","family.transfer_in":"Tiếp nhận thành viên",
-            "family.transfer_out":"Chuyển thành viên đi"}
+            "family.transfer_out":"Chuyển thành viên đi",
+            "family.split_out":"Tách hộ — chuyển thành viên đi","family.split_in":"Tách hộ — tạo gia đình mới"}
     def present(data):
         if not data:
             return None
