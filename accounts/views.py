@@ -1890,13 +1890,12 @@ def person_merge_candidates(request,person_id):
 @require_http_methods(["GET","POST"])
 @sensitive_post_parameters()
 def person_merge_confirm(request,person_id,duplicate_id):
-    from tenancy.person_merge import meta,MergeForm,preview,confirm
+    from tenancy.person_merge import meta,preview,confirm
     raw=raw_session(request)
-    context=meta(raw,person_id,duplicate_id)
+    data={k:v for k,v in request.POST.items() if k not in {"csrfmiddlewaretoken","preview"}} if request.method=="POST" else None
+    context=meta(raw,person_id,duplicate_id,data)
     if request.method=="POST":
-        data={k:v for k,v in request.POST.items() if k not in {"csrfmiddlewaretoken","preview"}}
-        form=MergeForm(data,main=context["main"],dup=context["duplicate"])
-        context["form"]=form
+        form=context["form"]
         if form.is_valid():
             try:
                 if request.POST.get("preview"):
