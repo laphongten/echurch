@@ -157,13 +157,13 @@ def configured_role(p,title):
     return role
 
 
-def renewal_offices(p,old,rows):
+def renewal_offices(p,old,rows,closing_ids=None):
     """Validate explicitly confirmed new BTS results against offices not closing."""
     if rows is None:
         rows=[]
     if not isinstance(rows,list) or len(rows)>100:
         raise ValidationError("Danh sách chức danh mới không hợp lệ (tối đa 100 dòng mỗi lần ghi).")
-    current=BtsAssignment.objects.filter(tenant_id=p.tenant_id,valid_to__isnull=True).exclude(deacon=old)
+    current=BtsAssignment.objects.filter(tenant_id=p.tenant_id,valid_to__isnull=True).exclude(deacon_id__in=closing_ids if closing_ids is not None else [old.pk])
     chosen=[]
     seen=set()
     fixed=False
@@ -197,7 +197,7 @@ def renewal_offices(p,old,rows):
     return chosen
 
 
-def prepare(p,operation,target_id,data):
+def prepare(p,operation,target_id,data,*,renew_closing_ids=None):
     forms_by_op={"role":RoleForm,"term":TermForm,"elect":ElectionForm,"renew":RenewForm,
         "end_deacon":EndForm,"assign_office":OfficeForm,"change_office":OfficeForm,
         "replace_office":OfficeForm,"end_office":EndForm}
@@ -265,7 +265,7 @@ def prepare(p,operation,target_id,data):
         if operation=="renew":
             eligibility[str(old.person_id)]=eligible(p,old.person,day)
             term=term_for(p,d["term_id"],day)
-            renewal=renewal_offices(p,old,d["offices"])
+            renewal=renewal_offices(p,old,d["offices"],renew_closing_ids)
     else:
         if operation!="assign_office":
             old=offices.filter(pk=target_id,valid_to__isnull=True).select_related("deacon__person").first()
@@ -456,6 +456,93 @@ def confirm_office_batch(raw,data,token):
             object_kind="church_leadership",object_id=str(created[0].pk),result="success",
             after={"created":[snapshot(row) for row in created],"operation":"batch_office",
                 "effective_on":day.isoformat(),"sequence":seq})
+        return [row.pk for row in created]
+
+
+class RenewalBatchForm(OfficeBatchForm):
+    term_id=forms.IntegerField(min_value=1,required=False)
+
+
+def prepare_renewal_batch(p,data):
+    require(p,"leadership.assign","leadership.end")
+    d=clean_fields(RenewalBatchForm(data),data)
+    rows=d["rows"]
+    if not isinstance(rows,list) or not 1<=len(rows)<=100:
+        raise ValidationError("Chọn từ 1 đến 100 Chấp sự mỗi lần gia hạn.")
+    ids=[]
+    for row in rows:
+        if not isinstance(row,dict) or set(row)!={"deacon_id","offices"}:
+            raise ValidationError("Dòng gia hạn không hợp lệ.")
+        pk=row["deacon_id"]
+        if type(pk) is not int or not 1<=pk<=999999999999999999 or not isinstance(row["offices"],list):
+            raise ValidationError("Dòng gia hạn không hợp lệ.")
+        ids.append(pk)
+    if len(set(ids))!=len(ids):
+        raise ValidationError("Danh sách có Chấp sự trùng.")
+    if sum(len(row["offices"]) for row in rows)>100:
+        raise ValidationError("Tối đa 100 dòng chức danh mới mỗi lần gia hạn.")
+    plans=[]
+    errors=[]
+    fixed=set()
+    for index,row in enumerate(rows,1):
+        try:
+            plan=prepare(p,"renew",row["deacon_id"],{
+                "term_id":d["term_id"],"effective_on":d["effective_on"],"elected":True,
+                "offices":row["offices"]},renew_closing_ids=ids)
+            kinds={role["kind"] for role in plan["renewal"] if role["kind"] in FIXED}
+            if fixed & kinds:
+                raise ValidationError("Trùng chức danh cố định trong danh sách gia hạn.")
+            fixed.update(kinds)
+            plans.append(plan)
+        except ValidationError as exc:
+            errors.extend("Dòng "+str(index)+": "+message for message in exc.messages)
+    if errors:
+        raise ValidationError(errors)
+    proof={"tenant":p.tenant_id,"actor":p.account_id,"operation":"batch_renew",
+        "digest":digest_data({"plans":[plan["proof"] for plan in plans],"ids":ids},[])}
+    return plans,proof
+
+
+def preview_renewal_batch(raw,data):
+    with authorized(raw,["org.view"]) as (p,_):
+        plans,proof=prepare_renewal_batch(p,data)
+        return {"token":signing.dumps(proof,salt=SALT),"effective_on":plans[0]["day"].isoformat(),
+            "term":plans[0]["term"].name if plans[0]["term"] else "",
+            "rows":[{"name":plan["old"].person.full_name,"valid_from":plan["old"].valid_from.isoformat(),
+                "closing":[role_label(row) for row in plan["closing"]],"new_offices":plan["renewal"]} for plan in plans],
+            "rights_change":False}
+
+
+def confirm_renewal_batch(raw,data,token):
+    with authorized(raw,["org.view"]) as (p,_):
+        plans,proof=prepare_renewal_batch(p,data)
+        check_token(token,SALT,proof)
+        day=plans[0]["day"]
+        seq=max(plan["seq"] for plan in plans)
+        common={"tenant_id":p.tenant_id,"actor_id":p.account_id,"valid_from":day,"from_sequence":seq}
+        before=[]
+        for plan in plans:
+            old=plan["old"]
+            closed={"church_leadership":snapshot(old),"closed_bts":[snapshot(row) for row in plan["closing"]]}
+            before.append(closed)
+            for row in plan["closing"]:
+                close_period(row,day,seq)
+            close_period(old,day,seq)
+        created=[]
+        for plan,previous in zip(plans,before):
+            old=plan["old"]
+            new=DeaconMembership.objects.create(**common,person=old.person,term=plan["term"])
+            rows=[new]
+            for role in plan["renewal"]:
+                rows.append(BtsAssignment.objects.create(**common,deacon=new,kind=role["kind"],title=role["title"]))
+            created.extend(rows)
+            PersonVersion.objects.create(tenant_id=p.tenant_id,person=old.person,actor_id=p.account_id,
+                action="leadership.assign",effective_on=day,sequence=seq,before=previous,
+                after={"church_leadership":[snapshot(row) for row in rows],"operation":"batch_renew"})
+        AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,action="leadership.assign",
+            object_kind="church_leadership",object_id=str(created[0].pk),result="success",
+            before={"members":before},after={"created":[snapshot(row) for row in created],
+                "operation":"batch_renew","effective_on":day.isoformat(),"sequence":seq})
         return [row.pk for row in created]
 
 

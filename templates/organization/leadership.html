@@ -9,6 +9,11 @@
 {% if preview %}
 <h2>Xem trước — chưa lưu</h2>
 {% if operation == "batch_office" %}<ul>{% for item in preview.rows %}<li>{{ item.name }} — {% if item.kind == "secretary" %}Thư ký Hội Thánh{% elif item.kind == "treasurer" %}Thủ quỹ Hội Thánh{% else %}{{ item.title }}{% endif %}</li>{% endfor %}</ul>{% endif %}
+{% if operation == "batch_renew" %}
+<p>Nhiệm kỳ mới: {{ preview.term|default:"Không chọn" }}</p>
+{% for item in preview.rows %}<article><h3>{{ item.name }}</h3><p>Kết thúc giai đoạn từ {{ item.valid_from }}.</p><p>BTS kết thúc: {{ item.closing|join:", "|default:"Không có" }}</p>
+<p>BTS mới: {% for role in item.new_offices %}{% if role.kind == "secretary" %}Thư ký Hội Thánh{% elif role.kind == "treasurer" %}Thủ quỹ Hội Thánh{% else %}{{ role.title }}{% endif %}{% if not forloop.last %}, {% endif %}{% empty %}Không ghi chức danh mới{% endfor %}</p></article>{% endfor %}
+{% endif %}
 {% if preview.names %}<p>Hồ sơ: {{ preview.names|join:", " }}</p>{% endif %}
 {% if preview.effective_on %}<p>Ngày hiệu lực: {{ preview.effective_on }}</p>{% endif %}
 {% if preview.old %}<p>Kết thúc giai đoạn từ {{ preview.old.valid_from }}{% if preview.old.kind %} · {{ preview.old.kind }} {{ preview.old.title }}{% endif %}</p>{% endif %}
@@ -54,6 +59,19 @@
 </fieldset>{% endif %}{% endfor %}
 <label>Ngày hiệu lực <input type="date" name="effective_on" value="{{ today }}" max="{{ today }}" required></label>
 <label><input type="checkbox" name="elected" required> Đã xác nhận kết quả</label><button name="stage" value="preview">Xem trước ghi hàng loạt</button></form></details>
+{% endif %}
+{% if can_change and not history and members %}
+<details><summary>Gia hạn nhiều Chấp sự đồng thời</summary>
+<form method="post">{% csrf_token %}<input type="hidden" name="operation" value="batch_renew">
+<p>Chọn Chấp sự cần gia hạn trên trang hiện tại và từng chức danh BTS mới đã được xác nhận. Không chọn chức danh mới nghĩa là kết thúc BTS cũ, không tự kế thừa. Toàn bộ kết quả cùng ngày hiệu lực; không ghi một phần nếu có lỗi.</p>
+{% for row in members %}{% if row.eligible %}<fieldset><legend>{{ row.name }} — {{ row.code }}</legend>
+<label><input type="checkbox" name="renew_member" value="{{ row.id }}"> Gia hạn / tái đắc cử</label>
+<p>BTS hiện hành: {{ row.office_labels|join:", "|default:"Không có" }}</p>
+{% for kind,label in fixed %}<label><input type="checkbox" name="renew_role" value="{{ row.id }}|{{ kind }}|"> {{ label }}</label>{% endfor %}
+{% for title in titles %}<label><input type="checkbox" name="renew_role" value="{{ row.id }}|additional|{{ title.name }}"> {{ title.name }}</label>{% endfor %}
+</fieldset>{% endif %}{% endfor %}
+<label>Nhiệm kỳ mới <select name="term_id"><option value="">Không chọn</option>{% for term in term_choices %}<option value="{{ term.id }}">{{ term.name }}</option>{% endfor %}</select></label>
+<label>Ngày hiệu lực <input type="date" name="effective_on" value="{{ today }}" max="{{ today }}" required></label><label><input type="checkbox" name="elected" required> Đã xác nhận toàn bộ kết quả</label><button name="stage" value="preview">Xem trước gia hạn hàng loạt</button></form></details>
 {% endif %}
 <h2>{% if history %}Lịch sử Chấp sự{% else %}Danh sách Chấp sự{% endif %}</h2>
 {% for row in members %}

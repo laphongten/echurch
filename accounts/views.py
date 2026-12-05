@@ -2054,7 +2054,7 @@ def leadership_view(request):
                     raise ValidationError("Mã chức vụ không hợp lệ.")
                 target=int(old) if old else None
                 data={k:v for k,v in request.POST.items() if k not in
-                    {"csrfmiddlewaretoken","stage","operation","target_id","preview","new_role","batch_role","office_role"}}
+                    {"csrfmiddlewaretoken","stage","operation","target_id","preview","new_role","batch_role","office_role","renew_member","renew_role"}}
                 if stage=="preview":
                     if operation=="elect":
                         data["people"]=" ".join(request.POST.getlist("people"))
@@ -2066,6 +2066,18 @@ def leadership_view(request):
                                 raise ValidationError("Dòng chức danh không hợp lệ.")
                             rows.append(dict(deacon_id=parts[0],kind=parts[1],title=parts[2]))
                         data["rows"]=json.dumps(rows,ensure_ascii=False)
+                    if operation=="batch_renew":
+                        rows={}
+                        for value in request.POST.getlist("renew_member"):
+                            if not value.isascii() or not value.isdecimal() or len(value)>18 or int(value)<1 or int(value) in rows:
+                                raise ValidationError("Danh sách Chấp sự không hợp lệ.")
+                            rows[int(value)]={"deacon_id":int(value),"offices":[]}
+                        for value in request.POST.getlist("renew_role"):
+                            parts=value.split("|",2)
+                            if len(parts)!=3 or not parts[0].isascii() or not parts[0].isdecimal() or len(parts[0])>18 or int(parts[0]) not in rows:
+                                raise ValidationError("Chọn gia hạn Chấp sự trước khi chọn chức danh mới.")
+                            rows[int(parts[0])]["offices"].append(dict(kind=parts[1],title=parts[2]))
+                        data["rows"]=json.dumps(list(rows.values()),ensure_ascii=False)
                     if operation=="change_office":
                         parts=request.POST.get("office_role","").split("|",1)
                         if len(parts)!=2:
@@ -2087,6 +2099,10 @@ def leadership_view(request):
                         if target is not None:
                             raise ValidationError("Không chọn chức vụ cũ khi ghi hàng loạt.")
                         result=service.preview_office_batch(raw,data)
+                    elif operation=="batch_renew":
+                        if target is not None:
+                            raise ValidationError("Không chọn chức vụ cũ riêng khi gia hạn hàng loạt.")
+                        result=service.preview_renewal_batch(raw,data)
                     else:
                         result=service.preview(raw,operation,target,data)
                     context.update(preview=result,operation=operation,target_id=old,
@@ -2100,6 +2116,10 @@ def leadership_view(request):
                         if target is not None:
                             raise ValidationError("Không chọn chức vụ cũ khi ghi hàng loạt.")
                         service.confirm_office_batch(raw,data,request.POST.get("preview",""))
+                    elif operation=="batch_renew":
+                        if target is not None:
+                            raise ValidationError("Không chọn chức vụ cũ riêng khi gia hạn hàng loạt.")
+                        service.confirm_renewal_batch(raw,data,request.POST.get("preview",""))
                     else:
                         service.confirm(raw,operation,target,data,request.POST.get("preview",""))
                     return redirect("leadership")
