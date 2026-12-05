@@ -17,7 +17,7 @@ TENANT_TABLES = (
     "tenancy_person", "tenancy_personcapacity", "tenancy_memberstate", "tenancy_personversion", "tenancy_newbelieverperiod", "tenancy_bnmembership", "tenancy_subgroupmembership", "tenancy_cpmembership",
     "tenancy_baseattendance", "tenancy_family", "tenancy_familymember",
     "tenancy_familyrepresentative", "tenancy_familyversion", "tenancy_privatefile",
-    "tenancy_personmerge", "tenancy_ministryassignment", "tenancy_accountpersonlink", "tenancy_ministrywarning", "tenancy_leadershipterm", "tenancy_deaconmembership", "tenancy_btsassignment", "tenancy_btsrole", "tenancy_deaconwarning",
+    "tenancy_personmerge", "tenancy_ministryassignment", "tenancy_accountpersonlink", "tenancy_ministrywarning", "tenancy_leadershipterm", "tenancy_deaconmembership", "tenancy_btsassignment", "tenancy_btsrole", "tenancy_deaconwarning", "tenancy_unitofficerole", "tenancy_unitofficeassignment",
 )
 
 
