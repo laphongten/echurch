@@ -199,12 +199,14 @@ def confirm(raw,family_id,data,token):
         if new_rep and (not rep or rep.member.person_id!=new_rep):
             changed.add(new_rep)
         people_by_id={person.pk:person for person in people.values()}
+        # End the previous representative before opening a replacement, regardless of person ID order.
+        if rep and rep.member.person_id in changed:
+            old_seq,_=next_position(rep.member.person,day)
+            close_period(rep,day,old_seq)
         for pid in sorted(changed):
             row=old.get(pid)
             person=people_by_id.get(pid) or row.person
             seq,_=next_position(person,day)
-            if rep and rep.member_id==(row.pk if row else None):
-                close_period(rep,day,seq)
             if row:
                 close_period(row,day,seq)
             if pid in desired:
