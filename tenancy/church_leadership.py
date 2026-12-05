@@ -611,11 +611,19 @@ def prepare_warning(p,warning_id,data):
     return warning,d,proof
 
 
+def warning_office_labels(rows):
+    labels=dict(BtsAssignment._meta.get_field("kind").choices)
+    return [row["title"] if row["kind"]=="additional" else labels[row["kind"]] for row in rows]
+
+
 def preview_warning(raw,warning_id,data):
     with authorized(raw,["org.view"]) as (p,_):
         row,d,proof=prepare_warning(p,warning_id,data)
         return {"token":signing.dumps(proof,salt=WARNING_SALT),"name":row.deacon.person.full_name,
-            "cause":row.get_kind_display(),"affected_offices":row.affected_offices,"resolution":d["resolution"]}
+            "cause":row.get_kind_display(),"affected_offices":row.affected_offices,
+            "office_labels":warning_office_labels(row.affected_offices),
+            "day":row.cause_event.effective_on,"ended":row.deacon.valid_to is not None,
+            "resolution":d["resolution"]}
 
 
 def confirm_warning(raw,warning_id,data,token):
@@ -700,8 +708,15 @@ def leadership_roster(raw, *, history=False, page=None, office_page=None, term_p
                 ).distinct().values_list("pk",flat=True))
             wp=Paginator(DeaconWarning.objects.filter(tenant_id=p.tenant_id,resolved_at__isnull=True).select_related(
                 "deacon__person","cause_event").order_by("cause_event__effective_on","pk"),25).get_page(warning_page)
+        if review and history:
+            wp=Paginator(DeaconWarning.objects.filter(tenant_id=p.tenant_id,resolved_at__isnull=False).select_related(
+                "deacon__person","cause_event").order_by("-resolved_at","-pk"),25).get_page(warning_page)
+        if wp is not None:
             warnings=[{"id":w.pk,"name":w.deacon.person.full_name,"kind":w.get_kind_display(),
-                "day":w.cause_event.effective_on,"ended":w.deacon.valid_to is not None} for w in wp]
+                "day":w.cause_event.effective_on,"ended":w.deacon.valid_to is not None,
+                "office_labels":warning_office_labels(w.affected_offices),
+                **({"resolved_at":w.resolved_at,"resolved_by":w.resolved_by_id,"resolution":w.resolution}
+                    if history else {})} for w in wp]
         return {"history":history,"can_history":can_history,"can_assign":assign,"can_choose":choose,
             "can_end":end,"can_change":choose and end,"can_review":review,
             "members":[project_member(row) for row in mp],
@@ -715,7 +730,7 @@ def leadership_roster(raw, *, history=False, page=None, office_page=None, term_p
             "member_count":members.filter(valid_to__isnull=True).count(),
             "office_person_count":offices.filter(valid_to__isnull=True).values("deacon__person_id").distinct().count(),
             "warnings":warnings,"due_count":len(due),"member_nav":navigation(mp),"office_nav":navigation(op),
-            "term_nav":navigation(tp),"warning_nav":navigation(wp) if wp else {},
+            "term_nav":navigation(tp),"warning_nav":navigation(wp) if wp is not None else {},
             "today":timezone.localdate().isoformat()}
 
 
