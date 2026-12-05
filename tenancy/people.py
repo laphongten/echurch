@@ -31,7 +31,7 @@ FIELDS = {
     "contact": ("address", "phone", "email"),
     "spiritual": ("marital", "belief_date", "baptism_date", "baptism_place"),
 }
-LABELS = {"capacity":"Tư cách", "member_code":"Mã Tín Hữu", "full_name":"Họ tên", "gender":"Giới tính", "birth_date":"Ngày sinh",
+LABELS = {"capacity":"Tư cách", "merged_code":"Mã hồ sơ hợp nhất", "member_code":"Mã Tín Hữu", "full_name":"Họ tên", "gender":"Giới tính", "birth_date":"Ngày sinh",
           "address":"Địa chỉ", "phone":"Điện thoại", "email":"Email", "marital":"Hôn nhân",
           "belief_date":"Ngày tin Chúa", "baptism_date":"Ngày Báp-tem", "baptism_place":"Nơi Báp-tem",
           "chi_phai":"Chi Phái", "ban_con":"Ban con", "phu_nu":"Phụ Nữ bổ sung", "state":"Trạng thái", "reason":"Nguyên nhân ngưng", "note":"Ghi chú ngưng", "new_believer":"Mới tin Chúa"}
@@ -149,7 +149,7 @@ def duplicates(tenant_id, d):
     name = normalize_identity(d["full_name"])
     address = normalize_identity(d["address"])
     phone = phone_key(d["phone"])
-    rows = Person.objects.filter(tenant_id=tenant_id).filter(Q(normalized_name=name) | (Q(normalized_phone=phone) if phone else Q(pk__in=[]))).order_by("pk")
+    rows = Person.objects.filter(tenant_id=tenant_id,pk__in=PersonCapacity.objects.filter(tenant_id=tenant_id,valid_to__isnull=True).values("person_id")).filter(Q(normalized_name=name) | (Q(normalized_phone=phone) if phone else Q(pk__in=[]))).order_by("pk")
     result = []
     for p in rows:
         same_name = p.normalized_name == name
@@ -368,7 +368,11 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
                 raise PermissionDenied()
             if not church_search:
                 rows = rows.filter(pk__in=current.filter(branch_id__in=search_scopes).values("person_id"))
-            rows = rows.filter(Q(normalized_name__contains=normalize_identity(query)) | Q(member_code__icontains=query))
+            predicate = Q(normalized_name__contains=normalize_identity(query)) | Q(member_code__icontains=query)
+            if church_search:
+                from .models import PersonMerge
+                predicate |= Q(pk__in=PersonMerge.objects.filter(tenant_id=principal.tenant_id,duplicate__member_code__iexact=query).values("canonical_id"))
+            rows = rows.filter(predicate)
         # Filtering is an information disclosure too. Restrict to the
         # same scope with field view/search permission before counting.
         def field_filter(group):
@@ -593,7 +597,10 @@ def person_detail(raw, person_id):
         from .private_files import image_meta
         family=reverse_lookup(principal,p)
         photo=image_meta(principal,"person_photo",p.pk)
-        return {"photo":photo,"family":family,"can_family_list":church_view(principal),"base_links":base_links,"fields":result,"warning":warning,"person_id":p.pk, "can_branch":can_branch,
+        from .person_merge import can_merge
+        from .models import PersonMerge
+        aliases=list(PersonMerge.objects.filter(tenant_id=principal.tenant_id,canonical=p).values("duplicate_id","duplicate__member_code","effective_on")) if allowed(principal,"person.view","identity") and allowed(principal,"audit.view","history") else []
+        return {"can_merge":can_merge(principal),"aliases":aliases,"photo":photo,"family":family,"can_family_list":church_view(principal),"base_links":base_links,"fields":result,"warning":warning,"person_id":p.pk, "can_branch":can_branch,
                 "can_demote":demotion_allowed(principal) and current_state(p).state=="inactive",
                 "bn_history_links":bn_history_links,"bn_list_links":bn_list_links,"can_people_list":can_list_people(principal),
                 "edit_groups": [(key, label) for key, label in EDIT_LABELS.items() if can_edit_group(principal, key, p)],
@@ -876,7 +883,7 @@ def church_history_keys(principal):
         return set()
     keys = history_keys(lambda action, field: allowed(principal, action, field))
     if allowed(principal,"person.view","identity"):
-        keys.add("capacity")
+        keys.update(("capacity","merged_code"))
     if allowed(principal,"org.view") and allowed(principal,"person.view","identity"):
         keys.update(("ban_con","phu_nu"))
     return keys

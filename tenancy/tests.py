@@ -120,7 +120,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -3941,3 +3941,99 @@ class RegistrationTests(TransactionTestCase):
                 download(op_raw,new_key)
             self.assertTrue(original.exists())
             revoke_grant(raw,grant,"Private fixture finished")
+
+
+    def test_person_merge_preserves_alias_history_and_blocks_family_conflict(self):
+        from django.test import Client
+        from django.core.exceptions import ValidationError
+        from accounts.models import AuthSession,TotpDevice
+        from accounts.security import new_token
+        from .grants import create_business_group,create_grant,revoke_grant
+        from .people import preview_intake,confirm_intake,list_people
+        from .person_merge import candidates,preview,confirm
+        from .families import preview as family_preview,confirm as family_confirm
+        from .models import Person,PersonMerge,PersonCapacity,PersonVersion,FamilyMember,Family,BaseAttendance,OrganizationUnit
+        owner,operator,stranger=[self.pending("merge-fixture-"+v) for v in ("owner","operator","stranger")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Merge fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(stranger.pk,"Other merge fixture","Fixture").request_id,stranger.pk).tenant_id
+            now=timezone.now()
+            day=timezone.localdate().isoformat()
+            owner.refresh_from_db()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(tid):
+                operator.active_tenant_id=tid
+                operator.account_state=User.State.ACTIVE
+                operator.is_active=True
+                operator.save(update_fields=["active_tenant","account_state","is_active"])
+                member=TenantAccount.objects.create(tenant_id=tid,account=operator,active=True)
+            op_raw,digest=new_token()
+            AuthSession.objects.create(account=operator,digest=digest,epoch=operator.session_epoch,created_at=now,last_seen=now)
+            rights=[("person.merge",""),("person.create",""),("person.search","identity"),("org.view",""),
+                ("audit.view","history"),("person.edit_contact","contact"),("base.attendance",""),
+                ("family.view","family"),("family.manage","family"),("person.view","family")]
+            rights.extend(("person.view",g) for g in ("identity","contact","spiritual","state","state_reason"))
+            gid=create_business_group(raw,"Merge operator fixture","church",rights)
+            grant=create_grant(raw,member.pk,gid)
+            def intake(name,address):
+                d={"full_name":name,"address":address,"gender":"female","state":"active","effective_on":day}
+                return confirm_intake(op_raw,d,preview_intake(op_raw,d)["token"],True)
+            main=intake("Duplicate fixture","Main address")
+            dup=intake("Duplicate fixture","Source address")
+            rep=intake("Family representative fixture","Other address")
+            with tenant_transaction(tid):
+                main_code=Person.objects.get(pk=main).member_code
+                dup_code=Person.objects.get(pk=dup).member_code
+                rep_code=Person.objects.get(pk=rep).member_code
+                hn=OrganizationUnit.objects.create(tenant_id=tid,kind="hn",name="Merge base fixture")
+                BaseAttendance.objects.create(tenant_id=tid,person_id=dup,unit=hn,valid_from=timezone.localdate(),actor_id=operator.pk)
+                count_before=PersonVersion.objects.filter(person_id=dup).count()
+            self.assertEqual(candidates(op_raw,main)["candidates"][0]["id"],dup)
+            with self.assertRaises(PermissionDenied):
+                candidates(raw,main)
+            family_data={"name":"Merge source family","declaration":"yes","unbelieving_count":"2",
+                         "roster":dup_code+" | representative"}
+            family_id=family_confirm(op_raw,None,family_data,family_preview(op_raw,None,family_data)["token"])
+            data={"reason":"Verified fixture same person","confirmed":"on","choose_address":"duplicate"}
+            with self.assertRaises(ValidationError):
+                preview(op_raw,main,dup,data)
+            with tenant_transaction(tid):
+                self.assertFalse(PersonMerge.objects.exists())
+            family_data["roster"]=rep_code+" | representative\n"+dup_code+" | child"
+            family_confirm(op_raw,family_id,family_data,family_preview(op_raw,family_id,family_data)["token"])
+            p=preview(op_raw,main,dup,data)
+            client=Client()
+            client.cookies["echurch_auth"]=op_raw
+            self.assertContains(client.get(f"/people/{main}/merge/",secure=True),dup_code)
+            self.assertContains(client.post(f"/people/{main}/merge/{dup}/",data,secure=True),"Xác nhận hợp nhất")
+            with tenant_transaction(tid):
+                self.assertFalse(PersonMerge.objects.exists())
+            revoke_grant(raw,grant,"Merge permission revoked")
+            with self.assertRaises(PermissionDenied):
+                confirm(op_raw,main,dup,data,p["token"])
+            grant=create_grant(raw,member.pk,gid)
+            p=preview(op_raw,main,dup,data)
+            self.assertEqual(confirm(op_raw,main,dup,data,p["token"]),main)
+            with self.assertRaises(PermissionDenied):
+                confirm(op_raw,main,dup,data,p["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(Person.objects.get(pk=main).member_code,main_code)
+                self.assertEqual(Person.objects.get(pk=main).address,"Source address")
+                self.assertEqual(Person.objects.get(pk=dup).member_code,dup_code)
+                self.assertEqual(PersonMerge.objects.get(duplicate_id=dup).canonical_id,main)
+                self.assertFalse(PersonCapacity.objects.filter(person_id=dup,valid_to__isnull=True).exists())
+                self.assertGreater(PersonVersion.objects.filter(person_id=dup).count(),count_before)
+                self.assertTrue(BaseAttendance.objects.filter(person_id=main,unit=hn,valid_to__isnull=True).exists())
+                self.assertFalse(BaseAttendance.objects.filter(person_id=dup,valid_to__isnull=True).exists())
+                self.assertTrue(FamilyMember.objects.filter(person_id=main,family_id=family_id,valid_to__isnull=True).exists())
+                self.assertFalse(FamilyMember.objects.filter(person_id=dup,valid_to__isnull=True).exists())
+                self.assertEqual(Family.objects.get(pk=family_id).unbelieving_count,2)
+            self.assertEqual(list_people(op_raw,dup_code,"active",1)["page"].paginator.count,1)
+            self.assertContains(client.get(f"/people/{main}/",secure=True),dup_code)
+            self.assertContains(client.get(f"/people/{dup}/history/",secure=True),"Đã hợp nhất")
+            with tenant_transaction(other):
+                self.assertFalse(PersonMerge.objects.exists())
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                PersonMerge.objects.filter(duplicate_id=dup).update(canonical_id=rep)
