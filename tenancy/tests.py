@@ -2553,6 +2553,15 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(Fund.objects.count(), 5)
                 self.assertEqual(OrganizationUnit.objects.count(), 3)
                 self.assertEqual(Subgroup.objects.count(), 2)
+            # TC-BN-05g: a real intake at an overlapping subgroup age
+            # retains the primary BN but does not guess a subgroup.
+            ambiguous=intake_age("Overlapping subgroup fixture",today.replace(year=today.year-5).isoformat())
+            from .models import SubgroupMembership
+            with tenant_transaction(tid):
+                self.assertEqual(BnMembership.objects.get(person_id=ambiguous,valid_to__isnull=True).department_id,a)
+                self.assertFalse(SubgroupMembership.objects.filter(person_id=ambiguous).exists())
+                self.assertEqual(Fund.objects.count(),5)
+                self.assertEqual(OrganizationUnit.objects.count(),3)
             # TC-TH-06d / TC-BN-04f: on the day of a boundary birthday,
             # reading the roster or profile must not move the member.
             tomorrow=today+timedelta(days=1)
@@ -3131,6 +3140,10 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(death_preview["state_effect"]["target"],"deceased")
             edit("state",{"state":"deceased"})
             self.assertEqual(overview(op_raw,day)["impact"]["counts"]["people"],0)
+            self.assertEqual(list_people(op_raw,"","active",1)["page"].paginator.count,0)
+            deceased=list_people(op_raw,"","deceased",1)["page"].object_list
+            self.assertEqual([row["pk"] for row in deceased],[pk])
+            self.assertEqual(deceased[0]["member_code"],code)
             with self.assertRaises(ValidationError):
                 edit("state",{"state":"active"})
             with tenant_transaction(tid):
@@ -4494,7 +4507,17 @@ class RegistrationTests(TransactionTestCase):
             adult=create_department(op_raw,{"name":"Lifecycle adult fixture","mode":"age","min_age":16})
             confirm_initial(op_raw,overview(op_raw)["snapshot"])
             second_cp=create_unit(op_raw,"cp",{"name":"Lifecycle second CP fixture"})
+            from .people import list_people,person_detail
+            from .department_members import members,preview_group
+            from .departments import create_subgroup
+            from finance.models import Fund
+            manual_group=create_subgroup(op_raw,young,{"name":"Lifecycle manual subgroup fixture","mode":"manual"})
+            with tenant_transaction(other):
+                foreign_bn=OrganizationUnit.objects.create(tenant_id=other,kind="bn",name="Lifecycle foreign BN",department_mode="manual")
             with tenant_transaction(tid):
+                people_ids=list(Person.objects.order_by("pk").values_list("pk","member_code"))
+                units_before=list(OrganizationUnit.objects.order_by("pk").values())
+                funds_before=list(Fund.objects.order_by("pk").values())
                 BaseAttendance.objects.create(tenant_id=tid,person_id=second_child,unit=hn,
                     valid_from=timezone.localdate(),actor_id=operator.pk)
             family_before=family_database_snapshot()
@@ -4528,6 +4551,35 @@ class RegistrationTests(TransactionTestCase):
             contact={"effective_on":day,"address":"Lifecycle changed contact fixture","phone":"","email":""}
             confirm_edit(op_raw,second_child,"contact",contact,preview_edit(op_raw,second_child,"contact",contact)["token"])
             self.assertEqual(relation_rows(CpMembership),cp_before)
+            # TC-BN-02a/d, TH-05d: one source ID and code in both projections,
+            # including the changed contact; no copied profile.
+            cp_rows=list_people(op_raw,"Lifecycle second child fixture","active",1,str(second_cp))["page"].object_list
+            bn_rows=members(op_raw,young,{"q":"Lifecycle second child fixture"})["page"].object_list
+            self.assertEqual(len(cp_rows),1)
+            self.assertEqual(len(bn_rows),1)
+            self.assertEqual((cp_rows[0]["pk"],cp_rows[0]["member_code"],cp_rows[0]["address"]),
+                (second_child,lifecycle_codes[second_child],contact["address"]))
+            self.assertEqual((bn_rows[0]["id"],bn_rows[0]["code"],bn_rows[0]["address"]),
+                (second_child,lifecycle_codes[second_child],contact["address"]))
+            self.assertIn(("Địa chỉ",contact["address"]),person_detail(op_raw,second_child)["fields"])
+            self.assertEqual(bn_rows[0]["cp"],"Lifecycle second CP fixture")
+            # Only current official members of the exact department may
+            # participate in manual group assignment; no cross-tenant link.
+            assign_group=create_business_group(raw,"Lifecycle subgroup fixture","church",[("bn.assign_group","")])
+            assign_grant=create_grant(raw,member.pk,assign_group)
+            group_data={"group":str(manual_group),"effective_on":day}
+            from .models import SubgroupMembership
+            with tenant_transaction(tid):
+                subgroup_before=list(SubgroupMembership.objects.order_by("pk").values())
+            for denied in (external.pk,foreign_person.pk,first_child):
+                with self.assertRaises(PermissionDenied):
+                    preview_group(op_raw,young,denied,group_data)
+            with self.assertRaises(PermissionDenied):
+                members(op_raw,foreign_bn.pk,{})
+            with tenant_transaction(tid):
+                self.assertEqual(list(SubgroupMembership.objects.order_by("pk").values()),subgroup_before)
+                self.assertEqual(list(Person.objects.order_by("pk").values_list("pk","member_code")),people_ids)
+            revoke_grant(raw,assign_grant,"Lifecycle group fixture complete")
             bn_before=relation_rows(BnMembership)
             move_cp("")
             with tenant_transaction(tid):
@@ -4537,6 +4589,14 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(relation_rows(BaseAttendance),base_before)
             self.assertEqual(family_database_snapshot(),family_before)
             self.assertContains(client.get(f"/people/{second_child}/",secure=True),lifecycle_code)
+            outside=list_people(op_raw,"Lifecycle second child fixture","active",1,"outside")["page"].object_list
+            self.assertEqual([row["pk"] for row in outside],[second_child])
+            self.assertEqual(members(op_raw,young,{"q":"Lifecycle second child fixture"})["page"].object_list[0]["cp"],"Ngoài Chi Phái")
+            with tenant_transaction(tid):
+                self.assertEqual(list(OrganizationUnit.objects.order_by("pk").values()),units_before)
+                self.assertEqual(list(Fund.objects.order_by("pk").values()),funds_before)
+                self.assertEqual(list(Person.objects.order_by("pk").values_list("pk","member_code")),people_ids)
+                self.assertEqual(Tenant.objects.get().pk,tid)
             revoke_grant(raw,relationship_grant,"Integrated relationship fixture complete")
             revoke_grant(raw,grant,"Lifecycle fixture complete")
 
