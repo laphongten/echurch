@@ -49,6 +49,12 @@ class RenewForm(forms.Form):
     term_id=forms.IntegerField(min_value=1,required=False)
     effective_on=forms.DateField()
     elected=forms.BooleanField()
+    offices=forms.JSONField(required=False)
+
+
+class RenewOfficeForm(forms.Form):
+    kind=forms.ChoiceField(choices=BtsAssignment._meta.get_field("kind").choices)
+    title=forms.CharField(required=False,max_length=250)
 
 
 def require(p,*actions):
@@ -151,6 +157,46 @@ def configured_role(p,title):
     return role
 
 
+def renewal_offices(p,old,rows):
+    """Validate explicitly confirmed new BTS results against offices not closing."""
+    if rows is None:
+        rows=[]
+    if not isinstance(rows,list) or len(rows)>100:
+        raise ValidationError("Danh sách chức danh mới không hợp lệ (tối đa 100 dòng mỗi lần ghi).")
+    current=BtsAssignment.objects.filter(tenant_id=p.tenant_id,valid_to__isnull=True).exclude(deacon=old)
+    chosen=[]
+    seen=set()
+    fixed=False
+    errors=[]
+    for index,row in enumerate(rows,1):
+        try:
+            if not isinstance(row,dict):
+                raise ValidationError("Dòng dữ liệu không hợp lệ.")
+            value=clean_fields(RenewOfficeForm(row),row)
+            kind,title=value["kind"],value["title"]
+            role=None
+            if kind in FIXED:
+                if title:
+                    raise ValidationError("Dùng tên chức danh cố định.")
+                if fixed or current.filter(kind=kind).exists():
+                    raise ValidationError("Trùng chức danh cố định hoặc kiêm cặp Thư ký/Thủ quỹ.")
+            else:
+                role=configured_role(p,title)
+                title=role.name
+            key=(kind,title)
+            if key in seen:
+                raise ValidationError("Chức danh bị trùng.")
+            seen.add(key)
+            if kind in FIXED:
+                fixed=True
+            chosen.append({"kind":kind,"title":title,"role_id":role.pk if role else None})
+        except ValidationError as exc:
+            errors.append("Dòng "+str(index)+": "+"; ".join(exc.messages))
+    if errors:
+        raise ValidationError(errors)
+    return chosen
+
+
 def prepare(p,operation,target_id,data):
     forms_by_op={"role":RoleForm,"term":TermForm,"elect":ElectionForm,"renew":RenewForm,
         "end_deacon":EndForm,"assign_office":OfficeForm,"change_office":OfficeForm,
@@ -189,6 +235,7 @@ def prepare(p,operation,target_id,data):
     closing=[]
     eligibility={}
     selected_role=None
+    renewal=[]
     if operation=="elect":
         tokens=d["people"].replace(","," ").split()
         if not tokens or any(not x.isascii() or not x.isdecimal() or len(x)>18 or int(x)<1 for x in tokens):
@@ -218,6 +265,7 @@ def prepare(p,operation,target_id,data):
         if operation=="renew":
             eligibility[str(old.person_id)]=eligible(p,old.person,day)
             term=term_for(p,d["term_id"],day)
+            renewal=renewal_offices(p,old,d["offices"])
     else:
         if operation!="assign_office":
             old=offices.filter(pk=target_id,valid_to__isnull=True).select_related("deacon__person").first()
@@ -264,9 +312,9 @@ def prepare(p,operation,target_id,data):
         "digest":digest_data({"target":target_id,"data":d,"day":day,"seq":seq,"heads":heads,
         "people":[[obj.pk,obj.full_name] for obj in people],"eligibility":eligibility,"term":term_snapshot(term),
         "members":[snapshot(row) for row in member_history],"offices":[snapshot(row) for row in office_history],
-        "role":selected_role.pk if selected_role else None},[])}
+        "role":selected_role.pk if selected_role else None,"renewal":renewal},[])}
     return {"data":d,"proof":proof,"people":people,"names":[obj.full_name for obj in people],
-        "old":old,"member":member,"term":term,"day":day,"seq":seq,"closing":closing}
+        "old":old,"member":member,"term":term,"day":day,"seq":seq,"closing":closing,"renewal":renewal}
 
 
 def preview(raw,operation,target_id,data):
@@ -275,7 +323,7 @@ def preview(raw,operation,target_id,data):
         return {"token":signing.dumps(plan["proof"],salt=SALT),"names":plan["names"],
             "closing":[{"id":row.pk,"label":role_label(row)} for row in plan["closing"]],
             "old":snapshot(plan.get("old")),"effective_on":plan["day"].isoformat() if "day" in plan else None,
-            "data":plan["data"],"rights_change":False}
+            "data":plan["data"],"new_offices":plan.get("renewal",[]),"rights_change":False}
 
 
 def confirm(raw,operation,target_id,data,token):
@@ -307,6 +355,11 @@ def confirm(raw,operation,target_id,data,token):
         if operation in ("elect","renew"):
             for person in plan["people"]:
                 created.append(DeaconMembership.objects.create(**common,person=person,term=plan["term"]))
+            if operation=="renew":
+                new_deacon=created[0]
+                for role in plan["renewal"]:
+                    created.append(BtsAssignment.objects.create(**common,deacon=new_deacon,
+                        kind=role["kind"],title=role["title"]))
         elif operation in ("assign_office","change_office","replace_office"):
             created.append(BtsAssignment.objects.create(**common,deacon=plan["member"],kind=d["kind"],title=d["title"]))
         action="leadership.end" if operation.startswith("end_") else "leadership.assign"
