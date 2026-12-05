@@ -590,8 +590,10 @@ def person_detail(raw, person_id):
         from .models import BaseAttendance
         base_links = [(u.pk,u.name) for u in OrganizationUnit.objects.filter(tenant_id=principal.tenant_id,kind__in=("hn","dn"),active=True,pk__in=BaseAttendance.objects.filter(tenant_id=principal.tenant_id,person=p,valid_to__isnull=True).values("unit_id")) if attendance_scope(principal,u) is not None]
         from .families import reverse_lookup,church_view
+        from .private_files import image_meta
         family=reverse_lookup(principal,p)
-        return {"family":family,"can_family_list":church_view(principal),"base_links":base_links,"fields":result,"warning":warning,"person_id":p.pk, "can_branch":can_branch,
+        photo=image_meta(principal,"person_photo",p.pk)
+        return {"photo":photo,"family":family,"can_family_list":church_view(principal),"base_links":base_links,"fields":result,"warning":warning,"person_id":p.pk, "can_branch":can_branch,
                 "can_demote":demotion_allowed(principal) and current_state(p).state=="inactive",
                 "bn_history_links":bn_history_links,"bn_list_links":bn_list_links,"can_people_list":can_list_people(principal),
                 "edit_groups": [(key, label) for key, label in EDIT_LABELS.items() if can_edit_group(principal, key, p)],
