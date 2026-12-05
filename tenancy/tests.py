@@ -2491,14 +2491,45 @@ class RegistrationTests(TransactionTestCase):
                 create_department(raw, {"name": "No implicit rights", "mode": "manual"})
             with self.assertRaises(ValidationError):
                 create_department(op_raw, {"name": "Invalid", "mode": "age", "min_age": 10, "max_age": 5})
+            # TC-BN-04a: only approved fields, no automatic template units.
+            with tenant_transaction(tid):
+                self.assertFalse(OrganizationUnit.objects.exists())
+            for invalid in ({"name":"Invalid extra","mode":"manual","template":"preset"},
+                            {"name":"Invalid manual age","mode":"manual","min_age":0},
+                            {"name":"Invalid missing minimum","mode":"age"}):
+                with self.assertRaises(ValidationError):
+                    create_department(op_raw,invalid)
             a = create_department(op_raw, {"name": "Fixture A", "mode": "age", "min_age": 0, "max_age": 11})
             b = create_department(op_raw, {"name": "Fixture B", "mode": "age", "min_age": 13})
             manual = create_department(op_raw, {"name": "Fixture manual", "mode": "manual"})
             self.assertFalse(overview(op_raw)["valid"])
             with self.assertRaises(ValidationError):
                 confirm_initial(op_raw, overview(op_raw)["snapshot"])
+            # TC-TH-04e/06b: real intake with incomplete/overlapping draft
+            # configuration must retain the person and flag missing allocation.
+            from .people import preview_intake,confirm_intake,person_detail,list_people
+            from .models import Person,BnMembership,PersonVersion
+            from datetime import date,timedelta
+            from unittest.mock import patch
+            person_right=create_business_group(raw,"Age exception person fixture","church",[
+                ("person.create",""),("person.view","identity"),("person.view","state"),("person.search","identity")])
+            person_grant=create_grant(raw,member.pk,person_right)
+            today=timezone.localdate()
+            def intake_age(name,birth):
+                data={"full_name":name,"gender":"female","address":"Age fixture "+name,
+                      "birth_date":birth,"state":"active","effective_on":today.isoformat()}
+                return confirm_intake(op_raw,data,preview_intake(op_raw,data)["token"])
+            gap=intake_age("Gap age fixture","2000-01-01")
             configure_age(op_raw, b, {"min_age": 11})
             self.assertFalse(overview(op_raw)["valid"])
+            overlap=intake_age("Overlap age fixture","2000-01-01")
+            missing=intake_age("Missing age fixture","")
+            with tenant_transaction(tid):
+                for pid,reason in ((gap,"missing_configuration"),(overlap,"missing_configuration"),(missing,"missing_birth")):
+                    self.assertFalse(BnMembership.objects.filter(person_id=pid).exists())
+                    self.assertEqual(PersonVersion.objects.get(person_id=pid).after["allocation_warning"],reason)
+            for pid in (gap,overlap,missing):
+                self.assertTrue(person_detail(op_raw,pid)["warning"])
             configure_age(op_raw, b, {"min_age": 12})
             first_group = create_subgroup(op_raw, a, {"name": "Fixture group A", "mode": "age", "min_age": 0, "max_age": 5})
             second_group = create_subgroup(op_raw, a, {"name": "Fixture group B", "mode": "age", "min_age": 5, "max_age": 8})
@@ -2522,8 +2553,30 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(Fund.objects.count(), 5)
                 self.assertEqual(OrganizationUnit.objects.count(), 3)
                 self.assertEqual(Subgroup.objects.count(), 2)
+            # TC-TH-06d / TC-BN-04f: on the day of a boundary birthday,
+            # reading the roster or profile must not move the member.
+            tomorrow=today+timedelta(days=1)
+            try:
+                birth=tomorrow.replace(year=tomorrow.year-12)
+            except ValueError:
+                birth=date(tomorrow.year-12,2,28)
+            birthday=intake_age("Birthday boundary fixture",birth.isoformat())
+            from .people import age_at
+            self.assertEqual(age_at(birth,today),11)
+            self.assertEqual(age_at(birth,tomorrow),12)
+            with tenant_transaction(tid):
+                before_members=list(BnMembership.objects.order_by("pk").values())
+                before_history=list(PersonVersion.objects.order_by("pk").values())
+                self.assertEqual(BnMembership.objects.get(person_id=birthday,valid_to__isnull=True).department_id,a)
+            with patch("django.utils.timezone.localdate",return_value=tomorrow):
+                self.assertFalse(person_detail(op_raw,birthday)["warning"])
+                self.assertEqual(list_people(op_raw,"Birthday boundary fixture","active",1,age_min="12",age_max="12",department=str(a))["page"].paginator.count,1)
+            with tenant_transaction(tid):
+                self.assertEqual(list(BnMembership.objects.order_by("pk").values()),before_members)
+                self.assertEqual(list(PersonVersion.objects.order_by("pk").values()),before_history)
             configure_age(op_raw, a, {"min_age": 0, "max_age": 12})
             configure_age(op_raw, b, {"min_age": 13})
+            revoke_grant(raw,person_grant,"Age fixture restrict preview")
             future = overview(op_raw)
             self.assertTrue(future["valid"])
             self.assertFalse(future["initial"])
@@ -2534,6 +2587,14 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 self.assertEqual(select_department(tid, 12), b)
                 self.assertEqual(AgeRuleVersion.objects.count(), 2)
+            # A new intake on the old current version still goes to B.
+            person_grant=create_grant(raw,member.pk,person_right)
+            after_draft=intake_age("Draft version fixture",today.replace(year=today.year-12).isoformat())
+            with tenant_transaction(tid):
+                self.assertEqual(BnMembership.objects.get(person_id=after_draft,valid_to__isnull=True).department_id,b)
+                self.assertEqual(BnMembership.objects.get(person_id=birthday,valid_to__isnull=True).department_id,a)
+                self.assertFalse(BnMembership.objects.filter(person_id__in=(gap,overlap,missing)).exists())
+            revoke_grant(raw,person_grant,"Age exception fixture complete")
             with tenant_transaction(other):
                 foreign = OrganizationUnit.objects.create(tenant_id=other, kind="bn", name="Foreign", department_mode="manual")
                 self.assertEqual(AgeRule.objects.count(), 0)
