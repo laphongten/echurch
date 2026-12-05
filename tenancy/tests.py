@@ -4698,6 +4698,7 @@ class RegistrationTests(TransactionTestCase):
                 hn=OrganizationUnit.objects.create(tenant_id=tid,kind="hn",name="Merge base fixture")
                 BaseAttendance.objects.create(tenant_id=tid,person_id=dup,unit=hn,valid_from=timezone.localdate(),actor_id=operator.pk)
                 count_before=PersonVersion.objects.filter(person_id=dup).count()
+                old_versions=list(PersonVersion.objects.filter(person_id__in=(main,dup)).order_by("pk").values())
             self.assertEqual(candidates(op_raw,main)["candidates"][0]["id"],dup)
             with self.assertRaises(PermissionDenied):
                 candidates(raw,main)
@@ -4733,6 +4734,7 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(PersonMerge.objects.get(duplicate_id=dup).canonical_id,main)
                 self.assertFalse(PersonCapacity.objects.filter(person_id=dup,valid_to__isnull=True).exists())
                 self.assertGreater(PersonVersion.objects.filter(person_id=dup).count(),count_before)
+                self.assertEqual(list(PersonVersion.objects.filter(pk__in=[v["id"] for v in old_versions]).order_by("pk").values()),old_versions)
                 self.assertTrue(BaseAttendance.objects.filter(person_id=main,unit=hn,valid_to__isnull=True).exists())
                 self.assertFalse(BaseAttendance.objects.filter(person_id=dup,valid_to__isnull=True).exists())
                 self.assertTrue(FamilyMember.objects.filter(person_id=main,family_id=family_id,valid_to__isnull=True).exists())
@@ -4853,4 +4855,82 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(mistaken_confirm(op_raw,wrong_external,data,token),"external")
             self.assertNotIn(wrong_external,[x["pk"] for x in external_list(op_raw,{})["page"].object_list])
             self.assertContains(client.get(f"/people/{wrong_external}/history/",secure=True),"Đã hủy hồ sơ nhập nhầm")
+
+            # TC-TH-12b/c/g: distinguish all four signals and never merge
+            # automatically, disclose candidates to an intake-only operator,
+            # or look across church boundaries.
+            from datetime import date
+            from .people import preview_edit,confirm_edit,person_history,phone_key
+            from accounts.security import normalize_identity
+            signal_data={"full_name":"Signal source fixture","gender":"female","address":"Signal address fixture",
+                         "birth_date":"2000-01-01","phone":"0900004321","state":"active","effective_on":day}
+            source=confirm_intake(op_raw,signal_data,preview_intake(op_raw,signal_data)["token"])
+            with tenant_transaction(other):
+                foreign=Person.objects.create(tenant_id=other,full_name=signal_data["full_name"],
+                    normalized_name=normalize_identity(signal_data["full_name"]),address=signal_data["address"],
+                    normalized_address=normalize_identity(signal_data["address"]),phone=signal_data["phone"],
+                    normalized_phone=phone_key(signal_data["phone"]),birth_date=date(2000,1,1))
+                PersonCapacity.objects.create(tenant_id=other,person=foreign,kind="external",valid_from=timezone.localdate(),actor_id=stranger.pk)
+            probe={k:signal_data[k] for k in ("full_name","address","phone")}
+            probe["birth_date"]=date(2000,1,1)
+            with tenant_transaction(tid):
+                self.assertEqual(dict(duplicates(tid,probe)),{source:["name_birth","phone","name_address","name"]})
+                self.assertEqual(dict(duplicates(tid,{**probe,"phone":"","address":"","birth_date":None})),{source:["name"]})
+                self.assertEqual(dict(duplicates(tid,{**probe,"full_name":"Different signal name","phone":"0900 004 321"})),{source:["phone"]})
+                self.assertEqual(dict(duplicates(tid,{**probe,"phone":"","birth_date":None})),{source:["name_address","name"]})
+                self.assertEqual(dict(duplicates(tid,{**probe,"phone":"","address":""})),{source:["name_birth","name"]})
+                self.assertEqual(duplicates(tid,{"full_name":"Unmatched fixture","phone":"","address":"","birth_date":None}),[])
+                people_snapshot=list(Person.objects.order_by("pk").values())
+                merge_snapshot=list(PersonMerge.objects.order_by("pk").values())
+                code=Person.objects.get(pk=source).member_code
+            distinct={**signal_data,"birth_date":"2001-01-01","address":"Different verified fixture","phone":""}
+            proof=preview_intake(op_raw,distinct)
+            self.assertTrue(proof["suspected"])
+            with self.assertRaises(ValidationError):
+                confirm_intake(op_raw,distinct,proof["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(list(Person.objects.order_by("pk").values()),people_snapshot)
+                self.assertEqual(list(PersonMerge.objects.order_by("pk").values()),merge_snapshot)
+            separate=confirm_intake(op_raw,distinct,proof["token"],True)
+            self.assertNotEqual(separate,source)
+            with tenant_transaction(tid):
+                self.assertNotEqual(Person.objects.get(pk=separate).member_code,code)
+                self.assertEqual(list(PersonMerge.objects.order_by("pk").values()),merge_snapshot)
+            self.assertEqual(candidates(op_raw,source,"Foreign-only nonexistent fixture")["candidates"],[])
+            with self.assertRaises(PermissionDenied):
+                preview(op_raw,source,foreign.pk,{"reason":"Cross tenant fixture","confirmed":"on"})
+            # TC-TH-12f: an edited but otherwise unlinked record is not an
+            # eligible mistaken intake; retain all recorded versions.
+            edited=intake("Edited mistaken fixture","Before edit fixture")
+            change={"effective_on":day,"address":"After edit fixture","phone":"","email":""}
+            confirm_edit(op_raw,edited,"contact",change,preview_edit(op_raw,edited,"contact",change)["token"])
+            with tenant_transaction(tid):
+                saved=list(PersonVersion.objects.filter(person_id=edited).order_by("pk").values())
+            with self.assertRaises(ValidationError):
+                mistaken_preview(op_raw,edited,data)
+            with self.assertRaises(ValidationError):
+                mistaken_preview(op_raw,linked,data)
+            with tenant_transaction(tid):
+                self.assertEqual(list(PersonVersion.objects.filter(person_id=edited).order_by("pk").values()),saved)
+                self.assertTrue(PersonCapacity.objects.filter(person_id=edited,valid_to__isnull=True).exists())
+            revoke_grant(raw,grant,"Restrict duplicate fixture fields")
+            limited=create_business_group(raw,"Intake only duplicate fixture","church",[
+                ("person.create",""),("person.view","identity"),("person.view","state"),("audit.view","history")])
+            limited_grant=create_grant(raw,member.pk,limited)
+            warning=preview_intake(op_raw,signal_data)
+            self.assertEqual(set(warning),{"token","suspected","branch_name"})
+            self.assertTrue(warning["suspected"])
+            self.assertNotIn(code,repr(warning))
+            self.assertNotIn("Signal address fixture",repr(warning))
+            self.assertNotIn("0900004321",repr(warning))
+            with self.assertRaises(PermissionDenied):
+                candidates(op_raw,source)
+            with self.assertRaises(PermissionDenied):
+                preview(op_raw,source,separate,{"reason":"Denied merge fixture","confirmed":"on"})
+            with self.assertRaises(PermissionDenied):
+                mistaken_preview(op_raw,source,data)
+            self.assertNotContains(client.get(f"/people/{edited}/history/",secure=True),"After edit fixture")
+            self.assertEqual(client.get(f"/people/{foreign.pk}/history/",secure=True).status_code,403)
+            revoke_grant(raw,limited_grant,"Duplicate fixture complete")
+
 
