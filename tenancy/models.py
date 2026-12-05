@@ -424,6 +424,32 @@ class PrivateFile(models.Model):
         ]
 
 
+class MinistryAssignment(models.Model):
+    """Effective ministry role on the existing tenant-owned person source."""
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    person = models.ForeignKey(Person, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=12, choices=[("pastor","Quản nhiệm"),("assistant","Phụ tá"),("staff","Nhân sự")])
+    title = models.CharField(max_length=250, blank=True, default="")
+    duty = models.TextField(blank=True, default="")
+    service_form = models.CharField(max_length=12, blank=True, default="", choices=[
+        ("","Chưa khai báo"),("full_time","Toàn thời gian"),("part_time","Bán thời gian"),("volunteer","Tình nguyện")])
+    valid_from = models.DateField()
+    from_sequence = models.PositiveIntegerField(default=1)
+    valid_to = models.DateField(null=True, blank=True)
+    to_sequence = models.PositiveIntegerField(null=True, blank=True)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","id"], name="ministry_assignment_tenant_id"),
+            models.UniqueConstraint(fields=["tenant"], condition=models.Q(kind="pastor", valid_to__isnull=True), name="ministry_one_current_pastor"),
+            models.CheckConstraint(condition=models.Q(kind__in=["pastor","assistant","staff"]), name="ministry_assignment_kind"),
+            models.CheckConstraint(condition=models.Q(service_form__in=["","full_time","part_time","volunteer"]), name="ministry_assignment_service_form"),
+            models.CheckConstraint(condition=(models.Q(from_sequence__gt=0) & (models.Q(valid_to__isnull=True,to_sequence__isnull=True) | (models.Q(valid_to__isnull=False,to_sequence__isnull=False) & (models.Q(valid_to__gt=models.F("valid_from")) | models.Q(valid_to=models.F("valid_from"),to_sequence__gt=models.F("from_sequence")))))), name="ministry_assignment_interval"),
+        ]
+
+
 class ChurchStructure(models.Model):
     """Empty institutional containers; office holders are separate."""
     class Kind(models.TextChoices):
