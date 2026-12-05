@@ -500,6 +500,10 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
             with self.assertRaises(ValidationError):
                 preview_warning(raw,dead.pk,data)
+            blocked=client.post("/leadership/",{"stage":"preview","operation":"warning",
+                "target_id":dead.pk,"resolution":"Giữ lại nội dung thử"},secure=True)
+            self.assertContains(blocked,">Giữ lại nội dung thử</textarea>",status_code=400)
+            self.assertNotContains(blocked,"Xác nhận lưu",status_code=400)
             end={"effective_on":day}
             proof=preview(raw,"end_deacon",deacon.pk,end)
             self.assertEqual([row["id"] for row in proof["closing"]],[office.pk])
@@ -642,6 +646,13 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(ValidationError) as failure:
                 preview_office_batch(raw,invalid)
             self.assertEqual(len(failure.exception.messages),2)
+            invalid_http=client.post("/leadership/",{"stage":"preview","operation":"batch_office",
+                "batch_role":[f"{one}|secretary|",f"{two}|treasurer|"],"effective_on":day,"elected":"on"},secure=True)
+            self.assertContains(invalid_http,"<details open><summary>Ghi chức danh BTS hàng loạt",status_code=400)
+            self.assertContains(invalid_http,f'name="batch_role" value="{one}|secretary|" checked',status_code=400)
+            self.assertContains(invalid_http,f'name="batch_role" value="{two}|treasurer|" checked',status_code=400)
+            with tenant_transaction(tid):
+                self.assertEqual(BtsAssignment.objects.count(),2)
             row_one={"deacon_id":one,"kind":"additional","title":"Ủy viên fixture"}
             row_two={"deacon_id":two,"kind":"additional","title":"ỦY VIÊN FIXTURE"}
             with self.assertRaises(ValidationError):
@@ -5905,6 +5916,13 @@ class RegistrationTests(TransactionTestCase):
                 ended_snapshot=BtsAssignment.objects.filter(pk=ended.pk).values().get()
                 grant_snapshot=list(AccessGrant.objects.order_by("pk").values())
             bcs_data={"reason":"Verified same deacon fixture","confirmed":"on"}
+            old_proof=preview(op_raw,bcs_main,bcs_dup,bcs_data)
+            revoke_grant(raw,role_grant,"BCS merge rights revoked fixture")
+            with self.assertRaises(PermissionDenied):
+                confirm(op_raw,bcs_main,bcs_dup,bcs_data,old_proof["token"])
+            role_grant=create_grant(raw,member.pk,role_group)
+            with tenant_transaction(tid):
+                grant_snapshot=list(AccessGrant.objects.order_by("pk").values())
             proof=preview(op_raw,bcs_main,bcs_dup,bcs_data)
             self.assertTrue(any("BCS:" in row for row in proof["summary"]))
             self.assertTrue(any("BTS" in row for row in proof["summary"]))
