@@ -623,12 +623,57 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
                 self.assertTrue(AuditEvent.objects.filter(object_kind="church_leadership").exists())
                 self.assertEqual(Person.objects.count(),len(people))
-            stale=preview(raw,"end_office",replacement,end)["token"]
+            from datetime import timedelta
+            extended_term=run("term",None,{"name":"Extended term fixture","starts_on":day,
+                "expected_end":day+timedelta(days=365)})[0]
+            def renewal(*roles):
+                return {"effective_on":day,"term_id":extended_term,"elected":"on","offices":json.dumps(list(roles))}
+            fixed={"kind":"treasurer"}
+            additional={"kind":"additional","title":"ỦY VIÊN FIXTURE"}
+            with self.assertRaises(ValidationError):
+                preview(raw,"renew",renewed,renewal(fixed))
+            for roles in ((fixed,{"kind":"secretary"}),(additional,additional),
+                          ({"kind":"additional","title":"Unconfigured"},)):
+                with self.assertRaises(ValidationError):
+                    preview(raw,"renew",third,renewal(*roles))
+            data=renewal(fixed,additional)
+            proof=preview(raw,"renew",third,data)
+            self.assertEqual([row["id"] for row in proof["closing"]],[replacement])
+            self.assertEqual([row["title"] for row in proof["new_offices"]],["","Ủy viên fixture"])
+            with tenant_transaction(tid):
+                prior_member=DeaconMembership.objects.filter(pk=third).values().get()
+                prior_office=BtsAssignment.objects.filter(pk=replacement).values().get()
+            with self.assertRaises(ValidationError):
+                confirm(raw,"renew",third,renewal(fixed),proof["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(DeaconMembership.objects.filter(pk=third).values().get(),prior_member)
+                self.assertEqual(BtsAssignment.objects.filter(pk=replacement).values().get(),prior_office)
+            new_deacon,new_treasurer,new_extra=confirm(raw,"renew",third,data,proof["token"])
+            with tenant_transaction(tid):
+                old=DeaconMembership.objects.get(pk=third)
+                new=DeaconMembership.objects.get(pk=new_deacon)
+                closed=BtsAssignment.objects.get(pk=replacement)
+                for pk in (new_treasurer,new_extra):
+                    assignment=BtsAssignment.objects.get(pk=pk)
+                    self.assertEqual(assignment.deacon_id,new.pk)
+                    self.assertEqual((assignment.valid_from,assignment.from_sequence),(new.valid_from,new.from_sequence))
+                self.assertEqual((old.valid_to,old.to_sequence),(new.valid_from,new.from_sequence))
+                self.assertEqual((closed.valid_to,closed.to_sequence),(new.valid_from,new.from_sequence))
+                self.assertEqual(new.term_id,extended_term)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
+                event=PersonVersion.objects.get(person_id=people[2].pk,effective_on=day,sequence=new.from_sequence)
+                self.assertEqual(len(event.after["church_leadership"]),3)
+            with self.assertRaises(PermissionDenied):
+                confirm(raw,"renew",third,data,proof["token"])
+            stale=preview(raw,"renew",new_deacon,data)["token"]
             with tenant_transaction(tid):
                 grant.revoked_at=timezone.now()
                 grant.save(update_fields=["revoked_at"])
             with self.assertRaises(PermissionDenied):
-                confirm(raw,"end_office",replacement,end,stale)
+                confirm(raw,"renew",new_deacon,data,stale)
+            with tenant_transaction(tid):
+                self.assertIsNone(DeaconMembership.objects.get(pk=new_deacon).valid_to)
+                self.assertIsNone(BtsAssignment.objects.get(pk=new_treasurer).valid_to)
 
     def test_deacon_foundation_tenant_constraints_and_term_independence(self):
         from .models import LeadershipTerm, DeaconMembership, BtsAssignment, Person
