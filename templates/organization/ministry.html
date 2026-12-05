@@ -8,8 +8,8 @@
 {% if preview %}
 <h2>Xem trước — chưa lưu</h2>
 <p>{{ preview.person }} · Ngày hiệu lực {{ preview.effective_on }}</p>
-{% if preview.old %}<p>Kết thúc bản ghi cũ: {{ preview.old.kind }} — {{ preview.old.title }}</p>{% endif %}
-{% if preview.new %}<p>Thông tin mới: {{ preview.new.kind }} — {{ preview.new.title }} — {{ preview.new.duty }} — {{ preview.new.service_form }}</p>{% endif %}
+{% if preview.old %}<p>Kết thúc bản ghi cũ: {{ preview.old_name }} — {{ preview.old_kind_label }} — {{ preview.old.title }}</p>{% endif %}
+{% if preview.new %}<p>Thông tin mới: {{ preview.new_kind_label }} — {{ preview.new.title }} — {{ preview.new.duty }} — {{ preview.new_form_label }}</p>{% endif %}
 <p>Không tự cấp, thu hồi hoặc chuyển quyền hệ thống. Rà soát quyền và tài chính liên quan riêng.</p>
 <form method="post">{% csrf_token %}
 <input type="hidden" name="operation" value="{{ operation }}">
