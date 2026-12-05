@@ -106,7 +106,7 @@ class TenantRLSTests(TransactionTestCase):
         from .context import TENANT_TABLES, require_runtime_role
         later=("tenancy_baseattendance","tenancy_family","tenancy_familymember",
                "tenancy_familyrepresentative","tenancy_familyversion","tenancy_privatefile",
-               "tenancy_personmerge","tenancy_ministryassignment")
+               "tenancy_personmerge","tenancy_ministryassignment","tenancy_accountpersonlink")
         self.assertTrue(set(later).issubset(TENANT_TABLES))
         with self.runtime():
             require_runtime_role()
@@ -143,7 +143,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -169,6 +169,113 @@ class RegistrationTests(TransactionTestCase):
             verified_email=email if verified else "",
             verified_at=timezone.now() if verified else None,
         )
+
+    def test_account_person_link_and_pastor_finance_guard(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from .models import AccountPersonLink, Person, PersonCapacity, MinistryAssignment, AuditEvent, PersonMerge
+        from .account_person_link import preview, confirm, canonical_id
+        from .grants import create_business_group, create_grant
+        from .scope_policy import Scope, scoped_access, require_finance_identity, FINANCE_WRITE_ACTIONS
+        from .access import Principal
+
+        owner, worker, stranger = [self.pending("account-person-"+k) for k in ("owner","worker","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Identity fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(stranger.pk,"Other identity fixture","Fixture").request_id,stranger.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(tid):
+                worker.active_tenant_id=tid
+                worker.account_state=User.State.ACTIVE
+                worker.is_active=True
+                worker.save(update_fields=["active_tenant","account_state","is_active"])
+                member=TenantAccount.objects.create(tenant_id=tid,account=worker,active=True)
+                owner_member=TenantAccount.objects.get(account=owner)
+                pastor=Person.objects.create(tenant_id=tid,full_name="Pastor fixture",normalized_name="pastor fixture")
+                ordinary=Person.objects.create(tenant_id=tid,full_name="Worker fixture",normalized_name="worker fixture")
+                alias=Person.objects.create(tenant_id=tid,full_name="Alias fixture",normalized_name="alias fixture")
+                for person in (pastor,ordinary,alias):
+                    PersonCapacity.objects.create(tenant_id=tid,person=person,kind="external",valid_from=timezone.localdate(),actor=owner)
+                role=MinistryAssignment.objects.create(tenant_id=tid,person=pastor,kind="pastor",
+                    valid_from=timezone.localdate(),actor=owner)
+                fixed=Fund.objects.get(kind="self_support")
+                from .models import OrganizationUnit
+                unit=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="Independent fixture")
+                unit_fund=Fund.objects.create(tenant_id=tid,kind="unit",unit=unit,name="Unit fixture")
+                # Both principals must be denied ambiguous church writes until verified.
+                op=Principal(worker.pk,tid,member.pk,False)
+                admin=Principal(owner.pk,tid,owner_member.pk,True)
+                with self.assertRaises(PermissionDenied):
+                    require_finance_identity(admin,fixed,"finance.create")
+                require_finance_identity(admin,unit_fund,"finance.create")
+                require_finance_identity(admin,fixed,"finance.view")
+            with tenant_transaction(other):
+                foreign=Person.objects.create(tenant_id=other,full_name="Foreign fixture",normalized_name="foreign fixture")
+                foreign_member=TenantAccount.objects.get(account=stranger)
+            op_raw,op_digest=new_token()
+            AuthSession.objects.create(account=worker,digest=op_digest,epoch=worker.session_epoch,created_at=now,last_seen=now)
+            data={"member_id":owner_member.pk,"person_id":pastor.pk,"reason":"Verified fixture","confirmed":"on"}
+            with self.assertRaises(PermissionDenied):
+                preview(op_raw,data)
+            with self.assertRaises(PermissionDenied):
+                preview(raw,data)
+            # Grant explicit identity read/search using an existing business group.
+            # Bootstrap admin cannot grant itself business rights; use a second
+            # fixture admin with the verified account and 2FA.
+            with tenant_transaction(tid):
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Identity fixture group",church_admin=False)
+                for action in ("person.view","person.search"):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group="identity")
+                AccessGrant.objects.create(tenant_id=tid,member=owner_member,group=group,issuer=owner,starts_at=now)
+                grants=list(AccessGrant.objects.order_by("pk").values())
+            with self.assertRaises(PermissionDenied):
+                preview(raw,dict(data,person_id=foreign.pk))
+            with self.assertRaises(PermissionDenied):
+                preview(raw,dict(data,member_id=foreign_member.pk))
+            token=preview(raw,data)["token"]
+            with self.assertRaises(ValidationError):
+                confirm(raw,dict(data,reason="Changed fixture"),token)
+            link=confirm(raw,data,token)
+            with self.assertRaises(ValidationError):
+                confirm(raw,data,token)
+            with self.assertRaises(ValidationError):
+                preview(raw,dict(data,member_id=member.pk))
+            with tenant_transaction(tid):
+                self.assertEqual(AccountPersonLink.objects.get(pk=link).person_id,pastor.pk)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
+                self.assertTrue(AuditEvent.objects.filter(action="access.person_link",object_id=str(link)).exists())
+                for action in FINANCE_WRITE_ACTIONS:
+                    with self.assertRaises(PermissionDenied):
+                        require_finance_identity(admin,fixed,action)
+                require_finance_identity(op,fixed,"finance.create")
+                require_finance_identity(admin,unit_fund,"finance.create")
+                require_finance_identity(admin,fixed,"finance.monitor")
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                AccountPersonLink.objects.create(tenant_id=tid,member=member,person=foreign,actor=owner,reason="Denied fixture")
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                AccountPersonLink.objects.create(tenant_id=tid,member=foreign_member,person=ordinary,actor=owner,reason="Denied fixture")
+            with tenant_transaction(other):
+                self.assertFalse(AccountPersonLink.objects.exists())
+            with tenant_transaction(tid):
+                # Preserve identity through the immutable merge alias and a
+                # changed assignment source; no link rewrite is needed.
+                PersonMerge.objects.create(tenant_id=tid,canonical=alias,duplicate=pastor,actor=owner,
+                    effective_on=timezone.localdate())
+                role.valid_to=timezone.localdate()
+                role.to_sequence=2
+                role.save(update_fields=["valid_to","to_sequence"])
+                MinistryAssignment.objects.create(tenant_id=tid,person=alias,kind="pastor",
+                    valid_from=timezone.localdate(),from_sequence=2,actor=owner)
+                self.assertEqual(canonical_id(tid,pastor.pk),alias.pk)
+                with self.assertRaises(PermissionDenied):
+                    require_finance_identity(admin,fixed,"finance.edit")
+            self.assertFalse(AccountPersonLink.objects.exists())
 
     def test_ministry_assignment_foundation_tenant_and_current_pastor(self):
         from .models import MinistryAssignment, Person
