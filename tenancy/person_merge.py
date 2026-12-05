@@ -7,7 +7,7 @@ from django.utils import timezone
 from accounts.security import normalize_identity
 from .models import (Person,PersonMerge,PersonCapacity,PersonVersion,MemberState,NewBelieverPeriod,
     CpMembership,BnMembership,SubgroupMembership,BaseAttendance,FamilyMember,FamilyRepresentative,
-    PrivateFile,AuditEvent)
+    PrivateFile,AuditEvent,MinistryAssignment)
 from .organization import authorized,clean_fields
 from .people import (allowed,official_query,duplicates,digest_data,encode,phone_key,next_position,close_period,
     EDIT_FIELDS,EDIT_ACTIONS,LABELS,PersonForm,age_at,select_department,select_subgroup)
@@ -180,6 +180,40 @@ def plan_relations(p,main,dup,chosen,day):
     return moves,summary,signature,blocks
 
 
+def plan_ministry(p,main,dup,day,seq,dseq):
+    """Preserve historical assignments; rebind only current intervals at merge."""
+    from .ministry import snapshot as ministry_snapshot, FIELDS as role_fields
+    source = list(MinistryAssignment.objects.filter(tenant_id=p.tenant_id,person=dup).order_by("pk"))
+    target = list(MinistryAssignment.objects.filter(tenant_id=p.tenant_id,person=main).order_by("pk"))
+    active = [row for row in source if row.valid_to is None]
+    signature = [[ministry_snapshot(row) for row in rows] for rows in (target,source)]
+    if not active:
+        return [],signature,[],seq,dseq
+    require(p,"leadership.assign")
+    require(p,"leadership.end")
+    # One common position closes source and starts canonical without a gap,
+    # including when both people have multiple same-day historical events.
+    position = max(seq,dseq)
+    for row in target+source:
+        for date,sequence in ((row.valid_from,row.from_sequence),(row.valid_to,row.to_sequence)):
+            if date is None:
+                continue
+            if date>day:
+                raise ValidationError("Ngày hợp nhất trước lịch sử Mục vụ.")
+            if date==day:
+                position=max(position,sequence+1)
+    def key(row):
+        return tuple(getattr(row,k) for k in role_fields)
+    existing={key(row) for row in target if row.valid_to is None}
+    moves=[]
+    for row in active:
+        add=key(row) not in existing
+        existing.add(key(row))
+        moves.append((row,add))
+    summary=["Mục vụ: chuyển phân công hiện hành sang hồ sơ chính; giữ lịch sử nguồn, gộp phân công hoàn toàn trùng nhau; không thay đổi quyền."]
+    return moves,signature,summary,position,position
+
+
 def plan_family(p,main,dup):
     left,right=single(FamilyMember,main),single(FamilyMember,dup)
     if left or right:
@@ -202,11 +236,6 @@ def plan_family(p,main,dup):
 
 def prepare(p,main_id,duplicate_id,data):
     main,dup=pair(p,main_id,duplicate_id)
-    # Until leadership transfer is integrated, do not strand an assignment
-    # on an alias. This guard applies before preview and confirm under lock.
-    from .models import MinistryAssignment
-    if MinistryAssignment.objects.filter(tenant_id=p.tenant_id,person=dup).exists():
-        raise ValidationError("Hồ sơ nguồn có dữ liệu liên quan cần xử lý trước khi hợp nhất.")
     left_state,right_state=single(MemberState,main),single(MemberState,dup)
     main_capacity,dup_capacity=(single(PersonCapacity,x) for x in (main,dup))
     official=main_capacity.kind=="official"
@@ -242,6 +271,8 @@ def prepare(p,main_id,duplicate_id,data):
     if not check.is_valid():
         raise ValidationError("Giá trị được chọn không hợp lệ; kiểm tra các trường bắt buộc, ngày và phân loại.")
     moves,summary,rel_sig,blocks=plan_relations(p,main,dup,chosen,day)
+    ministry_moves,ministry_sig,ministry_summary,seq,dupseq=plan_ministry(p,main,dup,day,seq,dupseq)
+    summary.extend(ministry_summary)
     if left_state and right_state and row_data(left_state,("state","reason","note"))!=row_data(right_state,("state","reason","note")):
         blocks.append("Trạng thái hoặc lý do/ghi chú khác nhau; đối chiếu và cập nhật nghiệp vụ trạng thái trước.")
     if left_state and left_state.state=="deceased" and any(model==BaseAttendance and add for model,_,add,_ in moves):
@@ -261,13 +292,13 @@ def prepare(p,main_id,duplicate_id,data):
     proof={"tenant":p.tenant_id,"actor":p.account_id,"main":main.pk,"duplicate":dup.pk,
         "digest":digest_data({"input":d,"main_values":row_data(main,fields),"duplicate_values":row_data(dup,fields),
             "seq":seq,"head":head,"dupseq":dupseq,"duphead":duphead,"day":day,
-            "relations":rel_sig,"family":family_sig,
+            "relations":rel_sig,"family":family_sig,"ministry":ministry_sig,
             "states":[row_signature(x,("state","reason","note")) if x else None for x in (left_state,right_state)],
             "believer":[x.pk if x else None for x in believer],
             "photos":[str(x.storage_key) if x else None for x in pics],
             "capacities":[single(PersonCapacity,x).pk for x in (main,dup)]},[])}
     return {"main":main,"dup":dup,"data":d,"chosen":chosen,"day":day,"seq":seq,"dupseq":dupseq,
-        "moves":moves,"summary":summary,"left_family":left,"right_family":right,"pics":pics,
+        "moves":moves,"ministry_moves":ministry_moves,"summary":summary,"left_family":left,"right_family":right,"pics":pics,
         "believer":believer,"desired_believer":desired_believer,"proof":proof,"state":right_state,"fields":fields,"dup_capacity":dup_capacity}
 
 
@@ -317,6 +348,15 @@ def confirm(raw,main_id,duplicate_id,data,token):
                 if model==BaseAttendance:
                     vals["start_note"]=row.start_note
                 model.objects.create(**common,**vals)
+        from .ministry import snapshot as ministry_snapshot, FIELDS as role_fields
+        for row,add in plan["ministry_moves"]:
+            before=ministry_snapshot(row)
+            close_period(row,day,dseq)
+            new=MinistryAssignment.objects.create(**common,**row_data(row,role_fields)) if add else None
+            AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,
+                action="leadership.merge",object_kind="ministry_assignment",object_id=str(row.pk),
+                result="success",before=before,after={"closed":ministry_snapshot(row),
+                    "canonical_person_id":main.pk,"new_assignment":ministry_snapshot(new) if new else None})
         left,right=plan["left_family"],plan["right_family"]
         if right:
             family=right.family
