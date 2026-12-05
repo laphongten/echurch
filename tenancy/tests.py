@@ -344,15 +344,19 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 member=TenantAccount.objects.get(account=owner)
                 group=PermissionGroup.objects.create(tenant_id=tid,name="Warning fixture rights")
-                for action,field in (("org.view",""),("leadership.review",""),("person.view","identity"),("person.view","state")):
+                for action,field in (("org.view",""),("leadership.review",""),("person.view","identity"),("person.view","state"),("person.view","state_reason"),("person.edit_state","state")):
                     GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
                 grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,starts_at=now)
-                person=Person.objects.create(tenant_id=tid,full_name="Warning source",normalized_name="warning source")
-                PersonCapacity.objects.create(tenant_id=tid,person=person,kind="external",valid_from=day,actor=owner)
+                person=Person.objects.create(tenant_id=tid,full_name="Warning source",normalized_name="warning source",member_code="TH-WARN-1",gender="female",address="Fixture")
+                PersonCapacity.objects.create(tenant_id=tid,person=person,kind="official",valid_from=day,actor=owner)
+                MemberState.objects.create(tenant_id=tid,person=person,state="active",valid_from=day,actor=owner)
+                PersonVersion.objects.create(tenant_id=tid,person=person,actor=owner,action="intake",effective_on=day,sequence=1)
                 role=MinistryAssignment.objects.create(tenant_id=tid,person=person,kind="pastor",valid_from=day,actor=owner)
-                event=PersonVersion.objects.create(tenant_id=tid,person=person,actor=owner,action="person.state",
-                    effective_on=day,sequence=2,before={"state":"active"},after={"state":"inactive"})
-                record_state_warnings(event)
+            state_data={"effective_on":day.isoformat(),"state":"inactive","reason":"Fixture"}
+            confirm_edit(raw,person.pk,"state",state_data,preview_edit(raw,person.pk,"state",state_data)["token"])
+            with tenant_transaction(tid):
+                event=PersonVersion.objects.get(person=person,action="person.state")
+                self.assertEqual(MinistryWarning.objects.filter(cause_event=event).count(),1)
                 record_state_warnings(event)
                 warning=MinistryWarning.objects.get(assignment=role)
                 grants=list(AccessGrant.objects.order_by("pk").values())
@@ -378,10 +382,10 @@ class RegistrationTests(TransactionTestCase):
                 self.assertIsNone(MinistryAssignment.objects.get(pk=role.pk).valid_to)
                 self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
                 self.assertTrue(AuditEvent.objects.filter(action="leadership.review",object_id=str(warning.pk)).exists())
-                dead=PersonVersion.objects.create(tenant_id=tid,person=person,actor=owner,action="person.state",
-                    effective_on=day,sequence=3,before={"state":"inactive"},after={"state":"deceased"})
-                record_state_warnings(dead)
-                pending=MinistryWarning.objects.get(cause_event=dead)
+            state_data={"effective_on":day.isoformat(),"state":"deceased"}
+            confirm_edit(raw,person.pk,"state",state_data,preview_edit(raw,person.pk,"state",state_data)["token"])
+            with tenant_transaction(tid):
+                pending=MinistryWarning.objects.get(assignment=role,kind="deceased")
             with self.assertRaises(ValidationError):
                 preview_warning(raw,pending.pk,data)
             with tenant_transaction(tid):
