@@ -106,7 +106,7 @@ class TenantRLSTests(TransactionTestCase):
         from .context import TENANT_TABLES, require_runtime_role
         later=("tenancy_baseattendance","tenancy_family","tenancy_familymember",
                "tenancy_familyrepresentative","tenancy_familyversion","tenancy_privatefile",
-               "tenancy_personmerge","tenancy_ministryassignment","tenancy_accountpersonlink","tenancy_ministrywarning","tenancy_leadershipterm","tenancy_deaconmembership","tenancy_btsassignment")
+               "tenancy_personmerge","tenancy_ministryassignment","tenancy_accountpersonlink","tenancy_ministrywarning","tenancy_leadershipterm","tenancy_deaconmembership","tenancy_btsassignment","tenancy_btsrole")
         self.assertTrue(set(later).issubset(TENANT_TABLES))
         with self.runtime():
             require_runtime_role()
@@ -143,7 +143,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink, tenancy_ministrywarning, tenancy_leadershipterm, tenancy_deaconmembership, tenancy_btsassignment TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink, tenancy_ministrywarning, tenancy_leadershipterm, tenancy_deaconmembership, tenancy_btsassignment, tenancy_btsrole TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -405,8 +405,8 @@ class RegistrationTests(TransactionTestCase):
         from accounts.models import AuthSession, TotpDevice
         from accounts.security import new_token
         from django.core.exceptions import ValidationError
-        from .models import Person, PersonCapacity, MemberState, PersonVersion, LeadershipTerm, DeaconMembership, BtsAssignment, AuditEvent
-        from .church_leadership import preview, confirm
+        from .models import Person, PersonCapacity, MemberState, PersonVersion, LeadershipTerm, DeaconMembership, BtsAssignment, BtsRole, AuditEvent
+        from .church_leadership import preview, confirm, configured_titles, preview_office_batch, confirm_office_batch
 
         owner, outsider = [self.pending("church-leadership-"+k) for k in ("owner","other")]
         with self.runtime():
@@ -457,6 +457,9 @@ class RegistrationTests(TransactionTestCase):
                     preview(raw,"elect",None,election(people[0],bad))
             with self.assertRaises(PermissionDenied):
                 preview(raw,"elect",None,election(foreign))
+            with self.assertRaises(ValidationError) as errors:
+                preview(raw,"elect",None,election(people[3],people[4]))
+            self.assertEqual(len(errors.exception.messages),2)
             data=election(*people[:2])
             token=preview(raw,"elect",None,data)["token"]
             with tenant_transaction(tid):
@@ -476,8 +479,41 @@ class RegistrationTests(TransactionTestCase):
             treasurer=run("assign_office",None,office(two,"treasurer"))[0]
             with self.assertRaises(PermissionDenied):
                 run("assign_office",None,office(999999,"additional","Fixture"))
-            first_extra=run("assign_office",None,office(one,"additional","Ủy viên fixture"))[0]
-            second_extra=run("assign_office",None,office(two,"additional","Ủy viên fixture"))[0]
+            with self.assertRaises(ValidationError):
+                run("assign_office",None,office(one,"additional","Ủy viên fixture"))
+            with self.assertRaises(ValidationError):
+                run("role",None,{"name":"Thư ký Hội Thánh"})
+            role=run("role",None,{"name":"Ủy viên fixture"})[0]
+            run("role",None,{"name":"Phó thư ký fixture"})
+            with self.assertRaises(ValidationError):
+                run("role",None,{"name":"ỦY VIÊN FIXTURE"})
+            self.assertEqual(len(configured_titles(raw)),2)
+            with tenant_transaction(other):
+                self.assertFalse(BtsRole.objects.exists())
+            import json
+            def batch(*rows):
+                return {"rows":json.dumps(rows),"effective_on":day,"elected":"on"}
+            invalid=batch({"deacon_id":one,"kind":"additional","title":"Unconfigured"},
+                {"deacon_id":two,"kind":"additional","title":"Also unconfigured"})
+            with self.assertRaises(ValidationError) as failure:
+                preview_office_batch(raw,invalid)
+            self.assertEqual(len(failure.exception.messages),2)
+            row_one={"deacon_id":one,"kind":"additional","title":"Ủy viên fixture"}
+            row_two={"deacon_id":two,"kind":"additional","title":"ỦY VIÊN FIXTURE"}
+            with self.assertRaises(ValidationError):
+                preview_office_batch(raw,batch(row_one,row_one))
+            data=batch(row_one,row_two)
+            token=preview_office_batch(raw,data)["token"]
+            with tenant_transaction(tid):
+                self.assertEqual(BtsAssignment.objects.count(),2)
+            with self.assertRaises(ValidationError):
+                confirm_office_batch(raw,batch(row_one),token)
+            first_extra,second_extra=confirm_office_batch(raw,data,token)
+            with tenant_transaction(tid):
+                self.assertEqual(BtsAssignment.objects.get(pk=second_extra).title,"Ủy viên fixture")
+                self.assertEqual(BtsRole.objects.get(pk=role).name,"Ủy viên fixture")
+            with self.assertRaises(ValidationError):
+                confirm_office_batch(raw,data,token)
             changed=run("change_office",first_extra,office(one,"additional","Phó thư ký fixture"))[0]
             end={"effective_on":day}
             run("end_office",secretary,end)
@@ -485,6 +521,9 @@ class RegistrationTests(TransactionTestCase):
                 self.assertIsNone(DeaconMembership.objects.get(pk=one).valid_to)
                 self.assertIsNotNone(BtsAssignment.objects.get(pk=secretary).valid_to)
             third=run("elect",None,election(people[2],term_id=None))[0]
+            with self.assertRaises(ValidationError):
+                preview_office_batch(raw,batch({"deacon_id":one,"kind":"secretary"},
+                    {"deacon_id":third,"kind":"secretary"}))
             replacement=run("replace_office",treasurer,office(third,"treasurer"))[0]
             proof=preview(raw,"end_deacon",one,end)
             self.assertEqual([row["id"] for row in proof["closing"]],[changed])

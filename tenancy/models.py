@@ -830,3 +830,17 @@ class BtsAssignment(models.Model):
             models.CheckConstraint(condition=(models.Q(from_sequence__gt=0) & (models.Q(valid_to__isnull=True,to_sequence__isnull=True) | (models.Q(valid_to__isnull=False,to_sequence__isnull=False) & (models.Q(valid_to__gt=models.F("valid_from")) | models.Q(valid_to=models.F("valid_from"),to_sequence__gt=models.F("from_sequence")))))), name="bts_assignment_interval"),
         ]
 
+class BtsRole(models.Model):
+    """Church-defined additional title; assignments retain their title snapshot."""
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    name = models.CharField(max_length=250)
+    normalized_name = models.CharField(max_length=250)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","normalized_name"],name="bts_role_unique_name"),
+            models.CheckConstraint(condition=~models.Q(name="") & ~models.Q(normalized_name=""),name="bts_role_name_required"),
+        ]
+
