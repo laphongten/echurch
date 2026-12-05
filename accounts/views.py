@@ -1905,3 +1905,24 @@ def person_merge_confirm(request,person_id,duplicate_id):
             except ValidationError as exc:
                 form.add_error(None,exc)
     return render(request,"people/merge_confirm.html",context)
+
+
+@never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+def person_mistaken_view(request,person_id):
+    from tenancy.mistaken_records import meta,MistakenForm,preview,confirm
+    raw=raw_session(request)
+    context=meta(raw,person_id)
+    data={k:v for k,v in request.POST.items() if k not in {"csrfmiddlewaretoken","preview"}}
+    form=MistakenForm(data if request.method=="POST" else None)
+    if request.method=="POST" and not context.get("error") and form.is_valid():
+        try:
+            if request.POST.get("preview"):
+                kind=confirm(raw,person_id,data,request.POST["preview"])
+                return redirect("external_people" if kind=="external" else "people_list")
+            context["preview"]=preview(raw,person_id,data)
+        except ValidationError as exc:
+            form.add_error(None,exc)
+    context["form"]=form
+    return render(request,"people/mistaken.html",context)
