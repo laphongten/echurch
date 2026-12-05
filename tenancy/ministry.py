@@ -162,7 +162,7 @@ def can_view(p):
     return allowed(p, "org.view") and allowed(p, "person.view", "identity")
 
 
-def roster(raw, *, history=False, page=None):
+def roster(raw, *, history=False, page=None, warning_page=None):
     from django.core.paginator import Paginator
     from .models import MemberState
     from .private_files import image_meta
@@ -194,7 +194,21 @@ def roster(raw, *, history=False, page=None):
                 if state and state.state in ("inactive", "deceased"):
                     item["warning"] = state.get_state_display()
             projected.append(item)
-        return {"rows": projected, "page_obj": {"number": page_obj.number,
+        warnings = []
+        warning_navigation = {}
+        if not history and state_visible and allowed(p,"leadership.review"):
+            from .models import MinistryWarning
+            pending = MinistryWarning.objects.filter(tenant_id=p.tenant_id,resolved_at__isnull=True).select_related(
+                "assignment__person","cause_event").order_by("cause_event__effective_on","pk")
+            warning_page = Paginator(pending,25).get_page(warning_page)
+            warning_navigation = {"number":warning_page.number,
+                "previous":warning_page.previous_page_number() if warning_page.has_previous() else None,
+                "next":warning_page.next_page_number() if warning_page.has_next() else None}
+            for warning in warning_page:
+                warnings.append({"id":warning.pk,"name":warning.assignment.person.full_name,
+                    "kind":warning.get_kind_display(),"role":warning.assignment.get_kind_display(),
+                    "day":warning.cause_event.effective_on,"ended":warning.assignment.valid_to is not None})
+        return {"warnings":warnings,"warning_navigation":warning_navigation,"rows": projected, "page_obj": {"number": page_obj.number,
                     "previous": page_obj.previous_page_number() if page_obj.has_previous() else None,
                     "next": page_obj.next_page_number() if page_obj.has_next() else None},
                 "history": history, "can_history": allowed(p, "audit.view", "history"),
@@ -226,3 +240,61 @@ def pick_source(raw, query):
         for row in matches:
             row["capacity"] = "Tín Hữu" if kinds[row["pk"]] == "official" else "Hồ sơ bổ sung"
         return matches
+
+
+def record_state_warnings(event):
+    """Called inside the source mutation's tenant transaction; idempotent."""
+    from .models import MinistryWarning
+    kind=event.after.get("state")
+    if event.action!="person.state" or kind not in ("inactive","deceased") or event.before.get("state")==kind:
+        return
+    for row in MinistryAssignment.objects.filter(tenant_id=event.tenant_id,
+            person_id=event.person_id,valid_to__isnull=True):
+        MinistryWarning.objects.get_or_create(tenant_id=event.tenant_id,
+            assignment=row,cause_event=event,kind=kind)
+
+
+class WarningForm(forms.Form):
+    resolution=forms.CharField(max_length=500)
+
+
+def prepare_warning(p,warning_id,data):
+    from .models import MinistryWarning, MemberState
+    require_identity(p)
+    if not allowed(p,"person.view","state") or not allowed(p,"leadership.review"):
+        raise PermissionDenied()
+    row=MinistryWarning.objects.filter(tenant_id=p.tenant_id,pk=warning_id,
+        resolved_at__isnull=True).select_related("assignment__person","cause_event").first()
+    if not row:
+        raise PermissionDenied()
+    d=clean_fields(WarningForm(data),data)
+    state=MemberState.objects.filter(tenant_id=p.tenant_id,person_id=row.assignment.person_id,
+        valid_to__isnull=True).first()
+    if row.assignment.valid_to is None and (row.kind=="deceased" or (state and state.state=="deceased")):
+        raise ValidationError("Cần xác nhận kết thúc chức vụ liên quan trước khi đóng cảnh báo Qua đời.")
+    proof={"tenant":p.tenant_id,"actor":p.account_id,"digest":digest_data({
+        "warning":row.pk,"event":row.cause_event_id,"assignment":snapshot(row.assignment),
+        "state":state.pk if state else None,"resolution":d["resolution"]},[])}
+    return row,d,proof
+
+
+def preview_warning(raw,warning_id,data):
+    with authorized(raw,["org.view"]) as (p,_):
+        row,d,proof=prepare_warning(p,warning_id,data)
+        return {"token":signing.dumps(proof,salt="ministry-warning"),"name":row.assignment.person.full_name,
+                "cause":row.get_kind_display(),"resolution":d["resolution"]}
+
+
+def confirm_warning(raw,warning_id,data,token):
+    with authorized(raw,["org.view"]) as (p,_):
+        row,d,proof=prepare_warning(p,warning_id,data)
+        check_token(token,"ministry-warning",proof)
+        row.resolved_by_id=p.account_id
+        row.resolved_at=timezone.now()
+        row.resolution=d["resolution"]
+        row.save(update_fields=["resolved_by","resolved_at","resolution"])
+        AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,
+            action="leadership.review",object_kind="ministry_warning",object_id=str(row.pk),
+            result="success",reason=row.resolution,
+            after={"assignment_id":row.assignment_id,"cause_event_id":row.cause_event_id})
+        return row.pk

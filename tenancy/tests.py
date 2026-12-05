@@ -106,7 +106,7 @@ class TenantRLSTests(TransactionTestCase):
         from .context import TENANT_TABLES, require_runtime_role
         later=("tenancy_baseattendance","tenancy_family","tenancy_familymember",
                "tenancy_familyrepresentative","tenancy_familyversion","tenancy_privatefile",
-               "tenancy_personmerge","tenancy_ministryassignment","tenancy_accountpersonlink")
+               "tenancy_personmerge","tenancy_ministryassignment","tenancy_accountpersonlink","tenancy_ministrywarning")
         self.assertTrue(set(later).issubset(TENANT_TABLES))
         with self.runtime():
             require_runtime_role()
@@ -143,7 +143,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink, tenancy_ministrywarning TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -320,6 +320,86 @@ class RegistrationTests(TransactionTestCase):
                 with self.assertRaises(PermissionDenied):
                     require_finance_identity(admin,fixed,"finance.edit")
             self.assertFalse(AccountPersonLink.objects.exists())
+
+    def test_ministry_warning_source_and_review(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from django.test import Client
+        from .models import Person, PersonCapacity, MemberState, PersonVersion, MinistryAssignment, MinistryWarning, AuditEvent
+        from .ministry import record_state_warnings, preview_warning, confirm_warning
+        from .people import preview_edit, confirm_edit
+
+        owner, outsider = [self.pending("warning-fixture-"+k) for k in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Warning fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(outsider.pk,"Other warning fixture","Fixture").request_id,outsider.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            day=timezone.localdate()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Warning fixture rights")
+                for action,field in (("org.view",""),("leadership.review",""),("person.view","identity"),("person.view","state"),("person.view","state_reason"),("person.edit_state","state"),("person.edit_state","state_reason")):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
+                grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,starts_at=now)
+                person=Person.objects.create(tenant_id=tid,full_name="Warning source",normalized_name="warning source",member_code="TH-WARN-1",gender="female",address="Fixture")
+                PersonCapacity.objects.create(tenant_id=tid,person=person,kind="official",valid_from=day,actor=owner)
+                MemberState.objects.create(tenant_id=tid,person=person,state="active",valid_from=day,actor=owner)
+                PersonVersion.objects.create(tenant_id=tid,person=person,actor=owner,action="intake",effective_on=day,sequence=1)
+                role=MinistryAssignment.objects.create(tenant_id=tid,person=person,kind="pastor",valid_from=day,actor=owner)
+            state_data={"effective_on":day.isoformat(),"state":"inactive","reason":"Fixture"}
+            confirm_edit(raw,person.pk,"state",state_data,preview_edit(raw,person.pk,"state",state_data)["token"])
+            with tenant_transaction(tid):
+                event=PersonVersion.objects.get(person=person,action="person.state")
+                self.assertEqual(MinistryWarning.objects.filter(cause_event=event).count(),1)
+                record_state_warnings(event)
+                warning=MinistryWarning.objects.get(assignment=role)
+                grants=list(AccessGrant.objects.order_by("pk").values())
+                self.assertEqual(MinistryWarning.objects.count(),1)
+                self.assertIsNone(MinistryAssignment.objects.get(pk=role.pk).valid_to)
+            with tenant_transaction(other):
+                self.assertFalse(MinistryWarning.objects.exists())
+            client=Client()
+            client.cookies["echurch_auth"]=raw
+            self.assertContains(client.get("/ministry/",secure=True),"Cảnh báo chức vụ chưa xử lý")
+            data={"resolution":"Đã rà soát fixture"}
+            response=client.post("/ministry/",dict(data,stage="warning_preview",warning_id=warning.pk),secure=True)
+            self.assertContains(response,"Xem trước xử lý cảnh báo")
+            token=response.context["warning_preview"]["token"]
+            with tenant_transaction(tid):
+                self.assertIsNone(MinistryWarning.objects.get(pk=warning.pk).resolved_at)
+            with self.assertRaises(ValidationError):
+                confirm_warning(raw,warning.pk,{"resolution":"Changed"},token)
+            self.assertRedirects(client.post("/ministry/",dict(data,stage="warning_confirm",warning_id=warning.pk,preview=token),secure=True),
+                "/ministry/",fetch_redirect_response=False)
+            with tenant_transaction(tid):
+                self.assertEqual(MinistryWarning.objects.get(pk=warning.pk).resolved_by_id,owner.pk)
+                self.assertIsNone(MinistryAssignment.objects.get(pk=role.pk).valid_to)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
+                self.assertTrue(AuditEvent.objects.filter(action="leadership.review",object_id=str(warning.pk)).exists())
+            state_data={"effective_on":day.isoformat(),"state":"deceased"}
+            confirm_edit(raw,person.pk,"state",state_data,preview_edit(raw,person.pk,"state",state_data)["token"])
+            with tenant_transaction(tid):
+                pending=MinistryWarning.objects.get(assignment=role,kind="deceased")
+            with self.assertRaises(ValidationError):
+                preview_warning(raw,pending.pk,data)
+            with tenant_transaction(tid):
+                role.valid_to=day
+                role.to_sequence=4
+                role.save(update_fields=["valid_to","to_sequence"])
+            token=preview_warning(raw,pending.pk,data)["token"]
+            with tenant_transaction(tid):
+                grant.revoked_at=timezone.now()
+                grant.save(update_fields=["revoked_at"])
+            with self.assertRaises(PermissionDenied):
+                confirm_warning(raw,pending.pk,data,token)
+            with tenant_transaction(tid):
+                self.assertIsNone(MinistryWarning.objects.get(pk=pending.pk).resolved_at)
 
     def test_ministry_assignment_foundation_tenant_and_current_pastor(self):
         from .models import MinistryAssignment, Person

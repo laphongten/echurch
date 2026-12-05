@@ -854,9 +854,12 @@ def confirm_edit(raw,person_id,group,data,token,verified_distinct=False):
                 "review_leadership":impact["review_leadership"]}
         if d["correction_reason"]:
             history_after["correction_reason"]=d["correction_reason"]
-        PersonVersion.objects.create(tenant_id=principal.tenant_id,person=person,actor_id=principal.account_id,
+        event=PersonVersion.objects.create(tenant_id=principal.tenant_id,person=person,actor_id=principal.account_id,
             action="person."+group,effective_on=effective,sequence=seq,
             before={k:encode(v) for k,v in before.items()},after=history_after)
+        if group=="state" and before["state"]!=after["state"] and after["state"] in ("inactive","deceased"):
+            from .ministry import record_state_warnings
+            record_state_warnings(event)
         AuditEvent.objects.create(tenant_id=principal.tenant_id,actor_id=principal.account_id,
             action=EDIT_ACTIONS[group],object_kind="person",object_id=str(person.pk),result="success",
             before={},after={"sequence":seq,"effective_on":effective.isoformat(),"group":group,**({"state_impact":history_after["state_impact"]} if impact else {})})
