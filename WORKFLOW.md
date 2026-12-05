@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-03 — Điều hành và Tiễn–Đón tự động |
 | Roadmap Task | DEV-03 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-03 — xác minh CI/merge PR #64 service Mục vụ; tiếp tục nguồn/UI/lịch sử và liên kết chức vụ; xem DEV-03 |
+| Resume Task | DEV-03 — xác minh CI/merge PR #65 giao diện Mục vụ; tiếp tục liên kết chức vụ/cảnh báo và giới hạn tài chính Quản nhiệm; xem DEV-03 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-04 — sau DEV-03 đạt DoD, tự tiếp tục theo D-108 |
@@ -151,3 +151,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-03 IN_PROGRESS 05/12/2026: [PR #63](https://github.com/laphongten/echurch/pull/63) head `b290af7`, [CI 47520299466](https://github.com/laphongten/echurch/actions/runs/47520299466); nền MinistryAssignment/0028/forced RLS/test DB, chưa merge/chưa mở UI hoặc service. Tiếp tục CI và FR-MV-01–03 theo [DEV-03](docs/reports/DEV-03.md). Không production/chi phí.
 
 - DEV-03 checkpoint 05/12/2026: PR #63 merge `b5927f6`, CI 47520299466 success, 4/4 blob SHA khớp. [PR #64](https://github.com/laphongten/echurch/pull/64) head `882fd4b`, service thêm/đổi/kết thúc/thay Quản nhiệm, preview-confirm, quyền HT và test; [CI 47522171932](https://github.com/laphongten/echurch/actions/runs/47522171932) in_progress, chưa merge. Tiếp tục CI và nguồn/UI/liên kết theo [DEV-03](docs/reports/DEV-03.md). DEV-03 IN_PROGRESS; không schema/dependency/production/chi phí trong PR #64.
+
+- DEV-03 checkpoint 05/12/2026: PR #64 merge `3afa36a`, CI 47522171932 success, 2/2 blob khớp. [PR #65](https://github.com/laphongten/echurch/pull/65) head `0739e66`, giao diện Mục vụ U07, tìm nguồn, history theo quyền và kiểm thử HTTP; chưa xác nhận CI cuối/chưa merge. Guard hợp nhất tạm thời, còn tích hợp liên kết chức vụ/cảnh báo/finance. DEV-03 IN_PROGRESS; [DEV-03](docs/reports/DEV-03.md). Không schema/dependency/production/chi phí.
