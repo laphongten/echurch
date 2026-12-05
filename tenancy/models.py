@@ -327,7 +327,7 @@ class Family(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["tenant","id"],name="family_tenant_id"),
             models.UniqueConstraint(fields=["tenant","code"],name="family_code_unique"),
-            models.CheckConstraint(condition=~models.Q(name="") & (models.Q(declaration="unknown",unbelieving_count__isnull=True) | models.Q(declaration="no",unbelieving_count=0) | (models.Q(declaration="yes") & (models.Q(unbelieving_count__isnull=True) | models.Q(unbelieving_count__gt=0)))),name="family_declaration_valid"),
+            models.CheckConstraint(condition=~models.Q(name="") & (models.Q(declaration="unknown",unbelieving_count__isnull=True) | models.Q(declaration="no",unbelieving_count=0,unbelieving_count__isnull=False) | (models.Q(declaration="yes") & (models.Q(unbelieving_count__isnull=True) | models.Q(unbelieving_count__gt=0)))),name="family_declaration_valid"),
         ]
 
 
