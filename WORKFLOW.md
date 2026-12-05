@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-02 — Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt |
 | Roadmap Task | DEV-02 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-02 — PR #53 đã merge; kiểm tích hợp chuyển CP/BN giữ gia đình và các quan hệ; xem DEV-02 |
+| Resume Task | DEV-02 — xác minh CI/merge PR #54 tích hợp CP/BN/gia đình, tiếp tục 121 TC/DoD; xem DEV-02 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-03 — sau DEV-02 đạt DoD, tự tiếp tục theo D-108 |
@@ -128,3 +128,4 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-02 checkpoint 05/12/2026: [PR #52](https://github.com/laphongten/echurch/pull/52) merge `f68d235`, [CI 47497657775](https://github.com/laphongten/echurch/actions/runs/47497657775) success, 74 tests PASS, 1/1 blob SHA khớp. TC-TH-11c/CP-03e/BN-07e PASS; ma trận sơ bộ 60 PASS/56 PARTIAL/5 NOT_RUN. Tiếp tục gia đình và tích hợp quan hệ. DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
 - DEV-02 checkpoint 05/12/2026: [PR #53](https://github.com/laphongten/echurch/pull/53) head `793dd1e`, [CI 47500518059](https://github.com/laphongten/echurch/actions/runs/47500518059) chưa xác nhận kết quả cuối; kiểm thử khai báo gia đình, đại diện, tra ngược và bảo toàn liên kết. Chưa merge/chưa đổi ma trận; DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
 - DEV-02 checkpoint 05/12/2026: [PR #53](https://github.com/laphongten/echurch/pull/53) merge `2c7501f`, [CI 47500518059](https://github.com/laphongten/echurch/actions/runs/47500518059) success, 74 tests PASS, 1/1 blob SHA khớp. TC-TH-15a/c/d/g/m PASS; ma trận sơ bộ 65 PASS/51 PARTIAL/5 NOT_RUN. Tiếp tục tích hợp chuyển CP/BN giữ gia đình. DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
+- DEV-02 checkpoint 05/12/2026: [PR #54](https://github.com/laphongten/echurch/pull/54) head `5f57995`, [CI 47500833173](https://github.com/laphongten/echurch/actions/runs/47500833173) chưa xác nhận kết quả cuối; kiểm thử chuyển CP/BN giữ gia đình/cơ sở, liên hệ giữ CP. Chưa merge/chưa đổi ma trận. DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
