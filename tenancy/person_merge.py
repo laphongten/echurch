@@ -202,6 +202,11 @@ def plan_family(p,main,dup):
 
 def prepare(p,main_id,duplicate_id,data):
     main,dup=pair(p,main_id,duplicate_id)
+    # Until leadership transfer is integrated, do not strand an assignment
+    # on an alias. This guard applies before preview and confirm under lock.
+    from .models import MinistryAssignment
+    if MinistryAssignment.objects.filter(tenant_id=p.tenant_id,person=dup).exists():
+        raise ValidationError("Hồ sơ nguồn có dữ liệu liên quan cần xử lý trước khi hợp nhất.")
     left_state,right_state=single(MemberState,main),single(MemberState,dup)
     main_capacity,dup_capacity=(single(PersonCapacity,x) for x in (main,dup))
     official=main_capacity.kind=="official"
