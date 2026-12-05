@@ -401,6 +401,108 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 self.assertIsNone(MinistryWarning.objects.get(pk=pending.pk).resolved_at)
 
+    def test_church_leadership_election_and_office_lifecycle(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from .models import Person, PersonCapacity, MemberState, PersonVersion, LeadershipTerm, DeaconMembership, BtsAssignment, AuditEvent
+        from .church_leadership import preview, confirm
+
+        owner, outsider = [self.pending("church-leadership-"+k) for k in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Leadership fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(outsider.pk,"Foreign leadership fixture","Fixture").request_id,outsider.pk).tenant_id
+            owner.refresh_from_db()
+            day=timezone.localdate()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Leadership fixture rights")
+                for action,field in (("org.view",""),("leadership.assign",""),("leadership.end",""),
+                    ("person.view","identity"),("person.search","identity"),("person.view","state")):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
+                grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,starts_at=now)
+                people=[]
+                for index,state in enumerate(("active","active","active","inactive","external")):
+                    person=Person.objects.create(tenant_id=tid,full_name=f"Leadership fixture {index}",
+                        normalized_name=f"leadership fixture {index}",address="Fixture")
+                    PersonCapacity.objects.create(tenant_id=tid,person=person,kind="external" if state=="external" else "official",
+                        valid_from=day,actor=owner)
+                    if state!="external":
+                        MemberState.objects.create(tenant_id=tid,person=person,state=state,valid_from=day,actor=owner)
+                    PersonVersion.objects.create(tenant_id=tid,person=person,actor=owner,action="intake",
+                        effective_on=day,sequence=1)
+                    people.append(person)
+                grants=list(AccessGrant.objects.order_by("pk").values())
+            with tenant_transaction(other):
+                foreign=Person.objects.create(tenant_id=other,full_name="Foreign fixture",normalized_name="foreign fixture")
+            def run(operation,target,data):
+                result=preview(raw,operation,target,data)
+                return confirm(raw,operation,target,data,result["token"])
+            term_data={"name":"Term fixture","starts_on":day}
+            term=run("term",None,term_data)[0]
+            with self.assertRaises(ValidationError):
+                run("term",None,term_data)
+            def election(*members,term_id=term):
+                return {"people":" ".join(str(person.pk) for person in members),"term_id":term_id,
+                    "effective_on":day,"elected":"on"}
+            for bad in (people[3],people[4]):
+                with self.assertRaises(ValidationError):
+                    preview(raw,"elect",None,election(people[0],bad))
+            with self.assertRaises(PermissionDenied):
+                preview(raw,"elect",None,election(foreign))
+            data=election(*people[:2])
+            token=preview(raw,"elect",None,data)["token"]
+            with tenant_transaction(tid):
+                self.assertFalse(DeaconMembership.objects.exists())
+            with self.assertRaises(ValidationError):
+                confirm(raw,"elect",None,election(people[0],people[2]),token)
+            one,two=confirm(raw,"elect",None,data,token)
+            with self.assertRaises(ValidationError):
+                run("elect",None,election(people[0]))
+            def office(member_id,kind,title=""):
+                return {"deacon_id":member_id,"kind":kind,"title":title,"effective_on":day,"elected":"on"}
+            secretary=run("assign_office",None,office(one,"secretary"))[0]
+            with self.assertRaises(ValidationError):
+                run("assign_office",None,office(two,"secretary"))
+            with self.assertRaises(ValidationError):
+                run("assign_office",None,office(one,"treasurer"))
+            treasurer=run("assign_office",None,office(two,"treasurer"))[0]
+            with self.assertRaises(PermissionDenied):
+                run("assign_office",None,office(999999,"additional","Fixture"))
+            first_extra=run("assign_office",None,office(one,"additional","Ủy viên fixture"))[0]
+            second_extra=run("assign_office",None,office(two,"additional","Ủy viên fixture"))[0]
+            changed=run("change_office",first_extra,office(one,"additional","Phó thư ký fixture"))[0]
+            end={"effective_on":day}
+            run("end_office",secretary,end)
+            with tenant_transaction(tid):
+                self.assertIsNone(DeaconMembership.objects.get(pk=one).valid_to)
+                self.assertIsNotNone(BtsAssignment.objects.get(pk=secretary).valid_to)
+            third=run("elect",None,election(people[2],term_id=None))[0]
+            replacement=run("replace_office",treasurer,office(third,"treasurer"))[0]
+            proof=preview(raw,"end_deacon",one,end)
+            self.assertEqual([row["id"] for row in proof["closing"]],[changed])
+            confirm(raw,"end_deacon",one,end,proof["token"])
+            renewed=run("renew",two,{"effective_on":day,"term_id":term,"elected":"on"})[0]
+            with tenant_transaction(tid):
+                self.assertEqual(DeaconMembership.objects.filter(valid_to__isnull=True).count(),2)
+                self.assertFalse(BtsAssignment.objects.filter(deacon_id__in=[one,two],valid_to__isnull=True).exists())
+                self.assertIsNone(DeaconMembership.objects.get(pk=renewed).valid_to)
+                self.assertIsNone(BtsAssignment.objects.get(pk=replacement).valid_to)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
+                self.assertTrue(AuditEvent.objects.filter(object_kind="church_leadership").exists())
+                self.assertEqual(Person.objects.count(),len(people))
+            stale=preview(raw,"end_office",replacement,end)["token"]
+            with tenant_transaction(tid):
+                grant.revoked_at=timezone.now()
+                grant.save(update_fields=["revoked_at"])
+            with self.assertRaises(PermissionDenied):
+                confirm(raw,"end_office",replacement,end,stale)
+
     def test_deacon_foundation_tenant_constraints_and_term_independence(self):
         from .models import LeadershipTerm, DeaconMembership, BtsAssignment, Person
         from datetime import timedelta
