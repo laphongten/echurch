@@ -31,7 +31,7 @@ FIELDS = {
     "contact": ("address", "phone", "email"),
     "spiritual": ("marital", "belief_date", "baptism_date", "baptism_place"),
 }
-LABELS = {"capacity":"Tư cách", "member_code":"Mã Tín Hữu", "full_name":"Họ tên", "gender":"Giới tính", "birth_date":"Ngày sinh",
+LABELS = {"capacity":"Tư cách", "merged_code":"Mã hồ sơ hợp nhất", "member_code":"Mã Tín Hữu", "full_name":"Họ tên", "gender":"Giới tính", "birth_date":"Ngày sinh",
           "address":"Địa chỉ", "phone":"Điện thoại", "email":"Email", "marital":"Hôn nhân",
           "belief_date":"Ngày tin Chúa", "baptism_date":"Ngày Báp-tem", "baptism_place":"Nơi Báp-tem",
           "chi_phai":"Chi Phái", "ban_con":"Ban con", "phu_nu":"Phụ Nữ bổ sung", "state":"Trạng thái", "reason":"Nguyên nhân ngưng", "note":"Ghi chú ngưng", "new_believer":"Mới tin Chúa"}
@@ -883,7 +883,7 @@ def church_history_keys(principal):
         return set()
     keys = history_keys(lambda action, field: allowed(principal, action, field))
     if allowed(principal,"person.view","identity"):
-        keys.add("capacity")
+        keys.update(("capacity","merged_code"))
     if allowed(principal,"org.view") and allowed(principal,"person.view","identity"):
         keys.update(("ban_con","phu_nu"))
     return keys
