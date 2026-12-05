@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-02 — Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt |
 | Roadmap Task | DEV-02 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-02 — xác minh CI/merge PR #49 kiểm kê private file, đối chiếu 121 TC/DoD và xử lý phần thiếu; xem DEV-02 |
+| Resume Task | DEV-02 — xác minh assertion và xử lý thiếu sót từ ma trận sơ bộ 121 TC/DoD; PR #49 đã merge; xem DEV-02 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-03 — sau DEV-02 đạt DoD, tự tiếp tục theo D-108 |
@@ -119,3 +119,4 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - PR #47 tách hộ: head `f2d000c3`, [CI 47470811258](https://github.com/laphongten/echurch/actions/runs/47470811258) đang chạy Run tests tại checkpoint; chưa merge. Xem [DEV-02](docs/reports/DEV-02.md).
 - DEV-02 checkpoint 05/12/2026: [PR #47](https://github.com/laphongten/echurch/pull/47) merge `2f4e67a`, CI [47470811258](https://github.com/laphongten/echurch/actions/runs/47470811258) success, 74 tests PASS, 6/6 blob SHA khớp. Tách hộ atomic theo D-094; còn import replay, private file và baseline/DoD; DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
 - DEV-02 checkpoint 05/12/2026: [PR #48](https://github.com/laphongten/echurch/pull/48) merge `40c6423`, CI [47471238357](https://github.com/laphongten/echurch/actions/runs/47471238357) success, 74 tests PASS, 2/2 blob SHA khớp. Chống replay xác nhận Excel; còn private file và baseline/DoD; DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
+- DEV-02 checkpoint 05/12/2026: [PR #49](https://github.com/laphongten/echurch/pull/49) merge `3eecc80`, [CI 47490865717](https://github.com/laphongten/echurch/actions/runs/47490865717) success, 74 tests PASS, 3/3 blob SHA khớp. Kiểm kê private file chỉ đọc; chưa full checksum/đủ điều kiện xóa. Đã lập ma trận sơ bộ 22 FR/121 TC (50 PASS sơ bộ/65 PARTIAL/6 NOT_RUN); chưa nghiệm thu, cần đối chiếu assertion và xử lý thiếu sót, kiểm bàn giao DEV-01. DEV-02 IN_PROGRESS, DEV-03–05 NOT_STARTED. Không đổi schema/dependency, không deploy/chi phí. [DEV-02](docs/reports/DEV-02.md).
