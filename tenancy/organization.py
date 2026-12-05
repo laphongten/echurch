@@ -118,7 +118,10 @@ def profile(raw, data=None):
                 setattr(tenant, field, value)
             tenant.save(update_fields=list(cleaned))
             audit(principal, "org.profile_update", tenant, before, values(tenant, PROFILE_FIELDS))
-        return {"fields": values(tenant, PROFILE_FIELDS), "can_edit": can(principal, "org.update")}
+        from .private_files import image_meta,quota
+        return {"fields": values(tenant, PROFILE_FIELDS), "can_edit": can(principal, "org.update"),
+                "images":[image_meta(principal,k) for k in ("church_logo","church_image")],
+                "quota":quota(principal) if can(principal,"org.update") else None}
 
 
 def create_unit(raw, kind, data):
