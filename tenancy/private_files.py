@@ -96,7 +96,7 @@ def can_read_person(p,person):
     cp=current_cp_id(person)
     if cp:
         ids.add(cp)
-    if any(all(permission_tuple_exists(p,Scope("unit",uid),a,f) for a,f in [*required,("org.view","")]) for uid in ids):
+    if any(all(permission_tuple_exists(p,Scope("unit",uid),a,f) for a,f in [*required,("org.view",""),("person.view","state")]) for uid in ids):
         return True
     return bool(base_scope_ids(p,person,[("file.download","")]))
 
@@ -123,10 +123,12 @@ def owner(p,kind,person_id=None,*,write=False):
 
 def image_meta(p,kind,person_id=None):
     can_edit=False
+    has_current=False
     row=None
     try:
-        owner(p,kind,person_id,write=True)
+        edit_key=owner(p,kind,person_id,write=True)
         can_edit=True
+        has_current=PrivateFile.objects.filter(**edit_key,retired_at__isnull=True).exists()
     except PermissionDenied:
         pass
     try:
@@ -135,7 +137,7 @@ def image_meta(p,kind,person_id=None):
     except PermissionDenied:
         pass
     return {"kind":kind,"label":KINDS[kind],"person_id":person_id,"can_edit":can_edit,
-            "key":row["storage_key"] if row else None}
+            "has_current":has_current,"key":row["storage_key"] if row else None}
 
 
 def quota(p):
