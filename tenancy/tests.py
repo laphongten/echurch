@@ -2621,6 +2621,11 @@ class RegistrationTests(TransactionTestCase):
             from .organization import update_unit
             with tenant_transaction(tid):
                 fund_ids = set(Fund.objects.values_list("pk", flat=True))
+                original_funds=list(Fund.objects.order_by("pk").values())
+                original_units=list(OrganizationUnit.objects.order_by("pk").values_list("pk","kind"))
+            with tenant_transaction(other):
+                foreign_funds=list(Fund.objects.order_by("pk").values())
+                foreign_units=list(OrganizationUnit.objects.order_by("pk").values())
             update_unit(op_raw, a, {"name": "Renamed department fixture"})
             self.assertContains(client.get(f"/units/departments/{a}/", secure=True), "Renamed department fixture")
             with self.assertRaises(PermissionDenied):
@@ -2645,6 +2650,18 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(client.get(f"/units/departments/{manual}/", secure=True).status_code, 403)
             self.assertEqual(client.get(f"/units/departments/{a}/", secure=True).status_code, 200)
             self.assertEqual(AgeRule.objects.count(), 0)
+            # TC-BN-01c: scoped organization management may rename and
+            # manage subgroups but cannot create new departments or funds.
+            with self.assertRaises(PermissionDenied):
+                create_department(op_raw,{"name":"Unauthorized department fixture","mode":"manual"})
+            with tenant_transaction(tid):
+                self.assertEqual(list(Tenant.objects.values_list("pk",flat=True)),[tid])
+                self.assertEqual(list(Fund.objects.order_by("pk").values()),original_funds)
+                self.assertEqual(list(OrganizationUnit.objects.order_by("pk").values_list("pk","kind")),original_units)
+            with tenant_transaction(other):
+                self.assertEqual(list(Tenant.objects.values_list("pk",flat=True)),[other])
+                self.assertEqual(list(Fund.objects.order_by("pk").values()),foreign_funds)
+                self.assertEqual(list(OrganizationUnit.objects.order_by("pk").values()),foreign_units)
 
 
     def test_person_intake_projection_duplicates_and_initial_allocation(self):
@@ -3208,8 +3225,15 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(ValidationError):
                 confirm_supplement(op_raw,women,selection,join,proof)
             self.assertEqual(pick_women(op_raw,women2,"Group member fixture"),[])
+            with tenant_transaction(tid):
+                supplement_before=list(BnMembership.objects.filter(person_id=group_pk,kind="supplement").order_by("pk").values())
+                self.assertEqual(len(supplement_before),1)
+                supplement_versions=list(PersonVersion.objects.filter(person_id=group_pk).order_by("pk").values())
             with self.assertRaises(ValidationError):
                 confirm_supplement(op_raw,women2,second_selection,join,second_proof)
+            with tenant_transaction(tid):
+                self.assertEqual(list(BnMembership.objects.filter(person_id=group_pk,kind="supplement").order_by("pk").values()),supplement_before)
+                self.assertEqual(list(PersonVersion.objects.filter(person_id=group_pk).order_by("pk").values()),supplement_versions)
             self.assertContains(client.get(f"/people/{group_pk}/",secure=True),"Women fixture")
             self.assertEqual(members(op_raw,women,{})["page"].paginator.count,1)
             with self.assertRaises(PermissionDenied):
@@ -3222,6 +3246,9 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(BnMembership.objects.get(person_id=group_pk,kind="supplement",valid_to__isnull=True).department_id,women)
             changed["birth_date"]="2000-01-01"
             confirm_edit(op_raw,group_pk,"identity",changed,preview_edit(op_raw,group_pk,"identity",changed)["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(list(BnMembership.objects.filter(person_id=group_pk,kind="supplement").order_by("pk").values()),supplement_before)
+                self.assertEqual(BnMembership.objects.get(person_id=group_pk,kind="primary",valid_to__isnull=True).department_id,adult)
             women_group=create_subgroup(op_raw,women,{"name":"Women manual group","mode":"manual"})
             move={"group":str(women_group),"effective_on":day}
             # Separate group management right even at church level.
@@ -3385,11 +3412,49 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(client.get(history,secure=True).status_code,403)
             self.assertEqual(client.post(path+"export/",{},secure=True).status_code,403)
             narrow=create_business_group(raw,"History identity fixture","church",[("audit.view","history"),("person.view","identity")])
-            create_grant(raw,member.pk,narrow)
+            narrow_grant=create_grant(raw,member.pk,narrow)
             self.assertNotContains(client.get(f"/people/{pk}/history/",secure=True),"New fixture address")
             self.assertNotContains(client.get(f"/people/{pk}/history/",secure=True),"Fixture reason")
             self.assertEqual(client.get(f"/people/{pk}/edit/contact/",secure=True).status_code,403)
             self.assertEqual(client.get(f"/people/{pk}/edit/state/",secure=True).status_code,403)
+            revoke_grant(raw,narrow_grant,"History fixture complete")
+            # TC-TH-05b: list state and history are independent permissions;
+            # identity search must not expose a reason or other field groups.
+            list_right=create_business_group(raw,"State list fixture","church",[
+                ("person.view","identity"),("person.view","state"),("person.search","identity")])
+            list_grant=create_grant(raw,member.pk,list_right)
+            for state,expected in (("active",group_pk),("inactive",male_pk),("deceased",pk)):
+                self.assertEqual([row["pk"] for row in list_people(op_raw,"",state,1)["page"].object_list],[expected])
+                self.assertEqual(client.get(f"/people/{expected}/history/",secure=True).status_code,403)
+            self.assertNotContains(client.get("/people/?state=inactive",secure=True),"Fixture reason")
+            self.assertNotContains(client.get(f"/people/{male_pk}/",secure=True),"Fixture reason")
+            self.assertEqual(client.get("/people/?new_believer=yes",secure=True).status_code,403)
+            history_right=create_business_group(raw,"State history fixture","church",[("audit.view","history")])
+            history_grant=create_grant(raw,member.pk,history_right)
+            self.assertContains(client.get(f"/people/{pk}/history/",secure=True),"Qua đời")
+            self.assertNotContains(client.get(f"/people/{pk}/history/",secure=True),"Fixture reason")
+            revoke_grant(raw,history_grant,"State history fixture complete")
+            self.assertEqual(client.get(f"/people/{pk}/history/",secure=True).status_code,403)
+            revoke_grant(raw,list_grant,"State list fixture complete")
+            # TC-TH-13d: no dedicated care/visitation module or routes in
+            # the current MVP, only the approved spiritual classification.
+            from django.apps import apps
+            from django.urls import get_resolver,URLResolver
+            from unicodedata import normalize,combining
+            def route_strings(patterns):
+                for pattern in patterns:
+                    yield str(pattern.pattern)
+                    if isinstance(pattern,URLResolver):
+                        yield from route_strings(pattern.url_patterns)
+                    else:
+                        yield pattern.name or ""
+            def words(value):
+                return "".join(c for c in normalize("NFD",value.lower()) if not combining(c)).replace("đ","d").replace("_","-")
+            for entry in list(route_strings(get_resolver().url_patterns))+[app.name for app in apps.get_app_configs()]:
+                for excluded in ("pastoral-care","visitation","thăm-viếng","chăm-sóc","new-believer-care"):
+                    self.assertNotIn(words(excluded),words(entry))
+            self.assertEqual(client.get("/people/care/",secure=True).status_code,404)
+            self.assertEqual(client.get("/people/visitation/",secure=True).status_code,404)
 
     def test_chi_phai_transfer_preview_lists_and_isolation(self):
         from django.core.exceptions import PermissionDenied, ValidationError
