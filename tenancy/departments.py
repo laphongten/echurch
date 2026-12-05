@@ -214,7 +214,94 @@ def version_snapshot(tenant_id, version):
         .values("department_id", "subgroup_id", "min_age", "max_age"))
 
 
-def overview(raw):
+def impact_preview(principal, draft, effective, page):
+    """Read-only simulation at a chosen cutoff; never activates a draft."""
+    from django.core.paginator import Paginator
+    from .models import Person, PersonCapacity, MemberState, BnMembership, SubgroupMembership
+    from .people import age_at, allowed
+    tid = principal.tenant_id
+    if not all(allowed(principal, "person.view", field) for field in ("identity", "state")):
+        raise PermissionDenied()
+    if not coverage(tid, draft):
+        raise ValidationError("Cấu hình Ban chính chưa hợp lệ; không thể dự kiến phân Ban.")
+    rules = list(AgeRule.objects.filter(tenant_id=tid, version=draft, department__active=True)
+                 .select_related("department", "subgroup"))
+    bands = [r for r in rules if r.subgroup_id is None]
+    subbands = {}
+    for rule in rules:
+        if rule.subgroup_id and rule.subgroup.active and rule.subgroup.mode == "age":
+            subbands.setdefault(rule.department_id, []).append(rule)
+    def matches(rule, age):
+        return rule.min_age <= age and (rule.max_age is None or age <= rule.max_age)
+    def target_group(department, age, old):
+        if old and old.subgroup.active and old.subgroup.mode == "manual":
+            return old.subgroup_id, ""
+        candidates = [r.subgroup_id for r in subbands.get(department, []) if matches(r, age)]
+        if len(candidates) > 1:
+            return None, "Khoảng tuổi Ban con chồng lấn"
+        return (candidates[0] if candidates else None), ""
+    active = MemberState.objects.filter(tenant_id=tid, state="active", valid_to__isnull=True).values("person_id")
+    official = PersonCapacity.objects.filter(tenant_id=tid, kind="official", valid_to__isnull=True).values("person_id")
+    # Two simultaneous filters, not a union of state and capacity.
+    people = Person.objects.filter(tenant_id=tid, pk__in=active).filter(pk__in=official).order_by("normalized_name", "pk")
+    primary = {r.person_id:r for r in BnMembership.objects.filter(tenant_id=tid, kind="primary",
+        valid_to__isnull=True, person_id__in=people.values("pk")).select_related("department")}
+    supplement = {r.person_id:r for r in BnMembership.objects.filter(tenant_id=tid, kind="supplement",
+        valid_to__isnull=True, person_id__in=people.values("pk")).select_related("department")}
+    groups = {(r.person_id,r.department_id):r for r in SubgroupMembership.objects.filter(tenant_id=tid,
+        valid_to__isnull=True, person_id__in=people.values("pk")).select_related("subgroup")}
+    names = dict(OrganizationUnit.objects.filter(tenant_id=tid,kind="bn").values_list("pk","name"))
+    group_names = dict(Subgroup.objects.filter(tenant_id=tid).values_list("pk","name"))
+    rows = []
+    counts = {"people":0,"affected":0,"exceptions":0}
+    def add(person, age, before, after, old_group, new_group, warning, kind):
+        rows.append({"name":person.full_name,"code":person.member_code,"age":age,"kind":kind,
+            "before":names.get(before,"Chưa phân"),"after":names.get(after,"Chưa phân"),
+            "old_group":group_names.get(old_group,"Chưa phân"),"new_group":group_names.get(new_group,"Chưa phân"),
+            "warning":warning})
+    for person in people.iterator(chunk_size=1000):
+        counts["people"] += 1
+        age = age_at(person.birth_date,effective)
+        old = primary.get(person.pk)
+        before = old.department_id if old else None
+        old_group = groups.get((person.pk,before))
+        old_id = old_group.subgroup_id if old_group else None
+        affected = exception = False
+        if age is None:
+            add(person,age,before,before,old_id,old_id,"Thiếu ngày sinh hợp lệ; không tự chuyển","Ban chính")
+            exception = True
+        else:
+            targets = [r.department_id for r in bands if matches(r,age)]
+            after = targets[0] if len(targets)==1 else None
+            if after is None:
+                add(person,age,before,before,old_id,old_id,"Không xác định được Ban phù hợp; không tự chuyển","Ban chính")
+                exception = True
+            else:
+                new_id, warning = target_group(after,age,old_group if before==after else None)
+                if warning:
+                    exception = True
+                    new_id = old_id if before==after else None
+                if before!=after or old_id!=new_id or warning:
+                    add(person,age,before,after,old_id,new_id,warning,"Ban chính")
+                    affected |= before!=after or old_id!=new_id
+                extra = supplement.get(person.pk)
+                if extra and extra.department.active:
+                    unit = extra.department_id
+                    existing = groups.get((person.pk,unit))
+                    existing_id = existing.subgroup_id if existing else None
+                    proposed, warning = target_group(unit,age,existing)
+                    if warning:
+                        exception = True
+                        proposed = existing_id
+                    if existing_id!=proposed or warning:
+                        add(person,age,unit,unit,existing_id,proposed,warning,"Phụ Nữ bổ sung")
+                        affected |= existing_id!=proposed
+        counts["affected"] += int(affected)
+        counts["exceptions"] += int(exception)
+    return {"counts":counts,"page":Paginator(rows,50).get_page(page),"effective":effective}
+
+
+def overview(raw, cutoff=None, page=None):
     with authorized(raw, ["org.view", "age.configure"]) as (principal, _):
         current, draft = (version_for(principal.tenant_id, state) for state in ("current", "draft"))
         rows = version_snapshot(principal.tenant_id, draft)
@@ -223,8 +310,24 @@ def overview(raw):
             return [{"department_name": r.department.name, "subgroup_name": r.subgroup.name if r.subgroup_id else "",
                 **interval(r)} for r in AgeRule.objects.filter(version=version).select_related("department", "subgroup")
                 .order_by("department_id", "subgroup_id", "pk")] if version else []
+        from .people import allowed
+        can_preview = bool(draft and all(allowed(principal,"person.view",f) for f in ("identity","state")))
+        impact = None
+        impact_error = ""
+        if cutoff is not None:
+            if not can_preview:
+                raise PermissionDenied()
+            try:
+                effective = forms.DateField().clean(cutoff)
+                if effective < timezone.localdate():
+                    raise ValidationError("Ngày dự kiến không được trước hôm nay.")
+                impact = impact_preview(principal,draft,effective,page)
+            except ValidationError as exc:
+                impact_error = exc.messages[0]
         return {"current": labels(current), "draft": labels(draft),
-            "valid": coverage(principal.tenant_id, draft), "initial": current is None, "snapshot": token}
+            "valid": coverage(principal.tenant_id, draft), "initial": current is None, "snapshot": token,
+            "can_preview":can_preview,"impact":impact,"impact_error":impact_error,
+            "cutoff":cutoff if cutoff is not None else timezone.localdate().isoformat()}
 
 
 def confirm_initial(raw, snapshot):
