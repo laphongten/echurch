@@ -729,6 +729,52 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(len(event.after["church_leadership"]),3)
             with self.assertRaises(PermissionDenied):
                 confirm(raw,"renew",third,data,proof["token"])
+            from .church_leadership import preview_renewal_batch, confirm_renewal_batch
+            def batch_renew(*rows):
+                return {"rows":json.dumps(rows),"term_id":extended_term,"effective_on":day,"elected":"on"}
+            first={"deacon_id":renewed,"offices":[{"kind":"treasurer"}]}
+            second={"deacon_id":new_deacon,"offices":[{"kind":"secretary"}]}
+            with self.assertRaises(ValidationError):
+                preview_renewal_batch(raw,batch_renew(first))
+            with self.assertRaises(ValidationError):
+                preview_renewal_batch(raw,batch_renew(first,first))
+            with self.assertRaises(ValidationError):
+                preview_renewal_batch(raw,batch_renew(first,dict(second,offices=[{"kind":"treasurer"}])))
+            with self.assertRaises(PermissionDenied):
+                preview_renewal_batch(raw,batch_renew(first,{"deacon_id":999999,"offices":[]}))
+            batch_data=batch_renew(first,second)
+            batch_proof=preview_renewal_batch(raw,batch_data)
+            self.assertCountEqual(batch_proof["rows"][1]["closing"],["Ủy viên fixture","Thủ quỹ Hội Thánh"])
+            with self.assertRaises(ValidationError):
+                confirm_renewal_batch(raw,batch_renew(first,dict(second,offices=[])),batch_proof["token"])
+            self.assertContains(client.get("/leadership/",secure=True),"Gia hạn nhiều Chấp sự đồng thời")
+            response=client.post("/leadership/",{"stage":"preview","operation":"batch_renew",
+                "renew_member":[renewed,new_deacon],"renew_role":[f"{renewed}|treasurer|",f"{new_deacon}|secretary|"],
+                "term_id":extended_term,"effective_on":day,"elected":"on"},secure=True)
+            self.assertContains(response,"Xác nhận lưu")
+            self.assertEqual(len(response.context["preview"]["rows"]),2)
+            with tenant_transaction(tid):
+                self.assertIsNone(DeaconMembership.objects.get(pk=new_deacon).valid_to)
+                self.assertIsNone(BtsAssignment.objects.get(pk=new_treasurer).valid_to)
+            submitted=dict(response.context["confirmation_fields"])
+            submitted.update(stage="confirm",operation="batch_renew",preview=response.context["preview"]["token"])
+            self.assertRedirects(client.post("/leadership/",submitted,secure=True),"/leadership/",fetch_redirect_response=False)
+            with tenant_transaction(tid):
+                old_ids=[renewed,new_deacon]
+                new_members=list(DeaconMembership.objects.filter(valid_to__isnull=True).order_by("person_id"))
+                self.assertEqual(len(new_members),2)
+                self.assertEqual(len({(row.valid_from,row.from_sequence) for row in new_members}),1)
+                for old_row in DeaconMembership.objects.filter(pk__in=old_ids):
+                    self.assertEqual((old_row.valid_to,old_row.to_sequence),
+                        (new_members[0].valid_from,new_members[0].from_sequence))
+                self.assertFalse(BtsAssignment.objects.filter(deacon_id__in=old_ids,valid_to__isnull=True).exists())
+                new_deacon=new_members[0].pk
+                new_treasurer=BtsAssignment.objects.get(deacon_id=new_deacon,kind="treasurer",valid_to__isnull=True).pk
+                self.assertTrue(BtsAssignment.objects.filter(deacon=new_members[1],kind="secretary",valid_to__isnull=True).exists())
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
+            with self.assertRaises(PermissionDenied):
+                confirm_renewal_batch(raw,batch_data,batch_proof["token"])
+            data=renewal(fixed)
             stale=preview(raw,"renew",new_deacon,data)["token"]
             with tenant_transaction(tid):
                 grant.revoked_at=timezone.now()
