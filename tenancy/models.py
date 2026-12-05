@@ -314,6 +314,74 @@ class BaseAttendance(models.Model):
         ]
 
 
+class Family(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    code = models.CharField(max_length=40)
+    name = models.CharField(max_length=250)
+    address = models.CharField(max_length=500, blank=True, default="")
+    declaration = models.CharField(max_length=8, default="unknown")
+    unbelieving_count = models.PositiveIntegerField(null=True, blank=True)
+    closed_on = models.DateField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","id"],name="family_tenant_id"),
+            models.UniqueConstraint(fields=["tenant","code"],name="family_code_unique"),
+            models.CheckConstraint(condition=~models.Q(name="") & (models.Q(declaration="unknown",unbelieving_count__isnull=True) | models.Q(declaration="no",unbelieving_count=0) | (models.Q(declaration="yes") & (models.Q(unbelieving_count__isnull=True) | models.Q(unbelieving_count__gt=0)))),name="family_declaration_valid"),
+        ]
+
+
+class FamilyMember(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    family = models.ForeignKey(Family,on_delete=models.PROTECT)
+    person = models.ForeignKey(Person,on_delete=models.PROTECT)
+    relationship = models.CharField(max_length=16)
+    valid_from = models.DateField()
+    from_sequence = models.PositiveIntegerField(default=1)
+    valid_to = models.DateField(null=True, blank=True)
+    to_sequence = models.PositiveIntegerField(null=True, blank=True)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","family","id"],name="family_member_tenant_family_id"),
+            models.UniqueConstraint(fields=["person"],condition=models.Q(valid_to__isnull=True),name="family_member_current"),
+            models.UniqueConstraint(fields=["person","valid_from","from_sequence"],name="family_member_start"),
+            models.CheckConstraint(condition=models.Q(relationship__in=["representative","wife","husband","child","grandchild","grandfather","grandmother","father","mother","other"]),name="family_member_relationship"),
+            models.CheckConstraint(condition=(models.Q(valid_to__isnull=True,to_sequence__isnull=True) | (models.Q(valid_to__isnull=False,to_sequence__isnull=False) & (models.Q(valid_to__gt=models.F("valid_from")) | models.Q(valid_to=models.F("valid_from"),to_sequence__gt=models.F("from_sequence"))))),name="family_member_interval"),
+        ]
+
+
+class FamilyRepresentative(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    family = models.ForeignKey(Family,on_delete=models.PROTECT)
+    member = models.ForeignKey(FamilyMember,on_delete=models.PROTECT)
+    valid_from = models.DateField()
+    from_sequence = models.PositiveIntegerField(default=1)
+    valid_to = models.DateField(null=True, blank=True)
+    to_sequence = models.PositiveIntegerField(null=True, blank=True)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["family"],condition=models.Q(valid_to__isnull=True),name="family_rep_current"),
+            models.CheckConstraint(condition=(models.Q(valid_to__isnull=True,to_sequence__isnull=True) | (models.Q(valid_to__isnull=False,to_sequence__isnull=False) & (models.Q(valid_to__gt=models.F("valid_from")) | models.Q(valid_to=models.F("valid_from"),to_sequence__gt=models.F("from_sequence"))))),name="family_rep_interval"),
+        ]
+
+
+class FamilyVersion(models.Model):
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    family = models.ForeignKey(Family,on_delete=models.PROTECT)
+    before = models.JSONField(default=dict)
+    after = models.JSONField(default=dict)
+    action = models.CharField(max_length=50)
+    effective_on = models.DateField()
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+
+
 class ChurchStructure(models.Model):
     """Empty institutional containers; office holders are separate."""
     class Kind(models.TextChoices):
