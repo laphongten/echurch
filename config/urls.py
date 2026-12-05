@@ -84,6 +84,7 @@ urlpatterns = [
     path("auth/invite/", views.accept_invite, name="accept_invite"),
     path("auth/recovery-enroll/", views.recovery_enrollment, name="recovery_enrollment"),
     path("settings/access/", views.access_overview, name="access_overview"),
+    path("settings/access/members/<int:member_id>/person-link/", views.account_person_link_view, name="account_person_link"),
     path("settings/access/groups/create/", views.group_create, name="group_create"),
     path("settings/access/groups/business/", views.business_group_create, name="business_group_create"),
     path("settings/access/audit/", views.access_audit, name="access_audit"),

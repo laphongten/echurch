@@ -235,6 +235,8 @@ def access_overview(request):
         member_page = Paginator(TenantAccount.objects.filter(active=True).select_related("account").order_by("pk"), 50).get_page(request.GET.get("member_page"))
         members = list(member_page.object_list)
         member_page.object_list = members
+        from tenancy.account_person_link import can_manage_links
+        can_link = can_manage_links(principal)
         now = timezone.now()
         grant_status = request.GET.get("grant_status", "all")
         if grant_status not in ("all", "effective", "expired", "scheduled"):
@@ -278,6 +280,7 @@ def access_overview(request):
         invite_page.object_list = invites
     return render(request, "accounts/access.html", {"church": name, "groups": groups, "grants": grants,
         "members": members, "member_page": member_page, "group_page": group_page, "invite_page": invite_page,
+        "can_link": can_link,
         "grant_page": grant_page, "grant_status": grant_status, "scope_kind": scope_kind,
         "current_account_id": principal.account_id, "can_edit": principal.admin and {"access.edit", "access.grant"}.issubset(actions),
         "invites": invites, "can_invite": principal.admin and {"access.invite", "access.grant"}.issubset(actions),
@@ -1985,3 +1988,31 @@ def ministry_view(request):
             context["error"] = exc.messages[0]
             return render(request, "organization/ministry.html", context, status=400)
     return render(request, "organization/ministry.html", context)
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+@sensitive_post_parameters()
+def account_person_link_view(request, member_id):
+    from tenancy.account_person_link import link_context, preview, confirm
+    raw = raw_session(request)
+    context = link_context(raw, member_id)
+    if request.method == "POST":
+        try:
+            stage = request.POST.get("stage")
+            if stage == "pick":
+                context = link_context(raw, member_id, request.POST.get("q",""))
+            elif stage in ("preview","confirm"):
+                data = {k:v for k,v in request.POST.items() if k not in {"csrfmiddlewaretoken","stage","preview"}}
+                data["member_id"] = member_id
+                if stage == "confirm":
+                    confirm(raw,data,request.POST.get("preview",""))
+                    return redirect("account_person_link",member_id=member_id)
+                context["preview"] = preview(raw,data)
+                context["confirmation_fields"] = [(k,v) for k,v in data.items() if k!="member_id"]
+            else:
+                raise ValidationError("Thao tác không hợp lệ.")
+        except ValidationError as exc:
+            context["error"] = exc.messages[0]
+            return render(request,"accounts/person_link.html",context,status=400)
+    return render(request,"accounts/person_link.html",context)

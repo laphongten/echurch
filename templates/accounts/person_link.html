@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Liên kết hồ sơ nguồn — eChurch.space{% endblock %}
+{% block content %}
+<section class="panel narrow">
+<h1>Liên kết hồ sơ nguồn</h1>
+<p>Tài khoản đã xác minh: {{ account }}</p>
+{% if pastor_unverified %}<p role="status">Quản nhiệm hiện hành chưa có liên kết tài khoản được xác nhận. Cần rà soát danh tính trước khi mở nghiệp vụ ghi tài chính Hội Thánh.</p>{% endif %}
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if linked %}
+<h2>Đã liên kết</h2>
+<p>{{ person.full_name }}{% if person.member_code %} — {{ person.member_code }}{% endif %}</p>
+<p>Không tự hủy hoặc đổi liên kết. Nếu phát hiện sai, chuyển quản trị có thẩm quyền rà soát; chưa hỗ trợ chỉnh sửa trực tiếp.</p>
+{% elif preview %}
+<h2>Xem trước — chưa lưu</h2>
+<p>Tài khoản: {{ preview.account }}</p><p>Hồ sơ: {{ preview.name }}</p><p>Căn cứ: {{ preview.reason }}</p>
+<p>Liên kết không tạo tài khoản, hồ sơ, chức vụ hoặc quyền mới.</p>
+<form method="post">{% csrf_token %}
+{% for name,value in confirmation_fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+<input type="hidden" name="preview" value="{{ preview.token }}">
+<button name="stage" value="confirm">Xác nhận liên kết</button>
+<a href="{% url 'account_person_link' member_id %}">Hủy</a>
+</form>
+{% else %}
+<p>Tìm hồ sơ hiện có của đúng người. Không tự ghép theo họ tên hoặc email.</p>
+<form method="post">{% csrf_token %}
+<label>Họ tên đầy đủ hoặc mã Tín Hữu <input name="q" maxlength="250" required></label>
+<button name="stage" value="pick">Tìm hồ sơ</button>
+</form>
+{% if searched and not matches %}<p>Không tìm thấy hồ sơ hiện hành chưa liên kết trong phạm vi quyền.</p>{% endif %}
+{% for row in matches %}
+<form method="post">{% csrf_token %}
+<h2>{{ row.full_name }}</h2><p>{{ row.capacity }}{% if row.member_code %} — {{ row.member_code }}{% endif %}{% if row.birth_date %} — Ngày sinh {{ row.birth_date|date:"d/m/Y" }}{% endif %}</p>
+<input type="hidden" name="person_id" value="{{ row.pk }}">
+<label>Căn cứ xác minh <textarea name="reason" maxlength="500" required></textarea></label>
+<label><input type="checkbox" name="confirmed" required> Tôi đã đối chiếu và xác nhận tài khoản thuộc đúng người này.</label>
+<button name="stage" value="preview">Xem trước liên kết</button>
+</form>
+{% endfor %}
+{% endif %}
+<p><a href="{% url 'access_overview' %}">Về Thiết lập — Phân quyền</a></p>
+</section>
+{% endblock %}
