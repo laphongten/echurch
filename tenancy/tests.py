@@ -120,7 +120,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -3817,3 +3817,127 @@ class RegistrationTests(TransactionTestCase):
                 self.assertFalse(FamilyMember.objects.filter(family_id=pk,valid_to__isnull=True).exists())
             revoke_grant(raw,grant,"Fixture revoke")
             self.assertEqual(client.get(f"/people/families/{pk}/",secure=True).status_code,403)
+
+
+    def test_private_images_quota_validation_and_live_permissions(self):
+        import io
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from PIL import Image
+        from django.core.exceptions import ValidationError
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import Client,override_settings
+        from accounts.models import AuthSession,TotpDevice
+        from accounts.security import new_token
+        from .grants import create_business_group,create_grant,revoke_grant
+        from .people import preview_intake,confirm_intake
+        from .models import PrivateFile,Person,OrganizationUnit,CpMembership
+        from .private_files import put,download,remove,meta,MAX_BYTES,filename
+        from .scope_policy import Scope
+        from unittest.mock import patch
+        owner,operator,stranger=[self.pending("private-fixture-"+v) for v in ("owner","operator","stranger")]
+        with TemporaryDirectory() as root,self.runtime(),override_settings(ECHURCH_PRIVATE_ROOT=root):
+            tid=activate_registration(begin_registration(owner.pk,"Private fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(stranger.pk,"Private other fixture","Fixture").request_id,stranger.pk).tenant_id
+            now=timezone.now()
+            def login_admin(account):
+                account.refresh_from_db()
+                raw,digest=new_token()
+                TotpDevice.objects.create(account=account,encrypted_secret="fixture",confirmed_at=now)
+                AuthSession.objects.create(account=account,digest=digest,epoch=account.session_epoch,created_at=now,last_seen=now,second_factor_at=now)
+                return raw
+            raw=login_admin(owner)
+            stranger_raw=login_admin(stranger)
+            with tenant_transaction(tid):
+                operator.active_tenant_id=tid
+                operator.account_state=User.State.ACTIVE
+                operator.is_active=True
+                operator.save(update_fields=["active_tenant","account_state","is_active"])
+                member=TenantAccount.objects.create(tenant_id=tid,account=operator,active=True)
+            op_raw,digest=new_token()
+            AuthSession.objects.create(account=operator,digest=digest,epoch=operator.session_epoch,created_at=now,last_seen=now)
+            gid=create_business_group(raw,"Private image editor fixture","church",[
+                ("org.view",""),("org.update",""),("file.download",""),("person.view","identity"),
+                ("person.view","state"),("person.create",""),("person.edit_identity","identity")])
+            grant=create_grant(raw,member.pk,gid)
+            def file(name="fixture.png",content_type="image/png",trailer=b""):
+                out=io.BytesIO()
+                Image.new("RGBA",(16,16),(1,2,3,100)).save(out,format="PNG")
+                return SimpleUploadedFile(name,out.getvalue()+trailer,content_type=content_type)
+            client=Client()
+            client.cookies["echurch_auth"]=op_raw
+            with self.assertRaises(PermissionDenied):
+                put(raw,"church_logo",None,file())
+            with self.assertRaises(ValidationError):
+                put(op_raw,"church_logo",None,file("malicious.svg"))
+            with self.assertRaises(ValidationError):
+                put(op_raw,"church_logo",None,file("wrong.jpg","image/jpeg"))
+            with self.assertRaises(ValidationError):
+                put(op_raw,"church_logo",None,SimpleUploadedFile("bad.png",b"not image",content_type="image/png"))
+            with self.assertRaises(ValidationError):
+                put(op_raw,"church_logo",None,SimpleUploadedFile("large.png",b"x"*(MAX_BYTES+1),content_type="image/png"))
+            with override_settings(ECHURCH_PRIVATE_ROOT=""):
+                with self.assertRaises(ValidationError):
+                    put(op_raw,"church_logo",None,file())
+            self.assertEqual(list(Path(root).iterdir()),[])
+            self.assertEqual(client.post("/files/images/edit/church_logo/",{"action":"upload","image":file(trailer=b"discard-this")},secure=True).status_code,302)
+            with tenant_transaction(tid):
+                row=PrivateFile.objects.get(kind="church_logo")
+                key=row.storage_key
+                self.assertEqual(os.stat(Path(root)/filename(key)).st_mode&0o777,0o600)
+            response=client.get(f"/files/images/{key}/",secure=True)
+            self.assertEqual(response.status_code,200)
+            self.assertIn("no-store",response["Cache-Control"])
+            self.assertEqual(response["X-Content-Type-Options"],"nosniff")
+            self.assertNotIn(b"discard-this",response.content)
+            with Image.open(io.BytesIO(response.content)) as image:
+                self.assertEqual(image.mode,"RGBA")
+            self.assertContains(client.get("/settings/church/",secure=True),str(key))
+            with self.assertRaises(PermissionDenied):
+                download(stranger_raw,key)
+            with tenant_transaction(other):
+                self.assertFalse(PrivateFile.objects.filter(storage_key=key).exists())
+            used=meta(op_raw,"church_logo")["quota"]["used"]
+            with patch("tenancy.private_files.QUOTA_BYTES",used):
+                self.assertEqual(meta(op_raw,"church_logo")["quota"]["warning"],90)
+                with self.assertRaises(ValidationError):
+                    put(op_raw,"church_image",None,file())
+                self.assertEqual(download(op_raw,key),response.content)
+            new_key=put(op_raw,"church_logo",None,file())
+            self.assertNotEqual(new_key,key)
+            with self.assertRaises(PermissionDenied):
+                download(op_raw,key)
+            self.assertTrue((Path(root)/filename(key)).exists())
+            avatar=put(op_raw,"avatar",None,file())
+            self.assertContains(client.get("/auth/profile/",secure=True),str(avatar))
+            with self.assertRaises(PermissionDenied):
+                download(raw,avatar)
+            data={"full_name":"Private person fixture","gender":"female","address":"Fixture",
+                  "state":"active","effective_on":timezone.localdate().isoformat()}
+            pid=confirm_intake(op_raw,data,preview_intake(op_raw,data)["token"])
+            photo=put(op_raw,"person_photo",pid,file())
+            self.assertContains(client.get(f"/people/{pid}/",secure=True),str(photo))
+            with tenant_transaction(tid):
+                cp=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="Private CP fixture")
+                CpMembership.objects.create(tenant_id=tid,person_id=pid,branch=cp,valid_from=timezone.localdate(),actor_id=operator.pk)
+            scoped=create_business_group(raw,"Private CP viewer fixture","unit",[
+                ("org.view",""),("person.view","identity"),("person.view","state"),("file.download","")])
+            scope_grant=create_grant(raw,member.pk,scoped,scope=Scope("unit",cp.pk))
+            revoke_grant(raw,grant,"Private fixture scope")
+            self.assertEqual(client.get(f"/files/images/{photo}/",secure=True).status_code,200)
+            self.assertEqual(client.get(f"/files/images/{new_key}/",secure=True).status_code,403)
+            self.assertEqual(client.get(f"/files/images/person/{pid}/",secure=True).status_code,403)
+            revoke_grant(raw,scope_grant,"Private fixture revoke")
+            self.assertEqual(client.get(f"/files/images/{photo}/",secure=True).status_code,403)
+            self.assertEqual(client.get(f"/files/images/{avatar}/",secure=True).status_code,200)
+            grant=create_grant(raw,member.pk,gid)
+            original=Path(root)/filename(new_key)
+            original.write_bytes(b"tampered")
+            with self.assertRaises(PermissionDenied):
+                download(op_raw,new_key)
+            remove(op_raw,"church_logo",None)
+            with self.assertRaises(PermissionDenied):
+                download(op_raw,new_key)
+            self.assertTrue(original.exists())
+            revoke_grant(raw,grant,"Private fixture finished")

@@ -361,7 +361,9 @@ def profile(request):
         name = Tenant.objects.get(pk=principal.tenant_id).name
         email = account.email
         enrolled = TotpDevice.objects.filter(account=account, confirmed_at__isnull=False).exists()
-    return render(request, "accounts/profile.html", {"form": form, "church": name, "email": email, "enrolled": enrolled, "verified": account.email_is_verified, "last_login": account.last_login})
+        from tenancy.private_files import image_meta
+        avatar = image_meta(principal,"avatar")
+    return render(request, "accounts/profile.html", {"form": form, "church": name, "email": email, "enrolled": enrolled, "verified": account.email_is_verified, "last_login": account.last_login, "avatar": avatar})
 
 
 @never_cache
@@ -1836,3 +1838,42 @@ def family_transfer_view(request,family_id):
             form.add_error(None,exc)
     context["form"]=form
     return render(request,"people/family_transfer.html",context)
+
+
+@never_cache
+@require_http_methods(["GET"])
+@sensitive_variables("content")
+def private_image_download(request,key):
+    from tenancy.private_files import download
+    content=download(raw_session(request),key)
+    response=HttpResponse(content,content_type="image/png")
+    response["Content-Disposition"]='inline; filename="image.png"'
+    response["X-Content-Type-Options"]="nosniff"
+    response["Cache-Control"]="private, no-store"
+    response["Content-Security-Policy"]="default-src 'none'; sandbox"
+    return response
+
+
+@never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+def private_image_edit(request,kind,person_id=None):
+    from tenancy.private_files import meta,put,remove
+    raw=raw_session(request)
+    context=meta(raw,kind,person_id)
+    if request.method=="POST":
+        try:
+            action=request.POST.get("action")
+            if action=="upload" and set(request.FILES)=={"image"} and len(request.FILES.getlist("image"))==1:
+                put(raw,kind,person_id,request.FILES["image"])
+            elif action=="remove" and not request.FILES:
+                remove(raw,kind,person_id)
+            else:
+                raise ValidationError("Thao tác hoặc tệp không hợp lệ.")
+            if person_id is not None:
+                return redirect("person_detail",person_id=person_id)
+            return redirect(context["return_route"])
+        except ValidationError as exc:
+            context["error"]=exc.messages[0]
+            return render(request,"people/private_image.html",context,status=400)
+    return render(request,"people/private_image.html",context)
