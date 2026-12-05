@@ -1900,7 +1900,7 @@ def person_merge_confirm(request,person_id,duplicate_id):
             try:
                 if request.POST.get("preview"):
                     pk=confirm(raw,person_id,duplicate_id,data,request.POST["preview"])
-                    return redirect("person_detail",person_id=pk)
+                    return redirect("external_people") if context["main_external"] else redirect("person_detail",person_id=pk)
                 context["preview"]=preview(raw,person_id,duplicate_id,data)
             except ValidationError as exc:
                 form.add_error(None,exc)
