@@ -250,14 +250,13 @@ def prepare_promotion(principal,person_id,data):
                .order_by("pk").values_list("pk",flat=True))
     proof={"tenant":principal.tenant_id,"actor":principal.account_id,"person":person.pk,
            "old":old.pk,"head":head,"seq":seq,"digest":digest_data(d,candidates),
-           "allocation":plan,"bases":bases}
-    return person,old,d,candidates,seq,proof
+           "impact_digest":digest_data({"allocation":plan,"bases":bases},[])}
+    return person,old,d,candidates,seq,proof,plan
 
 
 def preview_promotion(raw,person_id,data):
     with authorized(raw,[]) as (principal,_):
-        person,old,d,candidates,seq,proof=prepare_promotion(principal,person_id,data)
-        plan=proof["allocation"]
+        person,old,d,candidates,seq,proof,plan=prepare_promotion(principal,person_id,data)
         labels=[]
         if plan and allowed(principal,"org.view"):
             from .models import OrganizationUnit,Subgroup
@@ -270,7 +269,7 @@ def preview_promotion(raw,person_id,data):
 
 def confirm_promotion(raw,person_id,data,token,different=False):
     with authorized(raw,[]) as (principal,_):
-        person,old,d,candidates,seq,proof=prepare_promotion(principal,person_id,data)
+        person,old,d,candidates,seq,proof,_=prepare_promotion(principal,person_id,data)
         check_token(token,PROMOTE,proof)
         if candidates and not different:
             raise ValidationError("Cần xác minh hồ sơ nghi trùng.")
