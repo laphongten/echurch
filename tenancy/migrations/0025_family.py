@@ -46,7 +46,7 @@ ALTER TABLE tenancy_familymember ADD CONSTRAINT family_person_same_tenant FOREIG
 ALTER TABLE tenancy_familyrepresentative ADD CONSTRAINT family_rep_same_tenant FOREIGN KEY (tenant_id,family_id) REFERENCES tenancy_family(tenant_id,id) ON DELETE RESTRICT;
 ALTER TABLE tenancy_familyrepresentative ADD CONSTRAINT family_rep_member_same_family FOREIGN KEY (tenant_id,family_id,member_id) REFERENCES tenancy_familymember(tenant_id,family_id,id) ON DELETE RESTRICT;
 ALTER TABLE tenancy_familyversion ADD CONSTRAINT family_version_same_tenant FOREIGN KEY (tenant_id,family_id) REFERENCES tenancy_family(tenant_id,id) ON DELETE RESTRICT;
-CREATE FUNCTION family_version_append_only() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION 'Family history is append-only'; END; $;
+CREATE FUNCTION family_version_append_only() RETURNS trigger LANGUAGE plpgsql AS $family$ BEGIN RAISE EXCEPTION 'Family history is append-only'; END; $family$;
 CREATE TRIGGER family_version_immutable BEFORE UPDATE OR DELETE ON tenancy_familyversion FOR EACH ROW EXECUTE FUNCTION family_version_append_only();""","""DROP TRIGGER family_version_immutable ON tenancy_familyversion;
 DROP FUNCTION family_version_append_only();
 ALTER TABLE tenancy_familyversion DROP CONSTRAINT family_version_same_tenant;
