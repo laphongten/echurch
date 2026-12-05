@@ -956,7 +956,10 @@ def person_history(raw,person_id,page):
             if external_scope(principal,None) is None or not PersonCapacity.objects.filter(tenant_id=principal.tenant_id,person_id=person_id,kind="external").exists():
                 church_keys = set()
             else:
-                church_keys.update(("external_church","external_note")) if allowed(principal,"person.view","state_reason") else None
+                if allowed(principal,"person.view","state_reason"):
+                    church_keys.update(("external_church","external_note"))
+        if church_keys and allowed(principal,"person.external_manage") and allowed(principal,"person.view","state_reason"):
+            church_keys.update(("external_church","external_note"))
         scoped_keys = cp_history_keys(principal)
         periods = cp_history_periods(principal, person_id, scoped_keys)
         if not church_keys and not periods:
