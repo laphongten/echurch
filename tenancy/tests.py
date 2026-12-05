@@ -2621,6 +2621,8 @@ class RegistrationTests(TransactionTestCase):
                 preview_intake(op_raw,{**data,"address":""})
             with self.assertRaises(ValidationError):
                 preview_intake(op_raw,{**data,"belief_date":""})
+            with self.assertRaises(ValidationError):
+                preview_intake(op_raw,{**data,"occupation":"Forbidden occupation fixture"})
             preview=preview_intake(op_raw,data)
             self.assertFalse(preview["suspected"])
             pk=confirm_intake(op_raw,data,preview["token"])
@@ -2640,6 +2642,10 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(PersonCapacity.objects.filter(kind="official").count(),3)
                 self.assertEqual(MemberState.objects.filter(state="active").count(),3)
                 self.assertEqual(NewBelieverPeriod.objects.count(),2)
+                self.assertEqual(str(p.belief_date),"2025-01-01")
+                self.assertTrue(NewBelieverPeriod.objects.filter(person_id=pk,valid_to__isnull=True).exists())
+                self.assertEqual(PersonVersion.objects.get(person_id=pk).after["belief_date"],"2025-01-01")
+                self.assertTrue(PersonVersion.objects.get(person_id=pk).after["new_believer"])
                 self.assertEqual(BnMembership.objects.get(person_id=pk).department_id,department)
                 self.assertFalse(BnMembership.objects.filter(person_id=third).exists())
                 self.assertEqual(PersonVersion.objects.get(person_id=third).after["allocation_warning"],"missing_birth")
@@ -2666,6 +2672,11 @@ class RegistrationTests(TransactionTestCase):
             spiritual_grant=create_grant(raw,member.pk,spiritual_group)
             self.assertEqual(list_people(op_raw,"","active",1,new_believer="yes")["page"].paginator.count,2)
             self.assertEqual(list_people(op_raw,"","active",1,new_believer="no")["page"].paginator.count,1)
+            self.assertContains(client.get(f"/people/{pk}/",secure=True),"2025")
+            from .models import CpMembership
+            with tenant_transaction(tid):
+                self.assertFalse(CpMembership.objects.filter(person_id=pk,valid_to__isnull=True).exists())
+                self.assertEqual(BnMembership.objects.filter(person_id=pk,kind="primary",valid_to__isnull=True).count(),1)
             revoke_grant(raw,spiritual_grant,"Fixture filter revoke")
             self.assertEqual(client.get("/people/?new_believer=yes",secure=True).status_code,403)
             from io import BytesIO
@@ -3030,7 +3041,31 @@ class RegistrationTests(TransactionTestCase):
             edit("identity",{"full_name":"Edit person fixture","gender":"female","birth_date":"2000-01-01"})
             with tenant_transaction(tid):
                 self.assertEqual(BnMembership.objects.get(person_id=pk,valid_to__isnull=True).department_id,adult)
-            edit("spiritual",{"belief_date":"2025-01-01","baptism_date":"2025-02-01","new_believer":False})
+            # Explicitly ending the classification cannot erase or alter
+            # the original prayer date, nor mutate membership or state.
+            with tenant_transaction(tid):
+                bn_before=list(BnMembership.objects.filter(person_id=pk).order_by("pk").values())
+                state_before=list(MemberState.objects.filter(person_id=pk).order_by("pk").values())
+                from .models import PersonCapacity
+                capacity_before=list(PersonCapacity.objects.filter(person_id=pk).order_by("pk").values())
+            for wrong_date in ("","2025-01-02"):
+                with self.assertRaises(ValidationError):
+                    edit("spiritual",{"belief_date":wrong_date,"baptism_date":"2025-02-01","new_believer":False})
+            end_data={"effective_on":day,"belief_date":"2025-01-01","baptism_date":"2025-02-01","new_believer":False}
+            end_preview=preview_edit(op_raw,pk,"spiritual",end_data)
+            with tenant_transaction(tid):
+                self.assertTrue(NewBelieverPeriod.objects.filter(person_id=pk,valid_to__isnull=True).exists())
+            confirm_edit(op_raw,pk,"spiritual",end_data,end_preview["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(list(BnMembership.objects.filter(person_id=pk).order_by("pk").values()),bn_before)
+                self.assertEqual(list(MemberState.objects.filter(person_id=pk).order_by("pk").values()),state_before)
+                self.assertEqual(list(PersonCapacity.objects.filter(person_id=pk).order_by("pk").values()),capacity_before)
+                period=NewBelieverPeriod.objects.get(person_id=pk)
+                self.assertIsNotNone(period.valid_to)
+                event=PersonVersion.objects.filter(person_id=pk,action="person.spiritual").latest("sequence")
+                self.assertTrue(event.before["new_believer"])
+                self.assertFalse(event.after["new_believer"])
+                self.assertEqual(event.after["belief_date"],"2025-01-01")
             death_preview=preview_edit(op_raw,pk,"state",{"effective_on":day,"state":"deceased"})
             self.assertEqual(death_preview["state_effect"]["target"],"deceased")
             edit("state",{"state":"deceased"})
@@ -3057,6 +3092,14 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(members(op_raw,adult,{})["page"].paginator.count,1)
             self.assertEqual(members(op_raw,adult,{"state":"deceased"})["page"].paginator.count,1)
             self.assertEqual(members(op_raw,adult,{"branch":"outside"})["page"].paginator.count,1)
+            self.assertEqual([row["id"] for row in members(op_raw,adult,{})["page"].object_list],[group_pk])
+            spiritual_filter_group=create_business_group(raw,"BN spiritual filter fixture","church",[("person.search","spiritual")])
+            spiritual_filter_grant=create_grant(raw,member.pk,spiritual_filter_group)
+            self.assertEqual([row["id"] for row in members(op_raw,adult,{"new_believer":"yes","branch":"outside","age_min":"16","group":"none"})["page"].object_list],[group_pk])
+            self.assertEqual(members(op_raw,adult,{"new_believer":"no"})["page"].paginator.count,0)
+            revoke_grant(raw,spiritual_filter_grant,"BN spiritual filter fixture complete")
+            with self.assertRaises(PermissionDenied):
+                members(op_raw,adult,{"new_believer":"yes"})
             from .women_members import pick_women, preview_supplement, confirm_supplement
             from .departments import designate_women
             from .models import OrganizationUnit
