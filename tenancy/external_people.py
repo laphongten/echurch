@@ -387,10 +387,12 @@ def confirm_demotion(raw,person_id,data,token):
             valid_from=effective,from_sequence=seq,actor_id=principal.account_id)
         # A capacity change is not an explicit end of the new-believer classification.
         # Keep it in source; official-only statistics exclude the external interval.
-        PersonVersion.objects.create(tenant_id=principal.tenant_id,person=person,actor_id=principal.account_id,
+        event=PersonVersion.objects.create(tenant_id=principal.tenant_id,person=person,actor_id=principal.account_id,
             action="person.change_capacity",effective_on=effective,sequence=seq,
             before={"capacity":"Tín Hữu chính thức","state":state.state},
             after={"capacity":"Hồ sơ bổ sung","state":None})
+        from .church_leadership import record_deacon_warnings
+        record_deacon_warnings(event)
         if cp:
             from .chi_phai import persist_move
             persist_move(principal,person,cp,None,effective,seq+1,"cp.transfer",
