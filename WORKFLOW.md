@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-02 — Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt |
 | Roadmap Task | DEV-02 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-02 — import replay, private file và đối chiếu baseline/DoD; xem DEV-02 |
+| Resume Task | DEV-02 — kiểm soát private file và đối chiếu baseline/DoD; xem DEV-02 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-03 — sau DEV-02 đạt DoD, tự tiếp tục theo D-108 |
@@ -118,3 +118,4 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-02 checkpoint 05/12/2026: [PR #46](https://github.com/laphongten/echurch/pull/46) merge `36f9324`, CI [47470088314](https://github.com/laphongten/echurch/actions/runs/47470088314) success, 74 tests PASS, 4/4 blob SHA khớp. Bổ sung runtime RLS guard 7 bảng, kiểm scope ảnh CP/BN và UI bỏ ảnh theo quyền. Còn tách hộ, kiểm import replay, private file và baseline/DoD; DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
 - PR #47 tách hộ: head `f2d000c3`, [CI 47470811258](https://github.com/laphongten/echurch/actions/runs/47470811258) đang chạy Run tests tại checkpoint; chưa merge. Xem [DEV-02](docs/reports/DEV-02.md).
 - DEV-02 checkpoint 05/12/2026: [PR #47](https://github.com/laphongten/echurch/pull/47) merge `2f4e67a`, CI [47470811258](https://github.com/laphongten/echurch/actions/runs/47470811258) success, 74 tests PASS, 6/6 blob SHA khớp. Tách hộ atomic theo D-094; còn import replay, private file và baseline/DoD; DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
+- DEV-02 checkpoint 05/12/2026: [PR #48](https://github.com/laphongten/echurch/pull/48) merge `40c6423`, CI [47471238357](https://github.com/laphongten/echurch/actions/runs/47471238357) success, 74 tests PASS, 2/2 blob SHA khớp. Chống replay xác nhận Excel; còn private file và baseline/DoD; DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
