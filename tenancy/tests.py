@@ -3563,6 +3563,17 @@ class RegistrationTests(TransactionTestCase):
                 self.assertNotIn("New fixture address",sheet)
             self.assertEqual(client.post("/people/export/",{"branch":str(third)},secure=True).status_code,403)
             self.assertEqual(client.post("/people/export/",{"branch":"outside"},secure=True).status_code,403)
+            filtered=client.post("/people/export/",{"branch":str(second),"q":"Fixture member","state":"active"},secure=True)
+            self.assertEqual(filtered.status_code,200)
+            with ZipFile(BytesIO(filtered.content)) as book:
+                sheet=book.read("xl/worksheets/sheet1.xml").decode()
+                self.assertIn("Fixture member",sheet)
+                self.assertNotIn("Third scoped fixture",sheet)
+                self.assertNotIn("Another member fixture",sheet)
+            denied_rows=client.post("/people/export/",{"branch":str(second),"q":"Third scoped fixture"},secure=True)
+            self.assertEqual(denied_rows.status_code,200)
+            with ZipFile(BytesIO(denied_rows.content)) as book:
+                self.assertNotIn("Third scoped fixture",book.read("xl/worksheets/sheet1.xml").decode())
             revoke_grant(raw, cp_export, "Remove CP export")
             self.assertEqual(client.post("/people/export/",{},secure=True).status_code,403)
             self.assertEqual(client.get(f"/people/{pk}/history/", secure=True).status_code, 403)
@@ -3649,6 +3660,18 @@ class RegistrationTests(TransactionTestCase):
             confirm_edit(op_raw, pk3, "contact", changed, proof["token"])
             revoke_grant(raw, contact_grant, "Fixture setup complete")
             self.assertNotContains(client.get(f"/people/{pk3}/history/", secure=True), "Later private contact")
+            from .people import person_history
+            historical=person_history(op_raw,pk3,1)
+            self.assertFalse(historical.can_current)
+            self.assertTrue(historical.partial_scope)
+            self.assertTrue(historical.object_list)
+            for event in historical.object_list:
+                self.assertIsNotNone(event["recorded"])
+                self.assertIsNotNone(event["effective"])
+                self.assertNotIn("Branch Three",repr(event["fields"]))
+                self.assertNotIn("Later private contact",repr(event["fields"]))
+            self.assertEqual(client.get(f"/people/{pk3}/edit/contact/",secure=True).status_code,403)
+            self.assertEqual(client.get(f"/people/{pk3}/",secure=True).status_code,403)
             revoke_grant(raw, history_grant, "Remove CP history")
             self.assertEqual(client.get(f"/people/{pk3}/history/", secure=True).status_code, 403)
             self.assertEqual(client.get(history_path, secure=True).status_code, 403)
@@ -4086,6 +4109,47 @@ class RegistrationTests(TransactionTestCase):
             self.assertNotContains(client.get(f"/people/{mother}/",secure=True),"Số người chưa tin Chúa")
             self.assertEqual(client.get(f"/people/families/{pk}/",secure=True).status_code,403)
             revoke_grant(raw,scope_grant,"Scoped fixture complete")
+            # TC-TH-15f: verify each exact CP/HN/DN grant separately,
+            # including real XLSX output, without borrowing church rights.
+            from io import BytesIO
+            from zipfile import ZipFile
+            family_scope_group=create_business_group(raw,"Family scope export fixture","unit",[
+                ("org.view",""),("family.view","family"),("person.view","family"),
+                ("person.view","identity"),("person.view","state"),("person.search","identity"),
+                ("report.export",""),("report.export","identity"),("report.export","state")])
+            for unit,visible,hidden,visible_name,hidden_name,hidden_code in (
+                    (cp,mother,child,"Fixture mother","Fixture child",code_c),
+                    (hn,mother,child,"Fixture mother","Fixture child",code_c),
+                    (dn,child,mother,"Fixture child","Fixture mother",code_m)):
+                unit_grant=create_grant(raw,member.pk,family_scope_group,scope=Scope("unit",unit.pk))
+                scoped_params={"scope":str(unit.pk)}
+                scoped_view=detail(op_raw,pk,1,scoped_params)
+                self.assertEqual([row["id"] for row in scoped_view["members"]],[visible])
+                self.assertFalse(scoped_view["show_address"])
+                self.assertFalse(scoped_view["can_manage"])
+                self.assertNotIn("history",scoped_view)
+                self.assertIsNone(family_list(op_raw,1,scoped_params)["stats"])
+                self.assertEqual(family_list(op_raw,1,{**scoped_params,"q":hidden_name})["page"].paginator.count,0)
+                self.assertContains(client.get(f"/people/{visible}/",secure=True),"Fixture family")
+                self.assertNotContains(client.get(f"/people/{visible}/",secure=True),hidden_name)
+                self.assertEqual(client.get(f"/people/{hidden}/",secure=True).status_code,403)
+                url=f"/people/families/{pk}/?scope={unit.pk}"
+                self.assertNotContains(client.get(url,secure=True),hidden_name)
+                self.assertNotContains(client.get(url,secure=True),"Fixture family address")
+                self.assertEqual(client.get(f"/people/families/{pk}/",secure=True).status_code,403)
+                export_path="/people/export/" if unit.kind=="cp" else f"/units/{unit.pk}/attendance/export/"
+                filters={"branch":str(unit.pk)} if unit.kind=="cp" else {"capacity":"official"}
+                result=client.post(export_path,filters,secure=True)
+                self.assertEqual(result.status_code,200)
+                with ZipFile(BytesIO(result.content)) as book:
+                    sheet=book.read("xl/worksheets/sheet1.xml").decode()
+                    self.assertIn(visible_name,sheet)
+                    self.assertNotIn(hidden_name,sheet)
+                    self.assertNotIn(hidden_code,sheet)
+                    self.assertNotIn("Fixture family address",sheet)
+                revoke_grant(raw,unit_grant,"Family scope export fixture complete")
+                self.assertEqual(client.get(url,secure=True).status_code,403)
+                self.assertEqual(client.post(export_path,filters,secure=True).status_code,403)
             grant=create_grant(raw,member.pk,gid)
             from .families import pick_members,preview_transfer,confirm_transfer
             destination_person=intake("Fixture destination","female")
