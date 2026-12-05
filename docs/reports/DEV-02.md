@@ -270,3 +270,34 @@ Kết luận: DEV-02 IN_PROGRESS; DEV-01 COMPLETED nền tảng, DEV-03–05 NOT
 - D-104: storage_inventory chỉ đọc, tích hợp access_maintenance hiện có, trả số lượng ứng viên unlinked cũ ít nhất 7 ngày, linked missing và linked unsafe (type/owner/mode/size). Duyệt từng tenant đã đăng ký ACTIVATED qua RLS và tenant lock, gồm ảnh retire, không lộ tên file, không nâng DB role, không xóa. Test fixture hai tenant, ảnh retire, orphan cũ/mới, missing, tampered size, symlink, bảo toàn dữ liệu. Chưa kiểm toàn bộ hash, chưa chứng minh snapshot nhất quán toàn kho hay đủ điều kiện xóa/hold; không chạy trên kho thật, không cấu hình scheduler. Backup/restore và retention vận hành thuộc mốc TA/DEP đã duyệt, không tự mở.
 - Tiếp theo: kiểm CI #49, sửa/tái kiểm nếu fail, merge và đối chiếu 3 blob; main sau base chỉ checkpoint docs nếu không có thay đổi đồng thời khác. Đối chiếu từng TC trong 121 baseline (22 FR) theo SRS/DP-01, phân biệt PASS/PARTIAL/NOT_RUN và phụ thuộc DEV-03/04/05; kiểm bàn giao ảnh tài khoản và các ca quyền/tenant/file DEV-01 còn phụ thuộc DEV-02. Không coi 74 test tổng là 121 TC; không nhảy DEV-03 khi DoD chưa đạt. DEV-02 IN_PROGRESS, không schema/dependency/production/chi phí.
 
+## Kết quả cuối PR #49 và đối chiếu sơ bộ baseline DEV-02 — 05/12/2026
+
+- PR #49 squash merge `3eecc80aa45e5a59499128f9619b8354d97a86c3` sau CI [47490865717](https://github.com/laphongten/echurch/actions/runs/47490865717), job 145583040519 completed/success, Ran 74 tests in 56.118s. Dependency/system/migration/legacy fixture và Run tests PASS. Main trước merge chỉ thay WORKFLOW và báo cáo DEV-02; 3/3 blob SHA sau merge khớp head đã kiểm thử. Không schema/dependency mới. Inventory chỉ đọc, chưa hash toàn kho hoặc chứng minh đủ điều kiện xóa; không xóa, không chạy kho thật.
+- Đối chiếu sơ bộ 22 FR/121 TC từ DP-01 với mã TC hiện hành SRS: đủ 121 mã duy nhất, không thiếu/trùng. Dựa trên bằng chứng checkpoint đã có và CI hồi quy, không phải chạy 121 acceptance test riêng. PASS = bằng chứng checkpoint trực tiếp cho hành vi chính; PARTIAL = có triển khai/bằng chứng liên quan nhưng chưa đủ xác nhận toàn bộ ca; NOT_RUN = chưa có bằng chứng trực tiếp trong lượt rà soát hoặc phụ thuộc mốc khác. Phân loại sơ bộ cần xác minh lại assertion cụ thể trước kết luận DoD, không dùng số này như nghiệm thu chính thức. Hậu tố trong mỗi ô ghép vào TC tương ứng (ví dụ FR-HT-04, a = TC-HT-04a).
+
+| FR | PASS sơ bộ | PARTIAL | NOT_RUN | Bằng chứng/việc còn lại |
+|---|---|---|---|---|
+| FR-HT-04 | ad | bc | — | #16/#19: tạo đơn vị, quỹ atomic, deny; cần test riêng DN và cấu trúc cấm. |
+| FR-HT-06 | c | ab | d | #16/#18/#42: profile, metadata, ảnh; nhân sự nguồn DEV-03. |
+| FR-TH-01 | abc | de | — | #20/#24/#33/#37/#42: intake, quyền, ảnh; kiểm projection dùng chung và không nghề nghiệp. |
+| FR-TH-02 | b | acdf | e | #21/#34/#36/#38/#39: trạng thái/tư cách; chức vụ DEV-03. |
+| FR-TH-04 | ab | cde | — | #22–26/#32/#38/#41: cần hồi quy tích hợp mọi quan hệ. |
+| FR-TH-05 | ac | bd | — | #20/#26–28/#33/#37: lịch sử/bộ lọc tích hợp còn rà soát, chức vụ DEV-03. |
+| FR-TH-06 | ae | bcd | — | #19–21/#38: tuổi và DOB; kiểm biên/ngoại lệ, sinh nhật. |
+| FR-TH-07 | a | b | c | #22–30: Ngoài CP; quá khứ DEV-05. |
+| FR-TH-08 | cd | ab | — | #34–37: cơ sở và scope; đối chiếu tổng HT. |
+| FR-TH-09 | d | abce | — | #35–37: hồ sơ bổ sung và tiếp nhận; kiểm deny/chia sẻ. |
+| FR-TH-10 | abcd | e | — | #34–38: quan hệ cơ sở và chuyển tư cách; tích hợp gia đình #39–41. |
+| FR-TH-11 | af | bcdeg | — | #30/#48: preview/replay; rà từng lỗi dòng, trùng, DOB. |
+| FR-TH-12 | ade | bcfg | — | #20/#43–45: merge/nhập nhầm; xung đột chức vụ DEV-03; kiểm từng tín hiệu. |
+| FR-TH-13 | bc | ad | — | #20/#21: ngày cầu nguyện, kết thúc và giữ lịch sử; rà phạm vi. |
+| FR-TH-14 | ad | bc | — | #21/#26/#33/#37/#43: append-only và lịch sử scope; cần kiểm hồi quy. |
+| FR-TH-15 | hijkn | abcdefgm | l | #39–41/#43–44/#47: gia đình, split, merge; kiểm Excel không tự tạo/gộp, projection và chuyển Ban. |
+| FR-CP-03 | abcgj | defi | h | #22–30: phân bổ, revoke/replay; điều kiện ngừng DEV-04. |
+| FR-BN-01 | b | ac | — | #19/#33: quyền; đối chiếu cách hiểu sửa tên/liên hệ với FR-TH-01/USR-04, không tự mở quyền identity. |
+| FR-BN-02 | — | abd | c | #19–21/#31–33: nguồn chung; chức vụ DEV-03. |
+| FR-BN-04 | bcde | af | — | #19/#38: age draft/preview; kỳ hiệu lực DEV-03. |
+| FR-BN-05 | abcd | efg | — | #19/#31/#32: nhóm và Phụ Nữ; hồi quy Tiễn–Đón DEV-03. |
+| FR-BN-07 | d | abce | — | #31/#33/#40: danh sách, xuất, gia đình; kiểm đủ bộ lọc/lý do. |
+
+Tổng đối chiếu sơ bộ: 50 PASS, 65 PARTIAL, 6 NOT_RUN = 121. Tiếp tục kiểm mã/test thực tế và xử lý các điểm thiếu trong phạm vi DEV-02, ưu tiên quyền trường BN, tích hợp scope/tenant, lọc/lịch sử, Excel/gia đình; kiểm chứng bàn giao DEV-01 ảnh tài khoản. Các phụ thuộc chức vụ/Tiễn–Đón DEV-03, ngừng/quyết toán DEV-04, báo cáo lịch sử DEV-05 và vận hành TA/DEP không tự coi PASS. DEV-02 IN_PROGRESS; chưa đạt kết luận DoD, không mở DEV-03. Không production/chi phí/dữ liệu thật.
