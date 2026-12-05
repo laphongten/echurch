@@ -106,7 +106,7 @@ class TenantRLSTests(TransactionTestCase):
         from .context import TENANT_TABLES, require_runtime_role
         later=("tenancy_baseattendance","tenancy_family","tenancy_familymember",
                "tenancy_familyrepresentative","tenancy_familyversion","tenancy_privatefile",
-               "tenancy_personmerge")
+               "tenancy_personmerge","tenancy_ministryassignment")
         self.assertTrue(set(later).issubset(TENANT_TABLES))
         with self.runtime():
             require_runtime_role()
@@ -143,7 +143,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -169,6 +169,46 @@ class RegistrationTests(TransactionTestCase):
             verified_email=email if verified else "",
             verified_at=timezone.now() if verified else None,
         )
+
+    def test_ministry_assignment_foundation_tenant_and_current_pastor(self):
+        from .models import MinistryAssignment, Person
+        from datetime import date
+        owner, outsider = [self.pending("ministry-foundation-"+key) for key in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Ministry fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(outsider.pk,"Other ministry fixture","Fixture").request_id,outsider.pk).tenant_id
+            day=timezone.localdate()
+            with tenant_transaction(other):
+                foreign=Person.objects.create(tenant_id=other,full_name="Other fixture",normalized_name="other fixture")
+                MinistryAssignment.objects.create(tenant_id=other,person=foreign,kind="pastor",valid_from=day,actor_id=outsider.pk)
+            with tenant_transaction(tid):
+                self.assertFalse(MinistryAssignment.objects.exists())
+                first=Person.objects.create(tenant_id=tid,full_name="Ministry first fixture",normalized_name="ministry first fixture")
+                second=Person.objects.create(tenant_id=tid,full_name="Ministry second fixture",normalized_name="ministry second fixture")
+                grants=list(AccessGrant.objects.order_by("pk").values())
+                for person in (first,second):
+                    MinistryAssignment.objects.create(tenant_id=tid,person=person,kind="assistant",valid_from=day,actor_id=owner.pk)
+                pastor=MinistryAssignment.objects.create(tenant_id=tid,person=first,kind="pastor",valid_from=day,actor_id=owner.pk)
+                self.assertEqual(MinistryAssignment.objects.count(),3)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                MinistryAssignment.objects.create(tenant_id=tid,person=second,kind="pastor",valid_from=day,actor_id=owner.pk)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                MinistryAssignment.objects.create(tenant_id=tid,person=foreign,kind="staff",valid_from=day,actor_id=owner.pk)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                MinistryAssignment.objects.create(tenant_id=other,person=foreign,kind="staff",valid_from=day,actor_id=owner.pk)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                MinistryAssignment.objects.create(tenant_id=tid,person=second,kind="staff",valid_from=day,valid_to=day,to_sequence=1,actor_id=owner.pk)
+            with tenant_transaction(tid):
+                pastor.valid_to=day
+                pastor.to_sequence=2
+                pastor.save(update_fields=["valid_to","to_sequence"])
+                MinistryAssignment.objects.create(tenant_id=tid,person=second,kind="pastor",valid_from=day,from_sequence=2,actor_id=owner.pk)
+                self.assertEqual(MinistryAssignment.objects.filter(kind="pastor",valid_to__isnull=True).get().person_id,second.pk)
+                self.assertEqual(MinistryAssignment.objects.filter(kind="pastor").count(),2)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
+            self.assertFalse(MinistryAssignment.objects.exists())
+            with tenant_transaction(other):
+                self.assertEqual(MinistryAssignment.objects.get().person_id,foreign.pk)
 
     def test_activation_atomic_and_idempotent(self):
         user = self.pending("fixture-register")
