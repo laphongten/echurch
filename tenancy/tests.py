@@ -102,6 +102,29 @@ class TenantRLSTests(TransactionTestCase):
             with tenant_transaction(101):
                 pass
 
+    def test_runtime_guard_covers_later_person_family_and_file_tables(self):
+        from .context import TENANT_TABLES, require_runtime_role
+        later=("tenancy_baseattendance","tenancy_family","tenancy_familymember",
+               "tenancy_familyrepresentative","tenancy_familyversion","tenancy_privatefile",
+               "tenancy_personmerge")
+        self.assertTrue(set(later).issubset(TENANT_TABLES))
+        with self.runtime():
+            require_runtime_role()
+        # DDL is restricted to the isolated test DB and rolled back after
+        # each probe. Exercise both RLS flags, never alter live tables.
+        for table in later:
+            for change in ("NO FORCE ROW LEVEL SECURITY","DISABLE ROW LEVEL SECURITY"):
+                with self.subTest(table=table,change=change), transaction.atomic():
+                    with connection.cursor() as cursor:
+                        cursor.execute("ALTER TABLE "+connection.ops.quote_name(table)+" "+change)
+                    with self.runtime():
+                        with self.assertRaises(PermissionDenied):
+                            require_runtime_role()
+                    transaction.set_rollback(True)
+        with self.runtime():
+            require_runtime_role()
+
+
 from django.db import IntegrityError
 from finance.models import Fund
 from accounts.models import User
@@ -3930,6 +3953,20 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(client.get(f"/files/images/person/{pid}/",secure=True).status_code,403)
             revoke_grant(raw,scope_grant,"Private fixture revoke")
             self.assertEqual(client.get(f"/files/images/{photo}/",secure=True).status_code,403)
+            identity_only=create_business_group(raw,"Private CP incomplete fixture","unit",[
+                ("org.view",""),("person.view","identity"),("file.download","")])
+            identity_grant=create_grant(raw,member.pk,identity_only,scope=Scope("unit",cp.pk))
+            self.assertEqual(client.get(f"/files/images/{photo}/",secure=True).status_code,403)
+            revoke_grant(raw,identity_grant,"Private fixture incomplete scope")
+            edit_only=create_business_group(raw,"Private editor without download fixture","church",[
+                ("org.view",""),("org.update",""),("person.view","identity"),("person.edit_identity","identity")])
+            edit_grant=create_grant(raw,member.pk,edit_only)
+            edit_page=client.get(f"/files/images/person/{pid}/",secure=True)
+            self.assertContains(edit_page,"Bỏ ảnh")
+            self.assertNotContains(edit_page,str(photo))
+            self.assertEqual(client.get(f"/files/images/{photo}/",secure=True).status_code,403)
+            revoke_grant(raw,edit_grant,"Private fixture edit only")
+
             self.assertEqual(client.get(f"/files/images/{avatar}/",secure=True).status_code,200)
             grant=create_grant(raw,member.pk,gid)
             original=Path(root)/filename(new_key)
