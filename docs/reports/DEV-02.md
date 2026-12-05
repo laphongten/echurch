@@ -288,19 +288,19 @@ Kết luận: DEV-02 IN_PROGRESS; DEV-01 COMPLETED nền tảng, DEV-03–05 NOT
 | FR-TH-08 | cd | ab | — | #34–37: cơ sở và scope; đối chiếu tổng HT. |
 | FR-TH-09 | d | abce | — | #35–37: hồ sơ bổ sung và tiếp nhận; kiểm deny/chia sẻ. |
 | FR-TH-10 | abcd | e | — | #34–38: quan hệ cơ sở và chuyển tư cách; tích hợp gia đình #39–41. |
-| FR-TH-11 | abdefg | c | — | #30/#48: preview/replay; rà từng lỗi dòng, trùng, DOB. |
+| FR-TH-11 | abcdefg | — | — | #30/#48: preview/replay; rà từng lỗi dòng, trùng, DOB. |
 | FR-TH-12 | ade | bcfg | — | #20/#43–45: merge/nhập nhầm; xung đột chức vụ DEV-03; kiểm từng tín hiệu. |
 | FR-TH-13 | bc | ad | — | #20/#21: ngày cầu nguyện, kết thúc và giữ lịch sử; rà phạm vi. |
 | FR-TH-14 | ad | bc | — | #21/#26/#33/#37/#43: append-only và lịch sử scope; cần kiểm hồi quy. |
 | FR-TH-15 | hijkln | abcdefgm | — | #39–41/#43–44/#47: gia đình, split, merge; kiểm Excel không tự tạo/gộp, projection và chuyển Ban. |
-| FR-CP-03 | abcgj | defi | h | #22–30: phân bổ, revoke/replay; điều kiện ngừng DEV-04. |
+| FR-CP-03 | abcegj | dfi | h | #22–30: phân bổ, revoke/replay; điều kiện ngừng DEV-04. |
 | FR-BN-01 | b | ac | — | #19/#33: quyền; đối chiếu cách hiểu sửa tên/liên hệ với FR-TH-01/USR-04, không tự mở quyền identity. |
 | FR-BN-02 | — | abd | c | #19–21/#31–33: nguồn chung; chức vụ DEV-03. |
 | FR-BN-04 | bcde | af | — | #19/#38: age draft/preview; kỳ hiệu lực DEV-03. |
 | FR-BN-05 | abcd | efg | — | #19/#31/#32: nhóm và Phụ Nữ; hồi quy Tiễn–Đón DEV-03. |
-| FR-BN-07 | cd | abe | — | #31/#33/#40: danh sách, xuất, gia đình; kiểm đủ bộ lọc/lý do. |
+| FR-BN-07 | cde | ab | — | #31/#33/#40: danh sách, xuất, gia đình; kiểm đủ bộ lọc/lý do. |
 
-Tổng đối chiếu sơ bộ (cập nhật sau PR #51): 57 PASS, 59 PARTIAL, 5 NOT_RUN = 121. Tiếp tục kiểm mã/test thực tế và xử lý các điểm thiếu trong phạm vi DEV-02, ưu tiên quyền trường BN, tích hợp scope/tenant, lọc/lịch sử, Excel/gia đình; kiểm chứng bàn giao DEV-01 ảnh tài khoản. Các phụ thuộc chức vụ/Tiễn–Đón DEV-03, ngừng/quyết toán DEV-04, báo cáo lịch sử DEV-05 và vận hành TA/DEP không tự coi PASS. DEV-02 IN_PROGRESS; chưa đạt kết luận DoD, không mở DEV-03. Không production/chi phí/dữ liệu thật.
+Tổng đối chiếu sơ bộ (cập nhật sau PR #52): 60 PASS, 56 PARTIAL, 5 NOT_RUN = 121. Tiếp tục kiểm mã/test thực tế và xử lý các điểm thiếu trong phạm vi DEV-02, ưu tiên quyền trường BN, tích hợp scope/tenant, lọc/lịch sử, Excel/gia đình; kiểm chứng bàn giao DEV-01 ảnh tài khoản. Các phụ thuộc chức vụ/Tiễn–Đón DEV-03, ngừng/quyết toán DEV-04, báo cáo lịch sử DEV-05 và vận hành TA/DEP không tự coi PASS. DEV-02 IN_PROGRESS; chưa đạt kết luận DoD, không mở DEV-03. Không production/chi phí/dữ liệu thật.
 
 ## Checkpoint kiểm thử bổ sung phân quyền Ban Ngành — 05/12/2026
 
@@ -322,3 +322,5 @@ Tổng đối chiếu sơ bộ (cập nhật sau PR #51): 57 PASS, 59 PARTIAL, 5
 
 - [PR #52](https://github.com/laphongten/echurch/pull/52), head `c64415cb2c420a5f5e3f75098c42e8d5539b89ee`, base `222f7a51de91bd6d5ed91276a0d5f3922ce15b8b`, [CI 47497657775](https://github.com/laphongten/echurch/actions/runs/47497657775), job 145604307348; chưa xác nhận CI cuối/merge. Chỉ sửa tenancy/tests.py (+61/-1): mở rộng test_person_intake_projection_duplicates_and_initial_allocation và test_family_roster_reverse_lookup_and_representative_lifecycle. Kiểm Excel CP không tồn tại/ngừng và CP ngừng sau preview, chặn lưu, đối chiếu nguyên trạng đơn vị/quỹ/người/liên kết CP; kiểm tra cấp BN truy xuất gia đình, tìm kiếm, export, không lộ người thân ngoài phạm vi, deny tenant khác/thu hồi quyền. Trạng thái ngừng được thiết lập trực tiếp trong fixture test, không triển khai nghiệp vụ ngừng đơn vị DEV-04. Không đổi schema/dependency/chính sách.
 - Tiếp theo: xác minh CI, sửa lỗi nếu có, merge đúng head và kiểm blob; chỉ cập nhật ma trận khi assertion có bằng chứng PASS. DEV-02 IN_PROGRESS; 57 PASS/59 PARTIAL/5 NOT_RUN tại checkpoint; chưa mở DEV-03, không production/chi phí/dữ liệu thật.
+
+- Kết quả cuối PR #52: CI 47497657775/job 145604307348 completed/success, Ran 74 tests in 56.064s; main sau base chỉ đổi 2 file checkpoint. Squash merge `f68d235ed40d459043c38947ed236781625a7f36`, 1/1 blob SHA khớp head. TC-TH-11c/CP-03e PASS: Excel từ chối CP sai/ngừng, CP ngừng sau preview, không ghi người/CP/quỹ/quan hệ. TC-BN-07e PASS: tra cứu và xuất đúng scope, không lộ người thân ngoài Ban/tenant; thu hồi quyền chặn truy cập. TC-TH-15f còn PARTIAL cần đối chiếu đủ CP/HN/DN/BN và xuất theo phạm vi. Ma trận sơ bộ 60 PASS/56 PARTIAL/5 NOT_RUN. DEV-02 IN_PROGRESS; tiếp tục nhóm TC-TH-15a/b/c/d/e/g/m và tích hợp quan hệ, không mở DEV-03 trước DoD.
