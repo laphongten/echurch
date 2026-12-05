@@ -4136,6 +4136,77 @@ class RegistrationTests(TransactionTestCase):
             revoke_grant(raw,bn_family_grant,"Fixture BN lookup revoke")
             self.assertEqual(client.get(scoped_url,secure=True).status_code,403)
             self.assertEqual(client.get(f"/people/families/{pk}/",secure=True).status_code,403)
+            # TC-TH-15a/c/g: a wife and two children are the official
+            # members; the unbelieving spouse is a count, never a Person.
+            grant=create_grant(raw,member.pk,gid)
+            wife=intake("Lifecycle wife fixture","female")
+            first_child=intake("Lifecycle first child fixture","male")
+            second_child=intake("Lifecycle second child fixture","female")
+            from .models import PersonCapacity
+            with tenant_transaction(tid):
+                lifecycle_codes=dict(Person.objects.filter(pk__in=[wife,first_child,second_child]).values_list("pk","member_code"))
+                person_count=Person.objects.count()
+                external=Person.objects.create(tenant_id=tid,full_name="Lifecycle external fixture",
+                    normalized_name="lifecycle external fixture")
+                PersonCapacity.objects.create(tenant_id=tid,person=external,kind="external",
+                    valid_from=timezone.localdate(),actor_id=operator.pk)
+            with tenant_transaction(other):
+                foreign_person=Person.objects.create(tenant_id=other,member_code="TH-foreign-family-fixture",
+                    full_name="Lifecycle foreign fixture",normalized_name="lifecycle foreign fixture",
+                    gender="male",address="Foreign fixture")
+                PersonCapacity.objects.create(tenant_id=other,person=foreign_person,kind="official",
+                    valid_from=timezone.localdate(),actor_id=other_owner.pk)
+            roster="\n".join(lifecycle_codes[pid]+" | "+role for pid,role in
+                ((wife,"representative"),(first_child,"child"),(second_child,"child")))
+            lifecycle={"name":"Lifecycle family fixture","declaration":"yes","unbelieving_count":"1","roster":roster}
+            for invalid in (
+                {**lifecycle,"unbelieving_count":"0"},
+                {**lifecycle,"unbelieving_count":"-1"},
+                {**lifecycle,"unbelieving_count":"1.5"},
+                {**lifecycle,"declaration":"no","unbelieving_count":"1"},
+                {**lifecycle,"declaration":"unknown","unbelieving_count":"0"},
+                {**lifecycle,"roster":foreign_person.member_code+" | representative"},
+                {**lifecycle,"roster":"TH-missing-family-fixture | representative"},
+                {**lifecycle,"roster":lifecycle_codes[wife]+" | child"},
+                {**lifecycle,"roster":roster+"\n"+lifecycle_codes[first_child]+" | child"},
+            ):
+                with self.assertRaises(ValidationError):
+                    preview(op_raw,None,invalid)
+            self.assertEqual(pick_members(op_raw,None,"Lifecycle external fixture"),[])
+            self.assertEqual(pick_members(op_raw,None,"Lifecycle foreign fixture"),[])
+            lifecycle_id=confirm(op_raw,None,lifecycle,preview(op_raw,None,lifecycle)["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(Person.objects.count(),person_count+1)
+                self.assertEqual(FamilyMember.objects.filter(family_id=lifecycle_id,valid_to__isnull=True).count(),3)
+                self.assertEqual(FamilyRepresentative.objects.get(family_id=lifecycle_id,valid_to__isnull=True).member.person_id,wife)
+                lifecycle_code=Family.objects.get(pk=lifecycle_id).code
+            for pid in (wife,first_child,second_child):
+                self.assertContains(client.get(f"/people/{pid}/",secure=True),lifecycle_code)
+            self.assertEqual(family_list(op_raw,1,{"scope":"church","q":"Lifecycle family fixture"})["page"].paginator.count,1)
+            # The three declarations are distinct; missing number is not zero.
+            for declaration,count,expected in (("yes","",None),("no","",0),("unknown","",None),("yes","1",1)):
+                changed={**lifecycle,"declaration":declaration,"unbelieving_count":count}
+                confirm(op_raw,lifecycle_id,changed,preview(op_raw,lifecycle_id,changed)["token"])
+                with tenant_transaction(tid):
+                    family=Family.objects.get(pk=lifecycle_id)
+                    self.assertEqual((family.code,family.declaration,family.unbelieving_count),(lifecycle_code,declaration,expected))
+            # TC-TH-15m/d: inactivity preserves representative and membership;
+            # explicit replacement preserves stable code and recorded relationships.
+            edit_state(wife,"inactive","Lifecycle moved away fixture")
+            with tenant_transaction(tid):
+                self.assertEqual(FamilyRepresentative.objects.get(family_id=lifecycle_id,valid_to__isnull=True).member.person_id,wife)
+                self.assertEqual(FamilyMember.objects.filter(family_id=lifecycle_id,valid_to__isnull=True).count(),3)
+            replacement={**lifecycle,"roster":"\n".join(lifecycle_codes[pid]+" | "+role for pid,role in
+                ((wife,"mother"),(first_child,"representative"),(second_child,"other")))}
+            confirm(op_raw,lifecycle_id,replacement,preview(op_raw,lifecycle_id,replacement)["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(Family.objects.get(pk=lifecycle_id).code,lifecycle_code)
+                self.assertEqual(FamilyRepresentative.objects.get(family_id=lifecycle_id,valid_to__isnull=True).member.person_id,first_child)
+                self.assertEqual(FamilyRepresentative.objects.filter(family_id=lifecycle_id).count(),2)
+                self.assertEqual(dict(FamilyMember.objects.filter(family_id=lifecycle_id,valid_to__isnull=True).values_list("person_id","relationship")),
+                    {wife:"mother",first_child:"representative",second_child:"other"})
+                self.assertEqual(FamilyVersion.objects.filter(family_id=lifecycle_id).count(),6)
+            revoke_grant(raw,grant,"Lifecycle fixture complete")
 
 
     def test_private_images_quota_validation_and_live_permissions(self):
