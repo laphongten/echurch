@@ -106,7 +106,7 @@ class TenantRLSTests(TransactionTestCase):
         from .context import TENANT_TABLES, require_runtime_role
         later=("tenancy_baseattendance","tenancy_family","tenancy_familymember",
                "tenancy_familyrepresentative","tenancy_familyversion","tenancy_privatefile",
-               "tenancy_personmerge","tenancy_ministryassignment","tenancy_accountpersonlink","tenancy_ministrywarning")
+               "tenancy_personmerge","tenancy_ministryassignment","tenancy_accountpersonlink","tenancy_ministrywarning","tenancy_leadershipterm","tenancy_deaconmembership","tenancy_btsassignment")
         self.assertTrue(set(later).issubset(TENANT_TABLES))
         with self.runtime():
             require_runtime_role()
@@ -143,7 +143,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink, tenancy_ministrywarning TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink, tenancy_ministrywarning, tenancy_leadershipterm, tenancy_deaconmembership, tenancy_btsassignment TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -400,6 +400,68 @@ class RegistrationTests(TransactionTestCase):
                 confirm_warning(raw,pending.pk,data,token)
             with tenant_transaction(tid):
                 self.assertIsNone(MinistryWarning.objects.get(pk=pending.pk).resolved_at)
+
+    def test_deacon_foundation_tenant_constraints_and_term_independence(self):
+        from .models import LeadershipTerm, DeaconMembership, BtsAssignment, Person
+        from datetime import timedelta
+        owner, outsider = [self.pending("deacon-foundation-"+k) for k in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"BCS fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(outsider.pk,"Foreign BCS fixture","Fixture").request_id,outsider.pk).tenant_id
+            day=timezone.localdate()
+            with tenant_transaction(other):
+                foreign=Person.objects.create(tenant_id=other,full_name="Foreign fixture",normalized_name="foreign fixture")
+                foreign_term=LeadershipTerm.objects.create(tenant_id=other,name="Foreign term",starts_on=day,actor=outsider)
+                foreign_deacon=DeaconMembership.objects.create(tenant_id=other,person=foreign,valid_from=day,actor=outsider)
+            with tenant_transaction(tid):
+                self.assertFalse(LeadershipTerm.objects.exists())
+                self.assertFalse(DeaconMembership.objects.exists())
+                self.assertFalse(BtsAssignment.objects.exists())
+                grants=list(AccessGrant.objects.order_by("pk").values())
+                term=LeadershipTerm.objects.create(tenant_id=tid,name="Optional term",starts_on=day-timedelta(days=30),
+                    expected_end=day-timedelta(days=1),actor=owner)
+                open_term=LeadershipTerm.objects.create(tenant_id=tid,name="No expected end",starts_on=day,actor=owner)
+                first=Person.objects.create(tenant_id=tid,full_name="Deacon one fixture",normalized_name="deacon one fixture")
+                second=Person.objects.create(tenant_id=tid,full_name="Deacon two fixture",normalized_name="deacon two fixture")
+                third=Person.objects.create(tenant_id=tid,full_name="Deacon three fixture",normalized_name="deacon three fixture")
+                one=DeaconMembership.objects.create(tenant_id=tid,person=first,term=term,valid_from=day-timedelta(days=10),actor=owner)
+                two=DeaconMembership.objects.create(tenant_id=tid,person=second,valid_from=day,actor=owner)
+                secretary=BtsAssignment.objects.create(tenant_id=tid,deacon=one,kind="secretary",valid_from=day,actor=owner)
+                BtsAssignment.objects.create(tenant_id=tid,deacon=two,kind="treasurer",valid_from=day,actor=owner)
+                for member in (one,two):
+                    BtsAssignment.objects.create(tenant_id=tid,deacon=member,kind="additional",title="Ủy viên fixture",valid_from=day,actor=owner)
+                self.assertEqual(DeaconMembership.objects.filter(valid_to__isnull=True).count(),2)
+                self.assertEqual(BtsAssignment.objects.filter(valid_to__isnull=True).count(),4)
+                self.assertIsNone(one.valid_to)
+                self.assertIsNone(open_term.expected_end)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
+            for kwargs in (
+                {"person":first},
+                {"person":foreign},
+                {"person":third,"term":foreign_term},
+                {"person":third,"valid_to":day,"to_sequence":1},
+            ):
+                with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                    DeaconMembership.objects.create(tenant_id=tid,valid_from=day,actor=owner,**kwargs)
+            for kwargs in (
+                {"deacon":two,"kind":"secretary"},
+                {"deacon":one,"kind":"treasurer"},
+                {"deacon":foreign_deacon,"kind":"additional","title":"Denied fixture"},
+                {"deacon":one,"kind":"additional","title":"Ủy viên fixture"},
+                {"deacon":one,"kind":"additional"},
+            ):
+                with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                    BtsAssignment.objects.create(tenant_id=tid,valid_from=day,actor=owner,**kwargs)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                LeadershipTerm.objects.create(tenant_id=tid,name="Invalid fixture",starts_on=day,expected_end=day-timedelta(days=1),actor=owner)
+            with tenant_transaction(tid):
+                # Ending BTS does not terminate the BCS interval.
+                secretary.valid_to=day
+                secretary.to_sequence=2
+                secretary.save(update_fields=["valid_to","to_sequence"])
+                self.assertIsNone(DeaconMembership.objects.get(pk=one.pk).valid_to)
+                self.assertEqual(DeaconMembership.objects.count(),2)
+            self.assertFalse(LeadershipTerm.objects.exists())
 
     def test_ministry_assignment_foundation_tenant_and_current_pastor(self):
         from .models import MinistryAssignment, Person
