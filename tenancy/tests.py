@@ -344,7 +344,7 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 member=TenantAccount.objects.get(account=owner)
                 group=PermissionGroup.objects.create(tenant_id=tid,name="Warning fixture rights")
-                for action,field in (("org.view",""),("leadership.review",""),("person.view","identity"),("person.view","state"),("person.view","state_reason"),("person.edit_state","state")):
+                for action,field in (("org.view",""),("leadership.review",""),("person.view","identity"),("person.view","state"),("person.view","state_reason"),("person.edit_state","state"),("person.edit_state","state_reason")):
                     GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
                 grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,starts_at=now)
                 person=Person.objects.create(tenant_id=tid,full_name="Warning source",normalized_name="warning source",member_code="TH-WARN-1",gender="female",address="Fixture")
