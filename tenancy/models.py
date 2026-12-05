@@ -466,6 +466,27 @@ class MinistryAssignment(models.Model):
         ]
 
 
+
+class MinistryWarning(models.Model):
+    """Durable D-038 review event, independent of assignment validity."""
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    assignment = models.ForeignKey(MinistryAssignment, on_delete=models.PROTECT)
+    cause_event = models.ForeignKey(PersonVersion, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=12, choices=[("inactive","Ngưng sinh hoạt"),("deceased","Qua đời")])
+    resolved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolution = models.CharField(max_length=500, blank=True, default="")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["assignment","cause_event","kind"], name="ministry_warning_event_unique"),
+            models.CheckConstraint(condition=models.Q(kind__in=["inactive","deceased"]), name="ministry_warning_kind"),
+            models.CheckConstraint(condition=(models.Q(resolved_by__isnull=True,resolved_at__isnull=True,resolution="") |
+                (models.Q(resolved_by__isnull=False,resolved_at__isnull=False) & ~models.Q(resolution=""))),
+                name="ministry_warning_resolution"),
+        ]
+
+
 class ChurchStructure(models.Model):
     """Empty institutional containers; office holders are separate."""
     class Kind(models.TextChoices):
