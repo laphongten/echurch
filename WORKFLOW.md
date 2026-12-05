@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-03 — Điều hành và Tiễn–Đón tự động |
 | Roadmap Task | DEV-03 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-03 — xác minh CI/merge PR #66 hợp nhất hồ sơ Mục vụ; tiếp tục liên kết tài khoản/hồ sơ, giới hạn tài chính Quản nhiệm và cảnh báo; xem DEV-03 |
+| Resume Task | DEV-03 — xác minh CI/merge PR #67 liên kết tài khoản/hồ sơ và guard Quản nhiệm; tiếp tục UI liên kết, kiểm chứng/correction và cảnh báo; xem DEV-03 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-04 — sau DEV-03 đạt DoD, tự tiếp tục theo D-108 |
@@ -155,3 +155,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-03 checkpoint 05/12/2026: PR #64 merge `3afa36a`, CI 47522171932 success, 2/2 blob khớp. [PR #65](https://github.com/laphongten/echurch/pull/65) head `0739e66`, giao diện Mục vụ U07, tìm nguồn, history theo quyền và kiểm thử HTTP; [CI 47523286915](https://github.com/laphongten/echurch/actions/runs/47523286915) in_progress (Run tests), chưa merge. Guard hợp nhất tạm thời, còn tích hợp liên kết chức vụ/cảnh báo/finance. DEV-03 IN_PROGRESS; [DEV-03](docs/reports/DEV-03.md). Không schema/dependency/production/chi phí.
 
 - DEV-03 checkpoint 05/12/2026: PR #65 merge `5b78abce`, CI 47523286915 success, 7/7 blob khớp. [PR #66](https://github.com/laphongten/echurch/pull/66) head `69ed72c`, chuyển phân công Mục vụ hiện hành khi hợp nhất hồ sơ, giữ lịch sử, quyền và audit; [CI 47523722487](https://github.com/laphongten/echurch/actions/runs/47523722487) in_progress, chưa merge. DEV-03 IN_PROGRESS; còn liên kết tài khoản/hồ sơ để kiểm FR-FIN-03, cảnh báo và điều hành khác. Không schema/dependency/production/chi phí trong PR #66. [DEV-03](docs/reports/DEV-03.md).
+
+- DEV-03 checkpoint 05/12/2026: PR #66 merge `d40ef29`, CI 47523722487 success, 2/2 blob khớp. [PR #67](https://github.com/laphongten/echurch/pull/67) head `91ebbae`, AccountPersonLink/migration 0029, RLS/FK ghép, xác nhận liên kết, audit, bảo toàn alias và guard Quản nhiệm; [CI 47524287401](https://github.com/laphongten/echurch/actions/runs/47524287401) queued, chưa merge. DEV-03 IN_PROGRESS; còn UI liên kết, kiểm chứng/correction, cảnh báo và điều hành. Không mở ghi sổ, không dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
