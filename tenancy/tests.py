@@ -457,6 +457,9 @@ class RegistrationTests(TransactionTestCase):
                     preview(raw,"elect",None,election(people[0],bad))
             with self.assertRaises(PermissionDenied):
                 preview(raw,"elect",None,election(foreign))
+            with self.assertRaises(ValidationError) as errors:
+                preview(raw,"elect",None,election(people[3],people[4]))
+            self.assertEqual(len(errors.exception.messages),2)
             data=election(*people[:2])
             token=preview(raw,"elect",None,data)["token"]
             with tenant_transaction(tid):
@@ -518,6 +521,9 @@ class RegistrationTests(TransactionTestCase):
                 self.assertIsNone(DeaconMembership.objects.get(pk=one).valid_to)
                 self.assertIsNotNone(BtsAssignment.objects.get(pk=secretary).valid_to)
             third=run("elect",None,election(people[2],term_id=None))[0]
+            with self.assertRaises(ValidationError):
+                preview_office_batch(raw,batch({"deacon_id":one,"kind":"secretary"},
+                    {"deacon_id":third,"kind":"secretary"}))
             replacement=run("replace_office",treasurer,office(third,"treasurer"))[0]
             proof=preview(raw,"end_deacon",one,end)
             self.assertEqual([row["id"] for row in proof["closing"]],[changed])
