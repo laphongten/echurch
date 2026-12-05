@@ -24,6 +24,7 @@ urlpatterns = [
     path("people/external/<int:person_id>/promote/", views.external_promote_view, name="external_promote"),
     path("people/<int:person_id>/", views.person_detail_view, name="person_detail"),
     path("people/<int:person_id>/merge/", views.person_merge_candidates, name="person_merge_candidates"),
+    path("people/<int:person_id>/mistaken/", views.person_mistaken_view, name="person_mistaken"),
     path("people/<int:person_id>/merge/<int:duplicate_id>/", views.person_merge_confirm, name="person_merge_confirm"),
     path("people/<int:person_id>/edit/<str:group>/", views.person_edit, name="person_edit"),
     path("people/<int:person_id>/chi-phai/", views.person_chi_phai, name="person_chi_phai"),

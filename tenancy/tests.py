@@ -3971,7 +3971,7 @@ class RegistrationTests(TransactionTestCase):
                 member=TenantAccount.objects.create(tenant_id=tid,account=operator,active=True)
             op_raw,digest=new_token()
             AuthSession.objects.create(account=operator,digest=digest,epoch=operator.session_epoch,created_at=now,last_seen=now)
-            rights=[("person.merge",""),("person.create",""),("person.search","identity"),("org.view",""),("person.external_manage",""),("file.download",""),("person.edit_identity","identity"),
+            rights=[("person.merge",""),("person.create",""),("person.search","identity"),("org.view",""),("person.external_manage",""),("file.download",""),("person.edit_identity","identity"),("person.delete",""),
                 ("audit.view","history"),("person.edit_contact","contact"),("base.attendance",""),
                 ("family.view","family"),("family.manage","family"),("person.view","family")]
             rights.extend(("person.view",g) for g in ("identity","contact","spiritual","state","state_reason"))
@@ -4095,4 +4095,54 @@ class RegistrationTests(TransactionTestCase):
                 self.assertTrue(download(op_raw,replacement))
                 with self.assertRaises(PermissionDenied):
                     download(op_raw,first)
+            from .mistaken_records import meta as mistaken_meta,preview as mistaken_preview,confirm as mistaken_confirm
+            from .people import duplicates
+            from .models import AuditEvent,MemberState
+            wrong=intake("Mistaken fixture","Mistaken address")
+            data={"reason":"Verified erroneous intake","confirmed":"on"}
+            with tenant_transaction(tid):
+                wrong_code=Person.objects.get(pk=wrong).member_code
+            with self.assertRaises(PermissionDenied):
+                mistaken_preview(raw,wrong,data)
+            self.assertContains(client.get(f"/people/{wrong}/mistaken/",secure=True),"Kiểm tra và xem trước")
+            self.assertContains(client.post(f"/people/{wrong}/mistaken/",data,secure=True),"Xác nhận hủy hồ sơ nhập nhầm")
+            with tenant_transaction(tid):
+                self.assertTrue(PersonCapacity.objects.filter(person_id=wrong,valid_to__isnull=True).exists())
+            token=mistaken_preview(op_raw,wrong,data)
+            with self.assertRaises(ValidationError):
+                mistaken_confirm(op_raw,wrong,{**data,"reason":"Changed reason"},token)
+            revoke_grant(raw,grant,"Mistaken workflow revoke")
+            with self.assertRaises(PermissionDenied):
+                mistaken_confirm(op_raw,wrong,data,token)
+            grant=create_grant(raw,member.pk,gid)
+            token=mistaken_preview(op_raw,wrong,data)
+            self.assertEqual(mistaken_confirm(op_raw,wrong,data,token),"official")
+            with self.assertRaises(PermissionDenied):
+                mistaken_confirm(op_raw,wrong,data,token)
+            with tenant_transaction(tid):
+                self.assertEqual(Person.objects.get(pk=wrong).member_code,wrong_code)
+                self.assertEqual(PersonVersion.objects.filter(person_id=wrong).count(),2)
+                self.assertFalse(PersonCapacity.objects.filter(person_id=wrong,valid_to__isnull=True).exists())
+                self.assertFalse(MemberState.objects.filter(person_id=wrong,valid_to__isnull=True).exists())
+                self.assertTrue(AuditEvent.objects.filter(object_kind="person",object_id=str(wrong),action="person.delete_mistaken",reason=data["reason"]).exists())
+                self.assertFalse(duplicates(tid,{"full_name":"Mistaken fixture","address":"Mistaken address","birth_date":None,"phone":""}))
+            self.assertEqual(list_people(op_raw,wrong_code,"active",1)["page"].paginator.count,0)
+            self.assertEqual(client.get(f"/people/{wrong}/",secure=True).status_code,403)
+            self.assertContains(client.get(f"/people/{wrong}/history/",secure=True),"Đã hủy hồ sơ nhập nhầm")
+            # A linked or previously changed profile cannot be removed.
+            with self.assertRaises(ValidationError):
+                mistaken_preview(op_raw,main,data)
+            linked=intake("Linked mistaken fixture","Fixture")
+            stale=mistaken_preview(op_raw,linked,data)
+            with tenant_transaction(tid):
+                BaseAttendance.objects.create(tenant_id=tid,person_id=linked,unit=hn,valid_from=timezone.localdate(),actor_id=operator.pk)
+            with self.assertRaises(ValidationError):
+                mistaken_confirm(op_raw,linked,data,stale)
+            with tenant_transaction(tid):
+                self.assertTrue(PersonCapacity.objects.filter(person_id=linked,valid_to__isnull=True).exists())
+            wrong_external=external("Mistaken external fixture","")
+            token=mistaken_preview(op_raw,wrong_external,data)
+            self.assertEqual(mistaken_confirm(op_raw,wrong_external,data,token),"external")
+            self.assertNotIn(wrong_external,[x["pk"] for x in external_list(op_raw,{})["page"].object_list])
+            self.assertContains(client.get(f"/people/{wrong_external}/history/",secure=True),"Đã hủy hồ sơ nhập nhầm")
 

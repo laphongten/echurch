@@ -598,9 +598,10 @@ def person_detail(raw, person_id):
         family=reverse_lookup(principal,p)
         photo=image_meta(principal,"person_photo",p.pk)
         from .person_merge import can_merge
+        from .mistaken_records import can_delete
         from .models import PersonMerge
         aliases=list(PersonMerge.objects.filter(tenant_id=principal.tenant_id,canonical=p).values("duplicate_id","duplicate__member_code","effective_on")) if allowed(principal,"person.view","identity") and allowed(principal,"audit.view","history") else []
-        return {"can_merge":can_merge(principal),"aliases":aliases,"photo":photo,"family":family,"can_family_list":church_view(principal),"base_links":base_links,"fields":result,"warning":warning,"person_id":p.pk, "can_branch":can_branch,
+        return {"can_delete":can_delete(principal),"can_merge":can_merge(principal),"aliases":aliases,"photo":photo,"family":family,"can_family_list":church_view(principal),"base_links":base_links,"fields":result,"warning":warning,"person_id":p.pk, "can_branch":can_branch,
                 "can_demote":demotion_allowed(principal) and current_state(p).state=="inactive",
                 "bn_history_links":bn_history_links,"bn_list_links":bn_list_links,"can_people_list":can_list_people(principal),
                 "edit_groups": [(key, label) for key, label in EDIT_LABELS.items() if can_edit_group(principal, key, p)],
