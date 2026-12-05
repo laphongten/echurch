@@ -541,6 +541,9 @@ class RegistrationTests(TransactionTestCase):
             picked=client.post("/leadership/",{"stage":"pick","q":"TH-LEAD-0"},secure=True)
             self.assertContains(picked,"Leadership fixture 0")
             self.assertNotContains(picked,"Leadership fixture 1")
+            multi=client.post("/leadership/",{"stage":"pick","q":"TH-LEAD-0\nTH-LEAD-1"},secure=True)
+            self.assertContains(multi,"Leadership fixture 0")
+            self.assertContains(multi,"Leadership fixture 1")
             self.assertContains(client.post("/leadership/",{"stage":"pick","q":"TH-LEAD-3"},secure=True),
                 "Không tìm thấy Tín Hữu đủ điều kiện")
             def run(operation,target,data):
