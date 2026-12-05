@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-02 — Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt |
 | Roadmap Task | DEV-02 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-02 — xác minh CI/merge PR #51 kiểm Excel/gia đình, tiếp tục đối chiếu 121 TC/DoD; xem DEV-02 |
+| Resume Task | DEV-02 — PR #51 đã merge; kiểm Excel CP ngừng hoạt động, scope gia đình/BN và đối chiếu 121 TC/DoD; xem DEV-02 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-03 — sau DEV-02 đạt DoD, tự tiếp tục theo D-108 |
@@ -123,3 +123,4 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-02 checkpoint 05/12/2026: [PR #50](https://github.com/laphongten/echurch/pull/50) head `d74d521`, [CI 47493166610](https://github.com/laphongten/echurch/actions/runs/47493166610) đang Run tests; kiểm thử bổ sung quyền trường BN, hai Ban, đổi tên đúng scope và lọc lý do ngưng. Chưa merge hoặc đổi trạng thái 121 TC. DEV-02 IN_PROGRESS, không schema/dependency/production/chi phí. [DEV-02](docs/reports/DEV-02.md).
 - DEV-02 checkpoint 05/12/2026: [PR #50](https://github.com/laphongten/echurch/pull/50) merge `63f44b2`, [CI 47493166610](https://github.com/laphongten/echurch/actions/runs/47493166610) success, 74 tests PASS, 1/1 blob SHA khớp. Đối chiếu assertion TC-BN-07c/TC-TH-01d, ma trận sơ bộ 52 PASS/63 PARTIAL/6 NOT_RUN. Giữ D-076; TC-BN-01a câu chữ chưa nhất quán, không mở quyền sửa họ tên TH. Tiếp tục Excel/gia đình, scope và DoD; DEV-02 IN_PROGRESS. Không schema/dependency/production/chi phí. [DEV-02](docs/reports/DEV-02.md).
 - DEV-02 checkpoint 05/12/2026: [PR #51](https://github.com/laphongten/echurch/pull/51) head `2d45a75`, [CI 47493665458](https://github.com/laphongten/echurch/actions/runs/47493665458) đang Run tests; kiểm Excel không tạo/gộp/liên kết gia đình, giữ nguyên hồ sơ/quan hệ/lịch sử/thống kê, deny cấp đơn vị và cách ly tenant. Chưa merge hoặc đổi ma trận. DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
+- DEV-02 checkpoint 05/12/2026: [PR #51](https://github.com/laphongten/echurch/pull/51) merge `266de10`, [CI 47493665458](https://github.com/laphongten/echurch/actions/runs/47493665458) success, 74 tests PASS, 1/1 blob SHA khớp. TC-TH-15l/11b/11d/11e/11g PASS theo assertion; ma trận sơ bộ 57 PASS/59 PARTIAL/5 NOT_RUN. Còn TC-TH-11c/CP-03e (CP ngừng), scope gia đình/BN và DoD. DEV-02 IN_PROGRESS. Không schema/dependency/production/chi phí. [DEV-02](docs/reports/DEV-02.md).
