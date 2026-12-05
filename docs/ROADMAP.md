@@ -33,7 +33,7 @@ Khung kế hoạch: Product Discovery → Business Analysis → Requirements Spe
 | UX-01 | UX/UI Design MVP | Bố cục, màn hình, luồng, wireframe và kiểm định tài liệu | COMPLETED |
 | DP-01 | Development Planning MVP | Kế hoạch code, phụ thuộc, tiêu chí và truy vết | COMPLETED |
 | DEV-01 | Nền tảng, tài khoản, tenant và quyền | MVP — 13 mã chủ trì, 90 TC baseline; chi tiết DP-01 | COMPLETED |
-| DEV-02 | Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt | MVP — 22 mã chủ trì, 121 TC baseline; chi tiết DP-01 | IN_PROGRESS |
+| DEV-02 | Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt | MVP — 22 mã chủ trì, 121 TC baseline; chi tiết DP-01 | COMPLETED |
 | DEV-03 | Điều hành và Tiễn–Đón tự động | MVP — 13 mã chủ trì, 78 TC baseline; chi tiết DP-01 | NOT_STARTED |
 | DEV-04 | Tài chính và vòng đời đơn vị | MVP — 13 mã chủ trì, 99 TC baseline; chi tiết DP-01 | NOT_STARTED |
 | DEV-05 | Báo cáo, hoàn thiện giao diện và tích hợp | MVP — 11 mã chủ trì, 91 TC baseline; chi tiết DP-01 | NOT_STARTED |
@@ -225,3 +225,4 @@ DEV-01–05 là task lớn theo đầu ra tích hợp; thực thi liên tục th
 - DEV-02 checkpoint 05/12/2026: [PR #47](https://github.com/laphongten/echurch/pull/47) merge `2f4e67a`, CI [47470811258](https://github.com/laphongten/echurch/actions/runs/47470811258) success, 74 tests PASS, 6/6 blob SHA khớp. Tách hộ atomic theo D-094; còn import replay, private file và baseline/DoD; DEV-02 IN_PROGRESS. [DEV-02](reports/DEV-02.md).
 
 - DEV-02 checkpoint 05/12/2026: [PR #48](https://github.com/laphongten/echurch/pull/48) merge `40c6423`, CI [47471238357](https://github.com/laphongten/echurch/actions/runs/47471238357) success, 74 tests PASS, 2/2 blob SHA khớp. Chống replay xác nhận Excel; còn private file và baseline/DoD; DEV-02 IN_PROGRESS. [DEV-02](reports/DEV-02.md).
+- DEV-02 COMPLETED (05/12/2026): PR #62 merge `f97236c`, CI tái kiểm 47518457783 success, 74 tests PASS, 2/2 blob khớp; DoD nhóm DP-01 đạt trong phạm vi phát triển, 115 PASS/1 PARTIAL/5 NOT_RUN (121 TC), 6 TC bàn giao DEV-03/04/05 theo [DEV-02](reports/DEV-02.md). Không nghiệm thu TA/production. DEV-03 đủ phụ thuộc theo D-108.
