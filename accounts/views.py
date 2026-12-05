@@ -2045,6 +2045,7 @@ def leadership_view(request):
         stage=request.POST.get("stage")
         try:
             if stage=="pick":
+                context["source_q"]=request.POST.get("q","")[:12550]
                 context["matches"]=service.pick_deacons(raw,request.POST.get("q",""))
                 context["searched"]=True
             elif stage in ("preview","confirm"):
@@ -2054,7 +2055,7 @@ def leadership_view(request):
                     raise ValidationError("Mã chức vụ không hợp lệ.")
                 target=int(old) if old else None
                 data={k:v for k,v in request.POST.items() if k not in
-                    {"csrfmiddlewaretoken","stage","operation","target_id","preview","new_role","batch_role","office_role","renew_member","renew_role"}}
+                    {"csrfmiddlewaretoken","stage","operation","target_id","preview","new_role","batch_role","office_role","renew_member","renew_role","source_q"}}
                 if stage=="preview":
                     if operation=="elect":
                         data["people"]=" ".join(request.POST.getlist("people"))
@@ -2106,6 +2107,7 @@ def leadership_view(request):
                     else:
                         result=service.preview(raw,operation,target,data)
                     context.update(preview=result,operation=operation,target_id=old,
+                        source_q=request.POST.get("source_q","")[:12550] if operation=="elect" else "",
                         confirmation_fields=list(data.items()))
                 else:
                     if operation=="warning":
@@ -2127,6 +2129,60 @@ def leadership_view(request):
                 raise ValidationError("Thao tác không hợp lệ.")
         except ValidationError as exc:
             context["errors"]=exc.messages
+            # Reflect only submitted editable values, never a previous proof or
+            # an unverified source name. The service must validate a new preview.
+            op=request.POST.get("operation","")
+            retry={"operation":op,"target":request.POST.get("target_id","")[:18],
+                "deacon_id":request.POST.get("deacon_id","")[:18]}
+            for field in ("term_id","effective_on","elected","kind","title","office_role",
+                          "name","starts_on","expected_end","notice_on","note","resolution"):
+                retry[field]=request.POST.get(field,"")[:2000]
+            for field in ("people","batch_role","renew_member","renew_role","new_role"):
+                retry[field]=[value[:300] for value in request.POST.getlist(field)[:100]]
+            if stage=="confirm":
+                # Confirmation carries normalized JSON rather than checkboxes.
+                # Recover only known fields with bounded, typed structures.
+                try:
+                    if op in ("batch_office","batch_renew"):
+                        rows=json.loads(request.POST.get("rows",""))
+                        if isinstance(rows,list) and len(rows)<=100:
+                            for row in rows:
+                                if not isinstance(row,dict):
+                                    continue
+                                pk=str(row.get("deacon_id",""))[:18]
+                                if op=="batch_renew":
+                                    retry["renew_member"].append(pk)
+                                    roles=row.get("offices",[])
+                                else:
+                                    roles=[row]
+                                if isinstance(roles,list):
+                                    for role in roles[:100]:
+                                        if isinstance(role,dict):
+                                            key=pk+"|"+str(role.get("kind",""))[:20]+"|"+str(role.get("title",""))[:250]
+                                            retry["renew_role" if op=="batch_renew" else "batch_role"].append(key)
+                    if op=="renew":
+                        roles=json.loads(request.POST.get("offices",""))
+                        if isinstance(roles,list):
+                            retry["new_role"]=[("additional:"+str(role.get("title",""))[:250])
+                                if role.get("kind")=="additional" else str(role.get("kind",""))[:20]
+                                for role in roles[:100] if isinstance(role,dict)]
+                    if op=="change_office":
+                        retry["office_role"]=retry["kind"]+"|"+retry["title"]
+                    if op=="elect":
+                        retry["people"]=request.POST.get("people","")[:5000].split()[:100]
+                except (ValueError,TypeError):
+                    pass
+            context["retry"]=retry
+            if stage=="pick":
+                context["source_q"]=request.POST.get("q","")[:12550]
+            elif op=="elect" and context["can_choose"]:
+                context["source_q"]=request.POST.get("source_q","")[:12550]
+                if context["source_q"]:
+                    try:
+                        context["matches"]=service.pick_deacons(raw,context["source_q"])
+                        context["searched"]=True
+                    except ValidationError:
+                        pass
             return render(request,"organization/leadership.html",context,status=400)
     return render(request,"organization/leadership.html",context)
 
