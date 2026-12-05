@@ -226,13 +226,19 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(PermissionDenied):
                 preview(raw,data)
             # Grant explicit identity read/search using an existing business group.
-            # Bootstrap admin cannot grant itself business rights; use a second
-            # fixture admin with the verified account and 2FA.
+            # Bootstrap admin cannot grant itself business rights; seed only
+            # the isolated fixture to exercise the policy with explicit tuples.
             with tenant_transaction(tid):
                 group=PermissionGroup.objects.create(tenant_id=tid,name="Identity fixture group",church_admin=False)
                 for action in ("person.view","person.search"):
                     GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group="identity")
                 AccessGrant.objects.create(tenant_id=tid,member=owner_member,group=group,issuer=owner,starts_at=now)
+                finance_group=PermissionGroup.objects.create(tenant_id=tid,name="Finance fixture group",scope_types=["fund"])
+                for action in ("finance.create","finance.view"):
+                    GroupPermission.objects.create(tenant_id=tid,group=finance_group,action_code=action,field_group="")
+                for target_member,target_fund in ((owner_member,fixed),(owner_member,unit_fund),(member,fixed)):
+                    AccessGrant.objects.create(tenant_id=tid,member=target_member,group=finance_group,
+                        issuer=owner,starts_at=now,scope_type="fund",scope_fund=target_fund)
                 grants=list(AccessGrant.objects.order_by("pk").values())
             with self.assertRaises(PermissionDenied):
                 preview(raw,dict(data,person_id=foreign.pk))
@@ -256,6 +262,18 @@ class RegistrationTests(TransactionTestCase):
                 require_finance_identity(op,fixed,"finance.create")
                 require_finance_identity(admin,unit_fund,"finance.create")
                 require_finance_identity(admin,fixed,"finance.monitor")
+            with self.assertRaises(PermissionDenied):
+                with scoped_access(raw,Scope("fund",fixed.pk),"finance.create",business_guard=lambda fund: True):
+                    self.fail("Pastor cannot bypass restriction with explicit grant")
+            with scoped_access(raw,Scope("fund",fixed.pk),"finance.view",business_guard=lambda fund: True):
+                pass
+            with scoped_access(raw,Scope("fund",unit_fund.pk),"finance.create",business_guard=lambda fund: True):
+                pass
+            with scoped_access(op_raw,Scope("fund",fixed.pk),"finance.create",business_guard=lambda fund: True):
+                pass
+            with self.assertRaises(PermissionDenied):
+                with scoped_access(op_raw,Scope("fund",unit_fund.pk),"finance.create",business_guard=lambda fund: True):
+                    self.fail("No implicit grant")
             with self.assertRaises(DatabaseError),tenant_transaction(tid):
                 AccountPersonLink.objects.create(tenant_id=tid,member=member,person=foreign,actor=owner,reason="Denied fixture")
             with self.assertRaises(DatabaseError),tenant_transaction(tid):
