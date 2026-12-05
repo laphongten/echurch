@@ -338,3 +338,8 @@ Tổng đối chiếu sơ bộ (cập nhật sau PR #54): 70 PASS, 46 PARTIAL, 5
 - Tiếp theo xác minh CI PR #54, sửa/tái kiểm nếu cần, merge đúng head và kiểm blob; đối chiếu assertion và tiếp tục tiêu chí thiếu. DEV-02 IN_PROGRESS; không production/chi phí/dữ liệu thật.
 
 - Kết quả cuối PR #54: CI 47500833173/job 145614245340 completed/success, Ran 74 tests in 92.007s; main sau base chỉ đổi 2 file checkpoint. Squash merge `9890bcc4c470ff396749402eed7360cfa025555d`, 1/1 blob SHA khớp head. TC-TH-04c/d, CP-03d/f, TH-15e PASS sơ bộ đối với chuyển CP, sửa địa chỉ, chuyển Ban bằng sửa DOB có xác nhận và bảo toàn quan hệ. Tiễn–Đón định kỳ vẫn thuộc DEV-03. Ma trận 70 PASS/46 PARTIAL/5 NOT_RUN; tiếp tục kiểm hồ sơ HT và cơ cấu đơn vị, đối chiếu HT-04b/c, HT-06a/b. DEV-02 IN_PROGRESS; chưa đủ DoD.
+
+## Checkpoint kiểm thử hồ sơ HT và cơ cấu đơn vị — 05/12/2026
+
+- [PR #55](https://github.com/laphongten/echurch/pull/55), head `2b75f370279a2148bb2773a0152c2f4d72130370`, base `7b6591f53a25759c92f8c00f4c79900c7192d43b`, [CI 47501184672](https://github.com/laphongten/echurch/actions/runs/47501184672). Bổ sung 59 dòng tenancy/tests.py; TC-HT-04b/c, HT-06a/b: tạo HN/DN/BN chưa có thành viên, xác minh trường tùy chọn và một quỹ riêng mỗi đơn vị, không quỹ Ban con, từ chối CP/BN lồng trong HN/DN, đổi tên HT giữ tenant, hồ sơ TH, liên kết CP, đơn vị và quỹ; hai trường bắt buộc và chín trường tùy chọn (gồm logo/hình ảnh). Chưa xác nhận CI cuối, chưa merge/chưa đổi ma trận 70 PASS/46 PARTIAL/5 NOT_RUN. Không đổi schema/dependency/chính sách.
+- Tiếp theo: xác minh CI PR #55, sửa/tái kiểm nếu cần, merge đúng head và kiểm blob, đối chiếu assertion và tiếp tục các tiêu chí còn thiếu. DEV-02 IN_PROGRESS; không production/chi phí/dữ liệu thật.
