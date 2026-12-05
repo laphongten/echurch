@@ -381,6 +381,131 @@ def detail(raw,family_id,page,params=None):
         if allowed(p,"audit.view","history"):
             events=FamilyVersion.objects.filter(tenant_id=p.tenant_id,family=family).order_by("-pk")
             result=Paginator(events,50).get_page(page)
-            result.object_list=list(result.object_list.values("action","effective_on","recorded_at","actor_id","before","after"))
+            result.object_list=history_projection(p,list(result.object_list.values("action","effective_on","recorded_at","actor_id","before","after")))
             data["history"]=result
         return data
+
+
+def pick_members(raw,family_id,query):
+    with authorized(raw,[]) as (p,_):
+        family=target(p,family_id)
+        q=(query or "").strip()[:200]
+        if len(q)<2:
+            return []
+        people=official_query(p).filter(Q(normalized_name__contains=normalize_identity(q))|Q(member_code__icontains=q))
+        linked=FamilyMember.objects.filter(tenant_id=p.tenant_id,valid_to__isnull=True)
+        if family:
+            linked=linked.exclude(family=family)
+        people=people.exclude(pk__in=linked.values("person_id")).order_by("normalized_name","pk")
+        return list(people.values("member_code","full_name")[:50])
+
+
+class TransferForm(forms.Form):
+    member_code=forms.ChoiceField(label="Tín Hữu cần chuyển")
+    destination_code=forms.CharField(label="Mã gia đình đích",max_length=40)
+    relationship=forms.ChoiceField(label="Quan hệ với đại diện gia đình đích",
+        choices=[(k,v) for k,v in RELATIONS.items() if k!="representative"])
+    def __init__(self,*args,members=(),**kwargs):
+        super().__init__(*args,**kwargs)
+        self.fields["member_code"].choices=members
+
+
+def transfer_choices(family):
+    return [(row.person.member_code,row.person.full_name+" — "+row.person.member_code) for row in
+            current_members(family).select_related("person").order_by("person__normalized_name","pk")]
+
+
+def transfer_meta(raw,family_id):
+    with authorized(raw,[]) as (p,_):
+        source=target(p,family_id)
+        return {"family_id":source.pk,"source_name":source.name,"members":transfer_choices(source)}
+
+
+def prepare_transfer(p,family_id,data):
+    source=target(p,family_id)
+    d=clean_fields(TransferForm(data,members=transfer_choices(source)),data)
+    destination=Family.objects.filter(tenant_id=p.tenant_id,code=d["destination_code"],
+        closed_on__isnull=True).exclude(pk=source.pk).first()
+    if not destination:
+        raise ValidationError("Gia đình đích không hợp lệ.")
+    person=official_query(p).filter(member_code=d["member_code"]).first()
+    if not person:
+        raise ValidationError("Tín Hữu không còn tư cách chính thức.")
+    link=current_members(source).filter(person=person).first()
+    if not link:
+        raise ValidationError("Liên kết gia đình đã thay đổi.")
+    dest_rep=FamilyRepresentative.objects.filter(tenant_id=p.tenant_id,family=destination,
+        valid_to__isnull=True,member__valid_to__isnull=True).first()
+    if not dest_rep or not official_query(p).filter(pk=dest_rep.member.person_id).exclude(
+        pk__in=MemberState.objects.filter(tenant_id=p.tenant_id,state="deceased",valid_to__isnull=True).values("person_id")).exists():
+        raise ValidationError("Gia đình đích cần chọn Người đại diện hợp lệ trước.")
+    rep=FamilyRepresentative.objects.filter(tenant_id=p.tenant_id,family=source,member=link,valid_to__isnull=True).first()
+    closing=not current_members(source).exclude(pk=link.pk).exists()
+    if rep and not closing:
+        raise ValidationError("Hãy chọn người đại diện thay thế và cập nhật quan hệ gia đình nguồn trước khi chuyển.")
+    day=timezone.localdate()
+    seq,head=next_position(person,day)
+    before_source,before_destination=snapshot(source),snapshot(destination)
+    proof={"tenant":p.tenant_id,"actor":p.account_id,"family":source.pk,
+           "digest":digest_data({"data":d,"source":before_source,"destination":before_destination,
+            "destination_id":destination.pk,"link":link.pk,"seq":seq,"head":head,"day":day},[])}
+    return source,destination,person,link,rep,closing,d,day,seq,before_source,before_destination,proof
+
+
+def preview_transfer(raw,family_id,data):
+    with authorized(raw,[]) as (p,_):
+        source,destination,person,link,rep,closing,d,day,seq,before_source,before_destination,proof=prepare_transfer(p,family_id,data)
+        return {"token":signing.dumps(proof,salt="family-transfer"),"person":person.full_name,
+            "source":source.name,"destination":destination.name,"relationship":RELATIONS[d["relationship"]],
+            "closing":closing}
+
+
+def confirm_transfer(raw,family_id,data,token):
+    with authorized(raw,[]) as (p,_):
+        source,destination,person,link,rep,closing,d,day,seq,before_source,before_destination,proof=prepare_transfer(p,family_id,data)
+        try:
+            submitted=signing.loads(token,salt="family-transfer",max_age=1800)
+        except signing.BadSignature as exc:
+            raise ValidationError("Xem trước không hợp lệ hoặc hết hạn.") from exc
+        if submitted!=proof:
+            raise ValidationError("Dữ liệu đã thay đổi; cần xem trước lại.")
+        if rep:
+            close_period(rep,day,seq)
+        close_period(link,day,seq)
+        if closing:
+            source.closed_on=day
+            source.save(update_fields=["closed_on"])
+        FamilyMember.objects.create(tenant_id=p.tenant_id,family=destination,person=person,
+            relationship=d["relationship"],valid_from=day,from_sequence=seq,actor_id=p.account_id)
+        PersonVersion.objects.create(tenant_id=p.tenant_id,person=person,actor_id=p.account_id,
+            action="family.transfer",effective_on=day,sequence=seq,
+            before={"family_link":True},after={"family_link":True})
+        write_history(p,source,before_source,"family.transfer_out",day)
+        write_history(p,destination,before_destination,"family.transfer_in",day)
+        return destination.pk
+
+
+def history_projection(p,rows):
+    ids=set()
+    for row in rows:
+        for data in (row["before"],row["after"]):
+            ids.update(m["person_id"] for m in data.get("members",[]))
+    from .models import Person
+    people=dict(Person.objects.filter(tenant_id=p.tenant_id,pk__in=ids).values_list("pk","member_code"))
+    labels={"family.manage":"Cập nhật gia đình","family.capacity":"Thay đổi tư cách Tín Hữu",
+            "family.death":"Đại diện qua đời","family.transfer_in":"Tiếp nhận thành viên",
+            "family.transfer_out":"Chuyển thành viên đi"}
+    def present(data):
+        if not data:
+            return None
+        return {"name":data.get("name"),"address":data.get("address"),
+                "declaration":DECLARATIONS.get(data.get("declaration"),"Chưa khai báo"),
+                "count":data.get("unbelieving_count"),"closed_on":data.get("closed_on"),
+                "representative":people.get(data.get("representative")) or "Chờ chọn",
+                "members":[{"code":people.get(m["person_id"]) or "Mã không còn khả dụng",
+                            "relationship":RELATIONS.get(m["relationship"],"Khác")} for m in data.get("members",[])]}
+    for row in rows:
+        row["action_label"]=labels.get(row["action"],"Thay đổi gia đình")
+        row["before"]=present(row["before"])
+        row["after"]=present(row["after"])
+    return rows
