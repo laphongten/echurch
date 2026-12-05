@@ -1,0 +1,275 @@
+"""BCS/BTS: explicit recorded election results, not online voting.
+
+All mutations are tenant-locked, signed preview/confirm and append history.
+No grant or account change follows an office.
+"""
+from django import forms
+from django.core import signing
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.utils import timezone
+from .models import (AuditEvent, BtsAssignment, DeaconMembership, LeadershipTerm,
+    MemberState, Person, PersonCapacity, PersonMerge, PersonVersion)
+from .organization import authorized, clean_fields
+from .people import allowed, close_period, digest_data, next_position
+from .external_people import check_token
+
+SALT = "church-leadership"
+FIXED = ("secretary","treasurer")
+
+
+class TermForm(forms.Form):
+    name=forms.CharField(max_length=250)
+    starts_on=forms.DateField()
+    expected_end=forms.DateField(required=False)
+    notice_on=forms.DateField(required=False)
+    note=forms.CharField(required=False)
+
+
+class ElectionForm(forms.Form):
+    people=forms.CharField(max_length=5000)
+    term_id=forms.IntegerField(min_value=1,required=False)
+    effective_on=forms.DateField()
+    elected=forms.BooleanField()
+
+
+class OfficeForm(forms.Form):
+    deacon_id=forms.IntegerField(min_value=1)
+    kind=forms.ChoiceField(choices=BtsAssignment._meta.get_field("kind").choices)
+    title=forms.CharField(required=False,max_length=250)
+    effective_on=forms.DateField()
+    elected=forms.BooleanField()
+
+
+class EndForm(forms.Form):
+    effective_on=forms.DateField()
+
+
+class RenewForm(forms.Form):
+    term_id=forms.IntegerField(min_value=1,required=False)
+    effective_on=forms.DateField()
+    elected=forms.BooleanField()
+
+
+def require(p,*actions):
+    if not allowed(p,"person.view","identity") or not all(allowed(p,a) for a in actions):
+        raise PermissionDenied()
+
+
+def snapshot(row):
+    if row is None:
+        return None
+    common={"id":row.pk,"valid_from":row.valid_from.isoformat(),"from_sequence":row.from_sequence,
+        "valid_to":row.valid_to.isoformat() if row.valid_to else None,"to_sequence":row.to_sequence}
+    if isinstance(row,DeaconMembership):
+        return dict(common,person_id=row.person_id,term_id=row.term_id)
+    return dict(common,deacon_id=row.deacon_id,kind=row.kind,title=row.title)
+
+
+def term_snapshot(row):
+    if row is None:
+        return None
+    return {"id":row.pk,"name":row.name,"starts_on":row.starts_on.isoformat(),
+        "expected_end":row.expected_end.isoformat() if row.expected_end else None,
+        "notice_on":row.notice_on.isoformat() if row.notice_on else None,"note":row.note}
+
+
+def term_for(p,pk,day):
+    if pk is None:
+        return None
+    row=LeadershipTerm.objects.filter(tenant_id=p.tenant_id,pk=pk).first()
+    if not row:
+        raise PermissionDenied()
+    if row.starts_on>day:
+        raise ValidationError("Ngày đảm nhiệm trước ngày bắt đầu nhiệm kỳ.")
+    return row
+
+
+def eligible(p,person,day):
+    require(p,"leadership.assign")
+    if not allowed(p,"person.search","identity") or not allowed(p,"person.view","state"):
+        raise PermissionDenied()
+    capacity=PersonCapacity.objects.filter(tenant_id=p.tenant_id,person=person,
+        kind="official",valid_to__isnull=True,valid_from__lte=day).first()
+    state=MemberState.objects.filter(tenant_id=p.tenant_id,person=person,
+        state="active",valid_to__isnull=True,valid_from__lte=day).first()
+    if not capacity or not state or PersonMerge.objects.filter(tenant_id=p.tenant_id,duplicate=person).exists():
+        raise ValidationError("Chỉ chọn Tín Hữu chính thức Đang sinh hoạt tại ngày hiệu lực.")
+    return [capacity.pk,state.pk]
+
+
+def get_person(p,pk):
+    row=Person.objects.filter(tenant_id=p.tenant_id,pk=pk).first()
+    if not row:
+        raise PermissionDenied()
+    return row
+
+
+def position(people,day,rows):
+    seq=1
+    heads={}
+    for person in people:
+        n,head=next_position(person,day)
+        seq=max(seq,n)
+        heads[str(person.pk)]=head
+    for row in rows:
+        for date,n in ((row.valid_from,row.from_sequence),(row.valid_to,row.to_sequence)):
+            if date is None:
+                continue
+            if date>day:
+                raise ValidationError("Ngày hiệu lực trước lịch sử chức vụ gần nhất.")
+            if date==day:
+                seq=max(seq,n+1)
+    return seq,heads
+
+
+def role_label(row):
+    return row.title if row.kind=="additional" else row.get_kind_display()
+
+
+def prepare(p,operation,target_id,data):
+    forms_by_op={"term":TermForm,"elect":ElectionForm,"renew":RenewForm,
+        "end_deacon":EndForm,"assign_office":OfficeForm,"change_office":OfficeForm,
+        "replace_office":OfficeForm,"end_office":EndForm}
+    if operation not in forms_by_op:
+        raise ValidationError("Thao tác không hợp lệ.")
+    actions=("leadership.assign",) if operation in ("term","elect","assign_office") else (
+        ("leadership.end",) if operation in ("end_deacon","end_office") else ("leadership.assign","leadership.end"))
+    require(p,*actions)
+    d=clean_fields(forms_by_op[operation](data),data)
+    if operation in ("term","elect","assign_office") and target_id is not None:
+        raise ValidationError("Thao tác thêm không nhận chức vụ cũ.")
+    if operation=="term":
+        if d["expected_end"] and d["expected_end"]<d["starts_on"]:
+            raise ValidationError("Hạn dự kiến trước ngày bắt đầu.")
+        if d["notice_on"] and (not d["expected_end"] or d["notice_on"]>d["expected_end"]):
+            raise ValidationError("Ngày nhắc không hợp lệ.")
+        proof={"tenant":p.tenant_id,"actor":p.account_id,"operation":operation,
+            "digest":digest_data(d,[])}
+        return {"data":d,"proof":proof,"names":[],"closing":[]}
+    day=d.pop("effective_on")
+    if day>timezone.localdate():
+        raise ValidationError("Ngày hiệu lực không hợp lệ.")
+    members=DeaconMembership.objects.filter(tenant_id=p.tenant_id)
+    offices=BtsAssignment.objects.filter(tenant_id=p.tenant_id)
+    people=[]
+    old=None
+    member=None
+    term=None
+    closing=[]
+    eligibility={}
+    if operation=="elect":
+        tokens=d["people"].replace(","," ").split()
+        if not tokens or any(not x.isascii() or not x.isdecimal() or len(x)>18 or int(x)<1 for x in tokens):
+            raise ValidationError("Danh sách hồ sơ không hợp lệ.")
+        ids=[int(x) for x in tokens]
+        if len(ids)!=len(set(ids)):
+            raise ValidationError("Danh sách có người trùng.")
+        term=term_for(p,d["term_id"],day)
+        for pk in ids:
+            person=get_person(p,pk)
+            eligibility[str(pk)]=eligible(p,person,day)
+            if members.filter(person=person,valid_to__isnull=True).exists():
+                raise ValidationError("Đã có Chấp sự đang đảm nhiệm: "+person.full_name)
+            people.append(person)
+    elif operation in ("renew","end_deacon"):
+        old=members.filter(pk=target_id,valid_to__isnull=True).select_related("person").first()
+        if old is None:
+            raise PermissionDenied()
+        people=[old.person]
+        closing=list(offices.filter(deacon=old,valid_to__isnull=True).order_by("pk"))
+        if operation=="renew":
+            eligibility[str(old.person_id)]=eligible(p,old.person,day)
+            term=term_for(p,d["term_id"],day)
+    else:
+        if operation!="assign_office":
+            old=offices.filter(pk=target_id,valid_to__isnull=True).select_related("deacon__person").first()
+            if old is None:
+                raise PermissionDenied()
+        if operation=="end_office":
+            people=[old.deacon.person]
+        else:
+            member=members.filter(pk=d["deacon_id"],valid_to__isnull=True).select_related("person").first()
+            if member is None:
+                raise PermissionDenied()
+            eligibility[str(member.person_id)]=eligible(p,member.person,day)
+            if member.valid_from>day:
+                raise ValidationError("Chưa đảm nhiệm Chấp sự tại ngày hiệu lực.")
+            if d["kind"]=="additional" and not d["title"]:
+                raise ValidationError("Nhập chức danh bổ sung.")
+            if d["kind"] in FIXED and d["title"]:
+                raise ValidationError("Dùng tên chức danh cố định.")
+            if operation=="change_office" and member.pk!=old.deacon_id:
+                raise ValidationError("Đổi chức danh phải giữ Chấp sự.")
+            if operation=="replace_office" and (member.pk==old.deacon_id or (d["kind"],d["title"])!=(old.kind,old.title)):
+                raise ValidationError("Thay người phải giữ chức danh và chọn Chấp sự khác.")
+            current=offices.filter(valid_to__isnull=True).exclude(pk=old.pk if old else None)
+            if d["kind"] in FIXED:
+                if current.filter(kind=d["kind"]).exists() or current.filter(deacon=member,kind__in=FIXED).exists():
+                    raise ValidationError("Vị trí đã có người hoặc vi phạm cặp Thư ký/Thủ quỹ.")
+            elif current.filter(deacon=member,kind="additional",title=d["title"]).exists():
+                raise ValidationError("Chức danh đã được ghi nhận.")
+            people=[member.person]
+            if old and old.deacon.person_id!=member.person_id:
+                people.append(old.deacon.person)
+    # Locking is provided by authorized(). Check complete affected history,
+    # including all fixed office history, before accepting a new interval.
+    ids=[person.pk for person in people]
+    member_history=list(members.filter(person_id__in=ids).order_by("pk"))
+    from django.db.models import Q
+    office_history=list(offices.filter(Q(deacon__person_id__in=ids)|Q(kind__in=FIXED)).order_by("pk"))
+    seq,heads=position(people,day,member_history+office_history)
+    proof={"tenant":p.tenant_id,"actor":p.account_id,"operation":operation,
+        "digest":digest_data({"target":target_id,"data":d,"day":day,"seq":seq,"heads":heads,
+        "people":[[obj.pk,obj.full_name] for obj in people],"eligibility":eligibility,"term":term_snapshot(term),
+        "members":[snapshot(row) for row in member_history],"offices":[snapshot(row) for row in office_history]},[])}
+    return {"data":d,"proof":proof,"people":people,"names":[obj.full_name for obj in people],
+        "old":old,"member":member,"term":term,"day":day,"seq":seq,"closing":closing}
+
+
+def preview(raw,operation,target_id,data):
+    with authorized(raw,["org.view"]) as (p,_):
+        plan=prepare(p,operation,target_id,data)
+        return {"token":signing.dumps(plan["proof"],salt=SALT),"names":plan["names"],
+            "closing":[{"id":row.pk,"label":role_label(row)} for row in plan["closing"]],
+            "old":snapshot(plan.get("old")),"effective_on":plan["day"].isoformat() if "day" in plan else None,
+            "data":plan["data"],"rights_change":False}
+
+
+def confirm(raw,operation,target_id,data,token):
+    with authorized(raw,["org.view"]) as (p,_):
+        plan=prepare(p,operation,target_id,data)
+        check_token(token,SALT,plan["proof"])
+        d=plan["data"]
+        if operation=="term":
+            row=LeadershipTerm.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,**d)
+            AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,
+                action="leadership.assign",object_kind="leadership_term",object_id=str(row.pk),
+                result="success",after=term_snapshot(row))
+            return [row.pk]
+        day,seq=plan["day"],plan["seq"]
+        old=plan["old"]
+        before=snapshot(old)
+        closed=[snapshot(row) for row in plan["closing"]]
+        for row in plan["closing"]:
+            close_period(row,day,seq)
+        if old:
+            close_period(old,day,seq)
+        common={"tenant_id":p.tenant_id,"actor_id":p.account_id,"valid_from":day,"from_sequence":seq}
+        created=[]
+        if operation in ("elect","renew"):
+            for person in plan["people"]:
+                created.append(DeaconMembership.objects.create(**common,person=person,term=plan["term"]))
+        elif operation in ("assign_office","change_office","replace_office"):
+            created.append(BtsAssignment.objects.create(**common,deacon=plan["member"],kind=d["kind"],title=d["title"]))
+        action="leadership.end" if operation.startswith("end_") else "leadership.assign"
+        after=[snapshot(row) for row in created]
+        for person in plan["people"]:
+            PersonVersion.objects.create(tenant_id=p.tenant_id,person=person,actor_id=p.account_id,
+                action=action,effective_on=day,sequence=seq,
+                before={"church_leadership":before,"closed_bts":closed},
+                after={"church_leadership":after,"operation":operation})
+        AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,action=action,
+            object_kind="church_leadership",object_id=str((created[0] if created else old).pk),
+            result="success",before={"old":before,"closed_bts":closed},
+            after={"created":after,"operation":operation,"effective_on":day.isoformat(),"sequence":seq})
+        return [row.pk for row in created] if created else [old.pk]
