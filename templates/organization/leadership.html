@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Ban Chấp Sự / Ban Trị Sự — eChurch.space{% endblock %}
 {% block content %}
-<section class="panel">
+<section class="panel leadership-panel">
 <h1>Ban Chấp Sự / Ban Trị Sự</h1>
 <p><a href="{% url 'home' %}">Tổng quan</a> · <a href="{% url 'leadership' %}">Hiện hành</a>{% if can_history %} · <a href="?history=1">Lịch sử</a>{% endif %}</p>
 <p>Chấp sự hiện hành: {{ member_count }} · Số người giữ chức danh BTS: {{ office_person_count }} (đã nằm trong BCS)</p>
