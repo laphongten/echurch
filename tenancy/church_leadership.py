@@ -562,3 +562,92 @@ def review_queue(raw):
                 "day":row.cause_event.effective_on,"affected_offices":row.affected_offices,
                 "ended":row.deacon.valid_to is not None} for row in warnings]}
 
+
+
+def can_view(p):
+    return allowed(p,"org.view") and allowed(p,"person.view","identity")
+
+
+def leadership_roster(raw, *, history=False, page=None, office_page=None, term_page=None, warning_page=None):
+    from django.core.paginator import Paginator
+    from django.db.models import Q
+    from .models import DeaconWarning
+    with authorized(raw,["org.view"]) as (p,_):
+        require(p)
+        can_history=allowed(p,"audit.view","history")
+        if history and not can_history:
+            raise PermissionDenied()
+        assign=allowed(p,"leadership.assign")
+        choose=assign and allowed(p,"person.search","identity") and allowed(p,"person.view","state")
+        end=allowed(p,"leadership.end")
+        review=allowed(p,"leadership.review") and allowed(p,"person.view","state")
+        members=DeaconMembership.objects.filter(tenant_id=p.tenant_id)
+        offices=BtsAssignment.objects.filter(tenant_id=p.tenant_id)
+        terms=LeadershipTerm.objects.filter(tenant_id=p.tenant_id).order_by("-starts_on","-pk")
+        mp=Paginator(members.filter(valid_to__isnull=not history).select_related("person","term").order_by(
+            "person__normalized_name","-valid_from","-from_sequence","-pk"),25).get_page(page)
+        op=Paginator(offices.filter(valid_to__isnull=not history).select_related("deacon__person").order_by(
+            "kind","deacon__person__normalized_name","-valid_from","-from_sequence","-pk"),25).get_page(office_page)
+        tp=Paginator(terms,25).get_page(term_page)
+        def navigation(pg):
+            return {"number":pg.number,"previous":pg.previous_page_number() if pg.has_previous() else None,
+                "next":pg.next_page_number() if pg.has_next() else None}
+        def project_member(row):
+            item=dict(snapshot(row),name=row.person.full_name,code=row.person.member_code,
+                term=row.term.name if row.term else "",office_labels=[
+                    role_label(o) for o in offices.filter(deacon=row,valid_to__isnull=True).order_by("kind","title","pk")])
+            if not history and allowed(p,"person.view","state"):
+                state=MemberState.objects.filter(tenant_id=p.tenant_id,person=row.person,valid_to__isnull=True).first()
+                capacity=PersonCapacity.objects.filter(tenant_id=p.tenant_id,person=row.person,valid_to__isnull=True).first()
+                item["eligible"]=bool(state and state.state=="active" and capacity and capacity.kind=="official")
+                if not item["eligible"]:
+                    item["warning"]=state.get_state_display() if state and capacity and capacity.kind=="official" else "Không còn tư cách Tín Hữu chính thức"
+            return item
+        warnings=[]
+        wp=None
+        due=[]
+        if review and not history:
+            today=timezone.localdate()
+            due=list(terms.filter(expected_end__isnull=False,deaconmembership__valid_to__isnull=True,
+                deaconmembership__isnull=False).filter(Q(expected_end__lte=today)|Q(notice_on__lte=today)
+                ).distinct().values_list("pk",flat=True))
+            wp=Paginator(DeaconWarning.objects.filter(tenant_id=p.tenant_id,resolved_at__isnull=True).select_related(
+                "deacon__person","cause_event").order_by("cause_event__effective_on","pk"),25).get_page(warning_page)
+            warnings=[{"id":w.pk,"name":w.deacon.person.full_name,"kind":w.get_kind_display(),
+                "day":w.cause_event.effective_on,"ended":w.deacon.valid_to is not None} for w in wp]
+        return {"history":history,"can_history":can_history,"can_assign":assign,"can_choose":choose,
+            "can_end":end,"can_change":choose and end,"can_review":review,
+            "members":[project_member(row) for row in mp],
+            "offices":[dict(snapshot(row),name=row.deacon.person.full_name,label=role_label(row)) for row in op],
+            "terms":[dict(term_snapshot(row),due=row.pk in due) for row in tp],
+            "term_choices":list(terms.values("id","name")),
+            "titles":list(BtsRole.objects.filter(tenant_id=p.tenant_id).order_by("normalized_name").values("name")),
+            "fixed": [(kind,label) for kind,label in BtsAssignment._meta.get_field("kind").choices if kind in FIXED],
+            "vacant":[label for kind,label in BtsAssignment._meta.get_field("kind").choices
+                if kind in FIXED and not offices.filter(kind=kind,valid_to__isnull=True).exists()],
+            "member_count":members.filter(valid_to__isnull=True).count(),
+            "office_person_count":offices.filter(valid_to__isnull=True).values("deacon__person_id").distinct().count(),
+            "warnings":warnings,"due_count":len(due),"member_nav":navigation(mp),"office_nav":navigation(op),
+            "term_nav":navigation(tp),"warning_nav":navigation(wp) if wp else {},
+            "today":timezone.localdate().isoformat()}
+
+
+def pick_deacons(raw,query):
+    from django.db.models import Q
+    with authorized(raw,["org.view","leadership.assign"]) as (p,_):
+        require(p)
+        if not allowed(p,"person.search","identity") or not allowed(p,"person.view","state"):
+            raise PermissionDenied()
+        q=query.strip()
+        if not q or len(q)>250:
+            raise ValidationError("Nhập họ tên đầy đủ hoặc mã Tín Hữu.")
+        rows=Person.objects.filter(tenant_id=p.tenant_id,
+            pk__in=PersonCapacity.objects.filter(tenant_id=p.tenant_id,kind="official",valid_to__isnull=True).values("person_id"),
+            ).filter(pk__in=MemberState.objects.filter(tenant_id=p.tenant_id,state="active",valid_to__isnull=True).values("person_id")
+            ).exclude(pk__in=DeaconMembership.objects.filter(tenant_id=p.tenant_id,valid_to__isnull=True).values("person_id")
+            ).exclude(pk__in=PersonMerge.objects.filter(tenant_id=p.tenant_id).values("duplicate_id")
+            ).filter(Q(normalized_name=normalize_identity(q))|Q(member_code__iexact=q))
+        matches=list(rows.order_by("pk").values("pk","full_name","member_code")[:51])
+        if len(matches)>50:
+            raise ValidationError("Dùng mã Tín Hữu để xác định hồ sơ.")
+        return matches
