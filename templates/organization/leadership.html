@@ -23,7 +23,10 @@
 {% if preview.data.kind %}<p>Chức danh mới: {% if preview.data.kind == "secretary" %}Thư ký Hội Thánh{% elif preview.data.kind == "treasurer" %}Thủ quỹ Hội Thánh{% else %}{{ preview.data.title }}{% endif %}</p>{% endif %}
 {% if operation == "term" %}<p>Nhiệm kỳ {{ preview.data.name }} · Bắt đầu {{ preview.data.starts_on }}{% if preview.data.expected_end %} · Hạn dự kiến {{ preview.data.expected_end }}{% endif %}{% if preview.data.notice_on %} · Nhắc từ {{ preview.data.notice_on }}{% endif %}</p><p>{{ preview.data.note }}</p>{% endif %}
 {% if operation == "role" %}<p>Chức danh bổ sung: {{ preview.data.name }}</p>{% endif %}
-{% if operation == "warning" %}<p>{{ preview.name }} — {{ preview.cause }}: {{ preview.resolution }}</p>{% endif %}
+{% if operation == "warning" %}<p>{{ preview.name }} — {{ preview.cause }} · {{ preview.day|date:"d/m/Y" }}</p>
+<p>BTS tại thời điểm cảnh báo: {{ preview.office_labels|join:", "|default:"Không có" }}</p>
+<p>Giai đoạn BCS hiện tại: {% if preview.ended %}Đã kết thúc{% else %}Còn hiệu lực{% endif %}.</p>
+<p>Quyết định rà soát: {{ preview.resolution }}</p>{% endif %}
 <p>Không tự cấp, thu hồi hoặc chuyển quyền. Bàn giao quyền và tài chính cần xử lý riêng.</p>
 <form method="post">{% csrf_token %}<input type="hidden" name="operation" value="{{ operation }}"><input type="hidden" name="target_id" value="{{ target_id }}">
 {% for name,value in confirmation_fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
@@ -35,6 +38,7 @@
 <h2>Cảnh báo cần rà soát</h2>
 <p>Nhiệm kỳ đến thời điểm nhắc/hạn dự kiến: {{ due_count }}. Xem danh sách nhiệm kỳ bên dưới; không tự kết thúc.</p>
 {% for warning in warnings %}<article><p>{{ warning.name }} — {{ warning.kind }} · {{ warning.day|date:"d/m/Y" }} · {% if warning.ended %}Đã kết thúc BCS{% else %}Còn hiệu lực{% endif %}</p>
+<p>BTS tại thời điểm cảnh báo: {{ warning.office_labels|join:", "|default:"Không có" }}</p>
 <form method="post">{% csrf_token %}<input type="hidden" name="operation" value="warning"><input type="hidden" name="target_id" value="{{ warning.id }}"><label>Quyết định rà soát <textarea name="resolution" maxlength="500" required></textarea></label><button name="stage" value="preview">Xem trước xử lý</button></form></article>{% empty %}<p>Không có cảnh báo trạng thái chưa xử lý.</p>{% endfor %}
 <p>{% if warning_nav.previous %}<a href="?warning_page={{ warning_nav.previous }}">Trang trước</a>{% endif %} Trang {{ warning_nav.number }} {% if warning_nav.next %}<a href="?warning_page={{ warning_nav.next }}">Trang sau</a>{% endif %}</p>
 {% endif %}
@@ -48,6 +52,15 @@
 <label>Ngày hiệu lực <input type="date" name="effective_on" value="{{ today }}" max="{{ today }}" required></label>
 <label><input type="checkbox" name="elected" required> Xác nhận kết quả bầu đã được Hội Thánh quyết định</label><button name="stage" value="preview">Xem trước ghi nhận</button></form>{% endif %}
 {% endif %}
+{% endif %}
+{% if history and can_review %}
+<h2>Lịch sử cảnh báo đã xử lý</h2>
+{% for warning in warnings %}<article><h3>{{ warning.name }} — {{ warning.kind }}</h3>
+<p>Ngày sự kiện: {{ warning.day|date:"d/m/Y" }} · BTS tại thời điểm cảnh báo: {{ warning.office_labels|join:", "|default:"Không có" }}</p>
+<p>Giai đoạn BCS: {% if warning.ended %}Đã kết thúc{% else %}Còn hiệu lực{% endif %}</p>
+<p>Đã rà soát: {{ warning.resolved_at|date:"d/m/Y H:i" }} · Mã tài khoản xử lý: {{ warning.resolved_by }}</p>
+<p>Quyết định: {{ warning.resolution }}</p></article>{% empty %}<p>Chưa có cảnh báo đã xử lý.</p>{% endfor %}
+<p>{% if warning_nav.previous %}<a href="?history=1&amp;warning_page={{ warning_nav.previous }}">Trang trước</a>{% endif %} Trang {{ warning_nav.number }} {% if warning_nav.next %}<a href="?history=1&amp;warning_page={{ warning_nav.next }}">Trang sau</a>{% endif %}</p>
 {% endif %}
 {% if can_choose and not history and members %}
 <details><summary>Ghi chức danh BTS hàng loạt</summary>
