@@ -520,7 +520,7 @@ Nguồn [BA-04](BRD.md#ba-04--ban-ngành), D-015/D-032/D-033/D-048–D-055/D-060
 - Tác nhân: người cấp HT có quyền thành lập, cấu hình, ngừng Ban; quản trị Ban có quyền cập nhật thông tin và nghiệp vụ tại Ban được giao. Tiền điều kiện: Ban cùng HT, thao tác hợp lệ theo FR-USR-02/05.
 - Dữ liệu và luồng: người có quyền chọn Ban, cập nhật trường được phép theo FR-BN-04; quản lý danh sách, Ban con, điều hành, thống kê và tài chính theo mã tương ứng. Người quản trị Ban tự thao tác được cấp quyền, không cần quản trị HT nhập thay; không tự sửa tuổi/lịch cấp HT hoặc quyền hồ sơ chính thức ngoài phạm vi.
 - Hậu điều kiện: dữ liệu nguồn của Ban cập nhật, không đổi tenant, không tạo quyền mới, lưu lịch sử; sai phạm vi hoặc trường bị từ chối.
-- Kiểm chứng: TC-BN-01a quản trị Ban sửa tên/liên hệ Ban viên khi đủ quyền; TC-BN-01b không sửa cấu hình tuổi hoặc Ban khác nếu thiếu quyền; TC-BN-01c không tạo thêm tenant/quỹ ngoài nghiệp vụ.
+- Kiểm chứng: TC-BN-01a quản trị Ban đổi tên Ban và cập nhật liên hệ Ban viên (địa chỉ/điện thoại/email) theo quyền, không được sửa họ tên hoặc trường nhận dạng Tín Hữu ở phạm vi Ban (D-053/D-076/D-077, FR-USR-04); TC-BN-01b không sửa cấu hình tuổi hoặc Ban khác nếu thiếu quyền; TC-BN-01c không tạo thêm tenant/quỹ ngoài nghiệp vụ.
 
 ### FR-BN-02 — Nguồn Ban viên
 - Tác nhân: hệ thống hoặc người có quyền quan hệ Ban. Đầu vào: hồ sơ TH chính thức cùng HT và quan hệ có hiệu lực; Ban chính theo tuổi, Phụ Nữ bổ sung, Ban con theo FR-TH-04/06 và FR-BN-05.
