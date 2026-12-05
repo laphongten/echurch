@@ -1,0 +1,94 @@
+{% extends "base.html" %}
+{% block title %}Mục vụ — eChurch.space{% endblock %}
+{% block content %}
+<section class="panel">
+<h1>Mục vụ — {% if history %}Lịch sử phục vụ{% else %}Nhân sự hiện hành{% endif %}</h1>
+<p><a href="{% url 'home' %}">Tổng quan</a> · <a href="{% url 'ministry' %}">Hiện hành</a>{% if can_history %} · <a href="{% url 'ministry' %}?history=1">Lịch sử</a>{% endif %}</p>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if preview %}
+<h2>Xem trước — chưa lưu</h2>
+<p>{{ preview.person }} · Ngày hiệu lực {{ preview.effective_on }}</p>
+{% if preview.old %}<p>Kết thúc bản ghi cũ: {{ preview.old.kind }} — {{ preview.old.title }}</p>{% endif %}
+{% if preview.new %}<p>Thông tin mới: {{ preview.new.kind }} — {{ preview.new.title }} — {{ preview.new.duty }} — {{ preview.new.service_form }}</p>{% endif %}
+<p>Không tự cấp, thu hồi hoặc chuyển quyền hệ thống. Rà soát quyền và tài chính liên quan riêng.</p>
+<form method="post">{% csrf_token %}
+<input type="hidden" name="operation" value="{{ operation }}">
+<input type="hidden" name="assignment_id" value="{{ assignment_id }}">
+{% for name,value in confirmation_fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+<input type="hidden" name="preview" value="{{ preview.token }}">
+<button name="stage" value="confirm">Xác nhận lưu</button>
+<a href="{% url 'ministry' %}">Hủy</a>
+</form>
+{% endif %}
+{% if not history %}
+{% if not pastor_id %}<p>Quản nhiệm: chưa có người đảm nhiệm.</p>{% endif %}
+{% if can_assign %}
+<h2>Bổ sung nhân sự</h2>
+<form method="post">{% csrf_token %}
+<label>Họ tên đầy đủ hoặc mã Tín Hữu <input name="q" maxlength="250" required></label>
+<button name="stage" value="pick">Tìm hồ sơ nguồn</button>
+</form>
+{% if can_external %}<p><a href="{% url 'external_create' %}">Tạo hồ sơ bổ sung nếu chưa có</a> — sau khi lưu, trở lại Mục vụ để tìm và bổ nhiệm.</p>{% endif %}
+{% if searched and not matches %}<p>Không tìm thấy hồ sơ phù hợp trong phạm vi quyền.</p>{% endif %}
+{% for person in matches %}
+<form method="post">{% csrf_token %}
+<h3>{{ person.full_name }} — {{ person.capacity }}{% if person.member_code %} ({{ person.member_code }}){% endif %}</h3>
+<input type="hidden" name="person_id" value="{{ person.pk }}">
+<input type="hidden" name="operation" value="assign">
+<label>Chức vụ <select name="kind">{% for value,label in kinds %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+<label>Chức danh <input name="title" maxlength="250"></label>
+<label>Công việc <textarea name="duty"></textarea></label>
+<label>Hình thức phục vụ <select name="service_form">{% for value,label in forms %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+<label>Ngày bắt đầu <input type="date" name="effective_on" value="{{ today }}" max="{{ today }}" required></label>
+<button name="stage" value="preview">Xem trước bổ nhiệm</button>
+</form>
+{% if can_change and pastor_id %}
+<details><summary>Thay Quản nhiệm bằng người này</summary>
+<form method="post">{% csrf_token %}
+<input type="hidden" name="person_id" value="{{ person.pk }}">
+<input type="hidden" name="operation" value="replace">
+<input type="hidden" name="assignment_id" value="{{ pastor_id }}">
+<input type="hidden" name="kind" value="pastor">
+<label>Chức danh <input name="title" maxlength="250"></label>
+<label>Công việc <textarea name="duty"></textarea></label>
+<label>Hình thức phục vụ <select name="service_form">{% for value,label in forms %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+<label>Ngày hiệu lực <input type="date" name="effective_on" value="{{ today }}" max="{{ today }}" required></label>
+<button name="stage" value="preview">Xem trước thay Quản nhiệm</button>
+</form></details>
+{% endif %}
+{% endfor %}
+{% endif %}
+{% endif %}
+<h2>{% if history %}Đã kết thúc hoặc thay đổi{% else %}Danh sách phục vụ{% endif %}</h2>
+{% for row in rows %}
+<article>
+<h3>{{ row.name }} — {{ row.kind_label }}</h3>
+{% if row.photo %}<img src="{% url 'private_image_download' row.photo %}" alt="" width="72" height="72">{% endif %}
+<p>{{ row.title }}{% if row.duty %} · {{ row.duty }}{% endif %} · {{ row.form_label }}</p>
+<p>Từ {{ row.valid_from }}{% if row.valid_to %} đến {{ row.valid_to }}{% endif %}</p>
+{% for value in row.contact %}<p>{{ value }}</p>{% endfor %}
+{% if row.warning %}<p role="status">Cần rà soát: {{ row.warning }}. Không tự kết thúc chức vụ.</p>{% endif %}
+{% if not history %}
+{% if can_change %}
+<details><summary>Thay đổi công việc hoặc chức vụ</summary>
+<form method="post">{% csrf_token %}
+<input type="hidden" name="operation" value="change"><input type="hidden" name="assignment_id" value="{{ row.id }}">
+<input type="hidden" name="person_id" value="{{ row.person_id }}">
+<label>Chức vụ <select name="kind">{% for value,label in kinds %}<option value="{{ value }}"{% if row.kind == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label>Chức danh <input name="title" value="{{ row.title }}" maxlength="250"></label>
+<label>Công việc <textarea name="duty">{{ row.duty }}</textarea></label>
+<label>Hình thức phục vụ <select name="service_form">{% for value,label in forms %}<option value="{{ value }}"{% if row.service_form == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label>Ngày hiệu lực <input type="date" name="effective_on" value="{{ today }}" max="{{ today }}" required></label>
+<button name="stage" value="preview">Xem trước thay đổi</button>
+</form></details>{% endif %}
+{% if can_end %}<details><summary>Kết thúc phục vụ</summary><form method="post">{% csrf_token %}
+<input type="hidden" name="operation" value="end"><input type="hidden" name="assignment_id" value="{{ row.id }}">
+<label>Ngày kết thúc <input type="date" name="effective_on" value="{{ today }}" max="{{ today }}" required></label>
+<button name="stage" value="preview">Xem trước kết thúc</button>
+</form></details>{% endif %}
+{% endif %}
+</article>
+{% empty %}<p>Chưa có nhân sự trong danh sách này.</p>{% endfor %}
+<p>{% if page_obj.previous %}<a href="?{% if history %}history=1&amp;{% endif %}page={{ page_obj.previous }}">Trang trước</a> · {% endif %}Trang {{ page_obj.number }}{% if page_obj.next %} · <a href="?{% if history %}history=1&amp;{% endif %}page={{ page_obj.next }}">Trang sau</a>{% endif %}</p>
+</section>
+{% endblock %}
