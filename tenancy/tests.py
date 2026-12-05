@@ -2375,6 +2375,65 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(result.state, Registration.State.REVIEW)
             former = self.pending("fixture-org-former-identity")
             self.assertEqual(activate_registration(begin_registration(former.pk, "Organization fixture", "Fixture").request_id, former.pk).state, Registration.State.ACTIVATED)
+            # TC-HT-04b/c and TC-HT-06a/b: empty units and stable source
+            # relationships when changing the church's display name.
+            from .departments import create_department,create_subgroup
+            from .people import preview_intake,confirm_intake
+            from .models import Person,CpMembership,BnMembership,BaseAttendance,Subgroup
+            from .grants import revoke_grant
+            day=timezone.localdate().isoformat()
+            dn=create_unit(op_raw,"dn",{"name":"Empty point fixture"})
+            empty_hn=create_unit(op_raw,"hn",{"name":"Empty branch fixture"})
+            bn=create_department(op_raw,{"name":"Organization manual BN fixture","mode":"manual"})
+            with tenant_transaction(tid):
+                for unit_id in (dn,empty_hn,bn):
+                    self.assertEqual(Fund.objects.filter(unit_id=unit_id).count(),1)
+                for unit_id in (dn,empty_hn):
+                    unit=OrganizationUnit.objects.get(pk=unit_id)
+                    self.assertIsNone(unit.founded_on)
+                    self.assertEqual((unit.address,unit.contact,unit.introduction),("","",""))
+                    self.assertFalse(BaseAttendance.objects.filter(unit_id=unit_id).exists())
+                self.assertFalse(BnMembership.objects.filter(department_id=bn).exists())
+                unit_rows=list(OrganizationUnit.objects.order_by("pk").values())
+                fund_rows=list(Fund.objects.order_by("pk").values())
+            subgroup=create_subgroup(op_raw,bn,{"name":"Internal subgroup fixture","mode":"manual"})
+            for parent in (hn,dn):
+                for kind in ("cp","bn"):
+                    with self.assertRaises(ValidationError):
+                        if kind=="bn":
+                            create_department(op_raw,{"name":"Forbidden nested fixture","mode":"manual","parent_id":parent})
+                        else:
+                            create_unit(op_raw,kind,{"name":"Forbidden nested fixture","parent_id":parent})
+            with tenant_transaction(tid):
+                self.assertEqual(list(OrganizationUnit.objects.order_by("pk").values()),unit_rows)
+                self.assertEqual(list(Fund.objects.order_by("pk").values()),fund_rows)
+                self.assertEqual(Subgroup.objects.get(pk=subgroup).department_id,bn)
+            extra=create_business_group(raw,"Organization person fixture","church",[
+                ("person.create",""),("person.view","identity"),("cp.allocate","")])
+            extra_grant=create_grant(raw,member.pk,extra)
+            person_data={"full_name":"Organization member fixture","gender":"male","address":"Fixture",
+                         "effective_on":day,"state":"active","branch":str(cp)}
+            pid=confirm_intake(op_raw,person_data,preview_intake(op_raw,person_data)["token"])
+            with tenant_transaction(tid):
+                person_before=list(Person.objects.order_by("pk").values())
+                cp_before=list(CpMembership.objects.order_by("pk").values())
+                self.assertEqual(CpMembership.objects.get(person_id=pid,valid_to__isnull=True).branch_id,cp)
+            updated=profile(op_raw,{"name":"Final organization fixture","address":"Updated fixture"})
+            self.assertEqual(updated["fields"]["name"],"Final organization fixture")
+            self.assertEqual(updated["fields"]["address"],"Updated fixture")
+            self.assertEqual(set(updated["fields"]),{"name","address","short_name","denomination","phone","email","website","founded_on","introduction"})
+            for key in ("short_name","denomination","phone","email","website","introduction"):
+                self.assertEqual(updated["fields"][key],"")
+            self.assertIsNone(updated["fields"]["founded_on"])
+            self.assertEqual({img["kind"] for img in updated["images"]},{"church_logo","church_image"})
+            self.assertTrue(all(img["key"] is None and not img["has_current"] for img in updated["images"]))
+            with tenant_transaction(tid):
+                self.assertEqual(Tenant.objects.get().pk,tid)
+                self.assertEqual(list(Person.objects.order_by("pk").values()),person_before)
+                self.assertEqual(list(CpMembership.objects.order_by("pk").values()),cp_before)
+                self.assertEqual(list(OrganizationUnit.objects.order_by("pk").values()),unit_rows)
+                self.assertEqual(list(Fund.objects.order_by("pk").values()),fund_rows)
+            revoke_grant(raw,extra_grant,"Organization person fixture complete")
             # Replace the church-scoped source with an exact CP-only grant.
             from .grants import revoke_grant
             unit_group = create_business_group(raw, "CP-only fixture", "unit", [("org.view", ""), ("org.update", "")])
