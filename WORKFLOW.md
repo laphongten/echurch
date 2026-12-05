@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-02 — Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt |
 | Roadmap Task | DEV-02 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-02 — tái kiểm CI PR #58 sau sửa assertion id/pk, merge nếu PASS; tiếp tục hợp nhất/quyền/lịch sử; xem DEV-02 |
+| Resume Task | DEV-02 — PR #58 đã merge; kiểm nhận diện/hợp nhất/hủy nhập nhầm và quyền/lịch sử; xem DEV-02 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-03 — sau DEV-02 đạt DoD, tự tiếp tục theo D-108 |
@@ -138,3 +138,4 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-02 checkpoint 05/12/2026: [PR #57](https://github.com/laphongten/echurch/pull/57) merge `1f483bd`, [CI 47502029626](https://github.com/laphongten/echurch/actions/runs/47502029626) success, 74 tests PASS, 1/1 blob SHA khớp. TC-TH-04e/06b/06d, BN-04a/f PASS sơ bộ; ma trận 84 PASS/32 PARTIAL/5 NOT_RUN. Tiếp tục tư cách/hồ sơ bổ sung, quyền/lịch sử. DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
 - DEV-02 checkpoint 05/12/2026: [PR #58](https://github.com/laphongten/echurch/pull/58) head `769b202`, [CI 47504589160](https://github.com/laphongten/echurch/actions/runs/47504589160) chưa xác nhận kết quả cuối; kiểm tư cách chính thức/ngoài, tái sử dụng nguồn, cách ly tenant, trạng thái HT/cơ sở và gia đình. Chưa merge/chưa đổi ma trận. DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
 - DEV-02 checkpoint 05/12/2026: PR #58 CI đầu failure (1 lỗi KeyError trong test mới); đã sửa assertion id thành pk đúng projection list_people, head `59a74bf`, [CI 47504864477](https://github.com/laphongten/echurch/actions/runs/47504864477). Chưa merge/chưa đổi ma trận 84/32/5. Tiếp tục tái kiểm, nhận diện trùng và quyền/lịch sử. DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
+- DEV-02 checkpoint 05/12/2026: [PR #58](https://github.com/laphongten/echurch/pull/58) merge `32148c3`, [CI tái kiểm 47504864477](https://github.com/laphongten/echurch/actions/runs/47504864477) success, 74 tests PASS, 1/1 blob SHA khớp. TC-TH-02a/d/f, 08a/b, 09a/b/c/e, 10e, 15b PASS sơ bộ; ma trận 95 PASS/21 PARTIAL/5 NOT_RUN. Tiếp tục nhận diện/hợp nhất/quyền/lịch sử. DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
