@@ -2489,6 +2489,21 @@ class RegistrationTests(TransactionTestCase):
             revoke_grant(raw, grant, "Fixture limit")
             unit_gid = create_business_group(raw, "Unit editor fixture", "unit", [("org.view", ""), ("org.update", "")])
             create_grant(raw, member.pk, unit_gid, scope=Scope("unit", a))
+            from .organization import update_unit
+            with tenant_transaction(tid):
+                fund_ids = set(Fund.objects.values_list("pk", flat=True))
+            update_unit(op_raw, a, {"name": "Renamed department fixture"})
+            self.assertContains(client.get(f"/units/departments/{a}/", secure=True), "Renamed department fixture")
+            with self.assertRaises(PermissionDenied):
+                update_unit(op_raw, b, {"name": "Denied rename"})
+            with self.assertRaises(PermissionDenied):
+                update_unit(op_raw, foreign.pk, {"name": "Denied foreign rename"})
+            with self.assertRaises(ValidationError):
+                update_unit(op_raw, a, {"name": "Denied extra field", "min_age": 5})
+            with tenant_transaction(tid):
+                self.assertEqual(set(Fund.objects.values_list("pk", flat=True)), fund_ids)
+                self.assertEqual(OrganizationUnit.objects.get(pk=b).name, "Fixture B")
+                self.assertEqual(OrganizationUnit.objects.get(pk=a).name, "Renamed department fixture")
             create_subgroup(op_raw, a, {"name": "Manual permitted", "mode": "manual"})
             with self.assertRaises(PermissionDenied):
                 configure_age(op_raw, a, {"min_age": 0, "max_age": 10})
@@ -3025,6 +3040,21 @@ class RegistrationTests(TransactionTestCase):
             self.assertNotContains(client.get(f"/people/{group_pk}/",secure=True),"Private group address")
             self.assertNotContains(client.get(f"/people/{group_pk}/",secure=True),"Adult fixture")
             self.assertNotContains(client.get(f"/units/departments/{women}/members/",secure=True),"Private group address")
+            # D-076: a woman in two departments cannot combine a contact
+            # read grant in one department with an edit grant in the other.
+            contact_read=create_business_group(raw,"Women contact read fixture","unit",[("person.view","contact")])
+            contact_edit=create_business_group(raw,"Adult contact edit fixture","unit",[("person.edit_contact","contact")])
+            read_grant=create_grant(raw,member.pk,contact_read,scope=Scope("unit",women))
+            edit_grant=create_grant(raw,member.pk,contact_edit,scope=Scope("unit",adult))
+            contact_data={"effective_on":day,"address":"Cross scope forbidden fixture","phone":"","email":""}
+            self.assertContains(client.get(f"/people/{group_pk}/",secure=True),"Private group address")
+            self.assertEqual(client.get(f"/people/{group_pk}/edit/contact/",secure=True).status_code,403)
+            with self.assertRaises(PermissionDenied):
+                preview_edit(op_raw,group_pk,"contact",contact_data)
+            with tenant_transaction(tid):
+                self.assertEqual(Person.objects.get(pk=group_pk).address,"Private group address")
+            revoke_grant(raw,read_grant,"Cross-scope fixture complete")
+            revoke_grant(raw,edit_grant,"Cross-scope fixture complete")
             with self.assertRaises(PermissionDenied):
                 designate_women(op_raw,adult)
             confirm_supplement(op_raw,women,selection,leave,preview_supplement(op_raw,women,selection,leave)["token"])
@@ -3094,10 +3124,29 @@ class RegistrationTests(TransactionTestCase):
             self.assertContains(client.get(profile,secure=True),"Private group address")
             self.assertNotContains(client.get(profile,secure=True),"Women fixture")
             self.assertEqual(client.get(profile+"edit/identity/",secure=True).status_code,403)
+            self.assertEqual(client.get(profile+"edit/spiritual/",secure=True).status_code,403)
+            self.assertEqual(client.get(profile+"edit/state/",secure=True).status_code,403)
+            inactive_rows=members(op_raw,adult,{"state":"inactive"})["page"].object_list
+            self.assertEqual([row["id"] for row in inactive_rows],[male_pk])
+            self.assertNotIn("reason",inactive_rows[0])
+            self.assertNotIn("note",inactive_rows[0])
+            reason_group=create_business_group(raw,"BN reason fixture","unit",[("person.view","state_reason")])
+            wrong_reason=create_grant(raw,member.pk,reason_group,scope=Scope("unit",child))
+            self.assertNotIn("reason",members(op_raw,adult,{"state":"inactive"})["page"].object_list[0])
+            revoke_grant(raw,wrong_reason,"Wrong reason scope fixture")
+            right_reason=create_grant(raw,member.pk,reason_group,scope=Scope("unit",adult))
+            self.assertEqual(members(op_raw,adult,{"state":"inactive"})["page"].object_list[0]["reason"],"Fixture")
+            revoke_grant(raw,right_reason,"Reason fixture complete")
             data={"effective_on":day,"address":"BN updated fixture address","phone":"","email":""}
+            with self.assertRaises(ValidationError):
+                preview_edit(op_raw,group_pk,"contact",{**data,"full_name":"Forbidden identity fixture"})
             proof=preview_edit(op_raw,group_pk,"contact",data)["token"]
             confirm_edit(op_raw,group_pk,"contact",data,proof)
             self.assertContains(client.get(profile,secure=True),"BN updated fixture address")
+            self.assertContains(client.get(path,secure=True),"BN updated fixture address")
+            with tenant_transaction(tid):
+                self.assertEqual(Person.objects.get(pk=group_pk).full_name,"Group member fixture")
+                self.assertEqual(Person.objects.get(pk=group_pk).address,"BN updated fixture address")
             self.assertContains(client.get(history,secure=True),"BN updated fixture address")
             self.assertNotContains(client.get(history,secure=True),"Women manual group")
             self.assertContains(client.get(path+"history/",secure=True),"Lịch sử thành viên")
