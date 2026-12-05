@@ -126,6 +126,10 @@ def preview(raw, operation, assignment_id, data):
         old, person, d, day, seq, proof = prepare(p, operation, assignment_id, data)
         return {"token": signing.dumps(proof, salt=SALT), "person": person.full_name,
                 "old": snapshot(old) if old else None, "effective_on": day.isoformat(),
+                "old_name": old.person.full_name if old else None,
+                "old_kind_label": old.get_kind_display() if old else None,
+                "new_kind_label": dict(MinistryAssignment._meta.get_field("kind").choices).get(d.get("kind")),
+                "new_form_label": dict(MinistryAssignment._meta.get_field("service_form").choices).get(d.get("service_form")),
                 "new": d, "rights_change": False}
 
 
