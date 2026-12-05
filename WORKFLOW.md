@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-03 — Điều hành và Tiễn–Đón tự động |
 | Roadmap Task | DEV-03 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-03 — xác minh CI/merge PR #81 kiểm thử xung đột nhiệm kỳ/cảnh báo BCS/BTS và CSS responsive; kiểm tra trực quan và tiếp tục điều hành đơn vị; xem DEV-03 |
+| Resume Task | DEV-03 — xác minh CI/merge PR #82 nền dữ liệu điều hành đơn vị; tiếp tục service CP/BN, cảnh báo, UI và kiểm tra trực quan; xem DEV-03 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-04 — sau DEV-03 đạt DoD, tự tiếp tục theo D-108 |
@@ -185,3 +185,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-03 checkpoint 06/12/2026: PR #79 [CI 47581144893](https://github.com/laphongten/echurch/actions/runs/47581144893) success, merge `a155e28`, 3/3 blob khớp. [PR #80](https://github.com/laphongten/echurch/pull/80) head `fbb714d`, giữ dữ liệu biểu mẫu BCS/BTS khi lỗi và kiểm thử xung đột/cảnh báo/thu hồi quyền hợp nhất; [CI 47581715097](https://github.com/laphongten/echurch/actions/runs/47581715097) in_progress, chưa merge. DEV-03 IN_PROGRESS; tiếp tục CI, kiểm thử xung đột nhiệm kỳ/cảnh báo nguồn và responsive, sau đó điều hành đơn vị. Không schema/dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
 
 - DEV-03 checkpoint 06/12/2026: PR #80 [CI 47581715097](https://github.com/laphongten/echurch/actions/runs/47581715097) success, merge `778a316`, 3/3 blob khớp. [PR #81](https://github.com/laphongten/echurch/pull/81) head `add78df`, kiểm thử xung đột nhiệm kỳ, cảnh báo nguồn khi hợp nhất, không tự khôi phục BCS và CSS responsive U07; [CI 47582062356](https://github.com/laphongten/echurch/actions/runs/47582062356) in_progress, chưa merge. DEV-03 IN_PROGRESS; tiếp tục CI, kiểm tra trực quan responsive và điều hành đơn vị. Không schema/dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
+
+- DEV-03 checkpoint 06/12/2026: PR #81 [CI 47582062356](https://github.com/laphongten/echurch/actions/runs/47582062356) success, merge `09d37ab`, 3/3 blob khớp. [PR #82](https://github.com/laphongten/echurch/pull/82) head `3dadaf2`, nền dữ liệu chức danh/hiệu lực điều hành đơn vị, migration bổ sung 0034, RLS và kiểm thử DB; [CI 47582416996](https://github.com/laphongten/echurch/actions/runs/47582416996) in_progress, chưa merge. DEV-03 IN_PROGRESS; tiếp tục CI, service phân công CP/BN, nguồn, cảnh báo và UI. Không dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
