@@ -638,15 +638,18 @@ def pick_deacons(raw,query):
         require(p)
         if not allowed(p,"person.search","identity") or not allowed(p,"person.view","state"):
             raise PermissionDenied()
-        q=query.strip()
-        if not q or len(q)>250:
-            raise ValidationError("Nhập họ tên đầy đủ hoặc mã Tín Hữu.")
+        queries=[q.strip() for q in query.splitlines() if q.strip()]
+        if not queries or len(queries)>50 or any(len(q)>250 for q in queries):
+            raise ValidationError("Nhập tối đa 50 họ tên đầy đủ hoặc mã Tín Hữu, mỗi dòng một giá trị.")
+        match=Q()
+        for q in queries:
+            match |= Q(normalized_name=normalize_identity(q)) | Q(member_code__iexact=q)
         rows=Person.objects.filter(tenant_id=p.tenant_id,
             pk__in=PersonCapacity.objects.filter(tenant_id=p.tenant_id,kind="official",valid_to__isnull=True).values("person_id"),
             ).filter(pk__in=MemberState.objects.filter(tenant_id=p.tenant_id,state="active",valid_to__isnull=True).values("person_id")
             ).exclude(pk__in=DeaconMembership.objects.filter(tenant_id=p.tenant_id,valid_to__isnull=True).values("person_id")
             ).exclude(pk__in=PersonMerge.objects.filter(tenant_id=p.tenant_id).values("duplicate_id")
-            ).filter(Q(normalized_name=normalize_identity(q))|Q(member_code__iexact=q))
+            ).filter(match)
         matches=list(rows.order_by("pk").values("pk","full_name","member_code")[:51])
         if len(matches)>50:
             raise ValidationError("Dùng mã Tín Hữu để xác định hồ sơ.")
