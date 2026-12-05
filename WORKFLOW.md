@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-02 — Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt |
 | Roadmap Task | DEV-02 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-02 — PR #61 đã merge; đối chiếu các TC còn thiếu và DoD; xem DEV-02 |
+| Resume Task | DEV-02 — xác minh CI/merge PR #62 hồi quy cuối phạm vi, đối chiếu DoD và bàn giao phụ thuộc; xem DEV-02 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-03 — sau DEV-02 đạt DoD, tự tiếp tục theo D-108 |
@@ -145,3 +145,4 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-02 checkpoint 05/12/2026: [PR #60](https://github.com/laphongten/echurch/pull/60) merge `68eea34`, [CI 47514480607](https://github.com/laphongten/echurch/actions/runs/47514480607) success, 74 tests PASS, 1/1 blob SHA khớp. TC-TH-14c/15f, CP-03i PASS sơ bộ; ma trận 103/13/5. Tiếp tục nguồn CP/BN và DoD. DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
 - DEV-02 checkpoint 05/12/2026: [PR #61](https://github.com/laphongten/echurch/pull/61) head `e10e1fd`, [CI 47516441676](https://github.com/laphongten/echurch/actions/runs/47516441676) chưa xác nhận kết quả cuối; kiểm dùng chung hồ sơ CP/BN, deny phân nhóm sai, Ngoài CP không tạo quỹ/đơn vị, tuổi Ban con chồng lấn và lọc qua đời. Chưa merge/chưa đổi ma trận 103/13/5. DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
 - DEV-02 checkpoint 05/12/2026: [PR #61](https://github.com/laphongten/echurch/pull/61) merge `fee95d1`, [CI 47516441676](https://github.com/laphongten/echurch/actions/runs/47516441676) success, 74 tests PASS, 1/1 blob SHA khớp. TC-TH-02c/05d/07b, BN-02a/b/d, BN-05g PASS sơ bộ; ma trận 110/6/5. Tiếp tục các TC còn thiếu và DoD. DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
+- DEV-02 checkpoint 05/12/2026: [PR #62](https://github.com/laphongten/echurch/pull/62) head `34e532a`, [CI 47516944415](https://github.com/laphongten/echurch/actions/runs/47516944415) chưa xác nhận kết quả cuối; kiểm lọc trạng thái/lịch sử, loại trừ chăm sóc, quỹ/tenant khi quản trị Ban, Phụ Nữ bổ sung. Chưa merge/chưa đổi ma trận 110/6/5. Đã phân 5 NOT_RUN cho DEV-03/04/05, BN-01a còn vướng cách diễn đạt quyền D-076. DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
