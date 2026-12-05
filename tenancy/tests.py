@@ -106,7 +106,7 @@ class TenantRLSTests(TransactionTestCase):
         from .context import TENANT_TABLES, require_runtime_role
         later=("tenancy_baseattendance","tenancy_family","tenancy_familymember",
                "tenancy_familyrepresentative","tenancy_familyversion","tenancy_privatefile",
-               "tenancy_personmerge","tenancy_ministryassignment","tenancy_accountpersonlink","tenancy_ministrywarning","tenancy_leadershipterm","tenancy_deaconmembership","tenancy_btsassignment","tenancy_btsrole","tenancy_deaconwarning")
+               "tenancy_personmerge","tenancy_ministryassignment","tenancy_accountpersonlink","tenancy_ministrywarning","tenancy_leadershipterm","tenancy_deaconmembership","tenancy_btsassignment","tenancy_btsrole","tenancy_deaconwarning","tenancy_unitofficerole","tenancy_unitofficeassignment")
         self.assertTrue(set(later).issubset(TENANT_TABLES))
         with self.runtime():
             require_runtime_role()
@@ -143,7 +143,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink, tenancy_ministrywarning, tenancy_leadershipterm, tenancy_deaconmembership, tenancy_btsassignment, tenancy_btsrole, tenancy_deaconwarning TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink, tenancy_ministrywarning, tenancy_leadershipterm, tenancy_deaconmembership, tenancy_btsassignment, tenancy_btsrole, tenancy_deaconwarning, tenancy_unitofficerole, tenancy_unitofficeassignment TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -829,6 +829,73 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 self.assertIsNone(DeaconMembership.objects.get(pk=new_deacon).valid_to)
                 self.assertIsNone(BtsAssignment.objects.get(pk=new_treasurer).valid_to)
+
+    def test_unit_office_foundation_tenant_scope_and_fixed_pair(self):
+        from .models import OrganizationUnit, Person, UnitOfficeRole, UnitOfficeAssignment
+        owner, outsider = [self.pending("unit-office-foundation-"+key) for key in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Unit office fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(outsider.pk,"Other unit office fixture","Fixture").request_id,outsider.pk).tenant_id
+            day=timezone.localdate()
+            with tenant_transaction(other):
+                foreign=Person.objects.create(tenant_id=other,full_name="Other fixture",normalized_name="other fixture")
+                foreign_unit=OrganizationUnit.objects.create(tenant_id=other,kind="cp",name="Other CP fixture")
+                foreign_role=UnitOfficeRole.objects.create(tenant_id=other,unit=foreign_unit,kind="head",
+                    name="Other head",normalized_name="other head",actor=outsider)
+                UnitOfficeAssignment.objects.create(tenant_id=other,unit=foreign_unit,role=foreign_role,
+                    person=foreign,kind="head",valid_from=day,actor=outsider)
+            with tenant_transaction(tid):
+                self.assertFalse(UnitOfficeRole.objects.exists())
+                self.assertFalse(UnitOfficeAssignment.objects.exists())
+                cp=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="CP fixture")
+                bn=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",name="BN fixture")
+                first=Person.objects.create(tenant_id=tid,full_name="First fixture",normalized_name="first fixture")
+                second=Person.objects.create(tenant_id=tid,full_name="Second fixture",normalized_name="second fixture")
+                grants=list(AccessGrant.objects.order_by("pk").values())
+                def role(unit,kind,name):
+                    return UnitOfficeRole.objects.create(tenant_id=tid,unit=unit,kind=kind,
+                        name=name,normalized_name=name.lower(),actor=owner)
+                head=role(cp,"head","Trưởng Chi Phái")
+                treasurer=role(cp,"treasurer","Thủ quỹ")
+                extra=role(cp,"additional","Ủy viên")
+                bn_head=role(bn,"head","Trưởng Ban")
+                self.assertFalse(UnitOfficeAssignment.objects.exists())
+                def assign(unit,role,person):
+                    return UnitOfficeAssignment.objects.create(tenant_id=tid,unit=unit,role=role,
+                        person=person,kind=role.kind,valid_from=day,actor=owner)
+                old=assign(cp,head,first)
+                assign(cp,treasurer,second)
+                assign(cp,extra,first)
+                assign(cp,extra,second)
+                assign(bn,bn_head,first)
+                self.assertEqual(UnitOfficeAssignment.objects.count(),5)
+            for kwargs in (
+                {"unit":cp,"role":head,"person":second,"kind":"head"},
+                {"unit":cp,"role":treasurer,"person":first,"kind":"treasurer"},
+                {"unit":cp,"role":extra,"person":first,"kind":"additional"},
+                {"unit":bn,"role":extra,"person":second,"kind":"additional"},
+                {"unit":bn,"role":bn_head,"person":second,"kind":"additional"},
+                {"unit":cp,"role":extra,"person":foreign,"kind":"additional"},
+                {"unit":foreign_unit,"role":foreign_role,"person":first,"kind":"head"},
+            ):
+                with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                    UnitOfficeAssignment.objects.create(tenant_id=tid,valid_from=day,actor=owner,**kwargs)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                UnitOfficeRole.objects.create(tenant_id=tid,unit=cp,kind="head",name="Other head",
+                    normalized_name="other head",actor=owner)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                UnitOfficeRole.objects.create(tenant_id=tid,unit=foreign_unit,kind="additional",name="Denied",
+                    normalized_name="denied",actor=owner)
+            with tenant_transaction(tid):
+                old.valid_to=day
+                old.to_sequence=2
+                old.save(update_fields=["valid_to","to_sequence"])
+                new=UnitOfficeAssignment.objects.create(tenant_id=tid,unit=cp,role=head,
+                    person=first,kind="head",valid_from=day,from_sequence=2,actor=owner)
+                self.assertEqual((old.valid_to,old.to_sequence),(new.valid_from,new.from_sequence))
+                self.assertEqual(UnitOfficeAssignment.objects.filter(valid_to__isnull=True).count(),5)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
+            self.assertFalse(UnitOfficeAssignment.objects.exists())
 
     def test_deacon_foundation_tenant_constraints_and_term_independence(self):
         from .models import LeadershipTerm, DeaconMembership, BtsAssignment, Person

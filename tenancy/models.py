@@ -862,3 +862,45 @@ class DeaconWarning(models.Model):
             models.CheckConstraint(condition=(models.Q(resolved_by__isnull=True,resolved_at__isnull=True,resolution="") | (models.Q(resolved_by__isnull=False,resolved_at__isnull=False) & ~models.Q(resolution=""))),name="deacon_warning_resolution"),
         ]
 
+class UnitOfficeRole(models.Model):
+    """Unit-scoped role catalog; fixed roles may remain vacant."""
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    unit = models.ForeignKey(OrganizationUnit, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=12, choices=[("head","Trưởng / Người phụ trách"),("treasurer","Thủ quỹ"),("additional","Chức danh bổ sung")])
+    name = models.CharField(max_length=250)
+    normalized_name = models.CharField(max_length=250)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","unit","id","kind"],name="unit_office_role_scope_kind"),
+            models.UniqueConstraint(fields=["tenant","unit","normalized_name"],name="unit_office_role_name_unique"),
+            models.UniqueConstraint(fields=["unit","kind"],condition=models.Q(kind__in=["head","treasurer"]),name="unit_office_role_fixed_unique"),
+            models.CheckConstraint(condition=models.Q(kind__in=["head","treasurer","additional"]) & ~models.Q(name="") & ~models.Q(normalized_name=""),name="unit_office_role_valid"),
+        ]
+
+
+class UnitOfficeAssignment(models.Model):
+    """Actual office interval, separate from membership and access grants."""
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    unit = models.ForeignKey(OrganizationUnit, on_delete=models.PROTECT)
+    role = models.ForeignKey(UnitOfficeRole, on_delete=models.PROTECT)
+    person = models.ForeignKey(Person, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=12, choices=[("head","Trưởng / Người phụ trách"),("treasurer","Thủ quỹ"),("additional","Chức danh bổ sung")])
+    valid_from = models.DateField()
+    from_sequence = models.PositiveIntegerField(default=1)
+    valid_to = models.DateField(null=True, blank=True)
+    to_sequence = models.PositiveIntegerField(null=True, blank=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","id"],name="unit_office_assignment_tenant_id"),
+            models.UniqueConstraint(fields=["unit","kind"],condition=models.Q(valid_to__isnull=True,kind__in=["head","treasurer"]),name="unit_office_one_fixed"),
+            models.UniqueConstraint(fields=["unit","person"],condition=models.Q(valid_to__isnull=True,kind__in=["head","treasurer"]),name="unit_office_no_fixed_pair"),
+            models.UniqueConstraint(fields=["role","person"],condition=models.Q(valid_to__isnull=True),name="unit_office_no_duplicate"),
+            models.CheckConstraint(condition=models.Q(kind__in=["head","treasurer","additional"]),name="unit_office_assignment_kind"),
+            models.CheckConstraint(condition=(models.Q(from_sequence__gt=0) & (models.Q(valid_to__isnull=True,to_sequence__isnull=True) | (models.Q(valid_to__isnull=False,to_sequence__isnull=False) & (models.Q(valid_to__gt=models.F("valid_from")) | models.Q(valid_to=models.F("valid_from"),to_sequence__gt=models.F("from_sequence")))))),name="unit_office_interval"),
+        ]
