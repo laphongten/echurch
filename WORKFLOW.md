@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-02 — Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt |
 | Roadmap Task | DEV-02 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-02 — kiểm soát private file và đối chiếu baseline/DoD; xem DEV-02 |
+| Resume Task | DEV-02 — xác minh CI/merge PR #49 kiểm kê private file, đối chiếu 121 TC/DoD và xử lý phần thiếu; xem DEV-02 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-03 — sau DEV-02 đạt DoD, tự tiếp tục theo D-108 |
