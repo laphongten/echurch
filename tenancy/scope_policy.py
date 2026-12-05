@@ -52,9 +52,47 @@ def permission_tuple_exists(principal, scope, action, field_group="", *, now=Non
         group_id__in=grants.values("group_id"), action_code=action, field_group=field_group).exists()
 
 
+FINANCE_WRITE_ACTIONS = frozenset({
+    "finance.create", "finance.edit", "finance.cancel", "finance.category",
+    "finance.opening_adjust", "finance.lock", "finance.reopen",
+    "finance.transfer", "finance.settle",
+})
+
+
+def require_finance_identity(principal, fund, action):
+    """Mandatory FR-FIN-03 guard, under the same tenant lock as grants.
+
+    A currently unlinked pastor makes an unlinked actor ambiguous. Until
+    identity is verified, fail closed on church-fund writes only. Read
+    rights and independent unit funds still use their normal permission
+    checks. Does not by itself authorize any ledger action.
+    """
+    from .models import AccountPersonLink, MinistryAssignment
+    from .account_person_link import canonical_id, links_for_person
+    if action not in FINANCE_WRITE_ACTIONS:
+        return
+    if fund.tenant_id != principal.tenant_id:
+        raise PermissionDenied()
+    if fund.kind == Fund.Kind.UNIT:
+        return
+    pastor = MinistryAssignment.objects.filter(tenant_id=principal.tenant_id,
+        kind="pastor", valid_to__isnull=True).values_list("person_id",flat=True).first()
+    if pastor is None:
+        return
+    actor_link = AccountPersonLink.objects.filter(tenant_id=principal.tenant_id,
+        member_id=principal.member_id).first()
+    if actor_link:
+        if canonical_id(principal.tenant_id, actor_link.person_id) == pastor:
+            raise PermissionDenied()
+    elif not links_for_person(principal.tenant_id,pastor).exists():
+        raise PermissionDenied()
+
+
 def require_scoped_permission(principal, scope, action, field_group="", *, business_guard):
     """Mandatory business guard supplied by the service, never by the client."""
     target = resolve_scope(principal, scope)
+    if scope.kind == "fund":
+        require_finance_identity(principal,target,action)
     if not permission_tuple_exists(principal, scope, action, field_group) or not business_guard(target):
         raise PermissionDenied()
     return target
