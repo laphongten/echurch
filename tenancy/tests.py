@@ -830,6 +830,94 @@ class RegistrationTests(TransactionTestCase):
                 self.assertIsNone(DeaconMembership.objects.get(pk=new_deacon).valid_to)
                 self.assertIsNone(BtsAssignment.objects.get(pk=new_treasurer).valid_to)
 
+    def test_cp_bn_office_service_source_scope_and_history(self):
+        from accounts.models import AuthSession,TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from .models import OrganizationUnit,Person,PersonCapacity,MemberState,CpMembership,BnMembership,UnitOfficeRole,UnitOfficeAssignment
+        from .unit_offices import catalog,preview,confirm
+        owner, outsider=[self.pending("unit-office-service-"+key) for key in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Office service fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(outsider.pk,"Other office service fixture","Fixture").request_id,outsider.pk).tenant_id
+            owner.refresh_from_db()
+            day=timezone.localdate()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(other):
+                foreign_unit=OrganizationUnit.objects.create(tenant_id=other,kind="cp",name="Foreign CP")
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Office service fixture rights")
+                for action,field in (("org.view",""),("leadership.assign",""),("leadership.end",""),
+                    ("person.view","identity"),("person.view","state"),("person.search","identity")):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
+                grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,starts_at=now)
+                cp=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="CP fixture")
+                bn=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",name="BN fixture")
+                base=OrganizationUnit.objects.create(tenant_id=tid,kind="hn",name="HN fixture")
+                people=[]
+                for index,state in enumerate(("active","active","active","inactive")):
+                    p=Person.objects.create(tenant_id=tid,full_name=f"Office source {index}",normalized_name=f"office source {index}",
+                        member_code=f"TH-OFFICE-{index}",address="Fixture",gender="female")
+                    PersonCapacity.objects.create(tenant_id=tid,person=p,kind="official",valid_from=day,actor=owner)
+                    MemberState.objects.create(tenant_id=tid,person=p,state=state,valid_from=day,actor=owner,
+                        reason="Fixture" if state=="inactive" else "")
+                    people.append(p)
+                for p in (people[0],people[1],people[3]):
+                    CpMembership.objects.create(tenant_id=tid,person=p,branch=cp,valid_from=day,actor=owner)
+                BnMembership.objects.create(tenant_id=tid,person=people[0],department=bn,kind="primary",valid_from=day,actor=owner)
+                grants=list(AccessGrant.objects.order_by("pk").values())
+            self.assertEqual({row["kind"] for row in catalog(raw,cp.pk)},{"head","treasurer"})
+            self.assertEqual(catalog(raw,bn.pk),[])
+            with self.assertRaises(PermissionDenied):
+                catalog(raw,foreign_unit.pk)
+            with self.assertRaises(PermissionDenied):
+                catalog(raw,base.pk)
+            def run(unit,op,target,data):
+                return confirm(raw,unit.pk,op,target,data,preview(raw,unit.pk,op,target,data)["token"])
+            def assign(person,kind,name=""):
+                return {"person_id":person.pk,"kind":kind,"name":name,"effective_on":day}
+            run(cp,"role",None,{"kind":"additional","name":"Ủy viên fixture"})
+            run(bn,"role",None,{"kind":"head"})
+            run(bn,"role",None,{"kind":"treasurer"})
+            d=assign(people[0],"head")
+            proof=preview(raw,cp.pk,"assign",None,d)["token"]
+            with tenant_transaction(tid):
+                self.assertFalse(UnitOfficeAssignment.objects.exists())
+            with self.assertRaises(ValidationError):
+                confirm(raw,cp.pk,"assign",None,assign(people[1],"head"),proof)
+            head=confirm(raw,cp.pk,"assign",None,d,proof)
+            for bad in (assign(people[1],"head"),assign(people[0],"treasurer"),assign(people[2],"additional","Ủy viên fixture"),assign(people[3],"treasurer")):
+                with self.assertRaises(ValidationError):
+                    preview(raw,cp.pk,"assign",None,bad)
+            second=run(cp,"replace",head,assign(people[1],"head"))
+            changed=run(cp,"change",second,assign(people[1],"additional","Ủy viên fixture"))
+            bn_head=run(bn,"assign",None,assign(people[2],"head"))
+            run(bn,"assign",None,assign(people[0],"treasurer"))
+            with self.assertRaises(ValidationError):
+                preview(raw,bn.pk,"assign",None,assign(people[2],"treasurer"))
+            with tenant_transaction(tid):
+                self.assertFalse(BnMembership.objects.filter(person=people[2]).exists())
+                self.assertIsNotNone(UnitOfficeAssignment.objects.get(pk=head).valid_to)
+                self.assertIsNotNone(UnitOfficeAssignment.objects.get(pk=second).valid_to)
+                self.assertIsNone(UnitOfficeAssignment.objects.get(pk=changed).valid_to)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
+            with self.assertRaises(PermissionDenied):
+                preview(raw,cp.pk,"end",bn_head,{"effective_on":day})
+            end={"effective_on":day}
+            token=preview(raw,cp.pk,"end",changed,end)["token"]
+            with tenant_transaction(tid):
+                grant.revoked_at=timezone.now()
+                grant.save(update_fields=["revoked_at"])
+            with self.assertRaises(PermissionDenied):
+                confirm(raw,cp.pk,"end",changed,end,token)
+            with tenant_transaction(tid):
+                self.assertIsNone(UnitOfficeAssignment.objects.get(pk=changed).valid_to)
+
     def test_unit_office_foundation_tenant_scope_and_fixed_pair(self):
         from .models import OrganizationUnit, Person, UnitOfficeRole, UnitOfficeAssignment
         owner, outsider = [self.pending("unit-office-foundation-"+key) for key in ("owner","other")]
