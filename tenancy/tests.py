@@ -3562,7 +3562,11 @@ class RegistrationTests(TransactionTestCase):
             first_intake={**official,"belief_date":"2025-01-01","new_believer":"on"}
             with self.assertRaises(ValidationError):
                 preview_promotion(op_raw,new_pk,{**official,"address":""})
-            proof=preview_promotion(op_raw,new_pk,first_intake)["token"]
+            impact_promotion=preview_promotion(op_raw,new_pk,first_intake)
+            self.assertIn(("Ban chính dự kiến","Capacity age fixture"),impact_promotion["allocation_labels"])
+            self.assertIn(("Ban con dự kiến","Capacity subgroup fixture"),impact_promotion["allocation_labels"])
+            self.assertFalse(impact_promotion["allocation_warning"])
+            proof=impact_promotion["token"]
             revoke_grant(raw,promote_grant,"Fixture revoke before promotion")
             with self.assertRaises(PermissionDenied):
                 confirm_promotion(op_raw,new_pk,first_intake,proof)
