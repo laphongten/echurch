@@ -3678,7 +3678,7 @@ class RegistrationTests(TransactionTestCase):
                 code_m=Person.objects.get(pk=mother).member_code
                 code_c=Person.objects.get(pk=child).member_code
             data={"name":"Fixture family","address":"Fixture family address","declaration":"yes","unbelieving_count":"1",
-                "roster":code_m+" | representative\\n"+code_c+" | child"}
+                "roster":code_m+" | representative\n"+code_c+" | child"}
             with self.assertRaises(PermissionDenied):
                 preview(raw,None,data)
             with self.assertRaises(ValidationError):
@@ -3703,7 +3703,7 @@ class RegistrationTests(TransactionTestCase):
                 return confirm_edit(op_raw,person,"state",d,preview_edit(op_raw,person,"state",d)["token"])
             edit_state(mother,"inactive","Fixture inactive")
             self.assertFalse(detail(op_raw,pk,1)["waiting"])
-            changed={**data,"roster":code_m+" | mother\\n"+code_c+" | representative"}
+            changed={**data,"roster":code_m+" | mother\n"+code_c+" | representative"}
             confirm(op_raw,pk,changed,preview(op_raw,pk,changed)["token"])
             with tenant_transaction(tid):
                 self.assertEqual(Family.objects.get(pk=pk).code,stable)
