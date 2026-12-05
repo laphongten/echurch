@@ -382,6 +382,32 @@ class FamilyVersion(models.Model):
     actor = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
 
 
+class PrivateFile(models.Model):
+    """Private image versions, immutable bytes; only current links are served."""
+    tenant = models.ForeignKey(Tenant,on_delete=models.PROTECT)
+    person = models.ForeignKey(Person,on_delete=models.PROTECT,null=True,blank=True)
+    member = models.ForeignKey(TenantAccount,on_delete=models.PROTECT,null=True,blank=True)
+    kind = models.CharField(max_length=16)
+    storage_key = models.UUIDField(default=uuid.uuid4,unique=True,editable=False)
+    media_type = models.CharField(max_length=30,default="image/png")
+    size = models.PositiveIntegerField()
+    digest = models.CharField(max_length=64)
+    uploader = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    retired_at = models.DateTimeField(null=True,blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=(models.Q(kind__in=["church_logo","church_image"],person__isnull=True,member__isnull=True) |
+                models.Q(kind="person_photo",person__isnull=False,member__isnull=True) |
+                models.Q(kind="avatar",person__isnull=True,member__isnull=False)),name="private_file_owner_kind"),
+            models.CheckConstraint(condition=models.Q(size__gt=0,size__lte=5242880,media_type="image/png"),name="private_file_image_valid"),
+            models.UniqueConstraint(fields=["tenant","kind"],condition=models.Q(retired_at__isnull=True,person__isnull=True,member__isnull=True),name="private_church_image_current"),
+            models.UniqueConstraint(fields=["person","kind"],condition=models.Q(retired_at__isnull=True,person__isnull=False),name="private_person_image_current"),
+            models.UniqueConstraint(fields=["member","kind"],condition=models.Q(retired_at__isnull=True,member__isnull=False),name="private_avatar_current"),
+        ]
+
+
 class ChurchStructure(models.Model):
     """Empty institutional containers; office holders are separate."""
     class Kind(models.TextChoices):
