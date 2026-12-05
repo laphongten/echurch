@@ -8,13 +8,13 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 |---|---|
 | Nhánh nguồn chính thức | `main` |
 | Giai đoạn ROADMAP | Source Code Development |
-| Active Task | DEV-02 — Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt |
-| Roadmap Task | DEV-02 |
-| Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-02 — tái kiểm PR #62 sau sửa hiển thị trạng thái, BN-01a đã đồng bộ SRS; kết luận DoD sau CI; xem DEV-02 |
+| Active Task | DEV-03 — Điều hành và Tiễn–Đón tự động |
+| Roadmap Task | DEV-03 |
+| Trạng thái Roadmap Task | NOT_STARTED |
+| Resume Task | DEV-03 — khởi tạo triển khai nhân sự/chức vụ theo DP-01, tiếp nhận TC phụ thuộc từ DEV-02 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
-| Task kế tiếp dự kiến | DEV-03 — sau DEV-02 đạt DoD, tự tiếp tục theo D-108 |
+| Task kế tiếp dự kiến | DEV-04 — sau DEV-03 đạt DoD, tự tiếp tục theo D-108 |
 | Mốc kiểm định | Theo [ROADMAP Development Planning](docs/ROADMAP.md#kế-hoạch-development-planning-và-implementation-mvp-d-107), [DP-01](docs/reports/DP-01.md) và AGENTS.md |
 
 ## 2. Phạm vi và căn cứ
@@ -147,3 +147,4 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-02 checkpoint 05/12/2026: [PR #61](https://github.com/laphongten/echurch/pull/61) merge `fee95d1`, [CI 47516441676](https://github.com/laphongten/echurch/actions/runs/47516441676) success, 74 tests PASS, 1/1 blob SHA khớp. TC-TH-02c/05d/07b, BN-02a/b/d, BN-05g PASS sơ bộ; ma trận 110/6/5. Tiếp tục các TC còn thiếu và DoD. DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
 - DEV-02 checkpoint 05/12/2026: [PR #62](https://github.com/laphongten/echurch/pull/62) head `34e532a`, [CI 47516944415](https://github.com/laphongten/echurch/actions/runs/47516944415) chưa xác nhận kết quả cuối; kiểm lọc trạng thái/lịch sử, loại trừ chăm sóc, quỹ/tenant khi quản trị Ban, Phụ Nữ bổ sung. Chưa merge/chưa đổi ma trận 110/6/5. Đã phân 5 NOT_RUN cho DEV-03/04/05, BN-01a còn vướng cách diễn đạt quyền D-076. DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
 - DEV-02 checkpoint 05/12/2026: PR #62 CI đầu failure (1 assertion nhãn trạng thái); đã sửa projection tiếng Việt, head `86d567a`, [CI tái kiểm 47518457783](https://github.com/laphongten/echurch/actions/runs/47518457783). Đồng bộ câu TC-BN-01a theo D-053/D-076/D-077 tại SRS commit `594d40b`, không đổi quyền. Chưa merge/chưa đổi ma trận 110/6/5. Kết luận DoD sau tái kiểm. DEV-02 IN_PROGRESS. [DEV-02](docs/reports/DEV-02.md).
+- DEV-02 COMPLETED 05/12/2026: PR #62 merge `f97236c`, CI 47518457783 success, 74 tests PASS, 2/2 blob SHA khớp. DoD phạm vi DEV-02 đạt; 115 PASS/1 PARTIAL/5 NOT_RUN, 6 TC bàn giao DEV-03/04/05 theo [DEV-02](docs/reports/DEV-02.md). Tiếp tục DEV-03 theo D-108; không production/TA/chi phí.
