@@ -41,3 +41,16 @@ textarea { display: block; width: 100%; padding: 8px; font: inherit; color: var(
 select { display: block; width: 100%; min-height: 44px; padding: 8px; font: inherit; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 4px; }
 
 #password-visibility { margin-right: 8px; margin-bottom: 8px; }
+
+/* U07: keep dense leadership forms within narrow mobile viewports. */
+.leadership-panel { min-width: 0; overflow-wrap: anywhere; }
+.leadership-panel fieldset { min-width: 0; max-width: 100%; margin: 12px 0; padding: 12px; border: 1px solid var(--color-border); border-radius: 4px; }
+.leadership-panel legend { max-width: 100%; font-weight: 600; }
+.leadership-panel input, .leadership-panel select, .leadership-panel textarea, .leadership-panel button { max-width: 100%; min-width: 0; }
+.leadership-panel details { margin: 12px 0; }
+.leadership-panel summary { cursor: pointer; font-weight: 600; }
+.leadership-panel label { margin: 8px 0; }
+@media (max-width: 600px) {
+    .leadership-panel fieldset { padding: 8px; }
+    .leadership-panel button { white-space: normal; }
+}
