@@ -844,3 +844,21 @@ class BtsRole(models.Model):
             models.CheckConstraint(condition=~models.Q(name="") & ~models.Q(normalized_name=""),name="bts_role_name_required"),
         ]
 
+class DeaconWarning(models.Model):
+    """Durable BCS review event with affected BTS interval snapshots."""
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    deacon = models.ForeignKey(DeaconMembership, on_delete=models.PROTECT)
+    cause_event = models.ForeignKey(PersonVersion, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=16, choices=[("inactive","Ngưng sinh hoạt"),("deceased","Qua đời"),("capacity","Mất tư cách Tín Hữu")])
+    affected_offices = models.JSONField(default=list)
+    resolved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolution = models.CharField(max_length=500, blank=True, default="")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["deacon","cause_event","kind"],name="deacon_warning_event_unique"),
+            models.CheckConstraint(condition=models.Q(kind__in=["inactive","deceased","capacity"]),name="deacon_warning_kind"),
+            models.CheckConstraint(condition=(models.Q(resolved_by__isnull=True,resolved_at__isnull=True,resolution="") | (models.Q(resolved_by__isnull=False,resolved_at__isnull=False) & ~models.Q(resolution=""))),name="deacon_warning_resolution"),
+        ]
+
