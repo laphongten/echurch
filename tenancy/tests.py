@@ -2445,6 +2445,8 @@ class RegistrationTests(TransactionTestCase):
             future = overview(op_raw)
             self.assertTrue(future["valid"])
             self.assertFalse(future["initial"])
+            self.assertFalse(future["can_preview"])
+            self.assertEqual(client.get("/settings/age/?cutoff="+timezone.localdate().isoformat(),secure=True).status_code,403)
             with self.assertRaises(ValidationError):
                 confirm_initial(op_raw, future["snapshot"])
             with tenant_transaction(tid):
@@ -2820,13 +2822,33 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 code=Person.objects.get(pk=pk).member_code
                 self.assertEqual(BnMembership.objects.get(person_id=pk,valid_to__isnull=True).department_id,adult)
+            from .departments import configure_age
+            configure_age(op_raw,child,{"min_age":0,"max_age":39})
+            configure_age(op_raw,adult,{"min_age":40})
+            impact=overview(op_raw,day)["impact"]
+            self.assertEqual(impact["counts"],{"people":1,"affected":1,"exceptions":0})
+            self.assertEqual(impact["page"].object_list[0]["name"],"Edit person fixture")
+            self.assertEqual(impact["page"].object_list[0]["after"],"Child fixture")
+            client=Client()
+            client.cookies["echurch_auth"]=op_raw
+            self.assertContains(client.get("/settings/age/?cutoff="+day,secure=True),"Edit person fixture")
+            with tenant_transaction(tid):
+                self.assertEqual(BnMembership.objects.filter(person_id=pk).count(),1)
+                self.assertEqual(BnMembership.objects.get(person_id=pk,valid_to__isnull=True).department_id,adult)
+            self.assertTrue(overview(op_raw,"invalid")["impact_error"])
             def edit(group,data):
                 data={"effective_on":day,**data}
                 token=preview_edit(op_raw,pk,group,data)["token"]
                 return confirm_edit(op_raw,pk,group,data,token)
             with self.assertRaises(ValidationError):
                 edit("state",{"state":"inactive"})
+            inactive_preview=preview_edit(op_raw,pk,"state",{"effective_on":day,"state":"inactive","reason":"Fixture reason"})
+            self.assertEqual(inactive_preview["state_effect"]["target"],"inactive")
+            self.assertTrue(inactive_preview["state_effect"]["review_leadership"])
             edit("state",{"state":"inactive","reason":"Fixture reason"})
+            self.assertEqual(overview(op_raw,day)["impact"]["counts"]["people"],0)
+            with tenant_transaction(tid):
+                self.assertTrue(PersonVersion.objects.filter(person_id=pk,action="person.state",after__state_impact__review_leadership=True).exists())
             self.assertEqual(list_people(op_raw,"","active",1)["page"].paginator.count,0)
             self.assertEqual(list_people(op_raw,"","inactive",1)["page"].paginator.count,1)
             with tenant_transaction(tid):
@@ -2859,7 +2881,10 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 self.assertEqual(BnMembership.objects.get(person_id=pk,valid_to__isnull=True).department_id,adult)
             edit("spiritual",{"belief_date":"2025-01-01","baptism_date":"2025-02-01","new_believer":False})
+            death_preview=preview_edit(op_raw,pk,"state",{"effective_on":day,"state":"deceased"})
+            self.assertEqual(death_preview["state_effect"]["target"],"deceased")
             edit("state",{"state":"deceased"})
+            self.assertEqual(overview(op_raw,day)["impact"]["counts"]["people"],0)
             with self.assertRaises(ValidationError):
                 edit("state",{"state":"active"})
             with tenant_transaction(tid):
@@ -3537,7 +3562,11 @@ class RegistrationTests(TransactionTestCase):
             first_intake={**official,"belief_date":"2025-01-01","new_believer":"on"}
             with self.assertRaises(ValidationError):
                 preview_promotion(op_raw,new_pk,{**official,"address":""})
-            proof=preview_promotion(op_raw,new_pk,first_intake)["token"]
+            impact_promotion=preview_promotion(op_raw,new_pk,first_intake)
+            self.assertIn(("Ban chính dự kiến","Capacity age fixture"),impact_promotion["allocation_labels"])
+            self.assertIn(("Ban con dự kiến","Capacity subgroup fixture"),impact_promotion["allocation_labels"])
+            self.assertFalse(impact_promotion["allocation_warning"])
+            proof=impact_promotion["token"]
             revoke_grant(raw,promote_grant,"Fixture revoke before promotion")
             with self.assertRaises(PermissionDenied):
                 confirm_promotion(op_raw,new_pk,first_intake,proof)

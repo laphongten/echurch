@@ -712,6 +712,21 @@ def apply_allocation(principal,person,plan,effective,sequence):
         SubgroupMembership.objects.create(**common,department_id=plan["new"],subgroup_id=plan["new_group"])
 
 
+def state_impact(principal, person, before, after):
+    """Snapshot the relationships affected by a state transition, not a new status."""
+    from .models import BaseAttendance
+    if before == after:
+        return None
+    tid = principal.tenant_id
+    def open_ids(model):
+        return list(model.objects.filter(tenant_id=tid,person=person,valid_to__isnull=True)
+                    .order_by("pk").values_list("pk",flat=True))
+    return {"from":before,"to":after,"cp":open_ids(CpMembership),
+            "bn":open_ids(BnMembership),"groups":open_ids(SubgroupMembership),
+            "bases":open_ids(BaseAttendance),
+            "review_leadership":after in ("inactive","deceased")}
+
+
 def prepare_edit(principal, person, group, data):
     d=clean_fields(PersonEditForm(data,group=group),data)
     effective=d["effective_on"]
@@ -743,7 +758,8 @@ def prepare_edit(principal, person, group, data):
         candidates=[c for c in duplicates(principal.tenant_id,identity) if c[0]!=person.pk]
         if candidates and group=="contact" and not can_edit_group(principal, "contact"):
             raise ValidationError("Cần người có thẩm quyền cấp Hội Thánh kiểm tra trước khi lưu.")
-    digest=digest_data({"data":d,"before":before,"last":last,"seq":seq,"plan":plan},candidates)
+    impact=state_impact(principal,person,before["state"],after["state"]) if group=="state" else None
+    digest=digest_data({"data":d,"before":before,"last":last,"seq":seq,"plan":plan,"impact":impact},candidates)
     proof={"tenant":principal.tenant_id,"actor":principal.account_id,"person":person.pk,"group":group,"digest":digest}
     return d,before,after,seq,plan,candidates,proof
 
@@ -760,7 +776,14 @@ def preview_edit(raw,person_id,group,data):
                 ("Ban con dự kiến","new_group",Subgroup)):
                 name = model.objects.filter(tenant_id=principal.tenant_id,pk=plan[key]).values_list("name",flat=True).first() if plan[key] else None
                 labels.append((label,name or "Chưa phân"))
-        return {"token":signing.dumps(proof,salt="person-edit"),"suspected":bool(candidates),
+        impact=state_impact(principal,person,before["state"],after["state"]) if group=="state" else None
+        state_effect=None
+        if impact:
+            state_effect={"target":after["state"],"review_leadership":impact["review_leadership"]}
+            # Counts of organizational relationships are restricted to church org view.
+            if allowed(principal,"org.view"):
+                state_effect["base_count"]=len(impact["bases"])
+        return {"state_effect":state_effect,"token":signing.dumps(proof,salt="person-edit"),"suspected":bool(candidates),
             "allocation_changed":changed, "allocation_labels":labels,
             "allocation_warning":bool(plan and plan["warning"])}
 
@@ -780,6 +803,7 @@ def confirm_edit(raw,person_id,group,data,token,verified_distinct=False):
         effective=d["effective_on"]
         common={"tenant_id":principal.tenant_id,"person":person,"actor_id":principal.account_id,
                 "valid_from":effective,"from_sequence":seq}
+        impact=state_impact(principal,person,before["state"],after["state"]) if group=="state" else None
         if group=="state":
             close_period(current_state(person),effective,seq)
             MemberState.objects.create(**common,**after)
@@ -809,6 +833,11 @@ def confirm_edit(raw,person_id,group,data,token,verified_distinct=False):
         history_after={k:encode(v) for k,v in after.items()}
         if plan:
             history_after["allocation"]=plan
+        if impact:
+            history_after["state_impact"]={"prior_cp_count":len(impact["cp"]),
+                "prior_bn_count":len(impact["bn"]), "base_count":len(impact["bases"]),
+                "closed_bases":len(impact["bases"]) if after["state"]=="deceased" else 0,
+                "review_leadership":impact["review_leadership"]}
         if d["correction_reason"]:
             history_after["correction_reason"]=d["correction_reason"]
         PersonVersion.objects.create(tenant_id=principal.tenant_id,person=person,actor_id=principal.account_id,
@@ -816,7 +845,7 @@ def confirm_edit(raw,person_id,group,data,token,verified_distinct=False):
             before={k:encode(v) for k,v in before.items()},after=history_after)
         AuditEvent.objects.create(tenant_id=principal.tenant_id,actor_id=principal.account_id,
             action=EDIT_ACTIONS[group],object_kind="person",object_id=str(person.pk),result="success",
-            before={},after={"sequence":seq,"effective_on":effective.isoformat(),"group":group})
+            before={},after={"sequence":seq,"effective_on":effective.isoformat(),"group":group,**({"state_impact":history_after["state_impact"]} if impact else {})})
         return person.pk
 
 

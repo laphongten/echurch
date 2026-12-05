@@ -1269,7 +1269,7 @@ def age_overview(request):
             error = "Cấu hình không hợp lệ, đã thay đổi hoặc chưa đến kỳ áp dụng."
         else:
             return redirect("age_overview")
-    return render(request, "organization/age_overview.html", {"data": overview(raw), "error": error})
+    return render(request, "organization/age_overview.html", {"data": overview(raw,request.GET.get("cutoff"),request.GET.get("page")), "error": error})
 
 
 @never_cache

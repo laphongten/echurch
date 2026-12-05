@@ -244,20 +244,32 @@ def prepare_promotion(principal,person_id,data):
     if (effective,seq)<=(old.valid_from,old.from_sequence):
         raise ValidationError("Ngày tiếp nhận không hợp lệ.")
     candidates=[(pk,signals) for pk,signals in duplicates(principal.tenant_id,d) if pk!=person.pk]
+    from .people import allocation_plan
+    plan=allocation_plan(principal,person,d["birth_date"],effective) if d["state"]=="active" else None
+    bases=list(BaseAttendance.objects.filter(tenant_id=principal.tenant_id,person=person,valid_to__isnull=True)
+               .order_by("pk").values_list("pk",flat=True))
     proof={"tenant":principal.tenant_id,"actor":principal.account_id,"person":person.pk,
-           "old":old.pk,"head":head,"seq":seq,"digest":digest_data(d,candidates)}
-    return person,old,d,candidates,seq,proof
+           "old":old.pk,"head":head,"seq":seq,"digest":digest_data(d,candidates),
+           "impact_digest":digest_data({"allocation":plan,"bases":bases},[])}
+    return person,old,d,candidates,seq,proof,plan
 
 
 def preview_promotion(raw,person_id,data):
     with authorized(raw,[]) as (principal,_):
-        person,old,d,candidates,seq,proof=prepare_promotion(principal,person_id,data)
-        return {"token":signing.dumps(proof,salt=PROMOTE),"suspected":bool(candidates),"branch_name":d["branch_name"]}
+        person,old,d,candidates,seq,proof,plan=prepare_promotion(principal,person_id,data)
+        labels=[]
+        if plan and allowed(principal,"org.view"):
+            from .models import OrganizationUnit,Subgroup
+            for label,key,model in (("Ban chính dự kiến","new",OrganizationUnit),("Ban con dự kiến","new_group",Subgroup)):
+                name=model.objects.filter(tenant_id=principal.tenant_id,pk=plan[key]).values_list("name",flat=True).first() if plan[key] else None
+                labels.append((label,name or "Chưa phân"))
+        return {"token":signing.dumps(proof,salt=PROMOTE),"suspected":bool(candidates),"branch_name":d["branch_name"],
+                "state":d["state"],"allocation_labels":labels,"allocation_warning":bool(plan and plan["warning"])}
 
 
 def confirm_promotion(raw,person_id,data,token,different=False):
     with authorized(raw,[]) as (principal,_):
-        person,old,d,candidates,seq,proof=prepare_promotion(principal,person_id,data)
+        person,old,d,candidates,seq,proof,_=prepare_promotion(principal,person_id,data)
         check_token(token,PROMOTE,proof)
         if candidates and not different:
             raise ValidationError("Cần xác minh hồ sơ nghi trùng.")
