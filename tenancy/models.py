@@ -145,6 +145,22 @@ class Person(models.Model):
         ]
 
 
+class AccountPersonLink(models.Model):
+    """Explicitly verified identity link; never a grant or a name match."""
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    member = models.OneToOneField(TenantAccount, on_delete=models.PROTECT)
+    person = models.ForeignKey(Person, on_delete=models.PROTECT)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    reason = models.CharField(max_length=500)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","person"], name="account_person_one_link"),
+            models.CheckConstraint(condition=~models.Q(reason=""), name="account_person_reason_required"),
+        ]
+
+
 class PersonMerge(models.Model):
     """Immutable alias: the original duplicate and its history remain intact."""
     tenant = models.ForeignKey(Tenant,on_delete=models.PROTECT)
