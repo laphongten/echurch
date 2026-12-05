@@ -49,7 +49,9 @@ def retention_inventory(*, now=None):
     except ValueError:  # Feb 29
         security = now.replace(year=now.year - 1, day=28)
     from .evidence import orphan_inventory
+    from .private_files import storage_inventory
     result = {
+        "private_file_review": storage_inventory(now=now),
         "evidence_orphan_review": orphan_inventory(now=now),
         "auth_challenge_review": terminal_tokens(AuthChallenge.objects.filter(digest__isnull=False), tokens).count(),
         "recovery_enrollment_review": terminal_tokens(RecoveryEnrollment.objects.filter(digest__isnull=False), tokens).count(),
