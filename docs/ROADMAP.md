@@ -229,3 +229,5 @@ DEV-01–05 là task lớn theo đầu ra tích hợp; thực thi liên tục th
 - DEV-03 IN_PROGRESS 05/12/2026: mở [PR #63](https://github.com/laphongten/echurch/pull/63) nền MinistryAssignment/migration RLS, head `b290af7`, [CI 47520299466](https://github.com/laphongten/echurch/actions/runs/47520299466); chưa xác nhận CI/merge. Xem [DEV-03](reports/DEV-03.md). Không nghiệm thu hoặc production.
 
 - DEV-03 checkpoint 05/12/2026: PR #63 merge `b5927f6`, CI 47520299466 success, 4/4 blob khớp; [PR #64](https://github.com/laphongten/echurch/pull/64) head `882fd4b`, service Mục vụ và regression, [CI 47522171932](https://github.com/laphongten/echurch/actions/runs/47522171932) in_progress; chưa merge. DEV-03 IN_PROGRESS, tiếp tục theo [DEV-03](reports/DEV-03.md). Không nghiệm thu hoặc production.
+
+- DEV-03 checkpoint 05/12/2026: PR #64 merge `3afa36a`, CI 47522171932 success, 2/2 blob khớp; [PR #65](https://github.com/laphongten/echurch/pull/65) head `0739e66`, giao diện Mục vụ U07 và regression HTTP, chưa xác nhận CI cuối/chưa merge. DEV-03 IN_PROGRESS; xem [DEV-03](reports/DEV-03.md). Không production.
