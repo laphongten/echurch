@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-03 — Điều hành và Tiễn–Đón tự động |
 | Roadmap Task | DEV-03 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-03 — xác minh CI/merge PR #69 cảnh báo Mục vụ; tiếp tục BCS/BTS và rà soát correction an toàn; xem DEV-03 |
+| Resume Task | DEV-03 — xác minh CI/merge PR #70 nền tảng BCS/BTS; tiếp tục service điều hành BCS/BTS và correction an toàn; xem DEV-03 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-04 — sau DEV-03 đạt DoD, tự tiếp tục theo D-108 |
@@ -161,3 +161,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-03 checkpoint 06/12/2026: PR #67 merge `16db1e4`, CI 47524287401 success, 7/7 blob khớp. [PR #68](https://github.com/laphongten/echurch/pull/68) head `7f35718`, UI liên kết hồ sơ nguồn theo quyền, tìm hồ sơ cùng HT, xác nhận và xem lại liên kết, cảnh báo Quản nhiệm chưa liên kết, kiểm thử HTTP/CSRF/tenant; [CI 47576166473](https://github.com/laphongten/echurch/actions/runs/47576166473) in_progress, chưa merge. DEV-03 IN_PROGRESS; chưa mở hủy/đổi liên kết để không làm mất guard tài chính. Không schema/dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
 
 - DEV-03 checkpoint 06/12/2026: PR #68 merge `d16197d`, CI 47576166473 success, 6/6 blob khớp. [PR #69](https://github.com/laphongten/echurch/pull/69) head `43bffc0`, MinistryWarning/migration 0030, cảnh báo nguồn Ngưng sinh hoạt/Qua đời, review ký xác nhận, audit, RLS/FK ghép và test; [CI 47576732523](https://github.com/laphongten/echurch/actions/runs/47576732523) queued, chưa merge. DEV-03 IN_PROGRESS; còn correction an toàn, tích hợp cảnh báo BCS/BTS/CP/BN/HN/DN và Tiễn–Đón. Không dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
+
+- DEV-03 checkpoint 06/12/2026: PR #69 CI 47576732523 lỗi 1/78 do fixture thiếu person.edit_state/state_reason; sửa fixture head `841eb58`, [CI 47576996203](https://github.com/laphongten/echurch/actions/runs/47576996203) success, merge `eb2c3cb`, 8/8 blob khớp. [PR #70](https://github.com/laphongten/echurch/pull/70) head `9d84ac7`, nền LeadershipTerm/DeaconMembership/BtsAssignment và migration 0031, RLS/FK ghép, cặp chức danh cố định, kiểm thử DB; [CI 47577309007](https://github.com/laphongten/echurch/actions/runs/47577309007) in_progress, chưa merge. DEV-03 IN_PROGRESS; tiếp tục service BCS/BTS, nguồn đủ điều kiện, lịch sử, cảnh báo, UI và correction an toàn. Không dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
