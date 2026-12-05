@@ -210,6 +210,84 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(other):
                 self.assertEqual(MinistryAssignment.objects.get().person_id,foreign.pk)
 
+    def test_ministry_authorized_service_preview_history_and_isolation(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from .grants import create_business_group, create_grant, revoke_grant
+        from .ministry import preview, confirm
+        from .models import MinistryAssignment, Person, PersonCapacity, AuditEvent, PersonVersion
+
+        owner, operator, outsider = [self.pending("ministry-service-"+key) for key in ("owner","operator","other")]
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "Ministry service", "Fixture").request_id, owner.pk).tenant_id
+            other = activate_registration(begin_registration(outsider.pk, "Ministry foreign", "Fixture").request_id, outsider.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            day = timezone.localdate()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                operator.active_tenant_id = tid
+                operator.account_state = User.State.ACTIVE
+                operator.is_active = True
+                operator.save(update_fields=["active_tenant", "account_state", "is_active"])
+                member = TenantAccount.objects.create(tenant_id=tid, account=operator, active=True)
+                first = Person.objects.create(tenant_id=tid, full_name="Official fixture", normalized_name="official fixture",
+                    member_code="TH-MV-1", gender="male", address="Fixture")
+                second = Person.objects.create(tenant_id=tid, full_name="External fixture", normalized_name="external fixture")
+                for obj, kind in ((first,"official"),(second,"external")):
+                    PersonCapacity.objects.create(tenant_id=tid, person=obj, kind=kind, valid_from=day, actor_id=owner.pk)
+            with tenant_transaction(other):
+                foreign = Person.objects.create(tenant_id=other, full_name="Foreign fixture", normalized_name="foreign fixture")
+                PersonCapacity.objects.create(tenant_id=other, person=foreign, kind="external", valid_from=day, actor_id=outsider.pk)
+            op_raw, op_digest = new_token()
+            AuthSession.objects.create(account=operator, digest=op_digest, epoch=operator.session_epoch, created_at=now, last_seen=now)
+            data = {"person_id": first.pk, "kind": "pastor", "effective_on": day.isoformat()}
+            with self.assertRaises(PermissionDenied):
+                preview(raw, "assign", None, data)
+            group = create_business_group(raw, "Ministry service fixture", "church", [
+                ("org.view",""),("person.view","identity"),("person.search","identity"),
+                ("leadership.assign",""),("leadership.end","")])
+            grant = create_grant(raw, member.pk, group)
+            with tenant_transaction(tid):
+                grants = list(AccessGrant.objects.order_by("pk").values())
+            with self.assertRaises(PermissionDenied):
+                preview(op_raw, "assign", None, dict(data, person_id=foreign.pk))
+            with self.assertRaises(ValidationError):
+                preview(op_raw, "assign", None, dict(data, effective_on="2999-01-01"))
+            token = preview(op_raw,"assign",None,data)["token"]
+            first_role = confirm(op_raw,"assign",None,data,token)
+            with self.assertRaises(ValidationError):
+                confirm(op_raw,"assign",None,data,token)
+            replacement = dict(data,person_id=second.pk)
+            with self.assertRaises(ValidationError):
+                preview(op_raw,"assign",None,replacement)
+            token = preview(op_raw,"replace",first_role,replacement)["token"]
+            second_role = confirm(op_raw,"replace",first_role,replacement,token)
+            changed = dict(replacement,title="Updated fixture")
+            token = preview(op_raw,"change",second_role,changed)["token"]
+            third_role = confirm(op_raw,"change",second_role,changed,token)
+            end = {"effective_on": day.isoformat()}
+            token = preview(op_raw,"end",third_role,end)["token"]
+            confirm(op_raw,"end",third_role,end,token)
+            with tenant_transaction(tid):
+                old, new, changed_row = [MinistryAssignment.objects.get(pk=pk) for pk in (first_role,second_role,third_role)]
+                self.assertEqual((old.valid_to,old.to_sequence),(new.valid_from,new.from_sequence))
+                self.assertEqual((new.valid_to,new.to_sequence),(changed_row.valid_from,changed_row.from_sequence))
+                self.assertFalse(MinistryAssignment.objects.filter(valid_to__isnull=True).exists())
+                self.assertEqual(Person.objects.count(),2)
+                self.assertEqual(PersonCapacity.objects.filter(kind="official",valid_to__isnull=True).count(),1)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
+                self.assertEqual(AuditEvent.objects.filter(object_kind="ministry_assignment").count(),4)
+                self.assertEqual(PersonVersion.objects.filter(action__startswith="leadership.").count(),5)
+            token = preview(op_raw,"assign",None,dict(data,kind="assistant"))["token"]
+            revoke_grant(raw,grant,"Fixture revoke")
+            with self.assertRaises(PermissionDenied):
+                confirm(op_raw,"assign",None,dict(data,kind="assistant"),token)
+
     def test_activation_atomic_and_idempotent(self):
         user = self.pending("fixture-register")
         with self.runtime():
