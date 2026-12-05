@@ -1,6 +1,6 @@
 # DEV-02 — Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt
 
-IN_PROGRESS theo D-108. Nguồn [DP-01](DP-01.md), [SRS](../SRS.md), [BRD](../BRD.md), [ARCHITECTURE](../ARCHITECTURE.md), [UX-01](UX-01.md), bàn giao [DEV-01](DEV-01.md). Baseline c898c00f9f290f5ef6c4caadf53189fb64f2fd4f. Đã đọc AGENTS.md trước WORKFLOW.md và nguồn liên quan, giữ kiến trúc/phạm vi MVP và D-110. Không production/chi phí/dữ liệu thật.
+COMPLETED — phạm vi DEV-02 theo DP-01/D-108, ngày 05/12/2026. Nguồn [DP-01](DP-01.md), [SRS](../SRS.md), [BRD](../BRD.md), [ARCHITECTURE](../ARCHITECTURE.md), [UX-01](UX-01.md), bàn giao [DEV-01](DEV-01.md). Baseline c898c00f9f290f5ef6c4caadf53189fb64f2fd4f. Đã đọc AGENTS.md trước WORKFLOW.md và nguồn liên quan, giữ kiến trúc/phạm vi MVP và D-110. Không production/chi phí/dữ liệu thật.
 
 ## Checkpoint PR #16 — 04/12/2026
 
@@ -282,7 +282,7 @@ Kết luận: DEV-02 IN_PROGRESS; DEV-01 COMPLETED nền tảng, DEV-03–05 NOT
 | FR-TH-01 | abcde | — | — | #20/#24/#33/#37/#42: intake, quyền, ảnh; kiểm projection dùng chung và không nghề nghiệp. |
 | FR-TH-02 | abcdf | — | e | #21/#34/#36/#38/#39: trạng thái/tư cách; chức vụ DEV-03. |
 | FR-TH-04 | abcde | — | — | #22–26/#32/#38/#41: cần hồi quy tích hợp mọi quan hệ. |
-| FR-TH-05 | acd | b | — | #20/#26–28/#33/#37: lịch sử/bộ lọc tích hợp còn rà soát, chức vụ DEV-03. |
+| FR-TH-05 | abcd | — | — | #20/#26–28/#33/#37: lịch sử/bộ lọc tích hợp còn rà soát, chức vụ DEV-03. |
 | FR-TH-06 | abcde | — | — | #19–21/#38: tuổi và DOB; kiểm biên/ngoại lệ, sinh nhật. |
 | FR-TH-07 | ab | — | c | #22–30: Ngoài CP; quá khứ DEV-05. |
 | FR-TH-08 | abcd | — | — | #34–37: cơ sở và scope; đối chiếu tổng HT. |
@@ -290,17 +290,17 @@ Kết luận: DEV-02 IN_PROGRESS; DEV-01 COMPLETED nền tảng, DEV-03–05 NOT
 | FR-TH-10 | abcde | — | — | #34–38: quan hệ cơ sở và chuyển tư cách; tích hợp gia đình #39–41. |
 | FR-TH-11 | abcdefg | — | — | #30/#48: preview/replay; rà từng lỗi dòng, trùng, DOB. |
 | FR-TH-12 | abcdefg | — | — | #20/#43–45: merge/nhập nhầm; xung đột chức vụ DEV-03; kiểm từng tín hiệu. |
-| FR-TH-13 | abc | d | — | #20/#21: ngày cầu nguyện, kết thúc và giữ lịch sử; rà phạm vi. |
+| FR-TH-13 | abcd | — | — | #20/#21: ngày cầu nguyện, kết thúc và giữ lịch sử; rà phạm vi. |
 | FR-TH-14 | abcd | — | — | #21/#26/#33/#37/#43: append-only và lịch sử scope; cần kiểm hồi quy. |
 | FR-TH-15 | abcdefghijklmn | — | — | #39–41/#43–44/#47: gia đình, split, merge; kiểm Excel không tự tạo/gộp, projection và chuyển Ban. |
 | FR-CP-03 | abcdefgij | — | h | #22–30: phân bổ, revoke/replay; điều kiện ngừng DEV-04. |
-| FR-BN-01 | b | ac | — | #19/#33: quyền; đối chiếu cách hiểu sửa tên/liên hệ với FR-TH-01/USR-04, không tự mở quyền identity. |
+| FR-BN-01 | abc | — | — | #19/#33: quyền; đối chiếu cách hiểu sửa tên/liên hệ với FR-TH-01/USR-04, không tự mở quyền identity. |
 | FR-BN-02 | abd | — | c | #19–21/#31–33: nguồn chung; chức vụ DEV-03. |
 | FR-BN-04 | abcdef | — | — | #19/#38: age draft/preview; kỳ hiệu lực DEV-03. |
-| FR-BN-05 | abcdg | ef | — | #19/#31/#32: nhóm và Phụ Nữ; hồi quy Tiễn–Đón DEV-03. |
+| FR-BN-05 | abcdeg | f | — | #19/#31/#32: nhóm và Phụ Nữ; hồi quy Tiễn–Đón DEV-03. |
 | FR-BN-07 | abcde | — | — | #31/#33/#40: danh sách, xuất, gia đình; kiểm đủ bộ lọc/lý do. |
 
-Tổng đối chiếu sơ bộ (cập nhật sau PR #61): 110 PASS, 6 PARTIAL, 5 NOT_RUN = 121. Tiếp tục kiểm mã/test thực tế và xử lý các điểm thiếu trong phạm vi DEV-02, ưu tiên quyền trường BN, tích hợp scope/tenant, lọc/lịch sử, Excel/gia đình; kiểm chứng bàn giao DEV-01 ảnh tài khoản. Các phụ thuộc chức vụ/Tiễn–Đón DEV-03, ngừng/quyết toán DEV-04, báo cáo lịch sử DEV-05 và vận hành TA/DEP không tự coi PASS. DEV-02 IN_PROGRESS; chưa đạt kết luận DoD, không mở DEV-03. Không production/chi phí/dữ liệu thật.
+Tổng đối chiếu cuối DEV-02 sau PR #62: 115 PASS, 1 PARTIAL, 5 NOT_RUN = 121. 6 TC còn lại có phụ thuộc đã được DP-01 giao DEV-03/04/05, không phải phần triển khai DEV-02 còn thiếu. Không tính các TC này là PASS toàn ca. Kiểm định tích hợp MVP tại TA-01 sau DEV-05; không nghiệm thu vận hành tại đây.
 
 ## Checkpoint kiểm thử bổ sung phân quyền Ban Ngành — 05/12/2026
 
@@ -397,3 +397,26 @@ Tổng đối chiếu sơ bộ (cập nhật sau PR #61): 110 PASS, 6 PARTIAL, 5
 
 - PR #62 CI đầu 47516944415/job 145664488232 failure, 74 tests/98.925s, 1 failure: lịch sử trạng thái hiển thị mã active → deceased thay vì nhãn tiếng Việt. UX-01 quy định giao diện tiếng Việt và 3 nhãn trạng thái; sửa projection hiển thị trong tenancy/people.py dùng choices của MemberState, không đổi bản ghi lịch sử, quyền, bộ lọc hoặc test mong đợi. Head mới `86d567aab67bb846189bf59203f676b60ac37b93`, blob people.py `06dc07331c410ccd17e58ae1a09ecd2a753ec4fd`, [CI tái kiểm 47518457783](https://github.com/laphongten/echurch/actions/runs/47518457783). Chưa xác nhận CI cuối/merge.
 - Đồng bộ lỗi diễn đạt TC-BN-01a tại docs/SRS.md, commit `594d40bfbf8d00bd3e1680a6b12d5ec247b68e7e`, blob `38bf1074275b0f60e29a43ad11c3d84d6610ac88`. Căn cứ D-053/D-076/D-077 APPROVED, BRD BA-04/BA-09, FR-USR-04: cấp Ban được đổi tên Ban theo quyền và sửa liên hệ Ban viên; nhận dạng chỉ xem, sửa thuộc HT. Không thay đổi yêu cầu/quyết định, không cấp quyền mới; giữ nguyên mã TC. Bằng chứng #50 kiểm đổi tên Ban đúng scope/deny Ban khác và #33/#50 sửa liên hệ nguồn/deny identity; sẽ kết luận tại DoD sau CI. Ma trận tạm giữ 110 PASS/6 PARTIAL/5 NOT_RUN. Khi so main với base PR #62, xác minh thay đổi chỉ WORKFLOW/DEV-02/SRS (SRS chỉ sửa câu TC-BN-01a), kiểm 2 blob sau merge. Tiếp tục kết luận DoD, bàn giao phụ thuộc định kỳ BN-05f/HT-06d/TH-02e/BN-02c DEV-03, CP-03h DEV-04, TH-07c DEV-05. DEV-02 IN_PROGRESS.
+
+## Kiểm định cuối DEV-02 — 05/12/2026
+
+- PR #62 tái kiểm [CI 47518457783](https://github.com/laphongten/echurch/actions/runs/47518457783), job 145669183674 completed/success, Ran 74 tests in 69.840s, OK; dependency/system check, migration check, apply và legacy preservation đều success. Main sau base chỉ thay WORKFLOW, SRS (đồng bộ TC-BN-01a đã ghi trên), DEV-02. Squash merge `f97236c61766a6c0e9bf3df734b3aa14f074b946`; đối chiếu 2/2 blob head: tests.py `32868a8c39fea82e45e29c8399d07c460435c3a9`, people.py `06dc07331c410ccd17e58ae1a09ecd2a753ec4fd` khớp. TC-TH-05b/13d, BN-01a/c, BN-05e PASS (BN-01a kết hợp #33/#50 và câu SRS đồng bộ D-053/D-076/D-077). BN-05f giữ PARTIAL: sửa DOB đổi Ban chính giữ nguyên row bổ sung đã PASS, cần hồi quy kỳ Tiễn–Đón DEV-03. 115/121 PASS, 1 PARTIAL, 5 NOT_RUN, 0 FAIL trong ma trận đối chiếu; 74 test tổng không đồng nghĩa 121 TC.
+
+| DoD DP-01 | Bằng chứng trong phạm vi DEV-02 | Kết quả |
+|---|---|---|
+| HT profile 11 trường, đơn vị/quỹ atomic, hồ sơ chính thức/ngoài, trạng thái/lịch sử/ảnh | #16/#18/#20/#21/#35/#36/#42/#55/#56/#58/#62, migration và kiểm permission/tenant | PASS |
+| Quan hệ CP/BN/Ban con/HN/DN, cấu hình tuổi hiện hành/draft, ngoại lệ | #19/#22–26/#31–38/#54/#57/#60/#61/#62 | PASS |
+| Gia đình D-094, preview/import/merge/hủy nhầm, không tự gộp, lịch sử | #30/#39–45/#47/#48/#51–54/#58–60 | PASS |
+| Ảnh tài khoản U01 bàn giao DEV-01, private file chung | #42/#46/#49, test_private_images_quota_validation_and_live_permissions: upload avatar, key hiện profile, chủ tải HTTP 200, tài khoản khác bị deny; quyền file, quota, tenant | PASS phần phát triển; kiểm chuyển HT/phiên và kho thật ở tích hợp TA |
+| U03/U04/U05/U06, Thiết lập HT/BN, source/service chung, test hợp lệ và deny hai tenant giả lập | Các PR trên và CI cuối 74 tests, projection/HTTP/XLSX/RLS | PASS phần phát triển; chưa browser nghiệm thu TA |
+
+### Bàn giao các TC chưa hoàn tất toàn ca
+
+| TC | Trạng thái | Giai đoạn tiếp nhận |
+|---|---|---|
+| HT-06d, TH-02e, BN-02c | NOT_RUN | DEV-03 nhân sự/chức vụ và cảnh báo |
+| BN-05f | PARTIAL | DEV-03 hồi quy Tiễn–Đón định kỳ giữ Phụ Nữ |
+| CP-03h | NOT_RUN | DEV-04 ngừng đơn vị theo điều kiện, quyền/quỹ/chức vụ |
+| TH-07c | NOT_RUN | DEV-05 thống kê quá khứ không suy diễn thiếu lịch sử |
+
+Các kiểm chứng xuyên nhóm DEV-01 về quyền, audit, retention, file và NFR tiếp tục tại DEV-03–05/TA-01 theo DP-01; không mở lại DEV-01, không báo PASS toàn ca khi thiếu hành vi. Tích hợp/hiệu năng/backup/restore/TLS/production, kiểm browser và nghiệm thu phần mềm thuộc TA-01/DEP-01, không dùng dữ liệu thật. Giữ D-105/D-108/D-110. Kết luận: COMPLETED về đầu ra phát triển DEV-02 theo DoD DP-01 và AGENTS.md, không phải nghiệm thu MVP hay 121/121 TC. DEV-03 đủ phụ thuộc để bắt đầu theo D-108. Không thay đổi nghiệp vụ/chính sách quyền/kiến trúc hoặc chi phí.
