@@ -5,6 +5,11 @@ from accounts import views
 
 urlpatterns = [
     path("people/", views.people_list, name="people_list"),
+    path("people/families/", views.families_view, name="families"),
+    path("people/families/create/", views.family_edit_view, name="family_create"),
+    path("people/families/<int:family_id>/", views.family_detail_view, name="family_detail"),
+    path("people/families/<int:family_id>/edit/", views.family_edit_view, name="family_edit"),
+    path("people/<int:person_id>/family/create/", views.family_edit_view, name="family_create_from_person"),
     path("people/export/", views.people_export, name="people_export"),
     path("people/import/", views.people_import, name="people_import"),
     path("people/import/template/", views.people_import_template, name="people_import_template"),
