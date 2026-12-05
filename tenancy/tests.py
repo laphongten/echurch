@@ -528,6 +528,24 @@ class RegistrationTests(TransactionTestCase):
                 grants=list(AccessGrant.objects.order_by("pk").values())
             with tenant_transaction(other):
                 foreign=Person.objects.create(tenant_id=other,full_name="Foreign fixture",normalized_name="foreign fixture")
+            from django.test import Client
+            client=Client()
+            client.cookies["echurch_auth"]=raw
+            self.assertContains(client.get("/leadership/",secure=True),"Danh sách Chấp sự")
+            self.assertContains(client.get("/leadership/",secure=True),"Chấp sự hiện hành: 0")
+            self.assertContains(client.get("/",secure=True),"Ban Chấp Sự / Ban Trị Sự")
+            self.assertEqual(client.get("/leadership/?history=1",secure=True).status_code,403)
+            csrf_client=Client(enforce_csrf_checks=True)
+            csrf_client.cookies["echurch_auth"]=raw
+            self.assertEqual(csrf_client.post("/leadership/",{"stage":"pick","q":"TH-LEAD-0"},secure=True).status_code,403)
+            picked=client.post("/leadership/",{"stage":"pick","q":"TH-LEAD-0"},secure=True)
+            self.assertContains(picked,"Leadership fixture 0")
+            self.assertNotContains(picked,"Leadership fixture 1")
+            multi=client.post("/leadership/",{"stage":"pick","q":"TH-LEAD-0\nTH-LEAD-1"},secure=True)
+            self.assertContains(multi,"Leadership fixture 0")
+            self.assertContains(multi,"Leadership fixture 1")
+            self.assertContains(client.post("/leadership/",{"stage":"pick","q":"TH-LEAD-3"},secure=True),
+                "Không tìm thấy Tín Hữu đủ điều kiện")
             def run(operation,target,data):
                 result=preview(raw,operation,target,data)
                 return confirm(raw,operation,target,data,result["token"])
@@ -552,7 +570,14 @@ class RegistrationTests(TransactionTestCase):
                 self.assertFalse(DeaconMembership.objects.exists())
             with self.assertRaises(ValidationError):
                 confirm(raw,"elect",None,election(people[0],people[2]),token)
+            election_preview=client.post("/leadership/",{"stage":"preview","operation":"elect",
+                "people":[people[0].pk,people[1].pk],"term_id":term,"effective_on":day,"elected":"on"},secure=True)
+            self.assertContains(election_preview,"Xác nhận lưu")
+            with tenant_transaction(tid):
+                self.assertFalse(DeaconMembership.objects.exists())
             one,two=confirm(raw,"elect",None,data,token)
+            self.assertContains(client.get("/leadership/",secure=True),"Chấp sự hiện hành: 2")
+            self.assertContains(client.get("/leadership/",secure=True),"Chấp sự Leadership fixture 0")
             with self.assertRaises(ValidationError):
                 run("elect",None,election(people[0]))
             def office(member_id,kind,title=""):
@@ -648,7 +673,20 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 self.assertEqual(DeaconMembership.objects.filter(pk=third).values().get(),prior_member)
                 self.assertEqual(BtsAssignment.objects.filter(pk=replacement).values().get(),prior_office)
-            new_deacon,new_treasurer,new_extra=confirm(raw,"renew",third,data,proof["token"])
+            http_data={"stage":"preview","operation":"renew","target_id":third,
+                "effective_on":day,"term_id":extended_term,"elected":"on",
+                "new_role":["treasurer","additional:Ủy viên fixture"]}
+            http_preview=client.post("/leadership/",http_data,secure=True)
+            self.assertContains(http_preview,"Chức danh BTS mới:")
+            self.assertContains(http_preview,"Xác nhận lưu")
+            self.assertContains(http_preview,"Ủy viên fixture")
+            confirmed=dict(http_preview.context["confirmation_fields"])
+            confirmed.update(stage="confirm",operation="renew",target_id=third,preview=http_preview.context["preview"]["token"])
+            self.assertRedirects(client.post("/leadership/",confirmed,secure=True),"/leadership/",fetch_redirect_response=False)
+            with tenant_transaction(tid):
+                new_deacon=DeaconMembership.objects.get(person_id=people[2].pk,valid_to__isnull=True).pk
+                new_treasurer=BtsAssignment.objects.get(deacon_id=new_deacon,kind="treasurer",valid_to__isnull=True).pk
+                new_extra=BtsAssignment.objects.get(deacon_id=new_deacon,kind="additional",valid_to__isnull=True).pk
             with tenant_transaction(tid):
                 old=DeaconMembership.objects.get(pk=third)
                 new=DeaconMembership.objects.get(pk=new_deacon)
@@ -671,6 +709,7 @@ class RegistrationTests(TransactionTestCase):
                 grant.save(update_fields=["revoked_at"])
             with self.assertRaises(PermissionDenied):
                 confirm(raw,"renew",new_deacon,data,stale)
+            self.assertEqual(client.get("/leadership/",secure=True).status_code,403)
             with tenant_transaction(tid):
                 self.assertIsNone(DeaconMembership.objects.get(pk=new_deacon).valid_to)
                 self.assertIsNone(BtsAssignment.objects.get(pk=new_treasurer).valid_to)

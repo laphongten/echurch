@@ -212,6 +212,8 @@ def home(request):
         can_people = can_list_people(principal)
         from tenancy.ministry import can_view as can_view_ministry
         can_ministry = can_view_ministry(principal)
+        from tenancy.church_leadership import can_view as can_view_leadership
+        can_leadership = can_view_leadership(principal)
         cp_history_units = history_branch_options(principal)
         from tenancy.chi_phai import scoped_branch_options
         cp_move_units = scoped_branch_options(principal)
@@ -220,7 +222,7 @@ def home(request):
             can_manage = True
     except PermissionDenied:
         can_manage = False
-    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit, "can_org": can_org, "can_units": can_units, "can_people": can_people, "can_ministry": can_ministry, "cp_move_units": cp_move_units, "cp_history_units": cp_history_units})
+    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit, "can_org": can_org, "can_units": can_units, "can_people": can_people, "can_ministry": can_ministry, "can_leadership": can_leadership, "cp_move_units": cp_move_units, "cp_history_units": cp_history_units})
 
 
 @never_cache
@@ -2026,3 +2028,64 @@ def account_person_link_view(request, member_id):
             context["error"] = exc.messages[0]
             return render(request,"accounts/person_link.html",context,status=400)
     return render(request,"accounts/person_link.html",context)
+
+@never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+def leadership_view(request):
+    import json
+    from tenancy import church_leadership as service
+    raw=raw_session(request)
+    context=service.leadership_roster(raw,history=request.GET.get("history")=="1",
+        page=request.GET.get("page"),office_page=request.GET.get("office_page"),
+        term_page=request.GET.get("term_page"),warning_page=request.GET.get("warning_page"))
+    if request.method=="POST":
+        if context["history"]:
+            raise PermissionDenied()
+        stage=request.POST.get("stage")
+        try:
+            if stage=="pick":
+                context["matches"]=service.pick_deacons(raw,request.POST.get("q",""))
+                context["searched"]=True
+            elif stage in ("preview","confirm"):
+                operation=request.POST.get("operation","")
+                old=request.POST.get("target_id","")
+                if old and (not old.isascii() or not old.isdecimal() or len(old)>18 or int(old)<1):
+                    raise ValidationError("Mã chức vụ không hợp lệ.")
+                target=int(old) if old else None
+                data={k:v for k,v in request.POST.items() if k not in
+                    {"csrfmiddlewaretoken","stage","operation","target_id","preview","new_role"}}
+                if stage=="preview":
+                    if operation=="elect":
+                        data["people"]=" ".join(request.POST.getlist("people"))
+                    if operation=="renew":
+                        roles=[]
+                        for value in request.POST.getlist("new_role"):
+                            if value.startswith("additional:"):
+                                roles.append({"kind":"additional","title":value[len("additional:"):]})
+                            else:
+                                roles.append({"kind":value})
+                        data["offices"]=json.dumps(roles,ensure_ascii=False)
+                    if operation=="warning":
+                        if target is None:
+                            raise ValidationError("Chọn cảnh báo.")
+                        result=service.preview_warning(raw,target,data)
+                    else:
+                        result=service.preview(raw,operation,target,data)
+                    context.update(preview=result,operation=operation,target_id=old,
+                        confirmation_fields=list(data.items()))
+                else:
+                    if operation=="warning":
+                        if target is None:
+                            raise ValidationError("Chọn cảnh báo.")
+                        service.confirm_warning(raw,target,data,request.POST.get("preview",""))
+                    else:
+                        service.confirm(raw,operation,target,data,request.POST.get("preview",""))
+                    return redirect("leadership")
+            else:
+                raise ValidationError("Thao tác không hợp lệ.")
+        except ValidationError as exc:
+            context["errors"]=exc.messages
+            return render(request,"organization/leadership.html",context,status=400)
+    return render(request,"organization/leadership.html",context)
+
