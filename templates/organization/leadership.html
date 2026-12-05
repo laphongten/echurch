@@ -8,6 +8,7 @@
 {% if errors %}<div role="alert"><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>{% endif %}
 {% if preview %}
 <h2>Xem trước — chưa lưu</h2>
+{% if operation == "batch_office" %}<ul>{% for item in preview.rows %}<li>{{ item.name }} — {% if item.kind == "secretary" %}Thư ký Hội Thánh{% elif item.kind == "treasurer" %}Thủ quỹ Hội Thánh{% else %}{{ item.title }}{% endif %}</li>{% endfor %}</ul>{% endif %}
 {% if preview.names %}<p>Hồ sơ: {{ preview.names|join:", " }}</p>{% endif %}
 {% if preview.effective_on %}<p>Ngày hiệu lực: {{ preview.effective_on }}</p>{% endif %}
 {% if preview.old %}<p>Kết thúc giai đoạn từ {{ preview.old.valid_from }}{% if preview.old.kind %} · {{ preview.old.kind }} {{ preview.old.title }}{% endif %}</p>{% endif %}
@@ -43,6 +44,17 @@
 <label><input type="checkbox" name="elected" required> Xác nhận kết quả bầu đã được Hội Thánh quyết định</label><button name="stage" value="preview">Xem trước ghi nhận</button></form>{% endif %}
 {% endif %}
 {% endif %}
+{% if can_choose and not history and members %}
+<details><summary>Ghi chức danh BTS hàng loạt</summary>
+<form method="post">{% csrf_token %}<input type="hidden" name="operation" value="batch_office">
+<p>Chọn kết quả đã xác nhận trong trang Chấp sự hiện tại. Có thể chọn nhiều chức danh bổ sung; tối đa 100 dòng mỗi lần lưu. Không ghi một phần nếu có lỗi.</p>
+{% for row in members %}{% if row.eligible %}<fieldset><legend>{{ row.name }} — {{ row.code }}</legend>
+{% for kind,label in fixed %}<label><input type="checkbox" name="batch_role" value="{{ row.id }}|{{ kind }}|"> {{ label }}</label>{% endfor %}
+{% for title in titles %}<label><input type="checkbox" name="batch_role" value="{{ row.id }}|additional|{{ title.name }}"> {{ title.name }}</label>{% endfor %}
+</fieldset>{% endif %}{% endfor %}
+<label>Ngày hiệu lực <input type="date" name="effective_on" value="{{ today }}" max="{{ today }}" required></label>
+<label><input type="checkbox" name="elected" required> Đã xác nhận kết quả</label><button name="stage" value="preview">Xem trước ghi hàng loạt</button></form></details>
+{% endif %}
 <h2>{% if history %}Lịch sử Chấp sự{% else %}Danh sách Chấp sự{% endif %}</h2>
 {% for row in members %}
 <article><h3>Chấp sự {{ row.name }}{% if row.code %} — {{ row.code }}{% endif %}</h3>
@@ -63,12 +75,20 @@
 <label>Ngày hiệu lực <input type="date" name="effective_on" value="{{ today }}" max="{{ today }}" required></label><label><input type="checkbox" name="elected" required> Đã xác nhận kết quả</label><button name="stage" value="preview">Xem trước gia hạn</button></form></details>{% endif %}
 {% if can_end %}<details><summary>Kết thúc Chấp sự</summary><form method="post">{% csrf_token %}<input type="hidden" name="operation" value="end_deacon"><input type="hidden" name="target_id" value="{{ row.id }}"><label>Ngày kết thúc <input type="date" name="effective_on" value="{{ today }}" max="{{ today }}" required></label><button name="stage" value="preview">Xem trước kết thúc BCS/BTS</button></form></details>{% endif %}
 {% endif %}</article>{% empty %}<p>Chưa có bản ghi.</p>{% endfor %}
-<p>{% if member_nav.previous %}<a href="?page={{ member_nav.previous }}{% if history %}&amp;history=1{% endif %}">Trang trước</a>{% endif %} Trang {{ member_nav.number }} {% if member_nav.next %}<a href="?page={{ member_nav.next }}{% if history %}&amp;history=1{% endif %}">Trang sau</a>{% endif %}</p>
+<p>{% if member_nav.previous %}<a href="?page={{ member_nav.previous }}&amp;office_page={{ office_nav.number }}{% if history %}&amp;history=1{% endif %}">Trang trước</a>{% endif %} Trang {{ member_nav.number }} {% if member_nav.next %}<a href="?page={{ member_nav.next }}&amp;office_page={{ office_nav.number }}{% if history %}&amp;history=1{% endif %}">Trang sau</a>{% endif %}</p>
 <h2>{% if history %}Lịch sử Ban Trị Sự{% else %}Ban Trị Sự{% endif %}</h2>
 {% for row in offices %}<article><h3>Chấp sự {{ row.name }} — {{ row.label }}</h3><p>Từ {{ row.valid_from }}{% if row.valid_to %} đến {{ row.valid_to }}{% endif %}</p>
+{% if can_change and not history %}
+<details><summary>Đổi chức danh</summary><form method="post">{% csrf_token %}<input type="hidden" name="operation" value="change_office"><input type="hidden" name="target_id" value="{{ row.id }}"><input type="hidden" name="deacon_id" value="{{ row.deacon_id }}">
+<label>Chức danh mới <select name="office_role" required><option value="">Chọn chức danh</option>{% for kind,label in fixed %}<option value="{{ kind }}|">{{ label }}</option>{% endfor %}{% for title in titles %}<option value="additional|{{ title.name }}">{{ title.name }}</option>{% endfor %}</select></label>
+<label>Ngày hiệu lực <input type="date" name="effective_on" value="{{ today }}" max="{{ today }}" required></label><label><input type="checkbox" name="elected" required> Đã xác nhận kết quả</label><button name="stage" value="preview">Xem trước đổi chức danh</button></form></details>
+<details><summary>Thay nhân sự</summary><form method="post">{% csrf_token %}<input type="hidden" name="operation" value="replace_office"><input type="hidden" name="target_id" value="{{ row.id }}"><input type="hidden" name="kind" value="{{ row.kind }}"><input type="hidden" name="title" value="{{ row.title }}">
+<label>Chấp sự thay thế (trang danh sách hiện tại) <select name="deacon_id" required><option value="">Chọn Chấp sự</option>{% for member in members %}{% if member.eligible and member.id != row.deacon_id %}<option value="{{ member.id }}">{{ member.name }} — {{ member.code }}</option>{% endif %}{% endfor %}</select></label>
+<label>Ngày hiệu lực <input type="date" name="effective_on" value="{{ today }}" max="{{ today }}" required></label><label><input type="checkbox" name="elected" required> Đã xác nhận kết quả</label><button name="stage" value="preview">Xem trước thay nhân sự</button></form></details>
+{% endif %}
 {% if can_end and not history %}<form method="post">{% csrf_token %}<input type="hidden" name="operation" value="end_office"><input type="hidden" name="target_id" value="{{ row.id }}"><label>Ngày kết thúc <input type="date" name="effective_on" value="{{ today }}" max="{{ today }}" required></label><button name="stage" value="preview">Xem trước kết thúc BTS</button></form>{% endif %}
 </article>{% empty %}<p>Chưa có bản ghi.</p>{% endfor %}
-<p>{% if office_nav.previous %}<a href="?office_page={{ office_nav.previous }}{% if history %}&amp;history=1{% endif %}">Trang trước</a>{% endif %} Trang {{ office_nav.number }} {% if office_nav.next %}<a href="?office_page={{ office_nav.next }}{% if history %}&amp;history=1{% endif %}">Trang sau</a>{% endif %}</p>
+<p>{% if office_nav.previous %}<a href="?office_page={{ office_nav.previous }}&amp;page={{ member_nav.number }}{% if history %}&amp;history=1{% endif %}">Trang trước</a>{% endif %} Trang {{ office_nav.number }} {% if office_nav.next %}<a href="?office_page={{ office_nav.next }}&amp;page={{ member_nav.number }}{% if history %}&amp;history=1{% endif %}">Trang sau</a>{% endif %}</p>
 <h2>Nhiệm kỳ</h2>
 {% for term in terms %}<article><h3>{{ term.name }}</h3><p>Bắt đầu {{ term.starts_on }}{% if term.expected_end %} · Hạn dự kiến {{ term.expected_end }}{% endif %}{% if term.notice_on %} · Nhắc từ {{ term.notice_on }}{% endif %}</p>{% if term.due %}<p role="status">Đã đến thời điểm nhắc hoặc hết hạn dự kiến; chức vụ giữ theo hiệu lực thực tế.</p>{% endif %}<p>{{ term.note }}</p></article>{% empty %}<p>Chưa thiết lập nhiệm kỳ.</p>{% endfor %}
 <p>{% if term_nav.previous %}<a href="?term_page={{ term_nav.previous }}{% if history %}&amp;history=1{% endif %}">Trang trước</a>{% endif %} Trang {{ term_nav.number }} {% if term_nav.next %}<a href="?term_page={{ term_nav.next }}{% if history %}&amp;history=1{% endif %}">Trang sau</a>{% endif %}</p>
