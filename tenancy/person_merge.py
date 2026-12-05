@@ -241,6 +241,8 @@ def prepare(p,main_id,duplicate_id,data):
         blocks.append("Trạng thái hoặc lý do/ghi chú khác nhau; đối chiếu và cập nhật nghiệp vụ trạng thái trước.")
     if left_state and left_state.state=="deceased" and any(model==BaseAttendance and add for model,_,add,_ in moves):
         blocks.append("Không chuyển quan hệ sinh hoạt hiện hành vào hồ sơ Qua đời.")
+    if dup_capacity.kind=="external" and any(current(model,dup).exists() for model in (CpMembership,BnMembership,SubgroupMembership,FamilyMember,NewBelieverPeriod)):
+        blocks.append("Hồ sơ bổ sung nguồn có quan hệ chính thức chưa được xử lý.")
     if not official and any(current(model,person).exists() for model in (CpMembership,BnMembership,SubgroupMembership,FamilyMember) for person in (main,dup)):
         blocks.append("Hồ sơ bổ sung có quan hệ chính thức chưa được xử lý.")
     left,right,rep,family_blocks,family_sig=plan_family(p,main,dup)
@@ -292,7 +294,7 @@ def confirm(raw,main_id,duplicate_id,data,token):
         main,dup,day,seq,dseq=(plan[k] for k in ("main","dup","day","seq","dupseq"))
         # resolved_session serializes tenant writes; lock both people in ID order.
         list(Person.objects.select_for_update().filter(pk__in=[main.pk,dup.pk]).order_by("pk"))
-        old={k:encode(getattr(main,k)) for k in plan["fields"]}
+        old={("external_note" if k=="note" else k):encode(getattr(main,k)) for k in plan["fields"]}
         for k,v in plan["chosen"].items():
             setattr(main,k,v)
         main.normalized_name=normalize_identity(main.full_name)
@@ -342,7 +344,7 @@ def confirm(raw,main_id,duplicate_id,data,token):
             "photos":[str(x.storage_key) if x else None for x in plan["pics"]]})
         PersonVersion.objects.create(tenant_id=p.tenant_id,person=main,actor_id=p.account_id,
             action="person.merge",effective_on=day,sequence=seq,before={**old,"new_believer":bool(bmain)},
-            after={**{k:encode(v) for k,v in plan["chosen"].items()},"new_believer":plan["desired_believer"],
+            after={**{("external_note" if k=="note" else k):encode(v) for k,v in plan["chosen"].items()},"new_believer":plan["desired_believer"],
                    "merged_code":dup.member_code or "Hồ sơ bổ sung"})
         PersonVersion.objects.create(tenant_id=p.tenant_id,person=dup,actor_id=p.account_id,
             action="person.merged",effective_on=day,sequence=dseq,before={"capacity":"Tín Hữu chính thức" if plan["dup_capacity"].kind=="official" else "Hồ sơ bổ sung"},
