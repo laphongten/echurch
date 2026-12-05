@@ -3971,7 +3971,7 @@ class RegistrationTests(TransactionTestCase):
                 member=TenantAccount.objects.create(tenant_id=tid,account=operator,active=True)
             op_raw,digest=new_token()
             AuthSession.objects.create(account=operator,digest=digest,epoch=operator.session_epoch,created_at=now,last_seen=now)
-            rights=[("person.merge",""),("person.create",""),("person.search","identity"),("org.view",""),
+            rights=[("person.merge",""),("person.create",""),("person.search","identity"),("org.view",""),("person.external_manage",""),("file.download",""),("person.edit_identity","identity"),
                 ("audit.view","history"),("person.edit_contact","contact"),("base.attendance",""),
                 ("family.view","family"),("family.manage","family"),("person.view","family")]
             rights.extend(("person.view",g) for g in ("identity","contact","spiritual","state","state_reason"))
@@ -4037,3 +4037,62 @@ class RegistrationTests(TransactionTestCase):
                 self.assertFalse(PersonMerge.objects.exists())
             with self.assertRaises(DatabaseError),tenant_transaction(tid):
                 PersonMerge.objects.filter(duplicate_id=dup).update(canonical_id=rep)
+            from .external_people import preview_external,confirm_external,external_list
+            from .private_files import put,download,filename
+            from .models import PrivateFile,CpMembership
+            from django.core.files.uploadedfile import SimpleUploadedFile
+            from django.test import override_settings
+            from tempfile import TemporaryDirectory
+            from pathlib import Path
+            from PIL import Image
+            import io
+            def external(name,address):
+                d={"full_name":name,"gender":"female","address":address,"effective_on":day}
+                return confirm_external(op_raw,None,None,d,preview_external(op_raw,None,None,d)["token"],True)
+            ext=external("Duplicate fixture","Source address")
+            self.assertIn(ext,[row["id"] for row in candidates(op_raw,main)["candidates"]])
+            with self.assertRaises(ValidationError):
+                preview(op_raw,ext,main,{"reason":"Wrong direction","confirmed":"on"})
+            with tenant_transaction(tid):
+                BaseAttendance.objects.create(tenant_id=tid,person_id=ext,unit=hn,valid_from=timezone.localdate(),actor_id=operator.pk)
+            ext_data={"reason":"Verified external fixture","confirmed":"on"}
+            proof=preview(op_raw,main,ext,ext_data)
+            self.assertEqual(confirm(op_raw,main,ext,ext_data,proof["token"]),main)
+            with tenant_transaction(tid):
+                self.assertEqual(PersonCapacity.objects.get(person_id=main,valid_to__isnull=True).kind,"official")
+                self.assertFalse(PersonCapacity.objects.filter(person_id=ext,valid_to__isnull=True).exists())
+                self.assertEqual(BaseAttendance.objects.filter(person_id=main,unit=hn,valid_to__isnull=True).count(),1)
+            self.assertContains(client.get(f"/people/{ext}/history/",secure=True),"Đã hợp nhất")
+            outside1=external("External merge fixture","")
+            outside2=external("External merge fixture","")
+            d={"reason":"External consolidation","confirmed":"on"}
+            self.assertEqual(confirm(op_raw,outside1,outside2,d,preview(op_raw,outside1,outside2,d)["token"]),outside1)
+            with tenant_transaction(tid):
+                self.assertEqual(PersonCapacity.objects.get(person_id=outside1,valid_to__isnull=True).kind,"external")
+                self.assertIsNone(Person.objects.get(pk=outside1).member_code)
+            self.assertContains(client.get("/people/external/",secure=True),"Đối chiếu / hợp nhất")
+            photo_source=intake("Duplicate fixture","Source address")
+            with TemporaryDirectory() as root,override_settings(ECHURCH_PRIVATE_ROOT=root):
+                def file(color):
+                    buf=io.BytesIO()
+                    Image.new("RGB",(8,8),color).save(buf,format="PNG")
+                    return SimpleUploadedFile("fixture.png",buf.getvalue(),content_type="image/png")
+                first=put(op_raw,"person_photo",main,file("red"))
+                second=put(op_raw,"person_photo",photo_source,file("blue"))
+                img_data={"reason":"Verified image source","confirmed":"on","choose_photo":"duplicate"}
+                token=preview(op_raw,main,photo_source,img_data)["token"]
+                replacement=put(op_raw,"person_photo",photo_source,file("green"))
+                with self.assertRaises(ValidationError):
+                    confirm(op_raw,main,photo_source,img_data,token)
+                token=preview(op_raw,main,photo_source,img_data)["token"]
+                self.assertEqual(confirm(op_raw,main,photo_source,img_data,token),main)
+                with tenant_transaction(tid):
+                    self.assertEqual(PrivateFile.objects.get(storage_key=replacement).person_id,main)
+                    self.assertIsNotNone(PrivateFile.objects.get(storage_key=first).retired_at)
+                    self.assertIsNotNone(PrivateFile.objects.get(storage_key=second).retired_at)
+                self.assertTrue((Path(root)/filename(first)).exists())
+                self.assertTrue((Path(root)/filename(second)).exists())
+                self.assertTrue(download(op_raw,replacement))
+                with self.assertRaises(PermissionDenied):
+                    download(op_raw,first)
+

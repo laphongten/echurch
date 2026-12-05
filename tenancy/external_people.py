@@ -188,6 +188,8 @@ def external_list(raw,params):
     with authorized(raw,[]) as (principal,_):
         can_manage=external_scope(principal,None) is not None
         can_promote=promotion_allowed(principal)
+        from .person_merge import can_merge
+        merge=can_manage and can_merge(principal)
         if not can_manage and not can_promote:
             raise PermissionDenied()
         q=params.get("q","").strip()[:250]
@@ -195,13 +197,17 @@ def external_list(raw,params):
             raise PermissionDenied()
         rows=external_rows(principal)
         if q:
-            rows=rows.filter(normalized_name__contains=normalize_identity(q))
+            predicate=Q(normalized_name__contains=normalize_identity(q))|Q(member_code__iexact=q)
+            if can_manage and allowed(principal,"person.view","identity"):
+                from .models import PersonMerge
+                predicate |= Q(pk__in=PersonMerge.objects.filter(tenant_id=principal.tenant_id,duplicate__member_code__iexact=q).values("canonical_id"))
+            rows=rows.filter(predicate)
         page=Paginator(rows.order_by("normalized_name","pk").values("pk","full_name","member_code"),50).get_page(params.get("page"))
         # Materialize under the tenant transaction; templates must not query
         # RLS-protected records after the tenant context has been released.
         page.object_list=list(page.object_list)
         return {"page":page,"q":q,"can_promote":can_promote,"can_manage":can_manage,
-                "can_search":allowed(principal,"person.search","identity"),
+                "can_merge":merge,"can_search":allowed(principal,"person.search","identity"),
                 "can_history":allowed(principal,"audit.view","history") and allowed(principal,"person.view","identity")}
 
 

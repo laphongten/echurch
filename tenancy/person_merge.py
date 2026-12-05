@@ -13,6 +13,7 @@ from .people import (allowed,official_query,duplicates,digest_data,encode,phone_
     EDIT_FIELDS,EDIT_ACTIONS,LABELS,PersonForm,age_at,select_department,select_subgroup)
 from .families import snapshot,write_history,can_manage
 from .base_attendance import finish_interval
+from .external_people import external_rows,external_scope,ExternalForm
 
 FIELDS=tuple(k for group in ("identity","contact","spiritual") for k in EDIT_FIELDS[group] if k!="new_believer")
 RIGHTS=[("person.merge",""),("person.search","identity"),("org.view",""),("audit.view","history"),
@@ -40,6 +41,8 @@ def target(p,person_id):
     if not can_merge(p):
         raise PermissionDenied()
     person=official_query(p).filter(pk=person_id).first()
+    if not person and external_scope(p,None) is not None:
+        person=external_rows(p).filter(pk=person_id).first()
     if not person:
         raise PermissionDenied()
     return person
@@ -50,12 +53,15 @@ def candidates(raw,person_id,query=""):
         main=target(p,person_id)
         signals=dict(duplicates(p.tenant_id,{k:getattr(main,k) for k in ("full_name","birth_date","address","phone")}))
         q=query.strip()[:200]
-        rows=official_query(p).exclude(pk=main.pk)
+        rows=official_query(p)
+        if external_scope(p,None) is not None:
+            rows=Person.objects.filter(tenant_id=p.tenant_id,pk__in=PersonCapacity.objects.filter(tenant_id=p.tenant_id,valid_to__isnull=True).values("person_id"))
+        rows=rows.exclude(pk=main.pk)
         if q:
             rows=rows.filter(Q(normalized_name__contains=normalize_identity(q))|Q(member_code__icontains=q))
         else:
             rows=rows.filter(pk__in=signals)
-        return {"main":main,"q":q,"candidates":[{"id":r.pk,"name":r.full_name,"code":r.member_code,
+        return {"main":main,"main_external":single(PersonCapacity,main).kind=="external","q":q,"candidates":[{"id":r.pk,"name":r.full_name,"code":r.member_code or "Hồ sơ bổ sung",
                  "signals":[SIGNALS[s] for s in signals.get(r.pk,[])]} for r in rows.order_by("normalized_name","pk")[:50]]}
 
 
@@ -63,6 +69,10 @@ def pair(p,main_id,duplicate_id):
     main,dup=target(p,main_id),target(p,duplicate_id)
     if main.pk==dup.pk:
         raise ValidationError("Cần chọn hai hồ sơ khác nhau.")
+    if single(PersonCapacity,main).kind=="external" and single(PersonCapacity,dup).kind=="official":
+        raise ValidationError("Giữ hồ sơ Tín Hữu chính thức làm hồ sơ chính; không đổi tư cách khi hợp nhất.")
+    if main.member_code is None and dup.member_code is not None:
+        raise ValidationError("Giữ hồ sơ đã có mã Tín Hữu làm hồ sơ chính để bảo toàn mã ổn định.")
     # Do not create alias chains; keep the established canonical when it already has aliases.
     if PersonMerge.objects.filter(canonical=dup).exists():
         raise ValidationError("Hồ sơ trùng đã là hồ sơ chính của mã cũ. Hãy giữ hồ sơ đó làm hồ sơ chính.")
@@ -82,7 +92,11 @@ def photo(person):
 
 
 def differences(main,dup):
-    return [(k,getattr(main,k),getattr(dup,k)) for k in FIELDS if getattr(main,k)!=getattr(dup,k)]
+    return [(k,getattr(main,k),getattr(dup,k)) for k in merge_fields(main,dup) if getattr(main,k)!=getattr(dup,k)]
+
+
+def merge_fields(main,dup):
+    return (*FIELDS,"external_church","note") if single(PersonCapacity,dup).kind=="external" or single(PersonCapacity,main).kind=="external" else FIELDS
 
 
 class MergeForm(forms.Form):
@@ -91,7 +105,7 @@ class MergeForm(forms.Form):
     def __init__(self,*args,main,dup,**kwargs):
         super().__init__(*args,**kwargs)
         for key,a,b in differences(main,dup):
-            self.fields["choose_"+key]=forms.ChoiceField(label=LABELS[key],choices=[
+            self.fields["choose_"+key]=forms.ChoiceField(label=LABELS.get(key,"Hội Thánh trực thuộc" if key=="external_church" else "Ghi chú hồ sơ bổ sung"),choices=[
                 ("main","Hồ sơ chính: "+str(encode(a) if a not in (None,"") else "Chưa khai báo")),
                 ("duplicate","Hồ sơ trùng: "+str(encode(b) if b not in (None,"") else "Chưa khai báo"))],widget=forms.RadioSelect)
         if bool(single(NewBelieverPeriod,main))!=bool(single(NewBelieverPeriod,dup)):
@@ -189,16 +203,21 @@ def plan_family(p,main,dup):
 def prepare(p,main_id,duplicate_id,data):
     main,dup=pair(p,main_id,duplicate_id)
     left_state,right_state=single(MemberState,main),single(MemberState,dup)
-    if not left_state or not right_state:
-        raise ValidationError("Thiếu trạng thái hiện hành.")
+    main_capacity,dup_capacity=(single(PersonCapacity,x) for x in (main,dup))
+    official=main_capacity.kind=="official"
+    if (official and not left_state) or (dup_capacity.kind=="official" and not right_state) or (not official and left_state) or (dup_capacity.kind=="external" and right_state):
+        raise ValidationError("Tư cách và trạng thái hiện hành không nhất quán.")
     pics=(photo(main),photo(dup))
     if any(pics):
         require(p,"file.download")
     d=clean_fields(MergeForm(data,main=main,dup=dup),data)
-    chosen={k:getattr(dup if d.get("choose_"+k)=="duplicate" else main,k) for k in FIELDS}
+    fields=merge_fields(main,dup)
+    chosen={k:getattr(dup if d.get("choose_"+k)=="duplicate" else main,k) for k in fields}
     for group in ("identity","contact","spiritual"):
         if any(chosen[k]!=getattr(main,k) for k in EDIT_FIELDS[group] if k in chosen):
             require(p,EDIT_ACTIONS[group],group)
+    if any(chosen[k]!=getattr(main,k) for k in ("external_church","note") if k in chosen):
+        require(p,"person.external_manage")
     believer=(single(NewBelieverPeriod,main),single(NewBelieverPeriod,dup))
     desired_believer=bool(believer[1] if d.get("choose_believer")=="duplicate" else believer[0])
     if desired_believer!=bool(believer[0]):
@@ -206,14 +225,26 @@ def prepare(p,main_id,duplicate_id,data):
     day=timezone.localdate()
     seq,head=next_position(main,day)
     dupseq,duphead=next_position(dup,day)
-    check=PersonForm({**{k:encode(v) or "" for k,v in chosen.items()},
-        "state":left_state.state,"reason":left_state.reason,"note":left_state.note,
-        "effective_on":day.isoformat(),"new_believer":desired_believer})
+    if official or main.member_code:
+        check=PersonForm({**{k:encode(chosen[k]) or "" for k in FIELDS},
+            "state":left_state.state if left_state else "active","reason":left_state.reason if left_state else "",
+            "note":left_state.note if left_state else "","effective_on":day.isoformat(),"new_believer":desired_believer})
+    else:
+        check=ExternalForm({**{k:encode(chosen[k]) or "" for k in ("full_name","gender","birth_date","address","phone","external_church","note")},
+            "effective_on":day.isoformat()},fields=("full_name","gender","birth_date","address","phone","external_church","note"))
+        if desired_believer:
+            raise ValidationError("Hồ sơ bổ sung không có phân loại mới tin Chúa hiện hành.")
     if not check.is_valid():
         raise ValidationError("Giá trị được chọn không hợp lệ; kiểm tra các trường bắt buộc, ngày và phân loại.")
     moves,summary,rel_sig,blocks=plan_relations(p,main,dup,chosen,day)
-    if row_data(left_state,("state","reason","note"))!=row_data(right_state,("state","reason","note")):
+    if left_state and right_state and row_data(left_state,("state","reason","note"))!=row_data(right_state,("state","reason","note")):
         blocks.append("Trạng thái hoặc lý do/ghi chú khác nhau; đối chiếu và cập nhật nghiệp vụ trạng thái trước.")
+    if left_state and left_state.state=="deceased" and any(model==BaseAttendance and add for model,_,add,_ in moves):
+        blocks.append("Không chuyển quan hệ sinh hoạt hiện hành vào hồ sơ Qua đời.")
+    if dup_capacity.kind=="external" and any(current(model,dup).exists() for model in (CpMembership,BnMembership,SubgroupMembership,FamilyMember,NewBelieverPeriod)):
+        blocks.append("Hồ sơ bổ sung nguồn có quan hệ chính thức chưa được xử lý.")
+    if not official and any(current(model,person).exists() for model in (CpMembership,BnMembership,SubgroupMembership,FamilyMember) for person in (main,dup)):
+        blocks.append("Hồ sơ bổ sung có quan hệ chính thức chưa được xử lý.")
     left,right,rep,family_blocks,family_sig=plan_family(p,main,dup)
     blocks.extend(family_blocks)
     if right:
@@ -223,16 +254,16 @@ def prepare(p,main_id,duplicate_id,data):
     if blocks:
         raise ValidationError(blocks)
     proof={"tenant":p.tenant_id,"actor":p.account_id,"main":main.pk,"duplicate":dup.pk,
-        "digest":digest_data({"input":d,"main_values":row_data(main,FIELDS),"duplicate_values":row_data(dup,FIELDS),
+        "digest":digest_data({"input":d,"main_values":row_data(main,fields),"duplicate_values":row_data(dup,fields),
             "seq":seq,"head":head,"dupseq":dupseq,"duphead":duphead,"day":day,
             "relations":rel_sig,"family":family_sig,
-            "states":[row_signature(x,("state","reason","note")) for x in (left_state,right_state)],
+            "states":[row_signature(x,("state","reason","note")) if x else None for x in (left_state,right_state)],
             "believer":[x.pk if x else None for x in believer],
             "photos":[str(x.storage_key) if x else None for x in pics],
             "capacities":[single(PersonCapacity,x).pk for x in (main,dup)]},[])}
     return {"main":main,"dup":dup,"data":d,"chosen":chosen,"day":day,"seq":seq,"dupseq":dupseq,
         "moves":moves,"summary":summary,"left_family":left,"right_family":right,"pics":pics,
-        "believer":believer,"desired_believer":desired_believer,"proof":proof,"state":right_state}
+        "believer":believer,"desired_believer":desired_believer,"proof":proof,"state":right_state,"fields":fields,"dup_capacity":dup_capacity}
 
 
 def meta(raw,main_id,duplicate_id,data=None):
@@ -240,14 +271,15 @@ def meta(raw,main_id,duplicate_id,data=None):
         main,dup=pair(p,main_id,duplicate_id)
         if photo(main) or photo(dup):
             require(p,"file.download")
-        return {"main":main,"duplicate":dup,"form":MergeForm(data,main=main,dup=dup)}
+        return {"main":main,"duplicate":dup,"form":MergeForm(data,main=main,dup=dup),
+                "main_external":single(PersonCapacity,main).kind=="external"}
 
 
 def preview(raw,main_id,duplicate_id,data):
     with authorized(raw,[]) as (p,_):
         plan=prepare(p,main_id,duplicate_id,data)
         return {"token":signing.dumps(plan["proof"],salt="person-merge"),"summary":plan["summary"],
-                "chosen":[(LABELS[k],encode(v)) for k,v in plan["chosen"].items()]}
+                "chosen":[(LABELS.get(k,"Hội Thánh trực thuộc" if k=="external_church" else "Ghi chú hồ sơ bổ sung"),encode(v)) for k,v in plan["chosen"].items()]}
 
 
 def confirm(raw,main_id,duplicate_id,data,token):
@@ -262,13 +294,13 @@ def confirm(raw,main_id,duplicate_id,data,token):
         main,dup,day,seq,dseq=(plan[k] for k in ("main","dup","day","seq","dupseq"))
         # resolved_session serializes tenant writes; lock both people in ID order.
         list(Person.objects.select_for_update().filter(pk__in=[main.pk,dup.pk]).order_by("pk"))
-        old={k:encode(getattr(main,k)) for k in FIELDS}
+        old={("external_note" if k=="note" else k):encode(getattr(main,k)) for k in plan["fields"]}
         for k,v in plan["chosen"].items():
             setattr(main,k,v)
         main.normalized_name=normalize_identity(main.full_name)
         main.normalized_address=normalize_identity(main.address)
         main.normalized_phone=phone_key(main.phone)
-        main.save(update_fields=[*FIELDS,"normalized_name","normalized_address","normalized_phone"])
+        main.save(update_fields=[*plan["fields"],"normalized_name","normalized_address","normalized_phone"])
         common={"tenant_id":p.tenant_id,"person":main,"valid_from":day,"from_sequence":seq,"actor_id":p.account_id}
         for model,row,add,fields in plan["moves"]:
             if model==BaseAttendance:
@@ -304,17 +336,18 @@ def confirm(raw,main_id,duplicate_id,data,token):
         if keep and keep.person_id==dup.pk:
             keep.person=main
             keep.save(update_fields=["person"])
-        close_period(plan["state"],day,dseq)
-        close_period(single(PersonCapacity,dup),day,dseq)
+        if plan["state"]:
+            close_period(plan["state"],day,dseq)
+        close_period(plan["dup_capacity"],day,dseq)
         alias=PersonMerge.objects.create(tenant_id=p.tenant_id,canonical=main,duplicate=dup,actor_id=p.account_id,
             effective_on=day,decision={"choices":plan["data"],"relations":plan["summary"],
             "photos":[str(x.storage_key) if x else None for x in plan["pics"]]})
         PersonVersion.objects.create(tenant_id=p.tenant_id,person=main,actor_id=p.account_id,
             action="person.merge",effective_on=day,sequence=seq,before={**old,"new_believer":bool(bmain)},
-            after={**{k:encode(v) for k,v in plan["chosen"].items()},"new_believer":plan["desired_believer"],
-                   "merged_code":dup.member_code})
+            after={**{("external_note" if k=="note" else k):encode(v) for k,v in plan["chosen"].items()},"new_believer":plan["desired_believer"],
+                   "merged_code":dup.member_code or "Hồ sơ bổ sung"})
         PersonVersion.objects.create(tenant_id=p.tenant_id,person=dup,actor_id=p.account_id,
-            action="person.merged",effective_on=day,sequence=dseq,before={"capacity":"Tín Hữu chính thức"},
+            action="person.merged",effective_on=day,sequence=dseq,before={"capacity":"Tín Hữu chính thức" if plan["dup_capacity"].kind=="official" else "Hồ sơ bổ sung"},
             after={"capacity":"Đã hợp nhất"})
         AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,action="person.merge",
             object_kind="person",object_id=str(main.pk),result="success",after={"merge_id":alias.pk})

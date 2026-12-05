@@ -31,7 +31,7 @@ FIELDS = {
     "contact": ("address", "phone", "email"),
     "spiritual": ("marital", "belief_date", "baptism_date", "baptism_place"),
 }
-LABELS = {"capacity":"Tư cách", "merged_code":"Mã hồ sơ hợp nhất", "member_code":"Mã Tín Hữu", "full_name":"Họ tên", "gender":"Giới tính", "birth_date":"Ngày sinh",
+LABELS = {"capacity":"Tư cách", "external_church":"Hội Thánh trực thuộc", "external_note":"Ghi chú hồ sơ bổ sung", "merged_code":"Mã hồ sơ hợp nhất", "member_code":"Mã Tín Hữu", "full_name":"Họ tên", "gender":"Giới tính", "birth_date":"Ngày sinh",
           "address":"Địa chỉ", "phone":"Điện thoại", "email":"Email", "marital":"Hôn nhân",
           "belief_date":"Ngày tin Chúa", "baptism_date":"Ngày Báp-tem", "baptism_place":"Nơi Báp-tem",
           "chi_phai":"Chi Phái", "ban_con":"Ban con", "phu_nu":"Phụ Nữ bổ sung", "state":"Trạng thái", "reason":"Nguyên nhân ngưng", "note":"Ghi chú ngưng", "new_believer":"Mới tin Chúa"}
@@ -952,7 +952,14 @@ def person_history(raw,person_id,page):
     with authorized(raw,[]) as (principal,_):
         church_keys = church_history_keys(principal)
         if church_keys and not PersonCapacity.objects.filter(tenant_id=principal.tenant_id,person_id=person_id,kind="official").exists():
-            church_keys = set()
+            from .external_people import external_scope
+            if external_scope(principal,None) is None or not PersonCapacity.objects.filter(tenant_id=principal.tenant_id,person_id=person_id,kind="external").exists():
+                church_keys = set()
+            else:
+                if allowed(principal,"person.view","state_reason"):
+                    church_keys.update(("external_church","external_note"))
+        if church_keys and allowed(principal,"person.external_manage") and allowed(principal,"person.view","state_reason"):
+            church_keys.update(("external_church","external_note"))
         scoped_keys = cp_history_keys(principal)
         periods = cp_history_periods(principal, person_id, scoped_keys)
         if not church_keys and not periods:
