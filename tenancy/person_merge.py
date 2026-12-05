@@ -236,6 +236,14 @@ def plan_family(p,main,dup):
 
 def prepare(p,main_id,duplicate_id,data):
     main,dup=pair(p,main_id,duplicate_id)
+    from .account_person_link import links_for_person
+    main_links=list(links_for_person(p.tenant_id,main.pk).order_by("pk").values_list("pk",flat=True))
+    dup_links=list(links_for_person(p.tenant_id,dup.pk).order_by("pk").values_list("pk",flat=True))
+    if main_links and dup_links:
+        raise ValidationError("Hai hồ sơ có liên kết tài khoản cần đối chiếu trước khi hợp nhất.")
+    if dup_links:
+        from .grants import recheck_admin
+        recheck_admin(p,"access.edit",timezone.now())
     left_state,right_state=single(MemberState,main),single(MemberState,dup)
     main_capacity,dup_capacity=(single(PersonCapacity,x) for x in (main,dup))
     official=main_capacity.kind=="official"
@@ -292,7 +300,7 @@ def prepare(p,main_id,duplicate_id,data):
     proof={"tenant":p.tenant_id,"actor":p.account_id,"main":main.pk,"duplicate":dup.pk,
         "digest":digest_data({"input":d,"main_values":row_data(main,fields),"duplicate_values":row_data(dup,fields),
             "seq":seq,"head":head,"dupseq":dupseq,"duphead":duphead,"day":day,
-            "relations":rel_sig,"family":family_sig,"ministry":ministry_sig,
+            "relations":rel_sig,"family":family_sig,"ministry":ministry_sig,"account_links":[main_links,dup_links],
             "states":[row_signature(x,("state","reason","note")) if x else None for x in (left_state,right_state)],
             "believer":[x.pk if x else None for x in believer],
             "photos":[str(x.storage_key) if x else None for x in pics],
