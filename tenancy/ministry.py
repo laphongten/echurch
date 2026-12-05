@@ -162,7 +162,7 @@ def can_view(p):
     return allowed(p, "org.view") and allowed(p, "person.view", "identity")
 
 
-def roster(raw, *, history=False, page=None):
+def roster(raw, *, history=False, page=None, warning_page=None):
     from django.core.paginator import Paginator
     from .models import MemberState
     from .private_files import image_meta
@@ -195,16 +195,20 @@ def roster(raw, *, history=False, page=None):
                     item["warning"] = state.get_state_display()
             projected.append(item)
         warnings = []
+        warning_navigation = {}
         if not history and state_visible and allowed(p,"leadership.review"):
             from .models import MinistryWarning
             pending = MinistryWarning.objects.filter(tenant_id=p.tenant_id,resolved_at__isnull=True).select_related(
                 "assignment__person","cause_event").order_by("cause_event__effective_on","pk")
-            warning_page = Paginator(pending,25).get_page(page)
+            warning_page = Paginator(pending,25).get_page(warning_page)
+            warning_navigation = {"number":warning_page.number,
+                "previous":warning_page.previous_page_number() if warning_page.has_previous() else None,
+                "next":warning_page.next_page_number() if warning_page.has_next() else None}
             for warning in warning_page:
                 warnings.append({"id":warning.pk,"name":warning.assignment.person.full_name,
                     "kind":warning.get_kind_display(),"role":warning.assignment.get_kind_display(),
                     "day":warning.cause_event.effective_on,"ended":warning.assignment.valid_to is not None})
-        return {"warnings":warnings,"rows": projected, "page_obj": {"number": page_obj.number,
+        return {"warnings":warnings,"warning_navigation":warning_navigation,"rows": projected, "page_obj": {"number": page_obj.number,
                     "previous": page_obj.previous_page_number() if page_obj.has_previous() else None,
                     "next": page_obj.next_page_number() if page_obj.has_next() else None},
                 "history": history, "can_history": allowed(p, "audit.view", "history"),
