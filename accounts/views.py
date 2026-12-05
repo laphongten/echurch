@@ -1877,3 +1877,32 @@ def private_image_edit(request,kind,person_id=None):
             context["error"]=exc.messages[0]
             return render(request,"people/private_image.html",context,status=400)
     return render(request,"people/private_image.html",context)
+
+
+@never_cache
+@require_http_methods(["GET"])
+def person_merge_candidates(request,person_id):
+    from tenancy.person_merge import candidates
+    return render(request,"people/merge_candidates.html",candidates(raw_session(request),person_id,request.GET.get("q","")))
+
+
+@never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+def person_merge_confirm(request,person_id,duplicate_id):
+    from tenancy.person_merge import meta,MergeForm,preview,confirm
+    raw=raw_session(request)
+    context=meta(raw,person_id,duplicate_id)
+    if request.method=="POST":
+        data={k:v for k,v in request.POST.items() if k not in {"csrfmiddlewaretoken","preview"}}
+        form=MergeForm(data,main=context["main"],dup=context["duplicate"])
+        context["form"]=form
+        if form.is_valid():
+            try:
+                if request.POST.get("preview"):
+                    pk=confirm(raw,person_id,duplicate_id,data,request.POST["preview"])
+                    return redirect("person_detail",person_id=pk)
+                context["preview"]=preview(raw,person_id,duplicate_id,data)
+            except ValidationError as exc:
+                form.add_error(None,exc)
+    return render(request,"people/merge_confirm.html",context)
