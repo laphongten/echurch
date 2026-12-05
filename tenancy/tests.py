@@ -4696,6 +4696,10 @@ class RegistrationTests(TransactionTestCase):
             family_grant=create_grant(raw,member.pk,family_group)
             family_data={"name":"Capacity family fixture","declaration":"unknown","roster":original_code+" | representative"}
             family_pk=confirm_family(op_raw,None,family_data,preview_family(op_raw,None,family_data)["token"])
+            from .models import DeaconMembership,BtsAssignment,DeaconWarning
+            with tenant_transaction(tid):
+                deacon=DeaconMembership.objects.create(tenant_id=tid,person_id=new_pk,valid_from=timezone.localdate(),actor_id=operator.pk)
+                bts=BtsAssignment.objects.create(tenant_id=tid,deacon=deacon,kind="secretary",valid_from=timezone.localdate(),actor_id=operator.pk)
             inactive={"state":"inactive","reason":"Chuyển Hội Thánh khác","effective_on":day}
             confirm_edit(op_raw,new_pk,"state",inactive,preview_edit(op_raw,new_pk,"state",inactive)["token"])
             self.assertEqual(list_people(op_raw,"","inactive",1)["page"].paginator.count,1)
@@ -4708,6 +4712,7 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(current_state.valid_from.isoformat(),day)
             preview=preview_demotion(op_raw,new_pk,demote)
             self.assertEqual(preview["bases"],2)
+            self.assertTrue(preview["review_church_leadership"])
             revoke_grant(raw,promote_grant,"Fixture revoke demotion")
             with self.assertRaises(PermissionDenied):
                 confirm_demotion(op_raw,new_pk,demote,preview["token"])
@@ -4722,6 +4727,10 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(Person.objects.get(pk=new_pk).member_code,original_code)
                 self.assertEqual(PersonCapacity.objects.get(person_id=new_pk,valid_to__isnull=True).kind,"external")
                 self.assertFalse(MemberState.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
+                self.assertIsNone(DeaconMembership.objects.get(pk=deacon.pk).valid_to)
+                self.assertIsNone(BtsAssignment.objects.get(pk=bts.pk).valid_to)
+                self.assertEqual(set(DeaconWarning.objects.filter(deacon=deacon).values_list("kind",flat=True)),{"inactive","capacity"})
+                self.assertEqual(DeaconWarning.objects.get(deacon=deacon,kind="capacity").affected_offices[0]["id"],bts.pk)
                 self.assertFalse(FamilyMember.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
                 self.assertFalse(FamilyRepresentative.objects.filter(family_id=family_pk,valid_to__isnull=True).exists())
                 self.assertIsNotNone(Family.objects.get(pk=family_pk).closed_on)
@@ -5692,6 +5701,40 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(PersonCapacity.objects.get(person_id=role_main,valid_to__isnull=True).kind,"external")
                 self.assertFalse(PersonCapacity.objects.filter(person_id=role_dup,valid_to__isnull=True).exists())
                 self.assertEqual(AuditEvent.objects.filter(action="leadership.merge").count(),3)
+            # Same-source BCS/BTS merge: transfer and retain history, reject
+            # conflicting fixed offices before any source rows are closed.
+            from .models import DeaconMembership,BtsAssignment,LeadershipTerm,DeaconWarning
+            bcs_main=intake("Deacon merge fixture","Fixture")
+            bcs_dup=intake("Deacon merge fixture","Fixture")
+            other_deacon=intake("Deacon merge fixture","Fixture")
+            today=timezone.localdate()
+            with tenant_transaction(tid):
+                source=DeaconMembership.objects.create(tenant_id=tid,person_id=bcs_dup,valid_from=today,actor=operator)
+                office=BtsAssignment.objects.create(tenant_id=tid,deacon=source,kind="secretary",valid_from=today,actor=operator)
+                ended=BtsAssignment.objects.create(tenant_id=tid,deacon=source,kind="additional",title="Former fixture",
+                    valid_from=today,valid_to=today,to_sequence=2,actor=operator)
+                ended_snapshot=BtsAssignment.objects.filter(pk=ended.pk).values().get()
+                grant_snapshot=list(AccessGrant.objects.order_by("pk").values())
+            bcs_data={"reason":"Verified same deacon fixture","confirmed":"on"}
+            proof=preview(op_raw,bcs_main,bcs_dup,bcs_data)
+            self.assertTrue(any("BCS:" in row for row in proof["summary"]))
+            self.assertTrue(any("BTS" in row for row in proof["summary"]))
+            self.assertEqual(confirm(op_raw,bcs_main,bcs_dup,bcs_data,proof["token"]),bcs_main)
+            with tenant_transaction(tid):
+                canonical=DeaconMembership.objects.get(person_id=bcs_main,valid_to__isnull=True)
+                new_office=BtsAssignment.objects.get(deacon=canonical,kind="secretary",valid_to__isnull=True)
+                old_office=BtsAssignment.objects.get(pk=office.pk)
+                self.assertEqual((old_office.valid_to,old_office.to_sequence),(new_office.valid_from,new_office.from_sequence))
+                self.assertFalse(DeaconMembership.objects.filter(person_id=bcs_dup,valid_to__isnull=True).exists())
+                self.assertEqual(BtsAssignment.objects.filter(pk=ended.pk).values().get(),ended_snapshot)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grant_snapshot)
+                conflict=DeaconMembership.objects.create(tenant_id=tid,person_id=other_deacon,valid_from=today,actor=operator)
+                treasurer=BtsAssignment.objects.create(tenant_id=tid,deacon=conflict,kind="treasurer",valid_from=today,actor=operator)
+            with self.assertRaises(ValidationError):
+                preview(op_raw,bcs_main,other_deacon,bcs_data)
+            with tenant_transaction(tid):
+                self.assertIsNone(BtsAssignment.objects.get(pk=treasurer.pk).valid_to)
+                self.assertFalse(PersonMerge.objects.filter(duplicate_id=other_deacon).exists())
             revoke_grant(raw,role_grant,"End ministry merge test")
             photo_source=intake("Duplicate fixture","Source address")
             with TemporaryDirectory() as root,override_settings(ECHURCH_PRIVATE_ROOT=root):
