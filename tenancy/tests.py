@@ -619,13 +619,37 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(BtsAssignment.objects.count(),2)
             with self.assertRaises(ValidationError):
                 confirm_office_batch(raw,batch(row_one),token)
-            first_extra,second_extra=confirm_office_batch(raw,data,token)
+            batch_page=client.get("/leadership/",secure=True)
+            self.assertContains(batch_page,"Ghi chức danh BTS hàng loạt")
+            batch_response=client.post("/leadership/",{"stage":"preview","operation":"batch_office",
+                "batch_role":[f"{one}|additional|Ủy viên fixture",f"{two}|additional|Ủy viên fixture"],
+                "effective_on":day,"elected":"on"},secure=True)
+            self.assertContains(batch_response,"Xác nhận lưu")
+            self.assertEqual(len(batch_response.context["preview"]["rows"]),2)
+            with tenant_transaction(tid):
+                self.assertEqual(BtsAssignment.objects.count(),2)
+            batch_confirm=dict(batch_response.context["confirmation_fields"])
+            batch_confirm.update(stage="confirm",operation="batch_office",preview=batch_response.context["preview"]["token"])
+            self.assertRedirects(client.post("/leadership/",batch_confirm,secure=True),"/leadership/",fetch_redirect_response=False)
+            with tenant_transaction(tid):
+                first_extra=BtsAssignment.objects.get(deacon_id=one,kind="additional").pk
+                second_extra=BtsAssignment.objects.get(deacon_id=two,kind="additional").pk
             with tenant_transaction(tid):
                 self.assertEqual(BtsAssignment.objects.get(pk=second_extra).title,"Ủy viên fixture")
                 self.assertEqual(BtsRole.objects.get(pk=role).name,"Ủy viên fixture")
             with self.assertRaises(ValidationError):
                 confirm_office_batch(raw,data,token)
-            changed=run("change_office",first_extra,office(one,"additional","Phó thư ký fixture"))[0]
+            def confirm_ui(operation,target,fields):
+                response=client.post("/leadership/",dict(fields,stage="preview",operation=operation,
+                    target_id=target),secure=True)
+                self.assertContains(response,"Xác nhận lưu")
+                submitted=dict(response.context["confirmation_fields"])
+                submitted.update(stage="confirm",operation=operation,target_id=target,preview=response.context["preview"]["token"])
+                self.assertRedirects(client.post("/leadership/",submitted,secure=True),"/leadership/",fetch_redirect_response=False)
+            confirm_ui("change_office",first_extra,{"deacon_id":one,"office_role":"additional|Phó thư ký fixture",
+                "effective_on":day,"elected":"on"})
+            with tenant_transaction(tid):
+                changed=BtsAssignment.objects.get(deacon_id=one,kind="additional",valid_to__isnull=True).pk
             end={"effective_on":day}
             run("end_office",secretary,end)
             with tenant_transaction(tid):
@@ -635,7 +659,9 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(ValidationError):
                 preview_office_batch(raw,batch({"deacon_id":one,"kind":"secretary"},
                     {"deacon_id":third,"kind":"secretary"}))
-            replacement=run("replace_office",treasurer,office(third,"treasurer"))[0]
+            confirm_ui("replace_office",treasurer,office(third,"treasurer"))
+            with tenant_transaction(tid):
+                replacement=BtsAssignment.objects.get(deacon_id=third,kind="treasurer",valid_to__isnull=True).pk
             proof=preview(raw,"end_deacon",one,end)
             self.assertEqual([row["id"] for row in proof["closing"]],[changed])
             confirm(raw,"end_deacon",one,end,proof["token"])
