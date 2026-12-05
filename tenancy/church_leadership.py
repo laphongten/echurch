@@ -410,3 +410,102 @@ def configured_titles(raw):
     with authorized(raw,["org.view"]) as (p,_):
         require(p)
         return list(BtsRole.objects.filter(tenant_id=p.tenant_id).order_by("normalized_name").values("id","name"))
+
+WARNING_SALT = "deacon-warning"
+
+
+def record_deacon_warnings(event):
+    """Same tenant transaction as the state/capacity event. Never end offices."""
+    from .models import DeaconWarning
+    if event.action=="person.state":
+        kind=event.after.get("state")
+        if kind not in ("inactive","deceased") or event.before.get("state")==kind:
+            return
+    elif event.action=="person.change_capacity" and event.after.get("capacity")=="Hồ sơ bổ sung":
+        kind="capacity"
+    else:
+        return
+    for member in DeaconMembership.objects.filter(tenant_id=event.tenant_id,
+            person_id=event.person_id,valid_to__isnull=True):
+        offices=BtsAssignment.objects.filter(tenant_id=event.tenant_id,
+            deacon=member,valid_to__isnull=True).order_by("pk")
+        DeaconWarning.objects.get_or_create(tenant_id=event.tenant_id,deacon=member,
+            cause_event=event,kind=kind,defaults={"affected_offices":[snapshot(row) for row in offices]})
+
+
+class WarningReviewForm(forms.Form):
+    resolution=forms.CharField(max_length=500)
+
+
+def require_review(p):
+    require(p,"leadership.review")
+    if not allowed(p,"person.view","state"):
+        raise PermissionDenied()
+
+
+def prepare_warning(p,warning_id,data):
+    from .models import DeaconWarning
+    require_review(p)
+    warning=DeaconWarning.objects.filter(tenant_id=p.tenant_id,pk=warning_id,
+        resolved_at__isnull=True).select_related("deacon__person","cause_event").first()
+    if not warning:
+        raise PermissionDenied()
+    d=clean_fields(WarningReviewForm(data),data)
+    member=warning.deacon
+    state=MemberState.objects.filter(tenant_id=p.tenant_id,person_id=member.person_id,
+        valid_to__isnull=True).first()
+    capacity=PersonCapacity.objects.filter(tenant_id=p.tenant_id,person_id=member.person_id,
+        valid_to__isnull=True).first()
+    offices=list(BtsAssignment.objects.filter(tenant_id=p.tenant_id,deacon=member,
+        valid_to__isnull=True).order_by("pk"))
+    if warning.kind=="deceased" or (state and state.state=="deceased"):
+        if member.valid_to is None or offices:
+            raise ValidationError("Cần xác nhận kết thúc BCS và chức danh BTS trước khi xử lý cảnh báo Qua đời.")
+    if warning.kind=="capacity" or not capacity or capacity.kind!="official":
+        if (not capacity or capacity.kind!="official") and (member.valid_to is None or offices):
+            raise ValidationError("Cần xử lý chức vụ khi không còn tư cách Tín Hữu chính thức.")
+    proof={"tenant":p.tenant_id,"actor":p.account_id,"digest":digest_data({
+        "warning":warning.pk,"event":warning.cause_event_id,"member":snapshot(member),
+        "offices":[snapshot(row) for row in offices],"state":state.pk if state else None,
+        "capacity":capacity.pk if capacity else None,"resolution":d["resolution"]},[])}
+    return warning,d,proof
+
+
+def preview_warning(raw,warning_id,data):
+    with authorized(raw,["org.view"]) as (p,_):
+        row,d,proof=prepare_warning(p,warning_id,data)
+        return {"token":signing.dumps(proof,salt=WARNING_SALT),"name":row.deacon.person.full_name,
+            "cause":row.get_kind_display(),"affected_offices":row.affected_offices,"resolution":d["resolution"]}
+
+
+def confirm_warning(raw,warning_id,data,token):
+    with authorized(raw,["org.view"]) as (p,_):
+        row,d,proof=prepare_warning(p,warning_id,data)
+        check_token(token,WARNING_SALT,proof)
+        row.resolved_by_id=p.account_id
+        row.resolved_at=timezone.now()
+        row.resolution=d["resolution"]
+        row.save(update_fields=["resolved_by","resolved_at","resolution"])
+        AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,action="leadership.review",
+            object_kind="deacon_warning",object_id=str(row.pk),result="success",reason=row.resolution,
+            after={"deacon_id":row.deacon_id,"cause_event_id":row.cause_event_id})
+        return row.pk
+
+
+def review_queue(raw):
+    """Read-only reminders; expected dates never mutate actual intervals."""
+    from .models import DeaconWarning
+    from django.db.models import Q
+    with authorized(raw,["org.view"]) as (p,_):
+        require_review(p)
+        today=timezone.localdate()
+        terms=LeadershipTerm.objects.filter(tenant_id=p.tenant_id,expected_end__isnull=False,
+            deaconmembership__valid_to__isnull=True,deaconmembership__isnull=False).filter(
+            Q(expected_end__lte=today)|Q(notice_on__lte=today)).distinct().order_by("expected_end","pk")
+        warnings=DeaconWarning.objects.filter(tenant_id=p.tenant_id,resolved_at__isnull=True).select_related(
+            "deacon__person","cause_event").order_by("cause_event__effective_on","pk")
+        return {"terms":[dict(term_snapshot(row),overdue=row.expected_end<today) for row in terms],
+            "warnings":[{"id":row.pk,"name":row.deacon.person.full_name,"kind":row.get_kind_display(),
+                "day":row.cause_event.effective_on,"affected_offices":row.affected_offices,
+                "ended":row.deacon.valid_to is not None} for row in warnings]}
+
