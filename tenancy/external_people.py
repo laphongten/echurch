@@ -372,6 +372,8 @@ def confirm_demotion(raw,person_id,data,token):
         check_token(token,DEMOTE,proof)
         for row in groups+bn:
             close_period(row,effective,seq)
+        from .families import end_eligibility
+        end_eligibility(principal,person,effective,seq,lost_capacity=True)
         close_period(state,effective,seq)
         close_period(old,effective,seq)
         PersonCapacity.objects.create(tenant_id=principal.tenant_id,person=person,kind="external",
