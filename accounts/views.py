@@ -1955,7 +1955,7 @@ def person_mistaken_view(request,person_id):
 @require_http_methods(["GET", "POST"])
 @sensitive_post_parameters()
 def ministry_view(request):
-    from tenancy.ministry import roster, pick_source, preview, confirm, AssignmentForm, EndForm
+    from tenancy.ministry import roster, pick_source, preview, confirm
     raw = raw_session(request)
     context = roster(raw, history=request.GET.get("history") == "1", page=request.GET.get("page"))
     if request.method == "POST":
@@ -1974,7 +1974,6 @@ def ministry_view(request):
                 assignment_id = int(old) if old else None
                 data = {k: v for k, v in request.POST.items() if k not in {
                     "csrfmiddlewaretoken", "stage", "operation", "assignment_id", "preview"}}
-                form = EndForm(data) if operation == "end" else AssignmentForm(data)
                 if stage == "confirm":
                     confirm(raw, operation, assignment_id, data, request.POST.get("preview", ""))
                     return redirect("ministry")
