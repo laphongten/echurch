@@ -280,19 +280,19 @@ Kết luận: DEV-02 IN_PROGRESS; DEV-01 COMPLETED nền tảng, DEV-03–05 NOT
 | FR-HT-04 | abcd | — | — | #16/#19: tạo đơn vị, quỹ atomic, deny; cần test riêng DN và cấu trúc cấm. |
 | FR-HT-06 | abc | — | d | #16/#18/#42: profile, metadata, ảnh; nhân sự nguồn DEV-03. |
 | FR-TH-01 | abcde | — | — | #20/#24/#33/#37/#42: intake, quyền, ảnh; kiểm projection dùng chung và không nghề nghiệp. |
-| FR-TH-02 | b | acdf | e | #21/#34/#36/#38/#39: trạng thái/tư cách; chức vụ DEV-03. |
+| FR-TH-02 | abdf | c | e | #21/#34/#36/#38/#39: trạng thái/tư cách; chức vụ DEV-03. |
 | FR-TH-04 | abcde | — | — | #22–26/#32/#38/#41: cần hồi quy tích hợp mọi quan hệ. |
 | FR-TH-05 | ac | bd | — | #20/#26–28/#33/#37: lịch sử/bộ lọc tích hợp còn rà soát, chức vụ DEV-03. |
 | FR-TH-06 | abcde | — | — | #19–21/#38: tuổi và DOB; kiểm biên/ngoại lệ, sinh nhật. |
 | FR-TH-07 | a | b | c | #22–30: Ngoài CP; quá khứ DEV-05. |
-| FR-TH-08 | cd | ab | — | #34–37: cơ sở và scope; đối chiếu tổng HT. |
-| FR-TH-09 | d | abce | — | #35–37: hồ sơ bổ sung và tiếp nhận; kiểm deny/chia sẻ. |
-| FR-TH-10 | abcd | e | — | #34–38: quan hệ cơ sở và chuyển tư cách; tích hợp gia đình #39–41. |
+| FR-TH-08 | abcd | — | — | #34–37: cơ sở và scope; đối chiếu tổng HT. |
+| FR-TH-09 | abcde | — | — | #35–37: hồ sơ bổ sung và tiếp nhận; kiểm deny/chia sẻ. |
+| FR-TH-10 | abcde | — | — | #34–38: quan hệ cơ sở và chuyển tư cách; tích hợp gia đình #39–41. |
 | FR-TH-11 | abcdefg | — | — | #30/#48: preview/replay; rà từng lỗi dòng, trùng, DOB. |
 | FR-TH-12 | ade | bcfg | — | #20/#43–45: merge/nhập nhầm; xung đột chức vụ DEV-03; kiểm từng tín hiệu. |
 | FR-TH-13 | abc | d | — | #20/#21: ngày cầu nguyện, kết thúc và giữ lịch sử; rà phạm vi. |
 | FR-TH-14 | ad | bc | — | #21/#26/#33/#37/#43: append-only và lịch sử scope; cần kiểm hồi quy. |
-| FR-TH-15 | acdeghijklmn | bf | — | #39–41/#43–44/#47: gia đình, split, merge; kiểm Excel không tự tạo/gộp, projection và chuyển Ban. |
+| FR-TH-15 | abcdeghijklmn | f | — | #39–41/#43–44/#47: gia đình, split, merge; kiểm Excel không tự tạo/gộp, projection và chuyển Ban. |
 | FR-CP-03 | abcdefgj | i | h | #22–30: phân bổ, revoke/replay; điều kiện ngừng DEV-04. |
 | FR-BN-01 | b | ac | — | #19/#33: quyền; đối chiếu cách hiểu sửa tên/liên hệ với FR-TH-01/USR-04, không tự mở quyền identity. |
 | FR-BN-02 | — | abd | c | #19–21/#31–33: nguồn chung; chức vụ DEV-03. |
@@ -300,7 +300,7 @@ Kết luận: DEV-02 IN_PROGRESS; DEV-01 COMPLETED nền tảng, DEV-03–05 NOT
 | FR-BN-05 | abcd | efg | — | #19/#31/#32: nhóm và Phụ Nữ; hồi quy Tiễn–Đón DEV-03. |
 | FR-BN-07 | abcde | — | — | #31/#33/#40: danh sách, xuất, gia đình; kiểm đủ bộ lọc/lý do. |
 
-Tổng đối chiếu sơ bộ (cập nhật sau PR #57): 84 PASS, 32 PARTIAL, 5 NOT_RUN = 121. Tiếp tục kiểm mã/test thực tế và xử lý các điểm thiếu trong phạm vi DEV-02, ưu tiên quyền trường BN, tích hợp scope/tenant, lọc/lịch sử, Excel/gia đình; kiểm chứng bàn giao DEV-01 ảnh tài khoản. Các phụ thuộc chức vụ/Tiễn–Đón DEV-03, ngừng/quyết toán DEV-04, báo cáo lịch sử DEV-05 và vận hành TA/DEP không tự coi PASS. DEV-02 IN_PROGRESS; chưa đạt kết luận DoD, không mở DEV-03. Không production/chi phí/dữ liệu thật.
+Tổng đối chiếu sơ bộ (cập nhật sau PR #58): 95 PASS, 21 PARTIAL, 5 NOT_RUN = 121. Tiếp tục kiểm mã/test thực tế và xử lý các điểm thiếu trong phạm vi DEV-02, ưu tiên quyền trường BN, tích hợp scope/tenant, lọc/lịch sử, Excel/gia đình; kiểm chứng bàn giao DEV-01 ảnh tài khoản. Các phụ thuộc chức vụ/Tiễn–Đón DEV-03, ngừng/quyết toán DEV-04, báo cáo lịch sử DEV-05 và vận hành TA/DEP không tự coi PASS. DEV-02 IN_PROGRESS; chưa đạt kết luận DoD, không mở DEV-03. Không production/chi phí/dữ liệu thật.
 
 ## Checkpoint kiểm thử bổ sung phân quyền Ban Ngành — 05/12/2026
 
@@ -366,3 +366,5 @@ Tổng đối chiếu sơ bộ (cập nhật sau PR #57): 84 PASS, 32 PARTIAL, 5
 - Tiếp theo: xác minh CI PR #58, sửa/tái kiểm nếu cần, merge đúng head và kiểm blob; đối chiếu assertion và tiếp tục quyền/lịch sử, các tiêu chí còn thiếu. DEV-02 IN_PROGRESS; không schema/dependency/production/chi phí/dữ liệu thật.
 
 - PR #58 lần đầu: CI 47504589160/job 145625907788 failure, Ran 74 tests in 91.117s, 1 error (KeyError 'id' tại assertion mới của test_base_attendance_independent_scopes_and_death). Đối chiếu list_people trả projection khóa 'pk' (khác list_attendance trả 'id'); sửa đúng một khóa ở assertion, giữ yêu cầu so đúng hồ sơ chính thức. Không sửa service, không hạ kiểm thử. Head mới `59a74bfec1cecd198bd8be9470b986eb6554abcb`, blob `f5fa5b8af5d2d924c713a1910e5d74daa28f082b`; [CI 47504864477](https://github.com/laphongten/echurch/actions/runs/47504864477). Chưa xác nhận tái kiểm thành công, chưa merge; giữ 84 PASS/32 PARTIAL/5 NOT_RUN. Tiếp tục xác minh CI mới và đối chiếu PR #58, sau đó kiểm bốn tín hiệu nhận diện trùng, phân quyền hợp nhất/xóa/lịch sử. DEV-02 IN_PROGRESS.
+
+- Kết quả cuối PR #58: CI tái kiểm 47504864477/job 145626743179 completed/success, Ran 74 tests in 62.367s; main sau base chỉ đổi 2 file checkpoint. Squash merge `32148c3a756deaf41e246fe18233fa616c007d15`, 1/1 blob SHA khớp head đã tái kiểm. TC-TH-02a/d/f, 08a/b, 09a/b/c/e, 10e, 15b PASS sơ bộ khi đối chiếu thêm bằng chứng cũ: trạng thái HT/cơ sở độc lập, hồ sơ bổ sung tối thiểu, tái sử dụng nguồn, không tính vào tổng TH, chặn chéo tenant/chuyển tư cách ngoài quyền, không chọn mã đã mất tư cách vào gia đình. Ma trận 95 PASS/21 PARTIAL/5 NOT_RUN. Tiếp tục nhận diện/hợp nhất/hủy nhập nhầm, bảo toàn lịch sử và quyền. DEV-02 IN_PROGRESS.
