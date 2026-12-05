@@ -5960,6 +5960,65 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(BtsAssignment.objects.filter(pk=left_extra.pk).values().get(),old_left)
                 self.assertIsNotNone(BtsAssignment.objects.get(pk=right_extra.pk).valid_to)
                 self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grant_snapshot)
+            # FR-BCS-02/03: a different term must be reconciled at the
+            # source; pending warnings cannot be discarded by merging.
+            from .models import LeadershipTerm,DeaconWarning
+            from .church_leadership import preview_warning,confirm_warning
+            from .people import preview_edit,confirm_edit
+            term_dup=intake("Deacon merge fixture","Fixture")
+            with tenant_transaction(tid):
+                separate_term=LeadershipTerm.objects.create(tenant_id=tid,name="Separate merge term",
+                    starts_on=today,actor=operator)
+                term_source=DeaconMembership.objects.create(tenant_id=tid,person_id=term_dup,
+                    term=separate_term,valid_from=today,actor=operator)
+                old_term_source=DeaconMembership.objects.filter(pk=term_source.pk).values().get()
+            with self.assertRaisesMessage(ValidationError,"Nhiệm kỳ Chấp sự xung đột"):
+                preview(op_raw,bcs_main,term_dup,bcs_data)
+            with tenant_transaction(tid):
+                self.assertEqual(DeaconMembership.objects.filter(pk=term_source.pk).values().get(),old_term_source)
+                self.assertFalse(PersonMerge.objects.filter(duplicate_id=term_dup).exists())
+            renew={"effective_on":day,"elected":"on"}
+            renewed=bcs_confirm(op_raw,"renew",term_source.pk,renew,bcs_preview(op_raw,"renew",term_source.pk,renew)["token"])[0]
+            initial_proof=preview(op_raw,bcs_main,term_dup,bcs_data)
+            state_group=create_business_group(raw,"BCS state review fixture","church",[
+                ("person.edit_state","state"),("person.edit_state","state_reason")])
+            state_grant=create_grant(raw,member.pk,state_group)
+            def set_source_state(state,reason=""):
+                values={"effective_on":day,"state":state,"reason":reason}
+                confirm_edit(op_raw,term_dup,"state",values,preview_edit(op_raw,term_dup,"state",values)["token"])
+            set_source_state("inactive","Fixture review")
+            set_source_state("active")
+            with tenant_transaction(tid):
+                pending=DeaconWarning.objects.get(deacon_id=renewed,kind="inactive")
+                self.assertIsNone(pending.resolved_at)
+                self.assertIsNone(DeaconMembership.objects.get(pk=renewed).valid_to)
+            with self.assertRaises(PermissionDenied):
+                confirm(op_raw,bcs_main,term_dup,bcs_data,initial_proof["token"])
+            review_group=create_business_group(raw,"BCS merge review fixture","church",[("leadership.review","")])
+            review_grant=create_grant(raw,member.pk,review_group)
+            with self.assertRaisesMessage(ValidationError,"Hồ sơ trùng còn cảnh báo BCS/BTS chưa xử lý"):
+                preview(op_raw,bcs_main,term_dup,bcs_data)
+            bcs_confirm(op_raw,"end_deacon",renewed,end_data,bcs_preview(op_raw,"end_deacon",renewed,end_data)["token"])
+            # A genuine state transition back to active still cannot recreate
+            # a closed term or an ended BTS role.
+            set_source_state("inactive","Second fixture review")
+            set_source_state("active")
+            with tenant_transaction(tid):
+                self.assertFalse(DeaconMembership.objects.filter(person_id=term_dup,valid_to__isnull=True).exists())
+                self.assertIsNotNone(DeaconMembership.objects.get(pk=renewed).valid_to)
+                self.assertFalse(PersonMerge.objects.filter(duplicate_id=term_dup).exists())
+            decision={"resolution":"Fixture confirmed ended"}
+            confirm_warning(op_raw,pending.pk,decision,preview_warning(op_raw,pending.pk,decision)["token"])
+            with self.assertRaises(ValidationError):
+                confirm(op_raw,bcs_main,term_dup,bcs_data,initial_proof["token"])
+            ready=preview(op_raw,bcs_main,term_dup,bcs_data)
+            self.assertEqual(confirm(op_raw,bcs_main,term_dup,bcs_data,ready["token"]),bcs_main)
+            with tenant_transaction(tid):
+                self.assertIsNotNone(DeaconWarning.objects.get(pk=pending.pk).resolved_at)
+                self.assertEqual(DeaconMembership.objects.filter(person_id=bcs_main,valid_to__isnull=True).count(),1)
+                self.assertFalse(DeaconMembership.objects.filter(person_id=term_dup,valid_to__isnull=True).exists())
+            revoke_grant(raw,review_grant,"End BCS review fixture")
+            revoke_grant(raw,state_grant,"End BCS state fixture")
             revoke_grant(raw,role_grant,"End ministry merge test")
             photo_source=intake("Duplicate fixture","Source address")
             with TemporaryDirectory() as root,override_settings(ECHURCH_PRIVATE_ROOT=root):
