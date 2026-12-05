@@ -7,7 +7,7 @@ from django.utils import timezone
 from accounts.security import normalize_identity
 from .models import (Person,PersonMerge,PersonCapacity,PersonVersion,MemberState,NewBelieverPeriod,
     CpMembership,BnMembership,SubgroupMembership,BaseAttendance,FamilyMember,FamilyRepresentative,
-    PrivateFile,AuditEvent,MinistryAssignment)
+    PrivateFile,AuditEvent,MinistryAssignment,DeaconMembership,BtsAssignment,DeaconWarning)
 from .organization import authorized,clean_fields
 from .people import (allowed,official_query,duplicates,digest_data,encode,phone_key,next_position,close_period,
     EDIT_FIELDS,EDIT_ACTIONS,LABELS,PersonForm,age_at,select_department,select_subgroup)
@@ -214,6 +214,88 @@ def plan_ministry(p,main,dup,day,seq,dseq):
     return moves,signature,summary,position,position
 
 
+def plan_church_leadership(p,main,dup,day,seq,dseq,official,left_state):
+    """Rebind current BCS/BTS intervals only; never choose conflicting offices."""
+    from .church_leadership import snapshot as leadership_snapshot, FIXED, role_label
+    members=list(DeaconMembership.objects.filter(tenant_id=p.tenant_id,
+        person_id__in=[main.pk,dup.pk]).order_by("pk"))
+    offices=list(BtsAssignment.objects.filter(tenant_id=p.tenant_id,
+        deacon__person_id__in=[main.pk,dup.pk]).order_by("pk"))
+    pending=list(DeaconWarning.objects.filter(tenant_id=p.tenant_id,
+        deacon__person=dup,resolved_at__isnull=True).order_by("pk").values_list("pk",flat=True))
+    signature={"members":[leadership_snapshot(row) for row in members],
+        "offices":[leadership_snapshot(row) for row in offices],"pending":pending}
+    source=next((row for row in members if row.person_id==dup.pk and row.valid_to is None),None)
+    target=next((row for row in members if row.person_id==main.pk and row.valid_to is None),None)
+    if pending:
+        require(p,"leadership.review")
+        raise ValidationError("Hồ sơ trùng còn cảnh báo BCS/BTS chưa xử lý; rà soát tại nghiệp vụ nguồn trước.")
+    source_offices=[row for row in offices if row.deacon.person_id==dup.pk and row.valid_to is None]
+    target_offices=[row for row in offices if row.deacon.person_id==main.pk and row.valid_to is None]
+    if any(row.deacon_id!=(source.pk if source else None) for row in source_offices) or any(
+        row.deacon_id!=(target.pk if target else None) for row in target_offices):
+        raise ValidationError("Quan hệ BCS/BTS hiện hành không nhất quán; xử lý trước.")
+    if not source:
+        return None,signature,[],seq,dseq
+    require(p,"leadership.assign")
+    require(p,"leadership.end")
+    source_capacity=single(PersonCapacity,dup)
+    source_state=single(MemberState,dup)
+    if not source_capacity or source_capacity.kind!="official" or not source_state or source_state.state!="active":
+        raise ValidationError("Chức vụ BCS/BTS của hồ sơ trùng cần rà soát điều kiện nguồn trước khi hợp nhất.")
+    if not official or not left_state or left_state.state!="active":
+        raise ValidationError("Không chuyển chức vụ BCS/BTS vào hồ sơ chưa đủ điều kiện Đang sinh hoạt.")
+    if target and target.term_id!=source.term_id:
+        raise ValidationError("Nhiệm kỳ Chấp sự xung đột; xác nhận tại nghiệp vụ BCS trước.")
+    position=max(seq,dseq)
+    for row in members+offices:
+        for date,n in ((row.valid_from,row.from_sequence),(row.valid_to,row.to_sequence)):
+            if date is None:
+                continue
+            if date>day:
+                raise ValidationError("Ngày hợp nhất trước lịch sử BCS/BTS.")
+            if date==day:
+                position=max(position,n+1)
+    existing={(row.kind,row.title) for row in target_offices}
+    moves=[]
+    for row in source_offices:
+        key=(row.kind,row.title)
+        if row.kind in FIXED and any(kind in FIXED and kind!=row.kind for kind,_ in existing):
+            raise ValidationError("Xung đột cặp Thư ký/Thủ quỹ; xác nhận xử lý trước hợp nhất.")
+        add=key not in existing
+        existing.add(key)
+        moves.append((row,add))
+    summary=["BCS: "+("giữ giai đoạn Chấp sự chính cùng nhiệm kỳ, kết thúc giai đoạn trùng." if target else
+        "chuyển giai đoạn Chấp sự hiện hành sang hồ sơ chính; giữ lịch sử nguồn.")]
+    summary.extend("BTS — "+role_label(row)+": "+("chuyển sang Chấp sự chính." if add else
+        "giữ chức danh chung, kết thúc giai đoạn trùng.") for row,add in moves)
+    return (source,target,moves),signature,summary,position,position
+
+
+def apply_church_leadership(p,plan,main,day,seq):
+    from .church_leadership import snapshot as leadership_snapshot
+    if not plan:
+        return
+    source,target,moves=plan
+    before={"deacon":leadership_snapshot(source),"offices":[leadership_snapshot(row) for row,_ in moves]}
+    for row,_ in moves:
+        close_period(row,day,seq)
+    close_period(source,day,seq)
+    common={"tenant_id":p.tenant_id,"actor_id":p.account_id,"valid_from":day,"from_sequence":seq}
+    if target is None:
+        target=DeaconMembership.objects.create(**common,person=main,term_id=source.term_id)
+    created=[]
+    for row,add in moves:
+        if add:
+            created.append(BtsAssignment.objects.create(**common,deacon=target,kind=row.kind,title=row.title))
+    AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,
+        action="leadership.merge",object_kind="church_leadership",object_id=str(source.pk),
+        result="success",before=before,after={"closed":leadership_snapshot(source),
+            "closed_bts":[leadership_snapshot(row) for row,_ in moves],
+            "canonical_person_id":main.pk,"canonical_deacon":leadership_snapshot(target),
+            "new_bts":[leadership_snapshot(row) for row in created]})
+
+
 def plan_family(p,main,dup):
     left,right=single(FamilyMember,main),single(FamilyMember,dup)
     if left or right:
@@ -281,6 +363,8 @@ def prepare(p,main_id,duplicate_id,data):
     moves,summary,rel_sig,blocks=plan_relations(p,main,dup,chosen,day)
     ministry_moves,ministry_sig,ministry_summary,seq,dupseq=plan_ministry(p,main,dup,day,seq,dupseq)
     summary.extend(ministry_summary)
+    church_plan,church_sig,church_summary,seq,dupseq=plan_church_leadership(p,main,dup,day,seq,dupseq,official,left_state)
+    summary.extend(church_summary)
     if left_state and right_state and row_data(left_state,("state","reason","note"))!=row_data(right_state,("state","reason","note")):
         blocks.append("Trạng thái hoặc lý do/ghi chú khác nhau; đối chiếu và cập nhật nghiệp vụ trạng thái trước.")
     if left_state and left_state.state=="deceased" and any(model==BaseAttendance and add for model,_,add,_ in moves):
@@ -300,13 +384,13 @@ def prepare(p,main_id,duplicate_id,data):
     proof={"tenant":p.tenant_id,"actor":p.account_id,"main":main.pk,"duplicate":dup.pk,
         "digest":digest_data({"input":d,"main_values":row_data(main,fields),"duplicate_values":row_data(dup,fields),
             "seq":seq,"head":head,"dupseq":dupseq,"duphead":duphead,"day":day,
-            "relations":rel_sig,"family":family_sig,"ministry":ministry_sig,"account_links":[main_links,dup_links],
+            "relations":rel_sig,"family":family_sig,"ministry":ministry_sig,"church_leadership":church_sig,"account_links":[main_links,dup_links],
             "states":[row_signature(x,("state","reason","note")) if x else None for x in (left_state,right_state)],
             "believer":[x.pk if x else None for x in believer],
             "photos":[str(x.storage_key) if x else None for x in pics],
             "capacities":[single(PersonCapacity,x).pk for x in (main,dup)]},[])}
     return {"main":main,"dup":dup,"data":d,"chosen":chosen,"day":day,"seq":seq,"dupseq":dupseq,
-        "moves":moves,"ministry_moves":ministry_moves,"summary":summary,"left_family":left,"right_family":right,"pics":pics,
+        "moves":moves,"ministry_moves":ministry_moves,"church_plan":church_plan,"summary":summary,"left_family":left,"right_family":right,"pics":pics,
         "believer":believer,"desired_believer":desired_believer,"proof":proof,"state":right_state,"fields":fields,"dup_capacity":dup_capacity}
 
 
@@ -365,6 +449,7 @@ def confirm(raw,main_id,duplicate_id,data,token):
                 action="leadership.merge",object_kind="ministry_assignment",object_id=str(row.pk),
                 result="success",before=before,after={"closed":ministry_snapshot(row),
                     "canonical_person_id":main.pk,"new_assignment":ministry_snapshot(new) if new else None})
+        apply_church_leadership(p,plan["church_plan"],main,day,seq)
         left,right=plan["left_family"],plan["right_family"]
         if right:
             family=right.family
