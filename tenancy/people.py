@@ -985,8 +985,15 @@ def person_history(raw,person_id,page):
                         own_after |= point == start
                 elif start <= point and (end is None or point < end):
                     keys.update(scope_keys - {"chi_phai"})
-            fields = [(LABELS[k], row.before.get(k), row.after.get(k)) for k in sorted(keys)
-                      if k in row.before or k in row.after]
+            # Localize only the visible projection; persisted history and
+            # the authorization/filter keys remain unchanged.
+            state_labels = dict(MemberState._meta.get_field("state").choices)
+            def display_value(key, value):
+                if key == "state" and isinstance(value, str):
+                    return state_labels.get(value, value)
+                return value
+            fields = [(LABELS[k], display_value(k, row.before.get(k)), display_value(k, row.after.get(k)))
+                      for k in sorted(keys) if k in row.before or k in row.after]
             if "chi_phai" not in church_keys and (own_before or own_after) and ("chi_phai" in row.before or "chi_phai" in row.after):
                 fields.append((LABELS["chi_phai"], row.before.get("chi_phai") if own_before else "Ngoài phạm vi",
                                row.after.get("chi_phai") if own_after else "Ngoài phạm vi"))
