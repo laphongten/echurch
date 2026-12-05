@@ -445,6 +445,13 @@ class RegistrationTests(TransactionTestCase):
                 grants=list(AccessGrant.objects.order_by("pk").values())
             self.assertEqual([row["id"] for row in review_queue(raw)["terms"]],[term.pk])
             self.assertFalse(review_queue(raw)["warnings"])
+            from django.test import Client
+            client=Client()
+            client.cookies["echurch_auth"]=raw
+            self.assertEqual(client.get("/leadership/?history=1",secure=True).status_code,403)
+            with tenant_transaction(tid):
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="audit.view",field_group="history")
+            self.assertContains(client.get("/leadership/?history=1",secure=True),"Chưa có cảnh báo đã xử lý.")
             def edit_state(state,reason=""):
                 d={"effective_on":day.isoformat(),"state":state,"reason":reason}
                 return confirm_edit(raw,person.pk,"state",d,preview_edit(raw,person.pk,"state",d)["token"])
@@ -463,8 +470,29 @@ class RegistrationTests(TransactionTestCase):
             token=preview_warning(raw,warning.pk,data)["token"]
             with self.assertRaises(ValidationError):
                 confirm_warning(raw,warning.pk,{"resolution":"Changed"},token)
-            confirm_warning(raw,warning.pk,data,token)
+            current=client.get("/leadership/",secure=True)
+            self.assertContains(current,"BTS tại thời điểm cảnh báo: Thư ký Hội Thánh")
+            history=client.get("/leadership/?history=1",secure=True)
+            self.assertNotContains(history,"Ngưng sinh hoạt")
+            self.assertEqual(client.post("/leadership/?history=1",{"stage":"preview","operation":"warning",
+                "target_id":warning.pk,**data},secure=True).status_code,403)
+            response=client.post("/leadership/",{"stage":"preview","operation":"warning","target_id":warning.pk,**data},secure=True)
+            self.assertContains(response,"BTS tại thời điểm cảnh báo: Thư ký Hội Thánh")
+            with tenant_transaction(tid):
+                self.assertIsNone(DeaconWarning.objects.get(pk=warning.pk).resolved_at)
+            fields=dict(response.context["confirmation_fields"])
+            fields.update(stage="confirm",operation="warning",target_id=warning.pk,preview=response.context["preview"]["token"])
+            self.assertRedirects(client.post("/leadership/",fields,secure=True),"/leadership/",fetch_redirect_response=False)
             self.assertFalse(review_queue(raw)["warnings"])
+            history=client.get("/leadership/?history=1",secure=True)
+            self.assertContains(history,"Lịch sử cảnh báo đã xử lý")
+            self.assertContains(history,"Rà soát fixture")
+            self.assertContains(history,"BTS tại thời điểm cảnh báo: Thư ký Hội Thánh")
+            self.assertNotContains(client.get("/leadership/",secure=True),"Rà soát fixture")
+            with self.assertRaises(PermissionDenied):
+                confirm_warning(raw,warning.pk,data,token)
+            with self.assertRaises(PermissionDenied):
+                preview_warning(raw,999999,data)
             edit_state("deceased")
             with tenant_transaction(tid):
                 dead=DeaconWarning.objects.get(deacon=deacon,kind="deceased")
@@ -478,11 +506,16 @@ class RegistrationTests(TransactionTestCase):
             confirm(raw,"end_deacon",deacon.pk,end,proof["token"])
             self.assertFalse(review_queue(raw)["terms"])
             token=preview_warning(raw,dead.pk,data)["token"]
+            history=client.get("/leadership/?history=1",secure=True)
+            self.assertContains(history,"Rà soát fixture")
+            self.assertContains(history,"Giai đoạn BCS: Đã kết thúc")
+            self.assertNotContains(history,"Qua đời")
             with tenant_transaction(tid):
                 grant.revoked_at=timezone.now()
                 grant.save(update_fields=["revoked_at"])
             with self.assertRaises(PermissionDenied):
                 confirm_warning(raw,dead.pk,data,token)
+            self.assertEqual(client.get("/leadership/?history=1",secure=True).status_code,403)
             with tenant_transaction(tid):
                 self.assertIsNone(DeaconWarning.objects.get(pk=dead.pk).resolved_at)
                 self.assertTrue(AuditEvent.objects.filter(object_kind="deacon_warning",object_id=str(warning.pk)).exists())
