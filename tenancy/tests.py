@@ -3689,7 +3689,8 @@ class RegistrationTests(TransactionTestCase):
             AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,created_at=now,last_seen=now,second_factor_at=now)
             with tenant_transaction(other):
                 foreign=OrganizationUnit.objects.create(tenant_id=other,kind="hn",name="Foreign base fixture")
-                Person.objects.create(tenant_id=other,full_name="Foreign person fixture",normalized_name="foreign person fixture")
+                foreign_person=Person.objects.create(tenant_id=other,full_name="Foreign person fixture",normalized_name="foreign person fixture")
+                PersonCapacity.objects.create(tenant_id=other,person=foreign_person,kind="external",valid_from=timezone.localdate(),actor_id=other_owner.pk)
             with tenant_transaction(tid):
                 operator.active_tenant_id,operator.account_state,operator.is_active=tid,User.State.ACTIVE,True
                 operator.save(update_fields=["active_tenant","account_state","is_active"])
@@ -3733,6 +3734,12 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(list_attendance(op_raw,hn,{})["page"].paginator.count,2)
             self.assertEqual(list_attendance(op_raw,hn,{"capacity":"external"})["page"].paginator.count,1)
             self.assertEqual(list_people(op_raw,"","active",1)["page"].paginator.count,1)
+            # TC-TH-08a/b: official and external projections use one source,
+            # but external attendance does not increase official totals.
+            roster=list_attendance(op_raw,hn,{})["page"].object_list
+            self.assertEqual({row["id"]:row["official"] for row in roster},{pk:True,external.pk:False})
+            self.assertEqual([row["id"] for row in list_attendance(op_raw,hn,{"capacity":"official"})["page"].object_list],[pk])
+            self.assertEqual([row["pk"] for row in list_people(op_raw,"","active",1)["page"].object_list],[pk])
             move(hn,"Attendance member fixture",leave)
             self.assertEqual(list_attendance(op_raw,hn,{"state":"inactive"})["page"].paginator.count,1)
             self.assertNotContains(client.get(path+"?state=inactive",secure=True),"Private attendance address")
@@ -3752,6 +3759,14 @@ class RegistrationTests(TransactionTestCase):
             self.assertContains(client.get(f"/people/{pk}/",secure=True),"Attendance member fixture")
             self.assertNotContains(client.get(f"/people/{pk}/",secure=True),"Private attendance address")
             self.assertEqual(client.get(f"/people/{pk}/edit/contact/",secure=True).status_code,403)
+            # Unit manager cannot edit official church state, even with
+            # state visibility and valid attendance rights.
+            state_change={"effective_on":day,"state":"inactive","reason":"Forbidden unit fixture"}
+            self.assertEqual(client.get(f"/people/{pk}/edit/state/",secure=True).status_code,403)
+            with self.assertRaises(PermissionDenied):
+                preview_edit(op_raw,pk,"state",state_change)
+            with tenant_transaction(tid):
+                self.assertEqual(MemberState.objects.get(person_id=pk,valid_to__isnull=True).state,"active")
             self.assertEqual(client.post(path+"export/",{},secure=True).status_code,403)
             self.assertContains(client.get(path+f"external/{external.pk}/",secure=True),"External attendance fixture")
             self.assertEqual(client.get(f"/units/{dn}/attendance/external/{external.pk}/",secure=True).status_code,403)
@@ -3812,10 +3827,22 @@ class RegistrationTests(TransactionTestCase):
             ext_path=path+"external/create/"
             ext_data={"full_name":"New external fixture","effective_on":day}
             self.assertContains(client.get(ext_path,secure=True),"Tạo hồ sơ bổ sung")
+            with self.assertRaises(ValidationError):
+                preview_external(op_raw,hn,None,{**ext_data,"full_name":""})
+            self.assertEqual(pick_person(op_raw,hn,"Foreign person fixture"),[])
+            with self.assertRaises(PermissionDenied):
+                preview_external(op_raw,hn,foreign_person.pk,ext_data)
             preview=preview_external(op_raw,hn,None,ext_data)
             with tenant_transaction(tid):
                 self.assertFalse(Person.objects.filter(full_name="New external fixture").exists())
             new_pk=confirm_external(op_raw,hn,None,ext_data,preview["token"])
+            with tenant_transaction(tid):
+                p=Person.objects.get(pk=new_pk)
+                self.assertEqual((p.gender,p.address,p.phone,p.external_church,p.note),("","","","",""))
+                self.assertIsNone(p.birth_date)
+                self.assertIsNone(p.member_code)
+                self.assertEqual(PersonCapacity.objects.get(person=p,valid_to__isnull=True).kind,"external")
+                self.assertFalse(MemberState.objects.filter(person=p).exists())
             with self.assertRaises(ValidationError):
                 confirm_external(op_raw,hn,None,ext_data,preview["token"])
             self.assertEqual(list_attendance(op_raw,hn,{"capacity":"external"})["page"].paginator.count,2)
@@ -3839,7 +3866,17 @@ class RegistrationTests(TransactionTestCase):
             promote_group=create_business_group(raw,"Promote fixture","church",[("person.external_manage",""),("person.change_capacity",""),("cp.allocate",""),
                 ("org.update",""),("age.configure",""),("person.view","spiritual"),("person.edit_spiritual","spiritual")])
             promote_grant=create_grant(raw,member.pk,promote_group)
+            with self.assertRaises(PermissionDenied):
+                preview_promotion(op_raw,foreign_person.pk,data)
+            from .external_people import external_list
+            self.assertEqual(external_list(op_raw,{"q":"Foreign person fixture"})["page"].paginator.count,0)
+            with tenant_transaction(tid):
+                before_people=list(Person.objects.order_by("pk").values())
             move(dn,"New external fixture",join)
+            with tenant_transaction(tid):
+                self.assertEqual(list(Person.objects.order_by("pk").values()),before_people)
+                self.assertEqual(set(BaseAttendance.objects.filter(person_id=new_pk,valid_to__isnull=True).values_list("unit_id",flat=True)),{hn,dn})
+            self.assertEqual([row["id"] for row in list_attendance(op_raw,dn,{"capacity":"external"})["page"].object_list],[new_pk])
             from .departments import create_department, create_subgroup, overview, confirm_initial
             from .models import BnMembership, SubgroupMembership, NewBelieverPeriod
             dept=create_department(op_raw,{"name":"Capacity age fixture","mode":"age","min_age":0})
@@ -3890,6 +3927,12 @@ class RegistrationTests(TransactionTestCase):
             confirm_edit(op_raw,new_pk,"state",inactive,preview_edit(op_raw,new_pk,"state",inactive)["token"])
             self.assertEqual(list_people(op_raw,"","inactive",1)["page"].paginator.count,1)
             self.assertEqual(list_attendance(op_raw,dn,{"capacity":"official"})["page"].paginator.count,1)
+            self.assertEqual(list_attendance(op_raw,hn,{"capacity":"official"})["page"].paginator.count,1)
+            with tenant_transaction(tid):
+                self.assertEqual(BaseAttendance.objects.filter(person_id=new_pk,valid_to__isnull=True).count(),2)
+                current_state=MemberState.objects.get(person_id=new_pk,valid_to__isnull=True)
+                self.assertEqual((current_state.state,current_state.reason,current_state.note),("inactive","Chuyển Hội Thánh khác",""))
+                self.assertEqual(current_state.valid_from.isoformat(),day)
             preview=preview_demotion(op_raw,new_pk,demote)
             self.assertEqual(preview["bases"],2)
             revoke_grant(raw,promote_grant,"Fixture revoke demotion")
@@ -3918,6 +3961,10 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(list_attendance(op_raw,dn,{"capacity":"external"})["page"].paginator.count,1)
             self.assertContains(client.get(f"/people/{new_pk}/history/",secure=True),"Hồ sơ bổ sung")
             self.assertContains(client.get("/people/external/",secure=True),"Tái tiếp nhận")
+            # A former member retains the code but is not eligible for a
+            # current family roster until officially readmitted.
+            with self.assertRaises(ValidationError):
+                preview_family(op_raw,None,family_data)
             with self.assertRaises(PermissionDenied):
                 preview_promotion(op_raw,new_pk,{**official,"belief_date":"2024-01-01"})
             proof=preview_promotion(op_raw,new_pk,official)["token"]
