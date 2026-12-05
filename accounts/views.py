@@ -1798,9 +1798,11 @@ def family_detail_view(request,family_id):
 @require_http_methods(["GET","POST"])
 @sensitive_post_parameters()
 def family_edit_view(request,family_id=None,person_id=None):
-    from tenancy.families import FamilyForm,meta,preview,confirm
+    from tenancy.families import FamilyForm,meta,preview,confirm,pick_members
     raw=raw_session(request)
     context=meta(raw,family_id,person_id)
+    context["pick_query"]=request.GET.get("pick","")[:200]
+    context["picks"]=pick_members(raw,family_id,context["pick_query"])
     data={k:v for k,v in request.POST.items() if k not in {"csrfmiddlewaretoken","preview"}}
     form=FamilyForm(data if request.method=="POST" else None,initial=context["initial"])
     if request.method=="POST" and form.is_valid():
@@ -1813,3 +1815,24 @@ def family_edit_view(request,family_id=None,person_id=None):
             form.add_error(None,exc)
     context["form"]=form
     return render(request,"people/family_edit.html",context)
+
+
+@never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+def family_transfer_view(request,family_id):
+    from tenancy.families import TransferForm,transfer_meta,preview_transfer,confirm_transfer
+    raw=raw_session(request)
+    context=transfer_meta(raw,family_id)
+    data={k:v for k,v in request.POST.items() if k not in {"csrfmiddlewaretoken","preview"}}
+    form=TransferForm(data if request.method=="POST" else None,members=context["members"])
+    if request.method=="POST" and form.is_valid():
+        try:
+            if request.POST.get("preview"):
+                pk=confirm_transfer(raw,family_id,data,request.POST["preview"])
+                return redirect("family_detail",family_id=pk)
+            context["preview"]=preview_transfer(raw,family_id,data)
+        except ValidationError as exc:
+            form.add_error(None,exc)
+    context["form"]=form
+    return render(request,"people/family_transfer.html",context)
