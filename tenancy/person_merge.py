@@ -239,6 +239,10 @@ def plan_church_leadership(p,main,dup,day,seq,dseq,official,left_state):
         return None,signature,[],seq,dseq
     require(p,"leadership.assign")
     require(p,"leadership.end")
+    source_capacity=single(PersonCapacity,dup)
+    source_state=single(MemberState,dup)
+    if not source_capacity or source_capacity.kind!="official" or not source_state or source_state.state!="active":
+        raise ValidationError("Chức vụ BCS/BTS của hồ sơ trùng cần rà soát điều kiện nguồn trước khi hợp nhất.")
     if not official or not left_state or left_state.state!="active":
         raise ValidationError("Không chuyển chức vụ BCS/BTS vào hồ sơ chưa đủ điều kiện Đang sinh hoạt.")
     if target and target.term_id!=source.term_id:
