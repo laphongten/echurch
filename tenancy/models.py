@@ -766,3 +766,67 @@ class EvidenceAction(models.Model):
             models.CheckConstraint(condition=models.Q(action__in=["upload", "download", "hold", "release", "close"]),
                 name="evidence_action_valid"),
         ]
+
+class LeadershipTerm(models.Model):
+    """Optional term; expected dates do not close actual assignments."""
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    name = models.CharField(max_length=250)
+    starts_on = models.DateField()
+    expected_end = models.DateField(null=True, blank=True)
+    notice_on = models.DateField(null=True, blank=True)
+    note = models.TextField(blank=True, default="")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","id"],name="leadership_term_tenant_id"),
+            models.CheckConstraint(condition=~models.Q(name=""),name="leadership_term_name"),
+            models.CheckConstraint(condition=models.Q(expected_end__isnull=True) | models.Q(expected_end__gte=models.F("starts_on")),name="leadership_term_expected_end"),
+            models.CheckConstraint(condition=models.Q(notice_on__isnull=True) | (models.Q(expected_end__isnull=False) & models.Q(notice_on__lte=models.F("expected_end"))),name="leadership_term_notice"),
+        ]
+
+
+class DeaconMembership(models.Model):
+    """BCS membership interval on the source person, independent of CP and BN."""
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    person = models.ForeignKey(Person, on_delete=models.PROTECT)
+    term = models.ForeignKey(LeadershipTerm, on_delete=models.PROTECT, null=True, blank=True)
+    valid_from = models.DateField()
+    from_sequence = models.PositiveIntegerField(default=1)
+    valid_to = models.DateField(null=True, blank=True)
+    to_sequence = models.PositiveIntegerField(null=True, blank=True)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","id"],name="deacon_membership_tenant_id"),
+            models.UniqueConstraint(fields=["tenant","person"],condition=models.Q(valid_to__isnull=True),name="deacon_one_current_membership"),
+            models.CheckConstraint(condition=(models.Q(from_sequence__gt=0) & (models.Q(valid_to__isnull=True,to_sequence__isnull=True) | (models.Q(valid_to__isnull=False,to_sequence__isnull=False) & (models.Q(valid_to__gt=models.F("valid_from")) | models.Q(valid_to=models.F("valid_from"),to_sequence__gt=models.F("from_sequence")))))), name="deacon_membership_interval"),
+        ]
+
+
+class BtsAssignment(models.Model):
+    """BTS derives from a specific BCS interval, not a second person record."""
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    deacon = models.ForeignKey(DeaconMembership, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=12, choices=[("secretary","Thư ký Hội Thánh"),("treasurer","Thủ quỹ Hội Thánh"),("additional","Chức danh bổ sung")])
+    title = models.CharField(max_length=250, blank=True, default="")
+    valid_from = models.DateField()
+    from_sequence = models.PositiveIntegerField(default=1)
+    valid_to = models.DateField(null=True, blank=True)
+    to_sequence = models.PositiveIntegerField(null=True, blank=True)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","id"],name="bts_assignment_tenant_id"),
+            models.UniqueConstraint(fields=["tenant","kind"],condition=models.Q(valid_to__isnull=True,kind__in=["secretary","treasurer"]),name="bts_one_fixed_role"),
+            models.UniqueConstraint(fields=["deacon"],condition=models.Q(valid_to__isnull=True,kind__in=["secretary","treasurer"]),name="bts_no_fixed_pair"),
+            models.UniqueConstraint(fields=["deacon","title"],condition=models.Q(valid_to__isnull=True,kind="additional"),name="bts_no_duplicate_additional"),
+            models.CheckConstraint(condition=(models.Q(kind__in=["secretary","treasurer"],title="") | (models.Q(kind="additional") & ~models.Q(title=""))),name="bts_role_kind_title"),
+            models.CheckConstraint(condition=(models.Q(from_sequence__gt=0) & (models.Q(valid_to__isnull=True,to_sequence__isnull=True) | (models.Q(valid_to__isnull=False,to_sequence__isnull=False) & (models.Q(valid_to__gt=models.F("valid_from")) | models.Q(valid_to=models.F("valid_from"),to_sequence__gt=models.F("from_sequence")))))), name="bts_assignment_interval"),
+        ]
+
