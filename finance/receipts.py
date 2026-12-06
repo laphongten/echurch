@@ -4,6 +4,7 @@ PDF is deliberately rejected until a safe PDF parser/validation pipeline exists.
 Images are canonicalized, and immutable bytes are written before the DB link.
 An uncertain commit leaves a private orphan for inventory, never public media.
 """
+from contextlib import nullcontext
 import hashlib
 import os
 import stat
@@ -13,6 +14,7 @@ from django import forms
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Max
+from django.utils import timezone
 
 from tenancy.external_people import check_token
 from tenancy.models import AuditEvent
@@ -33,6 +35,7 @@ SALT="finance-receipt-attach"
 class AttachForm(forms.Form):
     expected_version=forms.IntegerField(min_value=1,max_value=2**31-2)
     reason=forms.CharField(max_length=10000)
+    remove_ids=forms.JSONField(required=False)
 
 
 def receipt_filename(key):
@@ -55,8 +58,17 @@ def prepare(principal,fund,entry_id,data,uploads):
     if not fund.start_date or entry.event_date<fund.start_date or FundPeriod.objects.filter(
             tenant_id=fund.tenant_id,fund=fund,month=entry.event_date.replace(day=1),locked=True).exists():
         raise ValidationError("Giao dịch không thuộc kỳ mở hợp lệ.")
-    existing=EntryReceipt.objects.filter(tenant_id=fund.tenant_id,fund=fund,entry=entry).count()
-    if not isinstance(uploads,(list,tuple)) or not 1<=len(uploads)<=MAX_FILES-existing:
+    current=EntryReceipt.objects.filter(tenant_id=fund.tenant_id,fund=fund,entry=entry,retired_at__isnull=True)
+    remove=cleaned["remove_ids"]
+    if remove is None:
+        remove=[]
+    if not isinstance(remove,list) or len(remove)>MAX_FILES or any(type(i) is not int or i<=0 for i in remove) or len(set(remove))!=len(remove):
+        raise ValidationError("Danh sách chứng từ không hợp lệ.")
+    remove=sorted(remove)
+    if remove and (not receipt_read_allowed(principal,scope) or current.filter(pk__in=remove).count()!=len(remove)):
+        raise PermissionDenied()
+    existing=current.count()-len(remove)
+    if not isinstance(uploads,(list,tuple)) or len(uploads)>MAX_FILES-existing or (not uploads and not remove):
         raise ValidationError("Tối đa 5 chứng từ mỗi giao dịch.")
     blobs=[canonical_image(upload,max_bytes=MAX_BYTES) for upload in uploads]
     if quota(principal)["used"]+sum(map(len,blobs))>QUOTA_BYTES:
@@ -64,6 +76,7 @@ def prepare(principal,fund,entry_id,data,uploads):
     marker=AuditEvent.objects.filter(tenant_id=principal.tenant_id).aggregate(last=Max("pk"))["last"]
     proof={"tenant":principal.tenant_id,"actor":principal.account_id,"fund":fund.pk,
            "entry":entry.pk,"version":entry.version,"reason_digest":digest(cleaned["reason"]),
+           "remove_ids":remove,
            "files":[{"size":len(blob),"digest":hashlib.sha256(blob).hexdigest()} for blob in blobs],
            "audit_marker":marker}
     return entry,cleaned["reason"],blobs,proof
@@ -83,7 +96,7 @@ def confirm_attach(raw,fund_id,entry_id,data,uploads,token):
         check_token(token,SALT,proof)
         before=entry_state(entry)
         ids=[]
-        with private_dir() as directory:
+        with (private_dir() if blobs else nullcontext()) as directory:
             for blob,meta in zip(blobs,proof["files"]):
                 key=uuid.uuid4()
                 try:
@@ -99,16 +112,20 @@ def confirm_attach(raw,fund_id,entry_id,data,uploads,token):
                     storage_key=key,media_type="image/png",size=meta["size"],digest=meta["digest"],
                     uploader_id=principal.account_id)
                 ids.append(row.pk)
+        if proof["remove_ids"]:
+            EntryReceipt.objects.filter(tenant_id=fund.tenant_id,fund=fund,entry=entry,
+                pk__in=proof["remove_ids"],retired_at__isnull=True).update(retired_at=timezone.now())
         entry.version+=1
         entry.save(update_fields=["version"])
         after=entry_state(entry)
         after["receipt_added_ids"]=ids
+        after["receipt_removed_ids"]=proof["remove_ids"]
         FinEntryRevision.objects.create(tenant_id=fund.tenant_id,fund=fund,entry=entry,
             category_id=entry.category_id,sequence=entry.version,action="edit",before=before,
             after=after,reason=reason,actor_id=principal.account_id)
         AuditEvent.objects.create(tenant_id=fund.tenant_id,actor_id=principal.account_id,
             action="finance.receipt_attach",object_kind="fin_entry",object_id=str(entry.pk),
-            result="success",after={"fund_id":fund.pk,"version":entry.version,"count":len(ids)})
+            result="success",after={"fund_id":fund.pk,"version":entry.version,"count":len(ids),"removed_count":len(proof["remove_ids"])})
         return ids
 
 
@@ -119,17 +136,18 @@ def list_receipts(raw,fund_id,entry_id):
             raise PermissionDenied()
         if not FinEntry.objects.filter(tenant_id=fund.tenant_id,fund=fund,pk=entry_id).exists():
             raise PermissionDenied()
-        return list(EntryReceipt.objects.filter(tenant_id=fund.tenant_id,fund=fund,entry_id=entry_id)
+        return list(EntryReceipt.objects.filter(tenant_id=fund.tenant_id,fund=fund,entry_id=entry_id,retired_at__isnull=True)
                     .order_by("pk").values("id","media_type","size"))
 
 
-def download_receipt(raw,fund_id,entry_id,receipt_id):
+def download_receipt(raw,fund_id,entry_id,receipt_id,*,history=False):
     scope=Scope("fund",fund_id)
     with scoped_access(raw,scope,"finance.detail",business_guard=lambda fund:True) as (principal,fund):
         if not receipt_read_allowed(principal,scope):
             raise PermissionDenied()
         row=EntryReceipt.objects.filter(tenant_id=fund.tenant_id,fund=fund,entry_id=entry_id,pk=receipt_id).first()
-        if row is None:
+        if row is None or (row.retired_at and (not history or not all(
+                permission_tuple_exists(principal,scope,"audit.view",field) for field in ("history","receipt","donor")))):
             raise PermissionDenied()
         try:
             with private_dir() as directory:
