@@ -1,17 +1,21 @@
 """Read-only finance reporting from effective ledger sources (D-070/D-071).
 
-No donor, free text, receipt, actor, or raw audit data is projected here.
-Every exposed fund requires its own current finance.view/monitor grant.
+Summary projections omit donor, free text, receipt, actor and raw audit data.
+Detail projections additionally require exact finance.detail and donor permissions.
 """
+from calendar import monthrange
 from datetime import date
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import Paginator
 from django.db.models import Q, Sum, Count
 from django.utils import timezone
 
 from accounts.models import SecurityEvent
 from tenancy.access import resolved_session
-from tenancy.scope_policy import Scope, permission_tuple_exists
-from .models import FinEntry, Fund, FundAdjustment, FundPeriod, FundTransfer
+from tenancy.scope_policy import Scope, permission_tuple_exists, scoped_access
+from .models import FinCategory, FinEntry, Fund, FundAdjustment, FundPeriod, FundTransfer
+from .ledger import entry_state
+from .privacy import donor_read, project_entry
 from .services import require_known_ledger
 
 MONEY_KEYS = ("carry_forward", "opening_in_period", "income", "expense",
@@ -119,7 +123,51 @@ def can_report(principal, fund):
                for action in ("finance.view", "finance.monitor"))
 
 
-def fund_report(raw, fund_id, start=None, end=None):
+def selected_dates(fund, period, year=None, number=None, start=None, end=None):
+    """Calendar selectors and an exact custom range; never infer dates from IDs."""
+    if period == "range":
+        if year is not None or number is not None or start is None or end is None:
+            raise ValidationError("Chọn đúng khoảng ngày báo cáo.")
+        return dates(start, end)
+    if start is not None or end is not None:
+        raise ValidationError("Không kết hợp nhiều loại kỳ báo cáo.")
+    if period == "program":
+        if year is not None or number is not None or fund.kind != Fund.Kind.SEASON or not fund.start_date:
+            raise ValidationError("Chỉ quỹ phát sinh có ngày quản lý mới có kỳ toàn chương trình.")
+        return dates(fund.start_date, fund.close_date or max(fund.start_date, timezone.localdate()))
+    if type(year) is not int or not 1 <= year <= 9999:
+        raise ValidationError("Năm báo cáo không hợp lệ.")
+    if period == "year" and number is None:
+        return date(year, 1, 1), date(year, 12, 31)
+    if period == "quarter" and type(number) is int and 1 <= number <= 4:
+        first, last = (number - 1) * 3 + 1, number * 3
+    elif period == "month" and type(number) is int and 1 <= number <= 12:
+        first = last = number
+    else:
+        raise ValidationError("Kỳ báo cáo không hợp lệ.")
+    return date(year, first, 1), date(year, last, monthrange(year, last)[1])
+
+
+def _monthly_comparison(fund, start, end):
+    months = (end.year - start.year) * 12 + end.month - start.month + 1
+    if months > 120:
+        raise ValidationError("So sánh tối đa 120 tháng mỗi lần; chọn khoảng ngắn hơn.")
+    rows = []
+    month = start.replace(day=1)
+    for index in range(months):
+        first = max(start, month)
+        last = min(end, month.replace(day=monthrange(month.year, month.month)[1]))
+        report = _fund_report(fund, first, last)
+        rows.append({"month": month.isoformat(), "start": first.isoformat(),
+                     "end": last.isoformat(), "data_status": report["data_status"],
+                     "totals": report["totals"], "period": report["period"]})
+        if index + 1 < months:
+            month = date(month.year + (month.month == 12), month.month % 12 + 1, 1)
+    return rows
+
+
+def fund_report(raw, fund_id, start=None, end=None, *, period=None, year=None,
+                number=None, compare_months=False):
     actor = None
     try:
         with resolved_session(raw) as (principal, session, _, _):
@@ -129,8 +177,17 @@ def fund_report(raw, fund_id, start=None, end=None):
             fund = Fund.objects.filter(tenant_id=principal.tenant_id, pk=fund_id).first()
             if fund is None or not can_report(principal, fund):
                 raise PermissionDenied()
-            start, end = dates(start, end)
+            if type(compare_months) is not bool:
+                raise ValidationError("Tùy chọn so sánh không hợp lệ.")
+            if period is None:
+                if year is not None or number is not None:
+                    raise ValidationError("Chọn kỳ báo cáo.")
+                start, end = dates(start, end)
+            else:
+                start, end = selected_dates(fund, period, year, number, start, end)
             result = _fund_report(fund, start, end)
+            if compare_months:
+                result["monthly"] = _monthly_comparison(fund, start, end)
             session.last_seen = timezone.now()
             session.save(update_fields=["last_seen"])
             return result
@@ -188,3 +245,61 @@ def finance_overview(raw, start=None, end=None):
     except PermissionDenied:
         SecurityEvent.objects.create(account_id=actor, action="access.denied", result="denied")
         raise
+
+
+def entry_report(raw, fund_id, start=None, end=None, *, category_id=None,
+                 kind=None, method=None, keyword=None, page=1):
+    """Ordinary effective-entry list; filtered totals are NOT fund balances.
+
+    Require both reporting and detail rights; only donor-authorized users
+    may search free text or receive text/donor fields. No receipt metadata.
+    """
+    scope = Scope("fund", fund_id)
+    with scoped_access(raw, scope, "finance.detail",
+                       business_guard=lambda fund: True) as (principal, fund):
+        if not can_report(principal, fund):
+            raise PermissionDenied()
+        allowed = donor_read(principal, scope)
+        if keyword is not None and not allowed:
+            raise PermissionDenied()
+        if (keyword is not None and (not isinstance(keyword, str)
+                                    or not keyword.strip() or len(keyword) > 250)):
+            raise ValidationError("Từ khóa không hợp lệ.")
+        if kind is not None and kind not in ("income", "expense"):
+            raise ValidationError("Loại giao dịch không hợp lệ.")
+        if method is not None and method not in ("cash", "bank"):
+            raise ValidationError("Hình thức thanh toán không hợp lệ.")
+        if type(page) is not int or page < 1:
+            raise ValidationError("Trang không hợp lệ.")
+        start, end = dates(start, end)
+        base = _fund_report(fund, start, end)
+        rows = FinEntry.objects.filter(tenant_id=principal.tenant_id, fund=fund,
+            status="effective", event_date__range=(start, end))
+        if category_id is not None:
+            if type(category_id) is not int or category_id <= 0 or not FinCategory.objects.filter(
+                    tenant_id=principal.tenant_id, fund=fund, pk=category_id).exists():
+                raise PermissionDenied()
+            rows = rows.filter(category_id=category_id)
+        if kind is not None:
+            rows = rows.filter(kind=kind)
+        if method is not None:
+            rows = rows.filter(method=method)
+        if keyword is not None:
+            rows = rows.filter(content__icontains=keyword.strip())
+        pager = Paginator(rows.select_related("category").order_by("event_date", "pk"), 50)
+        if page > pager.num_pages:
+            raise ValidationError("Trang không tồn tại.")
+        current = pager.page(page)
+        income = total(rows.filter(kind="income"))
+        expense = total(rows.filter(kind="expense"))
+        return {"fund_id": fund.pk, "fund_name": fund.name, "unit_id": fund.unit_id,
+                "start": start.isoformat(), "end": end.isoformat(), "currency": "VND",
+                "data_status": base["data_status"], "period": base["period"],
+                "scope": "filtered_ordinary_entries", "filters": {
+                    "category_id": category_id, "kind": kind, "method": method,
+                    "keyword": keyword.strip() if keyword is not None else None},
+                "filtered_totals": {"income": income, "expense": expense,
+                                    "net_income": income - expense} if base["totals"] is not None else None,
+                "page": page, "pages": pager.num_pages, "count": pager.count,
+                "rows": [dict(project_entry(entry_state(row), allow_donor=allowed),
+                              category_name=row.category.name) for row in current]}
