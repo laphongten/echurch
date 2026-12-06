@@ -1,4 +1,4 @@
-"""FR-CP-01/FR-BN-08: recorded unit offices, independent of membership/grants."""
+"""FR-CP-01/FR-BN-08/FR-HN-DN-01: recorded unit offices, independent of membership/grants."""
 from django import forms
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -6,7 +6,8 @@ from django.db.models import Q
 from django.utils import timezone
 from accounts.security import normalize_identity
 from .models import (AuditEvent, BnMembership, CpMembership, MemberState, Person,
-    PersonCapacity, PersonMerge, PersonVersion, UnitOfficeAssignment, UnitOfficeRole, UnitOfficeWarning)
+    PersonCapacity, PersonMerge, PersonVersion, UnitOfficeAssignment, UnitOfficeRole, UnitOfficeWarning,
+    MinistryAssignment, DeaconMembership)
 from .organization import authorized, can, clean_fields
 from .scope_policy import Scope, permission_tuple_exists
 from .people import allowed, close_period, digest_data
@@ -15,6 +16,7 @@ from .external_people import check_token
 
 SALT="unit-office"
 FIXED=("head","treasurer")
+BASE_KINDS=("hn","dn")
 
 
 class RoleForm(forms.Form):
@@ -34,7 +36,7 @@ class EndForm(forms.Form):
 
 
 def unit_guard(unit):
-    if unit.kind not in ("cp","bn"):
+    if unit.kind not in ("cp","bn",*BASE_KINDS):
         raise PermissionDenied()
 
 
@@ -42,8 +44,16 @@ def field_allowed(p,unit,action,field,*,within=True):
     return allowed(p,action,field) or (within and permission_tuple_exists(p,Scope("unit",unit.pk),action,field))
 
 
+def office_can(p,action,unit):
+    if unit.kind in BASE_KINDS:
+        return allowed(p,"org.view") and allowed(p,action)
+    return can(p,action,unit)
+
+
 def fixed_name(unit,kind):
-    return ("Trưởng Chi Phái" if unit.kind=="cp" else "Trưởng Ban") if kind=="head" else "Thủ quỹ"
+    if kind=="treasurer":
+        return "Thủ quỹ"
+    return {"cp":"Trưởng Chi Phái","bn":"Trưởng Ban","hn":"Người phụ trách","dn":"Người phụ trách"}[unit.kind]
 
 
 def role_data(unit,kind,name):
@@ -53,7 +63,7 @@ def role_data(unit,kind,name):
         name=fixed_name(unit,kind)
     norm=normalize_identity(name)
     reserved={normalize_identity(fixed_name(unit,k)) for k in FIXED}
-    reserved.update(normalize_identity(x) for x in ("Trưởng","Trưởng Ban","Trưởng Chi Phái","Thủ quỹ"))
+    reserved.update(normalize_identity(x) for x in ("Trưởng","Trưởng Ban","Trưởng Chi Phái","Người phụ trách","Thủ quỹ"))
     if not norm or len(norm)>250 or (kind=="additional" and norm in reserved):
         raise ValidationError("Tên chức danh bổ sung không hợp lệ.")
     return name,norm
@@ -62,7 +72,7 @@ def role_data(unit,kind,name):
 def role_catalog(p,unit):
     rows=list(UnitOfficeRole.objects.filter(tenant_id=p.tenant_id,unit=unit).order_by("kind","normalized_name"))
     result=[{"id":row.pk,"kind":row.kind,"name":row.name} for row in rows]
-    if unit.kind=="cp":
+    if unit.kind in ("cp",*BASE_KINDS):
         result.extend({"id":None,"kind":k,"name":fixed_name(unit,k)} for k in FIXED if not any(row.kind==k for row in rows))
     return result
 
@@ -97,12 +107,12 @@ def roster(raw,unit_id,*,history=False,page=None):
             role_kind=row.role.kind,role_input=row.role.kind+"|"+(row.role.name if row.role.kind=="additional" else "")) for row in pg]
         return {"unit_id":unit.pk,"unit_name":unit.name,"unit_kind":unit.kind,
             "history":history,"can_history":can_history,
-            "can_assign":can(p,"leadership.assign",unit),
-            "can_choose":can(p,"leadership.assign",unit) and all(field_allowed(p,unit,a,f) for a,f in (
+            "can_assign":office_can(p,"leadership.assign",unit),
+            "can_choose":office_can(p,"leadership.assign",unit) and all(source_field_allowed(p,unit,a,f) for a,f in (
                 ("person.search","identity"),("person.view","state"))),
-            "can_end":can(p,"leadership.end",unit),
-            "can_review":can(p,"leadership.review",unit) and field_allowed(p,unit,"person.view","state"),
-            "can_configure":can(p,"leadership.assign",unit) if unit.kind=="bn" else can(p,"leadership.assign"),
+            "can_end":office_can(p,"leadership.end",unit),
+            "can_review":office_can(p,"leadership.review",unit) and source_field_allowed(p,unit,"person.view","state") and source_field_allowed(p,unit,"person.view","identity"),
+            "can_configure":office_can(p,"leadership.assign",unit) if unit.kind!="cp" else can(p,"leadership.assign"),
             "roles":roles,"rows":office_rows,"count":pg.paginator.count,
             "current_people":current.values("person_id").distinct().count(),
             "nav":{"number":pg.number,"previous":pg.previous_page_number() if pg.has_previous() else None,
@@ -110,12 +120,44 @@ def roster(raw,unit_id,*,history=False,page=None):
             "today":timezone.localdate().isoformat()}
 
 
+def source_field_allowed(p,unit,action,field):
+    if unit.kind in BASE_KINDS:
+        return allowed(p,action,field)
+    return field_allowed(p,unit,action,field)
+
+
+def base_eligible_query(tenant_id,day):
+    common={"tenant_id":tenant_id,"valid_to__isnull":True,"valid_from__lte":day}
+    official=Q(pk__in=PersonCapacity.objects.filter(kind="official",**common).values("person_id"))
+    external=Q(pk__in=PersonCapacity.objects.filter(kind="external",**common).values("person_id"))
+    active=Q(pk__in=MemberState.objects.filter(state="active",**common).values("person_id"))
+    inactive=Q(pk__in=MemberState.objects.filter(state="inactive",**common).values("person_id"))
+    ministry=Q(pk__in=MinistryAssignment.objects.filter(**common).values("person_id"))
+    deacon=Q(pk__in=DeaconMembership.objects.filter(**common).values("person_id"))
+    return (official & (active | (inactive & (ministry | deacon)))) | (external & ministry)
+
+
+def base_eligibility(tenant_id,person,day):
+    common={"tenant_id":tenant_id,"person":person,"valid_to__isnull":True,"valid_from__lte":day}
+    if not Person.objects.filter(tenant_id=tenant_id,pk=person.pk).filter(base_eligible_query(tenant_id,day)).exists():
+        return None
+    if PersonMerge.objects.filter(tenant_id=tenant_id,duplicate=person).exists():
+        return None
+    capacity=PersonCapacity.objects.get(**common)
+    state=MemberState.objects.filter(**common).first()
+    if state and state.state=="deceased":
+        return None
+    return {"capacity":capacity.pk,"state":state.pk if state else None,
+        "ministry":list(MinistryAssignment.objects.filter(**common).order_by("pk").values_list("pk",flat=True)),
+        "deacon":list(DeaconMembership.objects.filter(**common).order_by("pk").values_list("pk",flat=True))}
+
+
 def pick_sources(raw,unit_id,query):
     """Exact name/code search; constrain source rows before limiting results."""
     with authorized(raw,["org.view","leadership.assign"],unit_id=unit_id) as (p,unit):
         unit_guard(unit)
         requirements=(("person.search","identity"),("person.view","identity"),("person.view","state"))
-        if not all(field_allowed(p,unit,a,f) for a,f in requirements):
+        if not office_can(p,"leadership.assign",unit) or not all(source_field_allowed(p,unit,a,f) for a,f in requirements):
             raise PermissionDenied()
         queries=[q.strip() for q in query.splitlines() if q.strip()]
         if not queries or len(queries)>50 or any(len(q)>250 for q in queries):
@@ -124,13 +166,16 @@ def pick_sources(raw,unit_id,query):
         for q in queries:
             match |= Q(normalized_name=normalize_identity(q)) | Q(member_code__iexact=q)
         common={"tenant_id":p.tenant_id,"valid_to__isnull":True,"valid_from__lte":timezone.localdate()}
-        rows=Person.objects.filter(tenant_id=p.tenant_id,pk__in=PersonCapacity.objects.filter(
-            kind="official",**common).values("person_id")).filter(pk__in=MemberState.objects.filter(
-            state="active",**common).values("person_id")).exclude(pk__in=PersonMerge.objects.filter(
+        rows=Person.objects.filter(tenant_id=p.tenant_id).exclude(pk__in=PersonMerge.objects.filter(
             tenant_id=p.tenant_id).values("duplicate_id")).filter(match)
+        if unit.kind in BASE_KINDS:
+            rows=rows.filter(base_eligible_query(p.tenant_id,timezone.localdate()))
+        else:
+            rows=rows.filter(pk__in=PersonCapacity.objects.filter(kind="official",**common).values("person_id")).filter(
+                pk__in=MemberState.objects.filter(state="active",**common).values("person_id"))
         if unit.kind=="cp":
             rows=rows.filter(pk__in=CpMembership.objects.filter(branch=unit,**common).values("person_id"))
-        elif not all(allowed(p,a,f) for a,f in requirements):
+        elif unit.kind=="bn" and not all(allowed(p,a,f) for a,f in requirements):
             rows=rows.filter(pk__in=BnMembership.objects.filter(department=unit,**common).values("person_id"))
         result=list(rows.order_by("normalized_name","pk").values("pk","full_name","member_code")[:51])
         if len(result)>50:
@@ -146,6 +191,8 @@ def snapshot(row):
 
 
 def membership(p,unit,person,day):
+    if unit.kind in BASE_KINDS:
+        return []
     common={"tenant_id":p.tenant_id,"person":person,"valid_to__isnull":True,"valid_from__lte":day}
     return list((CpMembership.objects.filter(branch=unit,**common) if unit.kind=="cp" else
         BnMembership.objects.filter(department=unit,**common)).order_by("pk").values_list("pk",flat=True))
@@ -155,6 +202,13 @@ def source(p,unit,person_id,day):
     person=Person.objects.filter(tenant_id=p.tenant_id,pk=person_id).first()
     if person is None:
         raise PermissionDenied()
+    if unit.kind in BASE_KINDS:
+        if not all(source_field_allowed(p,unit,a,f) for a,f in (("person.search","identity"),("person.view","identity"),("person.view","state"))):
+            raise PermissionDenied()
+        eligibility=base_eligibility(p.tenant_id,person,day)
+        if eligibility is None:
+            raise ValidationError("Chỉ chọn người đủ điều kiện nguồn Mục vụ, Chấp sự hoặc Tín Hữu đang sinh hoạt.")
+        return person,eligibility
     members=membership(p,unit,person,day)
     if not all(field_allowed(p,unit,a,f,within=bool(members)) for a,f in (
             ("person.search","identity"),("person.view","identity"),("person.view","state"))):
@@ -176,9 +230,9 @@ def prepare(p,unit,operation,target,data):
         raise ValidationError("Thao tác không hợp lệ.")
     actions=("leadership.assign",) if operation in ("role","assign") else (
         ("leadership.end",) if operation=="end" else ("leadership.assign","leadership.end"))
-    if not all(can(p,a,unit) for a in actions):
+    if not all(office_can(p,a,unit) for a in actions):
         raise PermissionDenied()
-    if operation!="role" and not field_allowed(p,unit,"person.view","identity"):
+    if operation!="role" and not source_field_allowed(p,unit,"person.view","identity"):
         raise PermissionDenied()
     if operation in ("role","assign") and target is not None:
         raise ValidationError("Không chọn chức vụ cũ khi thêm.")
@@ -189,8 +243,8 @@ def prepare(p,unit,operation,target,data):
     if operation=="role":
         if unit.kind=="cp" and not can(p,"leadership.assign"):
             raise PermissionDenied()
-        if unit.kind=="cp" and d["kind"] in FIXED:
-            raise ValidationError("Chi Phái đã có chức danh cố định.")
+        if unit.kind in ("cp",*BASE_KINDS) and d["kind"] in FIXED:
+            raise ValidationError("Đơn vị đã có chức danh cố định.")
         name,norm=role_data(unit,d["kind"],d["name"])
         if roles.filter(normalized_name=norm).exists() or (d["kind"] in FIXED and roles.filter(kind=d["kind"]).exists()):
             raise ValidationError("Chức danh đã được thiết lập.")
@@ -214,7 +268,7 @@ def prepare(p,unit,operation,target,data):
         kind=d["kind"]
         name,norm=role_data(unit,kind,d["name"])
         role=roles.filter(kind=kind,normalized_name=norm).first()
-        if role is None and not (unit.kind=="cp" and kind in FIXED):
+        if role is None and not (unit.kind in ("cp",*BASE_KINDS) and kind in FIXED):
             raise ValidationError("Chức danh chưa được thiết lập tại đơn vị.")
         if operation=="change" and (old.person_id!=person.pk or old.role_id==(role.pk if role else None)):
             raise ValidationError("Đổi chức danh phải giữ người và chọn chức danh khác.")
@@ -313,11 +367,13 @@ def impact_proof(p,person_id,unit_id,day,sequence):
 WARNING_SALT="unit-office-warning"
 
 
-def record_unit_warnings(event, *, lost_cp=None, lost_bn=None):
+def record_unit_warnings(event, *, lost_cp=None, lost_bn=None, service_ended=False):
     """Called only from trusted writers, in the transaction of the source event."""
     candidates=UnitOfficeAssignment.objects.filter(tenant_id=event.tenant_id,
-        person_id=event.person_id,valid_to__isnull=True,unit__kind__in=("cp","bn"))
+        person_id=event.person_id,valid_to__isnull=True,unit__kind__in=("cp","bn",*BASE_KINDS))
     kinds=[]
+    if service_ended:
+        kinds.append(("service_end",candidates.filter(unit__kind__in=BASE_KINDS)))
     if event.action=="person.state":
         kind=event.after.get("state")
         if kind in ("inactive","deceased") and event.before.get("state")!=kind:
@@ -341,7 +397,7 @@ class WarningForm(forms.Form):
 
 
 def require_review(p,unit):
-    if not can(p,"leadership.review",unit) or not all(field_allowed(p,unit,"person.view",f)
+    if not office_can(p,"leadership.review",unit) or not all(source_field_allowed(p,unit,"person.view",f)
             for f in ("identity","state")):
         raise PermissionDenied()
 
@@ -376,7 +432,11 @@ def prepare_warning(p,unit,warning_id,data):
     state=MemberState.objects.filter(tenant_id=p.tenant_id,person_id=office.person_id,valid_to__isnull=True).first()
     capacity=PersonCapacity.objects.filter(tenant_id=p.tenant_id,person_id=office.person_id,valid_to__isnull=True).first()
     members=membership(p,unit,office.person,timezone.localdate())
-    if office.valid_to is None:
+    eligible=base_eligibility(p.tenant_id,office.person,timezone.localdate()) if unit.kind in BASE_KINDS else None
+    if office.valid_to is None and unit.kind in BASE_KINDS:
+        if row.kind=="deceased" or eligible is None:
+            raise ValidationError("Cần xác nhận kết thúc chức vụ trước khi xử lý cảnh báo.")
+    elif office.valid_to is None:
         if row.kind=="deceased" or (state and state.state=="deceased") or not capacity or capacity.kind!="official":
             raise ValidationError("Cần xác nhận kết thúc chức vụ trước khi xử lý cảnh báo.")
         if unit.kind=="cp" and not members:
@@ -385,7 +445,7 @@ def prepare_warning(p,unit,warning_id,data):
             raise ValidationError("Chỉ xác nhận tiếp tục theo ngoại lệ khi Tín Hữu đang sinh hoạt.")
     proof={"tenant":p.tenant_id,"actor":p.account_id,"unit":unit.pk,"warning":row.pk,
         "digest":digest_data({"event":row.cause_event_id,"office":snapshot(office),"state":state.pk if state else None,
-            "capacity":capacity.pk if capacity else None,"members":members,"resolution":d["resolution"]},[])}
+            "capacity":capacity.pk if capacity else None,"members":members,"base_eligibility":eligible,"resolution":d["resolution"]},[])}
     return row,d,proof
 
 
