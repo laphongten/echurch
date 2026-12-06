@@ -81,6 +81,10 @@ class FinanceTransferHTTPTests(TransactionTestCase):
                     start_date=date(2026,1,1),opening_amount=20)
                 zero=Fund.objects.create(tenant_id=tid,kind="season",name="Zero UI fixture",
                     start_date=date(2026,1,1))
+                deficit=Fund.objects.create(tenant_id=tid,kind="season",name="Deficit UI fixture",start_date=date(2026,1,1))
+                category=FinCategory.objects.create(tenant_id=tid,fund=deficit,kind="expense",name="Deficit expense")
+                FinEntry.objects.create(tenant_id=tid,fund=deficit,category=category,kind="expense",
+                    code="DEFICIT-UI",event_date=day,amount=90,method="cash",content="Fixture expense",creator=owner)
                 member=TenantAccount.objects.get(account=owner)
                 group=PermissionGroup.objects.create(tenant_id=tid,name="Transfer UI grant",scope_types=["fund"])
                 for action in ("finance.transfer","finance.settle"):
@@ -91,6 +95,7 @@ class FinanceTransferHTTPTests(TransactionTestCase):
                 grant_for(fund)
                 grant_for(season)
                 grant_for(zero)
+                grant_for(deficit)
             client=Client(enforce_csrf_checks=True,HTTP_ORIGIN="https://testserver")
             client.cookies["echurch_auth"]=raw
             listing=reverse("finance_transfer_funds")
@@ -120,7 +125,7 @@ class FinanceTransferHTTPTests(TransactionTestCase):
             with tenant_transaction(tid):
                 self.assertEqual((balance_at(fund,day),balance_at(build,day)),(70,80))
                 self.assertEqual(FundTransfer.objects.count(),1)
-                self.assertFalse(FinEntry.objects.exists())
+                self.assertEqual(FinEntry.objects.count(),1)
             settle=reverse("finance_transfer_change",args=[season.pk,"settle"])
             data={"request_id":str(uuid.uuid4()),"event_date":day.isoformat(),"reason":"Settlement fixture",
                   "fixed_id":str(build.pk),"csrfmiddlewaretoken":fields["csrfmiddlewaretoken"]}
@@ -145,6 +150,24 @@ class FinanceTransferHTTPTests(TransactionTestCase):
                 zero.refresh_from_db()
                 self.assertEqual(zero.state,"closed")
                 self.assertEqual(FundTransfer.objects.count(),2)
+            deficit_url=reverse("finance_transfer_change",args=[deficit.pk,"settle"])
+            deficit_data=dict(data,request_id=str(uuid.uuid4()),fixed_id=str(fund.pk))
+            self.assertEqual(client.post(deficit_url,deficit_data,secure=True).status_code,400)
+            with tenant_transaction(tid):
+                self.assertEqual(Fund.objects.get(pk=deficit.pk).state,"active")
+                self.assertEqual(FundTransfer.objects.count(),2)
+            deficit_data["fixed_id"]=str(build.pk)
+            preview=client.post(deficit_url,deficit_data,secure=True)
+            self.assertContains(preview,"Tồn sau quyết toán: 0")
+            self.assertEqual(preview.context["preview"]["amount"],90)
+            self.assertEqual(preview.context["preview"]["source_id"],build.pk)
+            self.assertEqual(client.post(deficit_url,dict(deficit_data,preview=preview.context["preview"]["token"]),secure=True).status_code,302)
+            with tenant_transaction(tid):
+                deficit.refresh_from_db()
+                self.assertEqual(deficit.state,"closed")
+                self.assertEqual(balance_at(deficit,day),0)
+                self.assertEqual(balance_at(build,day),10)
+                self.assertEqual(FundTransfer.objects.count(),3)
                 grant.revoked_at=timezone.now()
                 grant.save(update_fields=["revoked_at"])
             self.assertEqual(client.post(url,dict(fields,request_id=str(uuid.uuid4())),secure=True).status_code,400)
