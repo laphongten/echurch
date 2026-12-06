@@ -403,19 +403,32 @@ def scheduled_preview(principal, *, unit=None, page=None):
 
 
 
-def age_results(principal, *, unit=None, cycle_id=None, page=None):
-    """Read recorded outcomes only, scoped to the exact history permission."""
-    from datetime import timedelta
-    from django.core.paginator import Paginator
-    from django.db.models import Q
-    from .models import AgeCandidate, AgeCycle
+def can_view_age_results(principal, *, unit=None):
     from .scope_policy import Scope, permission_tuple_exists
     required=(("org.view",""),("person.view","identity"),("person.view","state"),("audit.view","history"))
     scopes=[Scope("church",principal.tenant_id)]
     if unit is not None:
         require_department(unit)
         scopes.append(Scope("unit",unit.pk))
-    if not any(all(permission_tuple_exists(principal,scope,a,f) for a,f in required) for scope in scopes):
+    return any(all(permission_tuple_exists(principal,scope,a,f) for a,f in required) for scope in scopes)
+
+
+def church_age_history(raw, *, cycle_id=None, page=None, notice_page=None):
+    """Read-only church history and scheduled notice, without age.configure."""
+    with authorized(raw,["org.view"]) as (principal,_):
+        if not can_view_age_results(principal):
+            raise PermissionDenied()
+        return {"results":age_results(principal,cycle_id=cycle_id,page=page),
+            "notice":scheduled_preview(principal,page=notice_page)}
+
+
+def age_results(principal, *, unit=None, cycle_id=None, page=None):
+    """Read recorded outcomes only, scoped to the exact history permission."""
+    from datetime import timedelta
+    from django.core.paginator import Paginator
+    from django.db.models import Q
+    from .models import AgeCandidate, AgeCycle
+    if not can_view_age_results(principal,unit=unit):
         if cycle_id or page:
             raise PermissionDenied()
         return None

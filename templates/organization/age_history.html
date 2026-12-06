@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="panel">
+<h1>Tiễn–Đón Hội Thánh</h1>
+<p>Tra cứu chỉ đọc, không thay đổi cấu hình, lịch hoặc quan hệ thành viên.</p>
+{% include "organization/age_cycle_notice.html" with notice=notice scoped=False only %}
+{% include "organization/age_cycle_results.html" with results=results only %}
+<p><a href="{% url 'home' %}">Tổng quan Hội Thánh</a></p>
+</section>
+{% endblock %}

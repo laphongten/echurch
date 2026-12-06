@@ -47,6 +47,7 @@ urlpatterns = [
     path("units/departments/<int:department_id>/age/", views.department_age, name="department_age"),
     path("units/departments/<int:department_id>/subgroups/<int:subgroup_id>/age/", views.department_age, name="subgroup_age"),
     path("settings/age/", views.age_overview, name="age_overview"),
+    path("age/history/", views.church_age_history, name="church_age_history"),
     path("", views.home, name="home"),
     path("settings/church/", views.church_profile, name="church_profile"),
     path("files/images/<uuid:key>/", views.private_image_download, name="private_image_download"),
