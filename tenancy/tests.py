@@ -7679,3 +7679,65 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(PermissionDenied):
                 preview(raw,unit_fund,"category_create",category_data)
             self.assertEqual(fund_detail(raw,unit_fund)["opening_amount"],123456)
+
+    def test_finance_season_creation_separate_church_permission(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from finance.models import FundVersion, FinCategory
+        from finance.services import preview_season, confirm_season, fund_detail
+        from .business_permissions import validated_tuples
+        from .models import AccountPersonLink, MinistryAssignment, Person
+
+        owner, other_owner = [self.pending("finance-season-"+k) for k in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Season fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(other_owner.pk,"Season foreign fixture","Fixture").request_id,other_owner.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            data={"name":"Giáng Sinh fixture","start_date":"2026-12-01","expected_end":"2026-12-25"}
+            with self.assertRaises(PermissionDenied):
+                preview_season(raw,tid,data)
+            self.assertEqual(validated_tuples("church",[("finance.fund_create","")]),{("finance.fund_create","")})
+            with self.assertRaises(PermissionDenied):
+                validated_tuples("fund",[("finance.fund_create","")])
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Season fixture",scope_types=["church"])
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.fund_create",field_group="")
+                grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,starts_at=now)
+            with self.assertRaises(PermissionDenied):
+                preview_season(raw,other,data)
+            with self.assertRaises(ValidationError):
+                preview_season(raw,tid,dict(data,expected_end="2026-11-30"))
+            token=preview_season(raw,tid,data)["token"]
+            with tenant_transaction(tid):
+                self.assertEqual(Fund.objects.count(),2)
+            with self.assertRaises(ValidationError):
+                confirm_season(raw,tid,dict(data,name="Changed fixture"),token)
+            first=confirm_season(raw,tid,data,token)
+            with self.assertRaises(ValidationError):
+                confirm_season(raw,tid,data,token)
+            with self.assertRaises(PermissionDenied):
+                fund_detail(raw,first)
+            second_data=dict(data,start_date="2027-12-01",expected_end="2027-12-25")
+            second=confirm_season(raw,tid,second_data,preview_season(raw,tid,second_data)["token"])
+            self.assertNotEqual(first,second)
+            with tenant_transaction(tid):
+                self.assertEqual(Fund.objects.filter(kind="season",opening_amount=0,state="active").count(),2)
+                self.assertEqual(FundVersion.objects.filter(action="season_create").count(),2)
+                self.assertFalse(FinCategory.objects.exists())
+                pastor=Person.objects.create(tenant_id=tid,full_name="Pastor fixture",normalized_name="pastor fixture")
+                MinistryAssignment.objects.create(tenant_id=tid,person=pastor,kind="pastor",valid_from=timezone.localdate(),actor=owner)
+            with self.assertRaises(PermissionDenied):
+                preview_season(raw,tid,data)
+            with tenant_transaction(tid):
+                AccountPersonLink.objects.create(tenant_id=tid,member=member,person=pastor,actor=owner,reason="Fixture")
+            with self.assertRaises(PermissionDenied):
+                preview_season(raw,tid,data)
+            with tenant_transaction(other):
+                self.assertEqual(Fund.objects.count(),2)
