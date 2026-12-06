@@ -27,7 +27,8 @@ from .models import EntryReceipt, FinEntry, FinEntryRevision, FundPeriod
 from .privacy import receipt_read_allowed
 from .services import writable
 
-MAX_BYTES=10*1024*1024
+MAX_BYTES=999_999  # D-112: strictly below 1 decimal MB for new images.
+LEGACY_READ_MAX_BYTES=10*1024*1024  # Preserve access to previously valid receipts.
 MAX_FILES=5
 SALT="finance-receipt-attach"
 
@@ -180,9 +181,9 @@ def download_receipt(raw,fund_id,entry_id,receipt_id,*,history=False):
                 fd=os.open(receipt_filename(row.storage_key),os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=directory)
                 with os.fdopen(fd,"rb") as source:
                     info=os.fstat(source.fileno())
-                    if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid() or stat.S_IMODE(info.st_mode)&0o077 or info.st_size!=row.size:
+                    if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid() or stat.S_IMODE(info.st_mode)&0o077 or info.st_size!=row.size or not 0<row.size<=LEGACY_READ_MAX_BYTES:
                         raise PermissionDenied()
-                    blob=source.read(MAX_BYTES+1)
+                    blob=source.read(LEGACY_READ_MAX_BYTES+1)
         except (OSError,ValidationError) as exc:
             raise PermissionDenied() from exc
         if len(blob)!=row.size or hashlib.sha256(blob).hexdigest()!=row.digest:

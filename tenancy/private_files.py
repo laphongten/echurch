@@ -58,7 +58,8 @@ def canonical_image(upload, *, max_bytes=MAX_BYTES):
     expected={".png":"PNG",".jpg":"JPEG",".jpeg":"JPEG"}.get(Path(upload.name).suffix.lower())
     types={"PNG":"image/png","JPEG":"image/jpeg"}
     if not expected or not 0<upload.size<=max_bytes or upload.content_type not in (types[expected],"application/octet-stream"):
-        raise ValidationError(f"Chỉ nhận ảnh PNG/JPEG tối đa {max_bytes//1048576} MiB.")
+        limit = f"{max_bytes//1048576} MiB" if max_bytes % 1048576 == 0 else f"{max_bytes} byte"
+        raise ValidationError(f"Chỉ nhận ảnh PNG/JPEG tối đa {limit}.")
     source=io.BytesIO()
     for chunk in upload.chunks():
         if source.tell()+len(chunk)>max_bytes:

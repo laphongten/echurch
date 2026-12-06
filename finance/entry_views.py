@@ -18,7 +18,7 @@ from tenancy.scope_policy import Scope, permission_tuple_exists, require_scoped_
 from .models import Fund, FinCategory, FundPeriod
 from .ledger import (EntryForm, EditForm, ChangeForm, DONOR_FIELDS, entry_state,
                      preview_entry, confirm_entry, preview_change, confirm_change, change_action, donor_people)
-from .privacy import scoped_entry, donor_read, project_entry, entry_history
+from .privacy import scoped_entry, donor_read, project_entry, entry_history, receipt_read_allowed
 from .services import writable
 from .views import write_allowed
 
@@ -98,7 +98,7 @@ def donor_picker(request, principal, fund, context, donor):
     fields = {"donor_query","find_donor","pick_donor"}
     if not fields.intersection(request.POST):
         return request.POST
-    if not donor or request.FILES or any(len(request.POST.getlist(k)) != 1 for k in request.POST):
+    if not donor or any(len(request.POST.getlist(k)) != 1 for k in request.POST):
         raise PermissionDenied()
     data = request.POST.copy()
     search = data.pop("donor_query", [""])[0].strip()
@@ -107,6 +107,8 @@ def donor_picker(request, principal, fund, context, donor):
     if find and pick:
         raise PermissionDenied()
     if find or pick:
+        if request.FILES:
+            context["receipt_reselect"] = True
         data.pop("preview",None)
         context["picker_only"] = True
         people = donor_people(principal,fund,search=True)
@@ -143,10 +145,10 @@ def donor_picker(request, principal, fund, context, donor):
     return data
 
 
-def post_data(request, form, posted):
+def post_data(request, form, posted, *, receipts=False):
     if request.method != "POST":
         return None
-    if request.FILES or any(key not in set(form.fields) | {"csrfmiddlewaretoken","preview"} or
+    if set(request.FILES)-({"receipts"} if receipts else set()) or any(key not in set(form.fields) | {"csrfmiddlewaretoken","preview"} or
                             len(posted.getlist(key)) != 1 for key in posted):
         raise PermissionDenied()
     return {key: posted[key] for key in form.fields if key in posted}
@@ -176,10 +178,11 @@ def entry_create_view(request, fund_id, kind):
         context = dict(base_context(principal, fund), title="Ghi khoản thu" if kind=="income" else "Ghi khoản chi",
                        operation="create", can_report=any(permission_tuple_exists(principal,scope,a)
                                                           for a in ("finance.view","finance.monitor")))
+        context["can_upload_receipts"]=permission_tuple_exists(principal,scope,"finance.create","receipt")
         posted = donor_picker(request,principal,fund,context,donor)
     initial = {"request_id":uuid.uuid4(),"kind":kind,"event_date":timezone.localdate(),"method":"cash"}
     form = configure_form(EntryForm(posted,initial=initial),cats,donor=donor)
-    data = post_data(request,form,posted)
+    data = post_data(request,form,posted,receipts=context["can_upload_receipts"])
     if context.get("picker_only"):
         return render_form(request,context,configure_form(EntryForm(initial=data),cats,donor=donor))
     if data is not None and form.is_valid():
@@ -187,9 +190,10 @@ def entry_create_view(request, fund_id, kind):
             raise PermissionDenied()
         try:
             if posted.get("preview"):
-                confirm_entry(raw,fund_id,data,posted["preview"])
+                confirm_entry(raw,fund_id,data,posted["preview"],uploads=request.FILES.getlist("receipts"))
                 return redirect("finance_entry_saved", fund_id=fund_id)
-            context["preview"] = preview_entry(raw,fund_id,data)
+            context["preview"] = preview_entry(raw,fund_id,data,uploads=request.FILES.getlist("receipts"))
+            context["receipt_count"] = len(request.FILES.getlist("receipts"))
         except ValidationError as exc:
             form.add_error(None,exc)
     return render_form(request,context,form)
@@ -272,6 +276,9 @@ def entry_detail_view(request,fund_id,entry_id):
         context = dict(base_context(principal,fund),entry=row,category_name=category.name,
                        show_donor=donor_read(principal,scope),actions=entry_actions(principal,fund,row),
                        can_history=permission_tuple_exists(principal,scope,"audit.view","history"),
+                       can_read_receipts=receipt_read_allowed(principal,scope),
+                       can_change_receipts=row["status"]=="effective" and write_allowed(principal,fund,"finance.edit")
+                           and permission_tuple_exists(principal,scope,"finance.edit","receipt"),
                        can_report=any(permission_tuple_exists(principal,scope,a)
                                       for a in ("finance.view","finance.monitor")))
     return render(request,"finance/entry_detail.html",context)

@@ -2,7 +2,7 @@
 {% block title %}{{ title }} — eChurch.space{% endblock %}
 {% block content %}<section class="panel narrow"><h1>{{ title }}</h1><p>Quỹ: {{ fund_name }} · Đơn vị: {{ unit_name }}</p>
 {% if entry %}<p>Mã: {{ entry.code }} · {% if entry.kind == 'income' %}Thu{% else %}Chi{% endif %} · {{ entry.amount }} VNĐ · {{ entry.event_date }}</p><p>Không đổi mã, quỹ hoặc loại giao dịch.</p>{% endif %}
-<form method="post">{% csrf_token %}{{ form.as_p }}
+<form method="post" enctype="multipart/form-data">{% csrf_token %}{{ form.as_p }}
 {% if operation == 'edit' and form.replace_donor %}<p>Chỉ chọn thay đổi người dâng/nhận nếu cần; nếu không chọn, danh tính cũ được giữ nguyên.</p>{% endif %}
 {% if form.donor_kind %}
 <fieldset class="finance-fund"><legend>Tìm Tín Hữu</legend>
@@ -12,7 +12,9 @@
 {% if selected_donor %}<p>Đã chọn: {{ selected_donor.name }} — {{ selected_donor.code }}</p>{% endif %}
 {% if donor_searched %}<ul>{% for person in donor_results %}<li>{{ person.full_name }} — {{ person.member_code }} <button type="submit" name="pick_donor" value="{{ person.pk }}" formnovalidate>Chọn</button></li>{% empty %}<li>Không tìm thấy Tín Hữu được phép chọn.</li>{% endfor %}</ul><p>Tối đa 30 kết quả; thu hẹp từ khóa nếu cần.</p>{% endif %}
 </fieldset>{% endif %}
-{% if preview %}<h2>Xác nhận giao dịch</h2>
+{% if can_upload_receipts %}<label for="receipts">Ảnh chứng từ (tùy chọn)</label><input type="file" id="receipts" name="receipts" accept="image/png,image/jpeg" multiple><p>Tối đa 5 ảnh PNG/JPEG, dưới 1 MB mỗi ảnh. PDF chưa hỗ trợ. Chọn người dâng trước khi chọn ảnh.</p>{% endif %}
+{% if receipt_reselect %}<p role="alert">Hãy chọn lại ảnh chứng từ sau khi tìm người dâng.</p>{% endif %}
+{% if preview %}<h2>Xác nhận giao dịch</h2>{% if receipt_count %}<p role="alert">Đã kiểm tra {{ receipt_count }} ảnh. Chọn lại đúng các ảnh này để xác nhận.</p>{% endif %}
 {% if preview.duplicate_warning %}<p role="alert"><strong>Cảnh báo:</strong> Có dấu hiệu trùng giao dịch. Hãy kiểm tra lại, chỉ xác nhận nếu đây là giao dịch riêng biệt.</p>{% endif %}
 {% if changes %}<dl>{% for change in changes %}<dt>{{ change.label }}</dt><dd>Trước: {{ change.before }} · Sau: {{ change.after }}</dd>{% endfor %}</dl>{% endif %}
 <p>Kiểm tra lại nội dung đã nhập. Nếu chỉnh sửa, cần xem trước lại.</p><input type="hidden" name="preview" value="{{ preview.token }}"><button type="submit">Xác nhận và lưu</button> <a href="{{ request.path }}">Hủy / xem trước lại</a>
