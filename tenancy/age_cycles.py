@@ -182,8 +182,16 @@ def system_age_actor():
     actor,_=User.objects.get_or_create(username="!echurch:age-worker",defaults={
         "password":make_password(None),"is_active":False,"account_state":"disabled",
         "display_name":"Hệ thống Tiễn–Đón"})
+    from accounts.models import AuthSession, AuthChallenge, TotpDevice, PlatformGrant
+    from .models import TenantAccount
     if (actor.is_active or actor.account_state!="disabled" or actor.has_usable_password()
-            or actor.is_staff or actor.is_superuser or actor.email or actor.active_tenant_id):
+            or actor.is_staff or actor.is_superuser or actor.email or actor.active_tenant_id
+            or actor.email_normalized or actor.verified_email or actor.verified_at
+            or AuthSession.objects.filter(account=actor).exists()
+            or AuthChallenge.objects.filter(account=actor).exists()
+            or TotpDevice.objects.filter(account=actor).exists()
+            or PlatformGrant.objects.filter(account=actor).exists()
+            or TenantAccount.objects.filter(account=actor).exists()):
         raise PermissionDenied("Danh tính hệ thống Tiễn–Đón không hợp lệ.")
     return actor.pk
 
@@ -438,3 +446,37 @@ def complete_cycle(tenant_id,cycle_id):
                 after={"previous_cycle_id":cycle.pk,"notice_date":following.notice_date.isoformat(),
                     "cutoff_date":following.cutoff_date.isoformat(),"recurring":True})
         return True
+
+
+def run_registered_age_day():
+    """Trusted daily dispatcher; use existing registration metadata, never RLS bypass.
+
+    Resolve each tenant separately and skip suspended churches. An ordinary
+    domain/DB failure in one tenant must not prevent subsequent tenants running.
+    Only aggregate operational counters leave the dispatcher.
+    """
+    from .context import require_runtime_role,tenant_transaction
+    from .models import Registration
+    from django.core.exceptions import PermissionDenied
+    from django.db import DatabaseError
+    require_runtime_role()
+    if connection.in_atomic_block or not connection.get_autocommit():
+        raise PermissionDenied("Scheduler cần transaction riêng.")
+    tenant_ids=list(Registration.objects.filter(state=Registration.State.ACTIVATED)
+        .order_by("activated_tenant_id").values_list("activated_tenant_id",flat=True))
+    totals={"idle":0,"preview":0,"running":0,"completed":0,"skipped":0,
+        "failed":0,"processed":0,"errors":0}
+    for tid in tenant_ids:
+        try:
+            with tenant_transaction(tid):
+                active=Tenant.objects.filter(pk=tid,state=Tenant.State.ACTIVE).exists()
+            if not active:
+                totals["skipped"]+=1
+                continue
+            result=run_tenant_age_day(tid)
+            totals[result["status"]]+=1
+            totals["processed"]+=result.get("processed",0)
+            totals["errors"]+=result.get("errors",0)
+        except (PermissionDenied,ValidationError,DatabaseError):
+            totals["failed"]+=1
+    return totals
