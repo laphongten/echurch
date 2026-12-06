@@ -4148,11 +4148,24 @@ class RegistrationTests(TransactionTestCase):
             cycle=cycle_view["cycle"]
             self.assertEqual(cycle["cutoff_date"],cutoff.isoformat())
             self.assertTrue(cycle["recurring"])
+            from .age_cycles import refresh_candidates, begin_cycle
+            with tenant_transaction(tid):
+                refresh_candidates(tid,cycle["id"])
+                self.assertTrue(AgeCycle.objects.get(pk=cycle["id"]).preview_digest)
+                with self.assertRaises(ValidationError):
+                    begin_cycle(tid,cycle["id"])
             later=cutoff+timedelta(days=1)
             self.assertEqual(save_age_cycle(op_raw,{**schedule,"cutoff_date":later.isoformat()}),cycle["id"])
+            with tenant_transaction(tid):
+                self.assertEqual(AgeCycle.objects.get(pk=cycle["id"]).preview_digest,"")
+                with patch("django.utils.timezone.localdate",return_value=later+timedelta(days=1)):
+                    with self.assertRaises(ValidationError):
+                        begin_cycle(tid,cycle["id"])
             with patch("django.utils.timezone.localdate",return_value=later+timedelta(days=1)):
                 with self.assertRaises(ValidationError):
                     save_age_cycle(op_raw,{"notice_date":later.isoformat(),"cutoff_date":(later+timedelta(days=7)).isoformat()})
+                with self.assertRaises(ValidationError):
+                    configure_age(op_raw,a,{"min_age":0,"max_age":20})
             with tenant_transaction(tid):
                 self.assertEqual(AgeCycle.objects.count(),1)
                 self.assertEqual(list(BnMembership.objects.order_by("pk").values()),before_members)
@@ -4236,7 +4249,6 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(list(Fund.objects.order_by("pk").values()),foreign_funds)
                 self.assertEqual(list(OrganizationUnit.objects.order_by("pk").values()),foreign_units)
             # Persisted projection uses the same cutoff rules as live notice.
-            from .age_cycles import refresh_candidates
             from .models import AgeCandidate,MemberState
             with tenant_transaction(tid):
                 membership_before=list(BnMembership.objects.order_by("pk").values())
@@ -4250,6 +4262,7 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual((candidate.source_department_id,candidate.target_department_id),(b,a))
                 self.assertTrue(AgeCandidate.objects.get(cycle_id=cycle["id"],person_id=missing,kind="primary").warning)
                 self.assertEqual(refresh_candidates(tid,cycle["id"]),summary)
+                self.assertEqual(AgeCycle.objects.get(pk=cycle["id"]).previewed_on,today)
                 self.assertEqual(AgeCandidate.objects.get(cycle_id=cycle["id"],person_id=after_draft,kind="primary").pk,candidate.pk)
                 self.assertEqual(list(BnMembership.objects.order_by("pk").values()),membership_before)
                 self.assertEqual(list(PersonVersion.objects.order_by("pk").values()),history_before)
@@ -4293,12 +4306,25 @@ class RegistrationTests(TransactionTestCase):
                 AgeMove.objects.create(tenant_id=tid,candidate=candidate,result="success")
             effective=later+timedelta(days=1)
             with tenant_transaction(tid):
-                active_cycle.state="running"
-                active_cycle.rule_version=AgeRuleVersion.objects.get(state="current")
-                active_cycle.save(update_fields=["state","rule_version"])
+                old_version=AgeRuleVersion.objects.get(state="current")
+                draft_version=AgeRuleVersion.objects.get(state="draft")
+                before_activation=list(BnMembership.objects.order_by("pk").values())
                 with self.assertRaises(ValidationError):
                     record_outcome(tid,candidate.pk,"error")
                 with patch("django.utils.timezone.localdate",return_value=effective):
+                    proof=active_cycle.preview_digest
+                    AgeCycle.objects.filter(pk=active_cycle.pk).update(preview_digest="invalid")
+                    with self.assertRaises(ValidationError):
+                        begin_cycle(tid,active_cycle.pk)
+                    AgeCycle.objects.filter(pk=active_cycle.pk).update(preview_digest=proof)
+                    self.assertEqual(begin_cycle(tid,active_cycle.pk),draft_version.pk)
+                    self.assertEqual(begin_cycle(tid,active_cycle.pk),draft_version.pk)
+                    active_cycle.refresh_from_db()
+                    self.assertEqual(active_cycle.state,"running")
+                    self.assertEqual(active_cycle.rule_version_id,draft_version.pk)
+                    self.assertEqual(AgeRuleVersion.objects.get(pk=old_version.pk).state,"retired")
+                    self.assertEqual(AgeRuleVersion.objects.get(state="current").effective_on,effective)
+                    self.assertEqual(list(BnMembership.objects.order_by("pk").values()),before_activation)
                     failure_id=record_outcome(tid,candidate.pk,"error",reason="Fixture error")
                     wrong=PersonVersion.objects.create(tenant_id=tid,person_id=birthday,action="age.move",
                         effective_on=effective,sequence=1,actor=operator)

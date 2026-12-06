@@ -1,11 +1,69 @@
 """Internal age-cycle ledger. No HTTP mutation or scheduler entry point."""
 from datetime import timedelta
+import hashlib
+import json
 
 from django.core.exceptions import ValidationError
 from django.db import connection
 from django.utils import timezone
 
-from .models import AgeCandidate, AgeCycle, AgeMove, PersonVersion
+from .models import AgeCandidate, AgeCycle, AgeMove, PersonVersion, Tenant
+
+
+def lock_age_configuration(tenant_id):
+    """Serialize schedule, projection and configuration edits in tenant scope."""
+    if not connection.in_atomic_block:
+        raise ValidationError("Cần transaction của Hội Thánh.")
+    Tenant.objects.select_for_update(no_key=True).get(pk=tenant_id)
+
+
+def guard_age_edit(tenant_id):
+    lock_age_configuration(tenant_id)
+    if AgeCycle.objects.filter(tenant_id=tenant_id,state="scheduled",
+            cutoff_date__lt=timezone.localdate()).exists():
+        raise ValidationError("Kỳ đã qua ngày giới hạn; cần chốt cấu hình kỳ trước khi chỉnh sửa.")
+
+
+def version_proof(tenant_id, cycle, version):
+    from .departments import version_snapshot
+    return hashlib.sha256(json.dumps([cycle.pk,cycle.notice_date.isoformat(),
+        cycle.cutoff_date.isoformat(),version.pk,version_snapshot(tenant_id,version)],
+        sort_keys=True).encode()).hexdigest()
+
+
+def begin_cycle(tenant_id, cycle_id):
+    """Internal transition only; promote the exact previously projected version.
+
+    No membership change here. Person-level processing must recheck current
+    source and reject conflicting history before recording any move.
+    """
+    from .departments import coverage, version_for
+    lock_age_configuration(tenant_id)
+    cycle=AgeCycle.objects.select_for_update().filter(tenant_id=tenant_id,pk=cycle_id).first()
+    if cycle is None:
+        raise ValidationError("Không tìm thấy kỳ Tiễn–Đón.")
+    effective=cycle.cutoff_date+timedelta(days=1)
+    if timezone.localdate()<effective or cycle.state=="completed":
+        raise ValidationError("Chưa đến kỳ thực thi hoặc kỳ đã kết thúc.")
+    if cycle.state=="running":
+        return cycle.rule_version_id
+    version=version_for(tenant_id,"draft") or version_for(tenant_id,"current")
+    if not coverage(tenant_id,version) or not cycle.previewed_on or not (
+            cycle.notice_date<=cycle.previewed_on<=cycle.cutoff_date) or (
+            cycle.preview_digest!=version_proof(tenant_id,cycle,version)):
+        raise ValidationError("Cấu hình kỳ chưa được lập dự kiến hợp lệ hoặc đã thay đổi.")
+    current=version_for(tenant_id,"current")
+    if current and current.effective_on>effective:
+        raise ValidationError("Cấu hình hiện hành phát sinh sau kỳ; cần rà soát.")
+    if version.state=="draft":
+        if current:
+            current.state="retired"
+            current.save(update_fields=["state"])
+        version.state,version.effective_on="current",effective
+        version.save(update_fields=["state","effective_on"])
+    cycle.state,cycle.rule_version="running",version
+    cycle.save(update_fields=["state","rule_version"])
+    return version.pk
 
 
 def refresh_candidates(tenant_id, cycle_id):
@@ -15,8 +73,7 @@ def refresh_candidates(tenant_id, cycle_id):
     reconcile provisional rows; actual outcomes must never be removed.
     """
     from .departments import impact_rows, version_for
-    if not connection.in_atomic_block:
-        raise ValidationError("Dự kiến Tiễn–Đón cần transaction của Hội Thánh.")
+    lock_age_configuration(tenant_id)
     cycle=AgeCycle.objects.select_for_update().filter(tenant_id=tenant_id,pk=cycle_id).first()
     today=timezone.localdate()
     if cycle is None or cycle.state!="scheduled" or not cycle.notice_date<=today<=cycle.cutoff_date:
@@ -34,6 +91,9 @@ def refresh_candidates(tenant_id, cycle_id):
         retained.append(candidate.pk)
     # Only obsolete provisional projections; no outcome or person history.
     AgeCandidate.objects.filter(tenant_id=tenant_id,cycle=cycle).exclude(pk__in=retained).delete()
+    cycle.preview_digest=version_proof(tenant_id,cycle,version)
+    cycle.previewed_on=today
+    cycle.save(update_fields=["preview_digest","previewed_on"])
     return {"version_id":version.pk,"counts":counts,"candidate_count":len(retained)}
 
 
