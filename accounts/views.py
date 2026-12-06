@@ -2186,3 +2186,69 @@ def leadership_view(request):
             return render(request,"organization/leadership.html",context,status=400)
     return render(request,"organization/leadership.html",context)
 
+
+
+@never_cache
+@require_http_methods(["GET","POST"])
+def unit_leadership_view(request,unit_id):
+    from tenancy import unit_offices as service
+    raw=raw_session(request)
+    history=request.GET.get("history")=="1"
+    context=service.roster(raw,unit_id,history=history,page=request.GET.get("page"))
+    if context["can_review"]:
+        context["warnings"]=service.warning_rows(raw,unit_id,history=history,page=request.GET.get("warning_page"))
+    if request.method=="POST":
+        if history:
+            raise PermissionDenied()
+        stage=request.POST.get("stage")
+        op=request.POST.get("operation","")
+        target_text=request.POST.get("target_id","")
+        q=request.POST.get("source_q","")[:12550]
+        context["source_q"]=q
+        try:
+            if stage=="pick":
+                context["source_q"]=request.POST.get("q","")[:12550]
+                context["matches"]=service.pick_sources(raw,unit_id,request.POST.get("q",""))
+                context["searched"]=True
+            elif stage in ("preview","confirm"):
+                if target_text and (not target_text.isascii() or not target_text.isdecimal() or
+                        len(target_text)>19 or not 0<int(target_text)<2**63):
+                    raise ValidationError("Mã chức vụ không hợp lệ.")
+                target=int(target_text) if target_text else None
+                data={k:value for k,value in request.POST.items() if k not in
+                    {"csrfmiddlewaretoken","stage","operation","target_id","preview","source_q","role_choice"}}
+                if stage=="preview" and op in ("assign","change","replace"):
+                    parts=request.POST.get("role_choice","").split("|",1)
+                    if len(parts)!=2:
+                        raise ValidationError("Chọn chức danh.")
+                    data.update(kind=parts[0],name=parts[1])
+                if op=="warning" and target is None:
+                    raise ValidationError("Chọn cảnh báo.")
+                if stage=="preview":
+                    result=(service.preview_warning(raw,unit_id,target,data) if op=="warning" else
+                        service.preview(raw,unit_id,op,target,data))
+                    context.update(preview=result,operation=op,target_id=target_text,confirmation_fields=list(data.items()))
+                else:
+                    if op=="warning":
+                        service.confirm_warning(raw,unit_id,target,data,request.POST.get("preview",""))
+                    else:
+                        service.confirm(raw,unit_id,op,target,data,request.POST.get("preview",""))
+                    return redirect("unit_leadership",unit_id=unit_id)
+            else:
+                raise ValidationError("Thao tác không hợp lệ.")
+        except ValidationError as exc:
+            context["errors"]=exc.messages
+            retry={k:request.POST.get(k,"")[:500] for k in
+                ("person_id","kind","name","effective_on","resolution","role_choice")}
+            retry.update(operation=op,target=target_text[:19])
+            if stage=="confirm" and op in ("assign","change","replace"):
+                retry["role_choice"]=retry["kind"]+"|"+retry["name"]
+            context["retry"]=retry
+            if q and context["can_choose"]:
+                try:
+                    context["matches"]=service.pick_sources(raw,unit_id,q)
+                    context["searched"]=True
+                except ValidationError:
+                    pass
+            return render(request,"organization/unit_leadership.html",context,status=400)
+    return render(request,"organization/unit_leadership.html",context)
