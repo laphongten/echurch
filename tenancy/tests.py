@@ -8202,3 +8202,115 @@ class RegistrationTests(TransactionTestCase):
             self.assertFalse(receipt_allowed())
             self.assertNotIn("content",entry_detail(raw,fund.pk,entry.pk))
             self.assertNotIn("content",entry_history(raw,fund.pk,entry.pk)[0]["after"])
+
+    def test_finance_donor_capture_and_private_receipt_images(self):
+        from datetime import date
+        from io import BytesIO
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.core.exceptions import ValidationError
+        from django.test import override_settings
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from finance.models import EntryReceipt, FinCategory, FinEntry, FundPeriod
+        from finance.ledger import preview_entry, confirm_entry, preview_change, confirm_change
+        from finance.privacy import entry_detail, entry_history
+        from finance.receipts import preview_attach, confirm_attach, list_receipts, download_receipt
+        from .models import Person
+
+        owner, stranger=[self.pending("finance-receipt-"+k) for k in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Receipt fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(stranger.pk,"Receipt foreign","Fixture").request_id,stranger.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(other):
+                foreign=Fund.objects.get(kind="self_support")
+                foreign_person=Person.objects.create(tenant_id=other,full_name="Foreign fixture",normalized_name="foreign fixture")
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                fund=Fund.objects.get(kind="self_support")
+                fund.start_date=date(2026,1,1)
+                fund.save(update_fields=["start_date"])
+                cat=FinCategory.objects.create(tenant_id=tid,fund=fund,kind="income",name="Income")
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Receipt fixture",scope_types=["fund"])
+                for action in ("finance.create","finance.edit","finance.detail"):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group="")
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                    starts_at=now,scope_type="fund",scope_fund=fund)
+                initial_people=Person.objects.count()
+            def grant(action,field):
+                with tenant_transaction(tid):
+                    return GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
+            data={"request_id":str(uuid.uuid4()),"event_date":"2026-02-10","kind":"income","category_id":cat.pk,
+                "amount":100,"method":"cash","content":"Receipt fixture","donor_kind":"external","donor_name":"External fixture"}
+            with self.assertRaises(PermissionDenied):
+                preview_entry(raw,fund.pk,data)
+            grant("finance.create","donor")
+            with self.assertRaises(PermissionDenied):
+                preview_entry(raw,fund.pk,dict(data,donor_kind="person",donor_name="",donor_person_id=foreign_person.pk))
+            eid=confirm_entry(raw,fund.pk,data,preview_entry(raw,fund.pk,data)["token"])
+            self.assertNotIn("donor_name",entry_detail(raw,fund.pk,eid))
+            with tenant_transaction(tid):
+                self.assertEqual(Person.objects.count(),initial_people)
+                self.assertEqual(FinEntry.objects.get(pk=eid).donor_name,"External fixture")
+            edit={"expected_version":1,"reason":"Correction","event_date":"2026-02-10","category_id":cat.pk,
+                "amount":110,"method":"cash","content":"Corrected"}
+            with self.assertRaises(PermissionDenied):
+                preview_change(raw,fund.pk,eid,"edit",dict(edit,donor_kind="anonymous"))
+            confirm_change(raw,fund.pk,eid,"edit",edit,preview_change(raw,fund.pk,eid,"edit",edit)["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(FinEntry.objects.get(pk=eid).donor_name,"External fixture")
+            grant("finance.edit","donor")
+            edit=dict(edit,expected_version=2,donor_kind="anonymous")
+            confirm_change(raw,fund.pk,eid,"edit",edit,preview_change(raw,fund.pk,eid,"edit",edit)["token"])
+            donor_grant=grant("finance.detail","donor")
+            self.assertEqual(entry_detail(raw,fund.pk,eid)["donor_kind"],"anonymous")
+            self.assertEqual(entry_detail(raw,fund.pk,eid)["donor_name"],"")
+            grant("audit.view","history")
+            self.assertNotIn("donor_name",entry_history(raw,fund.pk,eid)[0]["after"])
+            grant("audit.view","donor")
+            self.assertEqual(entry_history(raw,fund.pk,eid)[0]["after"]["donor_name"],"External fixture")
+            def image_upload():
+                stream=BytesIO()
+                Image.new("RGB",(4,4),"blue").save(stream,format="PNG")
+                return SimpleUploadedFile("fixture.png",stream.getvalue(),content_type="image/png")
+            attach={"expected_version":3,"reason":"Attach fixture"}
+            with TemporaryDirectory() as root,override_settings(ECHURCH_PRIVATE_ROOT=root):
+                with self.assertRaises(PermissionDenied):
+                    preview_attach(raw,fund.pk,eid,attach,[image_upload()])
+                grant("finance.edit","receipt")
+                with self.assertRaises(ValidationError):
+                    preview_attach(raw,fund.pk,eid,attach,[image_upload() for _ in range(6)])
+                with self.assertRaises(ValidationError):
+                    preview_attach(raw,fund.pk,eid,attach,[SimpleUploadedFile("fixture.pdf",b"%PDF-1.7",content_type="application/pdf")])
+                token=preview_attach(raw,fund.pk,eid,attach,[image_upload(),image_upload()])["token"]
+                self.assertEqual(list(Path(root).iterdir()),[])
+                ids=confirm_attach(raw,fund.pk,eid,attach,[image_upload(),image_upload()],token)
+                self.assertEqual(len(ids),2)
+                with self.assertRaises(ValidationError):
+                    confirm_attach(raw,fund.pk,eid,attach,[image_upload(),image_upload()],token)
+                with self.assertRaises(PermissionDenied):
+                    list_receipts(raw,fund.pk,eid)
+                grant("finance.detail","receipt")
+                grant("file.download","receipt")
+                self.assertEqual(len(list_receipts(raw,fund.pk,eid)),2)
+                self.assertTrue(download_receipt(raw,fund.pk,eid,ids[0])["content"].startswith(b"\\x89PNG"))
+                with self.assertRaises(PermissionDenied):
+                    download_receipt(raw,foreign.pk,eid,ids[0])
+                with tenant_transaction(tid):
+                    donor_grant.delete()
+                    self.assertEqual(EntryReceipt.objects.count(),2)
+                    FundPeriod.objects.create(tenant_id=tid,fund=fund,month=date(2026,2,1),locked=True)
+                with self.assertRaises(PermissionDenied):
+                    download_receipt(raw,fund.pk,eid,ids[0])
+                with self.assertRaises(ValidationError):
+                    preview_attach(raw,fund.pk,eid,dict(attach,expected_version=4),[image_upload()])
+            with tenant_transaction(other):
+                self.assertFalse(EntryReceipt.objects.exists())
