@@ -7928,3 +7928,120 @@ class RegistrationTests(TransactionTestCase):
                 self.assertFalse(FinEntry.objects.filter(fund=no_grant).exists())
             with tenant_transaction(other):
                 self.assertFalse(FinEntry.objects.exists())
+
+    def test_finance_entry_revision_and_period_reconciliation(self):
+        from datetime import date
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from finance.models import FinCategory, FinEntry, FinEntryRevision, FundPeriod
+        from finance.ledger import preview_entry, confirm_entry, preview_change, confirm_change
+        from finance.periods import preview_period, confirm_period
+        from .models import AuditEvent
+
+        owner, stranger = [self.pending("finance-revision-"+k) for k in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Revision fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(stranger.pk,"Revision foreign","Fixture").request_id,stranger.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(other):
+                foreign=Fund.objects.get(kind="self_support")
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                fund=Fund.objects.get(kind="self_support")
+                fund.start_date=date(2026,1,15)
+                fund.opening_amount=100
+                fund.save(update_fields=["start_date","opening_amount"])
+                sibling=Fund.objects.get(kind="construction")
+                income=FinCategory.objects.create(tenant_id=tid,fund=fund,kind="income",name="Income")
+                income2=FinCategory.objects.create(tenant_id=tid,fund=fund,kind="income",name="Income 2")
+                expense=FinCategory.objects.create(tenant_id=tid,fund=fund,kind="expense",name="Expense")
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Revision fixture",scope_types=["fund"])
+                for action in ("finance.create","finance.edit","finance.cancel","finance.lock"):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group="")
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                    starts_at=now,scope_type="fund",scope_fund=fund)
+            fid=fund.pk
+            def post(kind,category,amount,day):
+                data={"request_id":str(uuid.uuid4()),"event_date":day,"kind":kind,
+                    "category_id":category.pk,"amount":amount,"method":"cash","content":"Fixture"}
+                return confirm_entry(raw,fid,data,preview_entry(raw,fid,data)["token"])
+            receipt=post("income",income,80,"2026-02-10")
+            payment=post("expense",expense,150,"2026-03-10")
+            with tenant_transaction(tid):
+                original=FinEntry.objects.get(pk=receipt)
+            edit={"expected_version":1,"reason":"Correction","event_date":"2026-02-10",
+                "category_id":income2.pk,"amount":80,"method":"bank","content":"Corrected"}
+            cancel={"expected_version":1,"reason":"Duplicate"}
+            for bad in (foreign.pk,sibling.pk):
+                with self.assertRaises(PermissionDenied):
+                    preview_change(raw,bad,receipt,"edit",edit)
+                with self.assertRaises(PermissionDenied):
+                    preview_period(raw,bad,"lock",{"month":"2026-03-01"})
+            for changes in ({"reason":""},{"kind":"expense"},{"amount":20},{"category_id":expense.pk},
+                            {"event_date":"2026-01-01"},{"event_date":"2026-04-10"}):
+                with self.assertRaises(ValidationError):
+                    preview_change(raw,fid,receipt,"edit",dict(edit,**changes))
+            with self.assertRaises(ValidationError):
+                preview_change(raw,fid,receipt,"cancel",cancel)
+            feb={"month":"2026-02-01"}
+            march={"month":"2026-03-01"}
+            january=preview_period(raw,fid,"lock",{"month":"2026-01-01"})["after"]["snapshot"]
+            self.assertEqual((january["carry_forward"],january["opening_in_period"],january["closing"]),(0,100,100))
+            preview=preview_period(raw,fid,"lock",march)
+            self.assertEqual(preview["after"]["snapshot"]["carry_forward"],180)
+            self.assertEqual(preview["after"]["snapshot"]["closing"],30)
+            period=confirm_period(raw,fid,"lock",march,preview["token"])
+            with self.assertRaises(ValidationError):
+                confirm_period(raw,fid,"lock",march,preview["token"])
+            with self.assertRaises(ValidationError):
+                preview_change(raw,fid,receipt,"edit",dict(edit,amount=90))
+            with self.assertRaises(ValidationError):
+                preview_change(raw,fid,payment,"cancel",cancel)
+            # Same-month reclassification without carry change is allowed.
+            p=preview_change(raw,fid,receipt,"edit",edit)
+            self.assertNotIn("note",p["before"])
+            with self.assertRaises(ValidationError):
+                confirm_change(raw,fid,receipt,"edit",dict(edit,content="Tampered"),p["token"])
+            confirm_change(raw,fid,receipt,"edit",edit,p["token"])
+            with self.assertRaises(ValidationError):
+                confirm_change(raw,fid,receipt,"edit",edit,p["token"])
+            reopen=dict(march,reason="Reconcile again")
+            with self.assertRaises(PermissionDenied):
+                preview_period(raw,fid,"reopen",reopen)
+            with tenant_transaction(tid):
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.reopen",field_group="")
+            with self.assertRaises(ValidationError):
+                preview_period(raw,fid,"reopen",march)
+            token=preview_period(raw,fid,"reopen",reopen)["token"]
+            confirm_period(raw,fid,"reopen",reopen,token)
+            token=preview_change(raw,fid,payment,"cancel",cancel)["token"]
+            confirm_change(raw,fid,payment,"cancel",cancel,token)
+            with self.assertRaises(ValidationError):
+                confirm_change(raw,fid,payment,"cancel",cancel,token)
+            preview=preview_period(raw,fid,"lock",march)
+            self.assertEqual(preview["after"]["snapshot"]["closing"],180)
+            self.assertEqual(preview["after"]["snapshot"]["expense"],0)
+            confirm_period(raw,fid,"lock",march,preview["token"])
+            with tenant_transaction(tid):
+                updated=FinEntry.objects.get(pk=receipt)
+                self.assertEqual((updated.code,updated.creator_id,updated.created_at,updated.kind),
+                                 (original.code,original.creator_id,original.created_at,original.kind))
+                self.assertEqual((updated.version,updated.category_id),(2,income2.pk))
+                self.assertEqual(FinEntry.objects.get(pk=payment).status,"cancelled")
+                self.assertEqual(FinEntry.objects.count(),2)
+                self.assertEqual(FinEntryRevision.objects.count(),4)
+                rev=FinEntryRevision.objects.get(entry_id=receipt,sequence=2)
+                self.assertEqual(rev.before["category_id"],income.pk)
+                self.assertEqual(rev.reason,"Correction")
+                self.assertEqual(FundPeriod.objects.get(pk=period).version,3)
+                self.assertTrue(FundPeriod.objects.get(pk=period).locked)
+                self.assertEqual(AuditEvent.objects.filter(action__startswith="finance.period_").count(),3)
+            with tenant_transaction(other):
+                self.assertFalse(FinEntry.objects.exists())
+                self.assertFalse(FundPeriod.objects.exists())
