@@ -41,10 +41,12 @@ def sources(fund):
 
 
 def lock_status(fund, start, end):
-    first = max(start, fund.start_date).replace(day=1)
-    last = min(end, fund.close_date or end).replace(day=1)
-    if last < first:
+    first_day = max(start, fund.start_date)
+    last_day = min(end, fund.close_date or end)
+    if last_day < first_day:
         return {"status": "not_applicable", "months": []}
+    first = first_day.replace(day=1)
+    last = last_day.replace(day=1)
     periods = list(FundPeriod.objects.filter(tenant_id=fund.tenant_id, fund=fund,
         month__range=(first, last)).order_by("month").values("month", "locked", "version"))
     count = (last.year - first.year) * 12 + last.month - first.month + 1
