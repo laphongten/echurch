@@ -4114,7 +4114,25 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(BnMembership.objects.get(person_id=after_draft,valid_to__isnull=True).department_id,b)
                 self.assertEqual(BnMembership.objects.get(person_id=birthday,valid_to__isnull=True).department_id,a)
                 self.assertFalse(BnMembership.objects.filter(person_id__in=(gap,overlap,missing)).exists())
+            # Exercise real transitions for both primary and supplementary groups.
+            source_group=create_subgroup(op_raw,b,{"name":"Old manual age fixture","mode":"manual"})
+            target_group=create_subgroup(op_raw,a,{"name":"Twelve age fixture","mode":"age","min_age":12,"max_age":12})
+            manual_group=create_subgroup(op_raw,a,{"name":"Stay manual fixture","mode":"manual"})
+            women=create_department(op_raw,{"name":"Women age fixture","mode":"women"})
+            women_old=create_subgroup(op_raw,women,{"name":"Women younger fixture","mode":"age","min_age":0,"max_age":11})
+            women_new=create_subgroup(op_raw,women,{"name":"Women older fixture","mode":"age","min_age":12})
+            women_manual=create_subgroup(op_raw,women,{"name":"Women manual fixture","mode":"manual"})
+            stays=intake_age("Manual retention fixture",today.replace(year=today.year-10).isoformat())
+            no_birth=intake_age("No birth cycle fixture","")
             with tenant_transaction(tid):
+                for pid,primary_group,primary_unit,supp_group in (
+                    (after_draft,source_group,b,women_old),(stays,manual_group,a,women_manual)):
+                    common={"tenant_id":tid,"person_id":pid,"valid_from":today,"actor_id":operator.pk}
+                    BnMembership.objects.create(**common,department_id=women,kind="supplement")
+                    SubgroupMembership.objects.create(**common,department_id=primary_unit,subgroup_id=primary_group)
+                    SubgroupMembership.objects.create(**common,department_id=women,subgroup_id=supp_group)
+                supplement_before=list(BnMembership.objects.filter(kind="supplement").order_by("pk").values())
+                manual_before=list(SubgroupMembership.objects.filter(person_id=stays).order_by("pk").values())
                 before_members=list(BnMembership.objects.order_by("pk").values())
                 before_versions=list(AgeRuleVersion.objects.order_by("pk").values())
                 before_history=list(PersonVersion.objects.order_by("pk").values())
@@ -4309,6 +4327,7 @@ class RegistrationTests(TransactionTestCase):
                 old_version=AgeRuleVersion.objects.get(state="current")
                 draft_version=AgeRuleVersion.objects.get(state="draft")
                 before_activation=list(BnMembership.objects.order_by("pk").values())
+                groups_before_activation=list(SubgroupMembership.objects.order_by("pk").values())
                 with self.assertRaises(ValidationError):
                     record_outcome(tid,candidate.pk,"error")
                 with patch("django.utils.timezone.localdate",return_value=effective):
@@ -4349,6 +4368,7 @@ class RegistrationTests(TransactionTestCase):
                         execute_person(tid,active_cycle.pk,after_draft)
                 with tenant_transaction(tid):
                     self.assertEqual(list(BnMembership.objects.order_by("pk").values()),before_activation)
+                    self.assertEqual(list(SubgroupMembership.objects.order_by("pk").values()),groups_before_activation)
                     self.assertEqual(AgeMove.objects.get(pk=failure_id).result,"error")
                     self.assertFalse(PersonVersion.objects.filter(person_id=after_draft,action="age.move").exists())
                 result=execute_person(tid,active_cycle.pk,after_draft)
@@ -4370,6 +4390,27 @@ class RegistrationTests(TransactionTestCase):
                         record_outcome(tid,candidate.pk,"error")
                     self.assertEqual(AgeMove.objects.filter(candidate=candidate).count(),1)
                     self.assertEqual(AgeMove.objects.get(pk=failure_id).event_id,event.pk)
+                    self.assertEqual(set(result),{"primary","supplement"})
+                    self.assertEqual(AgeMove.objects.get(pk=result["supplement"]).event_id,event.pk)
+                    self.assertEqual(SubgroupMembership.objects.get(person_id=after_draft,subgroup_id=source_group).valid_to,effective)
+                    self.assertEqual(SubgroupMembership.objects.get(person_id=after_draft,subgroup_id=women_old).valid_to,effective)
+                    self.assertEqual(SubgroupMembership.objects.get(person_id=after_draft,department_id=a,valid_to__isnull=True).subgroup_id,target_group)
+                    self.assertEqual(SubgroupMembership.objects.get(person_id=after_draft,department_id=women,valid_to__isnull=True).subgroup_id,women_new)
+                    self.assertEqual(list(BnMembership.objects.filter(kind="supplement").order_by("pk").values()),supplement_before)
+                stable=execute_person(tid,active_cycle.pk,stays)
+                exception=execute_person(tid,active_cycle.pk,no_birth)
+                inactive=execute_person(tid,active_cycle.pk,missing)
+                conflict=execute_person(tid,active_cycle.pk,birthday)
+                with tenant_transaction(tid):
+                    self.assertEqual(set(stable),{"primary","supplement"})
+                    self.assertEqual(set(AgeMove.objects.filter(pk__in=stable.values()).values_list("result",flat=True)),{"unchanged"})
+                    self.assertEqual(list(SubgroupMembership.objects.filter(person_id=stays).order_by("pk").values()),manual_before)
+                    self.assertFalse(PersonVersion.objects.filter(person_id=stays,action="age.move").exists())
+                    for outcome in (exception,inactive,conflict):
+                        self.assertEqual(set(AgeMove.objects.filter(pk__in=outcome.values()).values_list("result",flat=True)),{"exception"})
+                    self.assertFalse(BnMembership.objects.filter(person_id=no_birth).exists())
+                    self.assertEqual(BnMembership.objects.get(person_id=birthday,kind="primary",valid_to__isnull=True).department_id,a)
+                    self.assertEqual(list(BnMembership.objects.filter(kind="supplement").order_by("pk").values()),supplement_before)
                 with self.assertRaises(ValidationError):
                     execute_person(other,active_cycle.pk,after_draft)
             with tenant_transaction(other):
