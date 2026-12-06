@@ -245,6 +245,18 @@ class FinanceReportHTTPTests(TransactionTestCase):
                                      ("file.download","receipt")):
                     GroupPermission.objects.get_or_create(tenant_id=tid,group=group,action_code=action,field_group=field)
             with TemporaryDirectory() as root,override_settings(ECHURCH_PRIVATE_ROOT=root):
+                from finance.receipts import MAX_BYTES
+                self.assertEqual(MAX_BYTES,999999)
+                valid=image_upload().read()
+                at_limit=SimpleUploadedFile("fixture.png",valid+b"x"*(1_000_000-len(valid)),content_type="image/png")
+                self.assertEqual(client.post(url,dict(initial,receipts=[at_limit]),secure=True).status_code,400)
+                import random
+                noise=Image.frombytes("RGB",(800,800),random.Random(42).randbytes(800*800*3))
+                jpg=BytesIO()
+                noise.save(jpg,format="JPEG",quality=70)
+                self.assertLess(len(jpg.getvalue()),1_000_000)
+                expands=SimpleUploadedFile("fixture.jpg",jpg.getvalue(),content_type="image/jpeg")
+                self.assertEqual(client.post(url,dict(initial,receipts=[expands]),secure=True).status_code,400)
                 preview=client.post(url,dict(initial,receipts=[image_upload(),image_upload("blue")]),secure=True)
                 self.assertContains(preview,"Đã kiểm tra 2 ảnh")
                 token=preview.context["preview"]["token"]
