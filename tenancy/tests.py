@@ -7196,7 +7196,7 @@ class RegistrationTests(TransactionTestCase):
         from django.core.exceptions import ValidationError
         from .models import (AgeCycle,AgeRule,AgeRuleVersion,OrganizationUnit,Person,
             PersonCapacity,MemberState,BnMembership,AgeCandidate,AgeMove,PersonVersion)
-        from .age_cycles import run_tenant_age_day,execute_person
+        from .age_cycles import run_tenant_age_day,execute_person,complete_cycle,next_year
 
         owner=self.pending("age-job-owner")
         other_owner=self.pending("age-job-other")
@@ -7217,7 +7217,7 @@ class RegistrationTests(TransactionTestCase):
                 unit=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="age",name="Job fixture")
                 version=AgeRuleVersion.objects.create(tenant_id=tid,number=1,state="draft")
                 AgeRule.objects.create(tenant_id=tid,version=version,department=unit,min_age=0)
-                cycle=AgeCycle.objects.create(tenant_id=tid,notice_date=today,cutoff_date=cutoff,actor=owner)
+                cycle=AgeCycle.objects.create(tenant_id=tid,notice_date=today,cutoff_date=cutoff,actor=owner,recurring=True)
                 first=person_at("JOB-01",today)
             with patch("django.utils.timezone.localdate",return_value=today-timedelta(days=1)):
                 self.assertEqual(run_tenant_age_day(tid),{"status":"idle"})
@@ -7237,6 +7237,8 @@ class RegistrationTests(TransactionTestCase):
                 with patch("tenancy.age_cycles.execute_person",side_effect=fail_one):
                     result=run_tenant_age_day(tid)
                 self.assertEqual((result["processed"],result["errors"]),(1,1))
+                self.assertEqual(result["status"],"running")
+                self.assertFalse(complete_cycle(tid,cycle.pk))
                 with tenant_transaction(tid):
                     self.assertEqual(AgeCycle.objects.get(pk=cycle.pk).state,"running")
                     failure=AgeMove.objects.get(candidate__person_id=late)
@@ -7247,14 +7249,28 @@ class RegistrationTests(TransactionTestCase):
                     self.assertFalse(BnMembership.objects.filter(person_id__in=[late,after]).exists())
                 result=run_tenant_age_day(tid)
                 self.assertEqual((result["processed"],result["errors"]),(1,0))
-                result=run_tenant_age_day(tid)
-                self.assertEqual((result["processed"],result["errors"]),(0,0))
+                self.assertEqual(result["status"],"completed")
+                self.assertTrue(complete_cycle(tid,cycle.pk))
+                self.assertEqual(run_tenant_age_day(tid),{"status":"idle"})
+                with self.assertRaises(ValidationError):
+                    complete_cycle(other,cycle.pk)
             with tenant_transaction(tid):
                 self.assertEqual(AgeMove.objects.get(pk=failure.pk).result,"success")
                 self.assertEqual(AgeMove.objects.get(pk=success.pk).event_id,success.event_id)
                 self.assertEqual(set(BnMembership.objects.values_list("person_id",flat=True)),{first,late})
                 self.assertEqual(PersonVersion.objects.filter(action="age.move").count(),2)
                 self.assertFalse(AgeCandidate.objects.filter(person_id=after).exists())
+                self.assertEqual(AgeCycle.objects.get(pk=cycle.pk).state,"completed")
+                following=AgeCycle.objects.get(state="scheduled")
+                self.assertEqual((following.notice_date,following.cutoff_date),(next_year(today),next_year(cutoff)))
+                self.assertTrue(following.recurring)
+                self.assertIsNone(following.rule_version_id)
+                self.assertEqual(following.preview_digest,"")
+                self.assertEqual(AgeCycle.objects.count(),2)
+                from .models import AuditEvent
+                self.assertEqual(AuditEvent.objects.filter(action="age.complete",object_id=str(cycle.pk)).count(),1)
+                self.assertEqual(AuditEvent.objects.filter(action="age.schedule_next",object_id=str(following.pk)).count(),1)
+            self.assertEqual(next_year(date(2028,2,29)),date(2029,2,28))
             with tenant_transaction(other):
                 self.assertFalse(AgeCandidate.objects.exists())
                 self.assertFalse(AgeMove.objects.exists())

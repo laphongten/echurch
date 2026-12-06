@@ -333,8 +333,10 @@ def persist_person_error(tenant_id, cycle_id, person_id):
         lock_age_configuration(tenant_id)
         if not Tenant.objects.filter(pk=tenant_id,state=Tenant.State.ACTIVE).exists():
             raise PermissionDenied()
-        cycle=AgeCycle.objects.filter(tenant_id=tenant_id,pk=cycle_id,state="running").first()
-        if cycle is None or timezone.localdate()<=cycle.cutoff_date:
+        cycle=AgeCycle.objects.filter(tenant_id=tenant_id,pk=cycle_id).first()
+        if cycle is not None and cycle.state=="completed":
+            return False
+        if cycle is None or cycle.state!="running" or timezone.localdate()<=cycle.cutoff_date:
             raise ValidationError("Kỳ không còn trong thời gian xử lý.")
         if not Person.objects.filter(tenant_id=tenant_id,pk=person_id).exists():
             raise ValidationError("Không tìm thấy hồ sơ trong Hội Thánh.")
@@ -354,7 +356,7 @@ def run_tenant_age_day(tenant_id):
 
     Preview only during the notice window. After cutoff, activate the proven
     rule version and process each pending person in an independent transaction.
-    Completion/recurrence is a separate lifecycle transition.
+    Recheck the complete cutoff roster under the tenant lock before closing.
     """
     from .context import tenant_transaction
     from django.core.exceptions import PermissionDenied
@@ -381,4 +383,58 @@ def run_tenant_age_day(tenant_id):
             # The worker owns its transaction; this is outside its rollback.
             if persist_person_error(tenant_id,cycle_id,person_id):
                 errors+=1
-    return {"status":"running","cycle_id":cycle_id,"processed":processed,"errors":errors}
+    completed=complete_cycle(tenant_id,cycle_id)
+    return {"status":"completed" if completed else "running","cycle_id":cycle_id,
+        "processed":processed,"errors":errors}
+
+
+def next_year(day):
+    """Same calendar day next year, clamp leap day to the last day of February."""
+    try:
+        return day.replace(year=day.year+1)
+    except ValueError:
+        if (day.month,day.day)!=(2,29):
+            raise
+        return day.replace(year=day.year+1,day=28)
+
+
+def complete_cycle(tenant_id,cycle_id):
+    """Close and (if configured) schedule the next year in one transaction.
+
+    Recompute pending work after acquiring the same tenant lock as the
+    membership writers. No catch-up cycles are silently skipped. A repeated
+    completion must not create another schedule or audit event.
+    """
+    from .context import tenant_transaction
+    from .models import AuditEvent
+    from django.core.exceptions import PermissionDenied
+    with tenant_transaction(tenant_id):
+        lock_age_configuration(tenant_id)
+        if not Tenant.objects.filter(pk=tenant_id,state=Tenant.State.ACTIVE).exists():
+            raise PermissionDenied()
+        cycle=AgeCycle.objects.select_for_update().filter(tenant_id=tenant_id,pk=cycle_id).first()
+        if cycle is not None and cycle.state=="completed":
+            return True
+        if cycle is None or cycle.state!="running" or timezone.localdate()<=cycle.cutoff_date:
+            raise ValidationError("Kỳ chưa sẵn sàng kết thúc.")
+        if pending_cycle_people(tenant_id,cycle):
+            return False
+        if not cycle.rule_version_id or cycle.preview_digest!=version_proof(tenant_id,cycle,cycle.rule_version):
+            raise ValidationError("Phiên bản quy tắc của kỳ không còn khớp dự kiến.")
+        actor_id=system_age_actor()
+        cycle.state="completed"
+        cycle.save(update_fields=["state"])
+        following=None
+        if cycle.recurring:
+            following=AgeCycle.objects.create(tenant_id=tenant_id,actor_id=actor_id,
+                notice_date=next_year(cycle.notice_date),cutoff_date=next_year(cycle.cutoff_date),
+                recurring=True)
+        AuditEvent.objects.create(tenant_id=tenant_id,actor_id=actor_id,action="age.complete",
+            object_kind="age_cycle",object_id=str(cycle.pk),result="success",
+            before={"state":"running"},after={"state":"completed","next_cycle_id":following.pk if following else None})
+        if following:
+            AuditEvent.objects.create(tenant_id=tenant_id,actor_id=actor_id,action="age.schedule_next",
+                object_kind="age_cycle",object_id=str(following.pk),result="success",
+                after={"previous_cycle_id":cycle.pk,"notice_date":following.notice_date.isoformat(),
+                    "cutoff_date":following.cutoff_date.isoformat(),"recurring":True})
+        return True
