@@ -4,7 +4,8 @@ from django.urls import path
 from accounts import views
 from finance import views as finance_views
 from finance import report_views
-from finance import entry_views
+from finance import entry_views, receipt_views
+
 from finance import period_views
 
 urlpatterns = [
@@ -14,6 +15,10 @@ urlpatterns = [
     path("finance/funds/<int:fund_id>/entries/create/<str:kind>/", entry_views.entry_create_view, name="finance_entry_create"),
     path("finance/funds/<int:fund_id>/entries/saved/", entry_views.entry_saved_view, name="finance_entry_saved"),
     path("finance/funds/<int:fund_id>/entries/<int:entry_id>/", entry_views.entry_detail_view, name="finance_entry_detail"),
+    path("finance/funds/<int:fund_id>/entries/<int:entry_id>/history/", entry_views.entry_history_view, name="finance_entry_history"),
+    path("finance/funds/<int:fund_id>/entries/<int:entry_id>/receipts/", receipt_views.receipts_view, name="finance_receipts"),
+    path("finance/funds/<int:fund_id>/entries/<int:entry_id>/receipts/change/", receipt_views.receipt_change_view, name="finance_receipt_change"),
+    path("finance/funds/<int:fund_id>/entries/<int:entry_id>/receipts/<int:receipt_id>/", receipt_views.receipt_file_view, name="finance_receipt_file"),
     path("finance/funds/<int:fund_id>/entries/<int:entry_id>/<str:operation>/", entry_views.entry_change_view, name="finance_entry_change"),
     path("finance/funds/", report_views.overview_view, name="finance_overview"),
     path("finance/funds/export/", report_views.overview_export_view, name="finance_overview_export"),
