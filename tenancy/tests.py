@@ -650,6 +650,9 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(ValidationError):
                 run("assign_office",None,office(one,"treasurer"))
             treasurer=run("assign_office",None,office(two,"treasurer"))[0]
+            self.assertEqual({(row["title"],row["name"]) for row in profile(raw)["personnel"]["offices"]},
+                {("Thư ký Hội Thánh","Leadership fixture 0"),("Thủ quỹ Hội Thánh","Leadership fixture 1")})
+            self.assertContains(client.get("/settings/church/",secure=True),"Thư ký Hội Thánh — Leadership fixture 0")
             with self.assertRaises(PermissionDenied):
                 run("assign_office",None,office(999999,"additional","Fixture"))
             with self.assertRaises(ValidationError):
@@ -721,6 +724,7 @@ class RegistrationTests(TransactionTestCase):
                 changed=BtsAssignment.objects.get(deacon_id=one,kind="additional",valid_to__isnull=True).pk
             end={"effective_on":day}
             run("end_office",secretary,end)
+            self.assertFalse(any(row["title"]=="Thư ký Hội Thánh" for row in profile(raw)["personnel"]["offices"]))
             with tenant_transaction(tid):
                 self.assertIsNone(DeaconMembership.objects.get(pk=one).valid_to)
                 self.assertIsNotNone(BtsAssignment.objects.get(pk=secretary).valid_to)
@@ -1594,7 +1598,9 @@ class RegistrationTests(TransactionTestCase):
             admin_client = Client()
             admin_client.cookies["echurch_auth"] = raw
             self.assertEqual(admin_client.get("/ministry/",secure=True).status_code,403)
-            self.assertIsNone(profile(raw)["personnel"])
+            with self.assertRaises(PermissionDenied):
+                profile(raw)
+            self.assertEqual(admin_client.get("/settings/church/",secure=True).status_code,403)
             self.assertContains(client.get("/",secure=True),"/ministry/")
             self.assertContains(client.get("/ministry/",secure=True),"chưa có người đảm nhiệm")
             self.assertEqual(client.get("/ministry/?history=1",secure=True).status_code,403)
@@ -1613,6 +1619,15 @@ class RegistrationTests(TransactionTestCase):
             result = client.post("/ministry/",dict(payload,stage="confirm",preview=token_ui),secure=True)
             self.assertRedirects(result,"/ministry/",fetch_redirect_response=False)
             self.assertContains(client.get("/ministry/",secure=True),"UI fixture")
+            page=client.get("/settings/church/",secure=True)
+            self.assertContains(page,"UI fixture — External fixture")
+            self.assertNotContains(page,"Foreign fixture")
+            self.assertNotContains(page,"Updated fixture")
+            with tenant_transaction(tid):
+                # Change only the source identity in this isolated fixture.
+                Person.objects.filter(pk=second.pk).update(full_name="Renamed source fixture",normalized_name="renamed source fixture")
+            self.assertContains(client.get("/settings/church/",secure=True),"UI fixture — Renamed source fixture")
+            self.assertNotContains(client.get("/settings/church/",secure=True),"UI fixture — External fixture")
             history_group = create_business_group(raw,"Ministry history fixture","church",[("audit.view","history")])
             history_grant = create_grant(raw,member.pk,history_group)
             self.assertContains(client.get("/ministry/?history=1",secure=True),"Updated fixture")
@@ -1625,6 +1640,11 @@ class RegistrationTests(TransactionTestCase):
             revoke_grant(raw,grant,"Fixture revoke")
             with self.assertRaises(PermissionDenied):
                 confirm(op_raw,"assign",None,dict(data,kind="assistant"),token)
+            readonly_group=create_business_group(raw,"Church profile no identity fixture","church",[("org.view","")])
+            create_grant(raw,member.pk,readonly_group)
+            self.assertIsNone(profile(op_raw)["personnel"])
+            self.assertNotContains(client.get("/settings/church/",secure=True),"Renamed source fixture")
+            self.assertNotContains(client.get("/settings/church/",secure=True),"Nhân sự hiện hành")
 
     def test_activation_atomic_and_idempotent(self):
         user = self.pending("fixture-register")
