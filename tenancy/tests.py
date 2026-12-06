@@ -5451,6 +5451,8 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 bn_role=UnitOfficeRole.objects.create(tenant_id=tid,unit_id=dept,kind="head",name="Trưởng Ban",normalized_name="trưởng ban",actor_id=operator.pk)
                 bn_office=UnitOfficeAssignment.objects.create(tenant_id=tid,unit_id=dept,role=bn_role,person_id=new_pk,kind="head",valid_from=timezone.localdate(),actor_id=operator.pk)
+                base_role=UnitOfficeRole.objects.create(tenant_id=tid,unit_id=hn,kind="head",name="Người phụ trách",normalized_name="người phụ trách",actor_id=operator.pk)
+                capacity_base_office=UnitOfficeAssignment.objects.create(tenant_id=tid,unit_id=hn,role=base_role,person_id=new_pk,kind="head",valid_from=timezone.localdate(),actor_id=operator.pk)
                 deacon=DeaconMembership.objects.create(tenant_id=tid,person_id=new_pk,valid_from=timezone.localdate(),actor_id=operator.pk)
                 bts=BtsAssignment.objects.create(tenant_id=tid,deacon=deacon,kind="secretary",valid_from=timezone.localdate(),actor_id=operator.pk)
             inactive={"state":"inactive","reason":"Chuyển Hội Thánh khác","effective_on":day}
@@ -5487,6 +5489,10 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(DeaconWarning.objects.get(deacon=deacon,kind="capacity").affected_offices[0]["id"],bts.pk)
                 self.assertIsNone(UnitOfficeAssignment.objects.get(pk=bn_office.pk).valid_to)
                 self.assertEqual(set(UnitOfficeWarning.objects.filter(assignment=bn_office).values_list("kind",flat=True)),{"inactive","capacity"})
+                self.assertIsNone(UnitOfficeAssignment.objects.get(pk=capacity_base_office.pk).valid_to)
+                self.assertEqual(set(UnitOfficeWarning.objects.filter(assignment=capacity_base_office).values_list("kind",flat=True)),{"inactive","capacity"})
+                from .unit_offices import base_eligibility
+                self.assertIsNone(base_eligibility(tid,Person.objects.get(pk=new_pk),timezone.localdate()))
                 self.assertFalse(FamilyMember.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
                 self.assertFalse(FamilyRepresentative.objects.filter(family_id=family_pk,valid_to__isnull=True).exists())
                 self.assertIsNotNone(Family.objects.get(pk=family_pk).closed_on)
@@ -6457,6 +6463,41 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(PersonCapacity.objects.get(person_id=role_main,valid_to__isnull=True).kind,"external")
                 self.assertFalse(PersonCapacity.objects.filter(person_id=role_dup,valid_to__isnull=True).exists())
                 self.assertEqual(AuditEvent.objects.filter(action="leadership.merge").count(),3)
+            # HN/DN source eligibility may be supplied by the ministry interval
+            # transferred in the same atomic consolidation.
+            from .models import UnitOfficeRole,UnitOfficeAssignment
+            base_main=external("Base ministry merge fixture","")
+            base_dup=external("Base ministry merge fixture","")
+            base_conflict=external("Base ministry merge fixture","")
+            serving=assign(base_dup,"assistant","Base service fixture")
+            assign(base_conflict,"assistant","Conflict service fixture")
+            with tenant_transaction(tid):
+                base=OrganizationUnit.objects.create(tenant_id=tid,kind="hn",name="Ministry base merge fixture")
+                head_role=UnitOfficeRole.objects.create(tenant_id=tid,unit=base,kind="head",name="Người phụ trách",normalized_name="người phụ trách",actor=operator)
+                treasurer_role=UnitOfficeRole.objects.create(tenant_id=tid,unit=base,kind="treasurer",name="Thủ quỹ",normalized_name="thủ quỹ",actor=operator)
+                base_office=UnitOfficeAssignment.objects.create(tenant_id=tid,unit=base,role=head_role,kind="head",person_id=base_dup,valid_from=timezone.localdate(),actor=operator)
+                base_conflict_office=UnitOfficeAssignment.objects.create(tenant_id=tid,unit=base,role=treasurer_role,kind="treasurer",person_id=base_conflict,valid_from=timezone.localdate(),actor=operator)
+                base_grants=list(AccessGrant.objects.order_by("pk").values())
+                base_attendance=list(BaseAttendance.objects.order_by("pk").values())
+            with self.assertRaisesMessage(ValidationError,"Xung đột cặp chức danh"):
+                preview(op_raw,base_conflict,base_dup,role_data)
+            with tenant_transaction(tid):
+                self.assertIsNone(UnitOfficeAssignment.objects.get(pk=base_office.pk).valid_to)
+                self.assertIsNone(MinistryAssignment.objects.get(pk=serving).valid_to)
+            plan=preview(op_raw,base_main,base_dup,role_data)
+            self.assertTrue(any("Ministry base merge fixture" in item for item in plan["summary"]))
+            self.assertEqual(confirm(op_raw,base_main,base_dup,role_data,plan["token"]),base_main)
+            with tenant_transaction(tid):
+                closed=UnitOfficeAssignment.objects.get(pk=base_office.pk)
+                current_office=UnitOfficeAssignment.objects.get(unit=base,person_id=base_main,kind="head",valid_to__isnull=True)
+                self.assertEqual((closed.valid_to,closed.to_sequence),(current_office.valid_from,current_office.from_sequence))
+                self.assertTrue(MinistryAssignment.objects.filter(person_id=base_main,kind="assistant",title="Base service fixture",valid_to__isnull=True).exists())
+                self.assertFalse(MinistryAssignment.objects.filter(person_id=base_dup,valid_to__isnull=True).exists())
+                self.assertIsNone(UnitOfficeAssignment.objects.get(pk=base_conflict_office.pk).valid_to)
+                self.assertEqual(PersonCapacity.objects.get(person_id=base_main,valid_to__isnull=True).kind,"external")
+                self.assertIsNone(Person.objects.get(pk=base_main).member_code)
+                self.assertEqual(list(BaseAttendance.objects.order_by("pk").values()),base_attendance)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),base_grants)
             # Same-source BCS/BTS merge: transfer and retain history, reject
             # conflicting fixed offices before any source rows are closed.
             from .models import DeaconMembership,BtsAssignment
