@@ -111,7 +111,10 @@ def donor_picker(request, principal, fund, context, donor):
         context["picker_only"] = True
         people = donor_people(principal,fund)
         if pick:
-            person_id = forms.IntegerField(min_value=1,max_value=2**63-1).clean(pick[0])
+            try:
+                person_id = forms.IntegerField(min_value=1,max_value=2**63-1).clean(pick[0])
+            except ValidationError as exc:
+                raise PermissionDenied() from exc
             person = people.filter(pk=person_id).first()
             if person is None:
                 raise PermissionDenied()
