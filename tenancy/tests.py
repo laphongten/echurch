@@ -8618,6 +8618,10 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 grant.revoked_at=timezone.now()
                 grant.save(update_fields=["revoked_at"])
+                history_group=PermissionGroup.objects.create(tenant_id=tid,name="Closed unit history fixture",scope_types=["fund"])
+                GroupPermission.objects.create(tenant_id=tid,group=history_group,action_code="finance.view",field_group="")
+                history_grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=history_group,issuer=owner,
+                    starts_at=now,scope_type="fund",scope_fund=fund)
             token=preview_disable_unit(raw,unit.pk,disable)["token"]
             self.assertIsNotNone(token)
             with self.assertRaises(ValidationError):
@@ -8629,6 +8633,7 @@ class RegistrationTests(TransactionTestCase):
                 confirm_disable_unit(raw,unit.pk,disable,token)
             with tenant_transaction(tid):
                 self.assertFalse(OrganizationUnit.objects.get(pk=unit.pk).active)
+                self.assertIsNone(AccessGrant.objects.get(pk=history_grant.pk).revoked_at)
                 grant_finance()
                 version=FundVersion.objects.filter(fund=fund).latest("sequence")
             change={"expected_version":1,"reason":"Correction fixture","event_date":day.isoformat(),
