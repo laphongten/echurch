@@ -161,8 +161,8 @@ def update_unit(raw, unit_id, data):
 def closure_blockers(principal, unit, subgroup=None):
     """Read-only lifecycle preflight; no permission to modify dependencies.
 
-    Until DEV-04 supplies verified settlement/lock evidence, an independent
-    fund must remain a blocker even if its bootstrap opening amount is zero.
+    Financial readiness is a boolean derived from verified settlement and
+    lock evidence; no fund detail or new grant is disclosed.
     """
     from django.db.models import Q
     from .models import (AccessGrant, AgeRule, BaseAttendance, BnMembership,
@@ -205,9 +205,12 @@ def closure_blockers(principal, unit, subgroup=None):
         Q(expires_at__isnull=True)|Q(expires_at__gt=now)).filter(
         Q(scope_type="unit",scope_unit=unit)|Q(scope_type="fund",scope_fund__unit=unit)).exists():
         blocks.append("Còn quyền theo đơn vị hoặc quỹ cần xử lý.")
-    if not Fund.objects.filter(tenant_id=principal.tenant_id,unit=unit,kind=Fund.Kind.UNIT).exists():
+    from finance.unit_settlement import financial_closure_ready
+    fund=Fund.objects.filter(tenant_id=principal.tenant_id,unit=unit,kind=Fund.Kind.UNIT).first()
+    if fund is None:
         blocks.append("Chưa xác định được quỹ độc lập của đơn vị.")
-    blocks.append("Chưa xác minh quyết toán, tồn quỹ bằng 0 và khóa sổ (DEV-04).")
+    if fund is None or not financial_closure_ready(fund):
+        blocks.append("Chưa xác minh quyết toán, tồn quỹ bằng 0 và khóa sổ (DEV-04).")
     return blocks
 
 
