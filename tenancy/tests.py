@@ -8796,6 +8796,46 @@ class RegistrationTests(TransactionTestCase):
                 fund_alerts(raw,foreign)
             with self.assertRaises(PermissionDenied):
                 movement_report(raw,build.pk,start,end,movement="transfer")
+            from finance.exports import export_finance
+            from io import BytesIO
+            from zipfile import ZipFile
+            from xml.etree import ElementTree as ET
+            with self.assertRaises(PermissionDenied):
+                export_finance(raw,main.pk,start,end)
+            with tenant_transaction(tid):
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="report.export",field_group="")
+            sheet_ns={"s":"http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+            def workbook_xml(data):
+                with ZipFile(BytesIO(data)) as archive:
+                    return [archive.read("xl/worksheets/sheet1.xml"),archive.read("xl/worksheets/sheet2.xml")]
+            summary=workbook_xml(export_finance(raw,main.pk,start,end))
+            self.assertIn("125",summary[0].decode())
+            self.assertNotIn("Private donor fixture",str(summary))
+            self.assertFalse(ET.fromstring(summary[0]).findall(".//s:f",sheet_ns))
+            printable=export_finance(raw,main.pk,start,end,format="print").decode()
+            self.assertIn("125",printable)
+            self.assertIn("Tồn cuối kỳ",printable)
+            self.assertNotIn("Private donor fixture",printable)
+            detail=workbook_xml(export_finance(raw,main.pk,start,end,detail=True,category_id=row.category_id))
+            self.assertIn(row.code,detail[0].decode())
+            self.assertNotIn("Private donor fixture",str(detail))
+            with tenant_transaction(tid):
+                donor=GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.detail",field_group="donor")
+            with self.assertRaises(PermissionDenied):
+                export_finance(raw,main.pk,start,end,detail=True,keyword="Private")
+            with tenant_transaction(tid):
+                export_donor=GroupPermission.objects.create(tenant_id=tid,group=group,action_code="report.export",field_group="donor")
+            private=workbook_xml(export_finance(raw,main.pk,start,end,detail=True,keyword="Private"))
+            self.assertIn("Private donor fixture",private[0].decode())
+            with tenant_transaction(tid):
+                self.assertTrue(AuditEvent.objects.filter(action="report.export",object_kind="finance_report").exists())
+                self.assertNotIn("Private",str(list(AuditEvent.objects.filter(object_kind="finance_report").values_list("after",flat=True))))
+                donor.delete()
+                export_donor.delete()
+            with self.assertRaises(PermissionDenied):
+                export_finance(raw,main.pk,start,end,detail=True,keyword="Private")
+            with self.assertRaises(PermissionDenied):
+                export_finance(raw,foreign,start,end)
             partial=finance_overview(raw,start,end)
             self.assertFalse(partial["church"]["complete"])
             self.assertEqual(partial["church"]["totals"]["transfer_in"],10)
@@ -8854,3 +8894,5 @@ class RegistrationTests(TransactionTestCase):
                 first_grant.save(update_fields=["revoked_at"])
             with self.assertRaises(PermissionDenied):
                 fund_report(raw,main.pk,start,end)
+            with self.assertRaises(PermissionDenied):
+                export_finance(raw,main.pk,start,end)
