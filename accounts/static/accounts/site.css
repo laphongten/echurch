@@ -54,3 +54,11 @@ select { display: block; width: 100%; min-height: 44px; padding: 8px; font: inhe
     .leadership-panel fieldset { padding: 8px; }
     .leadership-panel button { white-space: normal; }
 }
+
+/* U08: finance settings on the shared D-110 white surface. */
+.finance-fund { min-width: 0; margin: 16px 0; padding: 16px; border: 1px solid var(--color-border); border-radius: 6px; overflow-wrap: anywhere; }
+.finance-fund legend { font-weight: 700; color: var(--color-primary); max-width: 100%; }
+.finance-fund dt { font-weight: 600; }
+.finance-fund dd { margin: 0 0 8px; }
+.finance-fund li { margin: 6px 0; }
+@media (max-width: 600px) { .finance-fund { padding: 10px; } }
