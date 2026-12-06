@@ -8415,6 +8415,7 @@ class RegistrationTests(TransactionTestCase):
         from finance.periods import month_snapshot, preview_period, confirm_period
         from finance.unit_settlement import preview_unit_settlement, confirm_unit_settlement, financial_closure_ready
         from finance.ledger import preview_entry, confirm_entry
+        from .models import OrganizationUnit
 
         owner=self.pending("finance-revise-owner")
         with self.runtime():
