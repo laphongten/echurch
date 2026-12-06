@@ -78,6 +78,8 @@ def interval(rule):
 
 
 def save_draft_rule(principal, department, subgroup, data):
+    from .age_cycles import guard_age_edit
+    guard_age_edit(principal.tenant_id)
     draft = draft_for(principal.tenant_id)
     old = AgeRule.objects.filter(version=draft, department=department, subgroup=subgroup).first()
     before = interval(old)
@@ -358,6 +360,8 @@ def save_age_cycle(raw,data):
     """Configure a single upcoming church-wide cycle; never execute it here."""
     from .models import AgeCycle
     with authorized(raw,["org.view","age.configure"]) as (principal,_):
+        from .age_cycles import lock_age_configuration
+        lock_age_configuration(principal.tenant_id)
         cleaned=clean_fields(AgeCycleForm(data),data)
         cycle=AgeCycle.objects.select_for_update().filter(tenant_id=principal.tenant_id,state__in=["scheduled","running"]).first()
         if cycle and (cycle.state!="scheduled" or cycle.cutoff_date<timezone.localdate()):
@@ -368,9 +372,12 @@ def save_age_cycle(raw,data):
         if cycle is None:
             cycle=AgeCycle.objects.create(tenant_id=principal.tenant_id,actor_id=principal.account_id,**cleaned)
         else:
+            dates_changed=any(getattr(cycle,k)!=cleaned[k] for k in ("notice_date","cutoff_date"))
             for field,value in cleaned.items():
                 setattr(cycle,field,value)
-            cycle.save(update_fields=list(cleaned))
+            if dates_changed:
+                cycle.preview_digest,cycle.previewed_on="",None
+            cycle.save(update_fields=[*cleaned,"preview_digest","previewed_on"])
         AuditEvent.objects.create(tenant_id=principal.tenant_id,actor_id=principal.account_id,
             action="age.configure",object_kind="age_cycle",object_id=str(cycle.pk),result="success",
             before=before,after=cycle_snapshot(cycle))
@@ -428,6 +435,8 @@ def overview(raw, cutoff=None, page=None):
 
 def confirm_initial(raw, snapshot):
     with authorized(raw, ["org.view", "age.configure"]) as (principal, _):
+        from .age_cycles import guard_age_edit
+        guard_age_edit(principal.tenant_id)
         # No promotion of an existing current version here. Subsequent
         # promotion requires person-impact preview and the DEV-03 period job.
         if version_for(principal.tenant_id, "current"):
