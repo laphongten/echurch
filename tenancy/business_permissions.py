@@ -38,6 +38,8 @@ CATALOG = {
     "age.configure": (("church",), ("",)),
     "age.review": (("church", "unit"), ("",)),
     "base.attendance": (("church", "unit"), ("",)),
+    # D-078: new church-owned seasonal fund has no fund ID yet.
+    "finance.fund_create": (("church",), ("",)),
     "finance.view": (("fund",), ("",)),
     "finance.detail": (("fund",), ("", "donor", "receipt")),
     "finance.create": (("fund",), ("", "donor", "receipt")),
