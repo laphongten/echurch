@@ -8,6 +8,35 @@ from django.utils import timezone
 from .models import AgeCandidate, AgeCycle, AgeMove, PersonVersion
 
 
+def refresh_candidates(tenant_id, cycle_id):
+    """Persist the current scheduled projection without touching membership.
+
+    Only the internal tenant job may invoke this service. Repeated refreshes
+    reconcile provisional rows; actual outcomes must never be removed.
+    """
+    from .departments import impact_rows, version_for
+    if not connection.in_atomic_block:
+        raise ValidationError("Dự kiến Tiễn–Đón cần transaction của Hội Thánh.")
+    cycle=AgeCycle.objects.select_for_update().filter(tenant_id=tenant_id,pk=cycle_id).first()
+    today=timezone.localdate()
+    if cycle is None or cycle.state!="scheduled" or not cycle.notice_date<=today<=cycle.cutoff_date:
+        raise ValidationError("Không trong thời gian lập danh sách dự kiến của kỳ.")
+    if AgeMove.objects.filter(tenant_id=tenant_id,candidate__cycle=cycle).exists():
+        raise ValidationError("Kỳ đã có kết quả thực tế; không ghi đè dự kiến.")
+    version=version_for(tenant_id,"draft") or version_for(tenant_id,"current")
+    rows,counts=impact_rows(tenant_id,version,cycle.cutoff_date,include_unchanged=True)
+    retained=[]
+    fields=("source_department_id","target_department_id","source_subgroup_id","target_subgroup_id","warning")
+    for row in rows:
+        candidate,_=AgeCandidate.objects.update_or_create(tenant_id=tenant_id,cycle=cycle,
+            person_id=row["person_id"],kind=row["relation_kind"],
+            defaults={key:row[key] for key in fields})
+        retained.append(candidate.pk)
+    # Only obsolete provisional projections; no outcome or person history.
+    AgeCandidate.objects.filter(tenant_id=tenant_id,cycle=cycle).exclude(pk__in=retained).delete()
+    return {"version_id":version.pk,"counts":counts,"candidate_count":len(retained)}
+
+
 def record_outcome(tenant_id, candidate_id, result, *, event_id=None, reason=""):
     """Call inside the same trusted tenant transaction as the membership move.
 
