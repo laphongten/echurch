@@ -301,6 +301,49 @@ def impact_preview(principal, draft, effective, page):
     return {"counts":counts,"page":Paginator(rows,50).get_page(page),"effective":effective}
 
 
+class AgeCycleForm(forms.Form):
+    notice_date = forms.DateField(label="Ngày thông báo", widget=forms.DateInput(attrs={"type":"date"}))
+    cutoff_date = forms.DateField(label="Ngày giới hạn", widget=forms.DateInput(attrs={"type":"date"}))
+    recurring = forms.BooleanField(label="Lặp hằng năm", required=False)
+
+    def clean(self):
+        data=super().clean()
+        notice,cutoff=data.get("notice_date"),data.get("cutoff_date")
+        if notice and cutoff and (notice>cutoff or cutoff<timezone.localdate()):
+            raise ValidationError("Ngày thông báo không sau ngày giới hạn; ngày giới hạn không trước hôm nay.")
+        return data
+
+
+def cycle_snapshot(cycle):
+    if cycle is None:
+        return {}
+    return {"id":cycle.pk,"notice_date":cycle.notice_date.isoformat(),
+        "cutoff_date":cycle.cutoff_date.isoformat(),"recurring":cycle.recurring,"state":cycle.state}
+
+
+def save_age_cycle(raw,data):
+    """Configure a single upcoming church-wide cycle; never execute it here."""
+    from .models import AgeCycle
+    with authorized(raw,["org.view","age.configure"]) as (principal,_):
+        cleaned=clean_fields(AgeCycleForm(data),data)
+        cycle=AgeCycle.objects.filter(tenant_id=principal.tenant_id,state__in=["scheduled","running"]).first()
+        if cycle and (cycle.state!="scheduled" or cycle.cutoff_date<timezone.localdate()):
+            raise ValidationError("Kỳ đã đến hạn xử lý; không ghi đè lịch.")
+        if AgeCycle.objects.filter(tenant_id=principal.tenant_id,cutoff_date=cleaned["cutoff_date"]).exclude(pk=cycle.pk if cycle else None).exists():
+            raise ValidationError("Ngày giới hạn đã có kỳ Tiễn–Đón.")
+        before=cycle_snapshot(cycle)
+        if cycle is None:
+            cycle=AgeCycle.objects.create(tenant_id=principal.tenant_id,actor_id=principal.account_id,**cleaned)
+        else:
+            for field,value in cleaned.items():
+                setattr(cycle,field,value)
+            cycle.save(update_fields=list(cleaned))
+        AuditEvent.objects.create(tenant_id=principal.tenant_id,actor_id=principal.account_id,
+            action="age.configure",object_kind="age_cycle",object_id=str(cycle.pk),result="success",
+            before=before,after=cycle_snapshot(cycle))
+        return cycle.pk
+
+
 def overview(raw, cutoff=None, page=None):
     with authorized(raw, ["org.view", "age.configure"]) as (principal, _):
         current, draft = (version_for(principal.tenant_id, state) for state in ("current", "draft"))
@@ -324,7 +367,10 @@ def overview(raw, cutoff=None, page=None):
                 impact = impact_preview(principal,draft,effective,page)
             except ValidationError as exc:
                 impact_error = exc.messages[0]
-        return {"current": labels(current), "draft": labels(draft),
+        from .models import AgeCycle
+        cycle=AgeCycle.objects.filter(tenant_id=principal.tenant_id,state__in=["scheduled","running"]).first()
+        return {"cycle":cycle_snapshot(cycle),"cycle_editable":not cycle or (cycle.state=="scheduled" and cycle.cutoff_date>=timezone.localdate()),
+            "current": labels(current), "draft": labels(draft),
             "valid": coverage(principal.tenant_id, draft), "initial": current is None, "snapshot": token,
             "can_preview":can_preview,"impact":impact,"impact_error":impact_error,
             "cutoff":cutoff if cutoff is not None else timezone.localdate().isoformat()}
