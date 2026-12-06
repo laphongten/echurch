@@ -866,6 +866,7 @@ class UnitOfficeRole(models.Model):
     """Unit-scoped role catalog; fixed roles may remain vacant."""
     tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
     unit = models.ForeignKey(OrganizationUnit, on_delete=models.PROTECT)
+    subgroup = models.ForeignKey(Subgroup, on_delete=models.PROTECT, null=True, blank=True)
     kind = models.CharField(max_length=12, choices=[("head","Trưởng / Người phụ trách"),("treasurer","Thủ quỹ"),("additional","Chức danh bổ sung")])
     name = models.CharField(max_length=250)
     normalized_name = models.CharField(max_length=250)
@@ -875,7 +876,9 @@ class UnitOfficeRole(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["tenant","unit","id","kind"],name="unit_office_role_scope_kind"),
-            models.UniqueConstraint(fields=["tenant","unit","normalized_name"],name="unit_office_role_name_unique"),
+            models.UniqueConstraint(fields=["tenant","unit","normalized_name"],condition=models.Q(subgroup__isnull=True),name="unit_office_role_name_unique"),
+            models.UniqueConstraint(fields=["tenant","unit","subgroup"],condition=models.Q(subgroup__isnull=False),name="unit_office_role_subgroup_unique"),
+            models.CheckConstraint(condition=models.Q(subgroup__isnull=True) | models.Q(kind="additional"),name="unit_office_subgroup_additional"),
             models.UniqueConstraint(fields=["unit","kind"],condition=models.Q(kind__in=["head","treasurer"]),name="unit_office_role_fixed_unique"),
             models.CheckConstraint(condition=models.Q(kind__in=["head","treasurer","additional"]) & ~models.Q(name="") & ~models.Q(normalized_name=""),name="unit_office_role_valid"),
         ]
