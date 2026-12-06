@@ -1018,6 +1018,7 @@ class RegistrationTests(TransactionTestCase):
         from .models import OrganizationUnit,Person,PersonCapacity,MemberState,MinistryAssignment,BaseAttendance,UnitOfficeAssignment,UnitOfficeWarning
         from .unit_offices import catalog,preview,confirm,pick_sources,roster,warning_rows,preview_warning,confirm_warning
         from .ministry import preview as ministry_preview,confirm as ministry_confirm
+        from .people import preview_edit,confirm_edit
         owner,outsider=[self.pending("base-office-"+key) for key in ("owner","other")]
         with self.runtime():
             tid=activate_registration(begin_registration(owner.pk,"Base office fixture","Fixture").request_id,owner.pk).tenant_id
@@ -1030,7 +1031,8 @@ class RegistrationTests(TransactionTestCase):
             AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
                 created_at=now,last_seen=now,second_factor_at=now)
             rights=[("org.view",""),("leadership.assign",""),("leadership.end",""),("leadership.review",""),
-                ("person.view","identity"),("person.view","state"),("person.search","identity"),("audit.view","history")]
+                ("person.view","identity"),("person.view","state"),("person.view","state_reason"),
+                ("person.edit_state","state"),("person.edit_state","state_reason"),("person.search","identity"),("audit.view","history")]
             with tenant_transaction(other):
                 foreign=OrganizationUnit.objects.create(tenant_id=other,kind="hn",name="Foreign base fixture")
             with tenant_transaction(tid):
@@ -1071,12 +1073,22 @@ class RegistrationTests(TransactionTestCase):
                 assign(hn,visitor,"head")
             first=assign(hn,ministry,"head")
             second=assign(dn,ministry,"head")
-            assign(hn,official,"treasurer")
+            path=f"/units/{hn.pk}/leadership/"
+            self.assertContains(client.post(path,{"stage":"pick","q":official.member_code},secure=True),official.full_name)
+            post={"operation":"assign","person_id":official.pk,"role_choice":"treasurer|","effective_on":day.isoformat()}
+            page=client.post(path,{"stage":"preview",**post},secure=True)
+            self.assertContains(page,"Xem trước — chưa lưu")
+            payload={"stage":"confirm","operation":"assign","person_id":official.pk,"kind":"treasurer","name":"",
+                "effective_on":day.isoformat(),"preview":page.context["preview"]["token"]}
+            self.assertEqual(client.post(path,{**payload,"preview":"invalid"},secure=True).status_code,400)
+            self.assertEqual(client.post(path,payload,secure=True).status_code,302)
+            with tenant_transaction(tid):
+                treasurer=UnitOfficeAssignment.objects.get(unit=hn,person=official,kind="treasurer",valid_to__isnull=True).pk
             with self.assertRaises(ValidationError):
                 assign(dn,ministry,"treasurer")
             role={"kind":"additional","name":"Nhân sự hỗ trợ"}
             confirm(raw,dn.pk,"role",None,role,preview(raw,dn.pk,"role",None,role)["token"])
-            assign(dn,official,"additional","Nhân sự hỗ trợ")
+            support=assign(dn,official,"additional","Nhân sự hỗ trợ")
             end={"effective_on":day}
             ministry_confirm(raw,"end",serving.pk,end,ministry_preview(raw,"end",serving.pk,end)["token"])
             with tenant_transaction(tid):
@@ -1093,6 +1105,21 @@ class RegistrationTests(TransactionTestCase):
                 preview_warning(raw,hn.pk,warning.pk,decision)
             confirm(raw,hn.pk,"end",first,end,preview(raw,hn.pk,"end",first,end)["token"])
             confirm_warning(raw,hn.pk,warning.pk,decision,preview_warning(raw,hn.pk,warning.pk,decision)["token"])
+            self.assertContains(client.get(path+"?history=1",secure=True),"Lịch sử chức vụ")
+            self.assertEqual(client.post(path+"?history=1",{"stage":"pick","q":official.member_code},secure=True).status_code,403)
+            for state,reason in (("inactive","Fixture"),("deceased","")):
+                data={"effective_on":day.isoformat(),"state":state,"reason":reason}
+                confirm_edit(raw,official.pk,"state",data,preview_edit(raw,official.pk,"state",data)["token"])
+                with tenant_transaction(tid):
+                    self.assertEqual(UnitOfficeWarning.objects.filter(assignment_id__in=[treasurer,support],kind=state).count(),2)
+                    self.assertEqual(UnitOfficeAssignment.objects.filter(pk__in=[treasurer,support],valid_to__isnull=True).count(),2)
+                    self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
+                    self.assertEqual(list(BaseAttendance.objects.order_by("pk").values()),attendance)
+            self.assertEqual(pick_sources(raw,hn.pk,official.member_code),[])
+            with tenant_transaction(tid):
+                dead=UnitOfficeWarning.objects.get(assignment_id=treasurer,kind="deceased")
+            with self.assertRaises(ValidationError):
+                preview_warning(raw,hn.pk,dead.pk,decision)
             with tenant_transaction(tid):
                 grant.revoked_at=timezone.now()
                 grant.save(update_fields=["revoked_at"])
@@ -1111,6 +1138,8 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(PermissionDenied):
                 warning_rows(raw,dn.pk)
             self.assertEqual(client.get(f"/units/{hn.pk}/leadership/",secure=True).status_code,403)
+            self.assertEqual(client.post(f"/units/{dn.pk}/leadership/",{"stage":"preview","operation":"end",
+                "target_id":second,"effective_on":day.isoformat()},secure=True).status_code,403)
 
     def test_unit_office_warnings_source_events_and_review(self):
         from accounts.models import AuthSession,TotpDevice
