@@ -8662,3 +8662,106 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(AuditEvent.objects.filter(action="org.disable").count(),1)
             with self.assertRaises(PermissionDenied):
                 preview_period(raw,fund.pk,"reopen",period,_unit_correction=True)
+
+    def test_finance_period_reports_and_scoped_overview(self):
+        from datetime import date
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from finance.models import FinCategory, FinEntry, FundAdjustment, FundTransfer, FundPeriod
+        from finance.reports import fund_report, finance_overview
+        from finance.privacy import entry_detail
+        from .models import OrganizationUnit
+
+        owner=self.pending("report-owner")
+        outsider=self.pending("report-other")
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Report church fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(outsider.pk,"Other report fixture","Fixture").request_id,outsider.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            first=date(2026,1,10)
+            start=date(2026,1,1)
+            feb=date(2026,2,1)
+            end=date(2026,3,31)
+            with tenant_transaction(other):
+                foreign=Fund.objects.get(kind="self_support").pk
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                main=Fund.objects.get(kind="self_support")
+                build=Fund.objects.get(kind="construction")
+                for fund,amount in ((main,100),(build,50)):
+                    fund.start_date=first
+                    fund.opening_amount=amount
+                    fund.save(update_fields=["start_date","opening_amount"])
+                unit=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="Report unit fixture")
+                unit_fund=Fund.objects.create(tenant_id=tid,kind="unit",unit=unit,name="Unit report fixture",
+                    start_date=first,opening_amount=30)
+                season=Fund.objects.create(tenant_id=tid,kind="season",name="Closed report fixture",
+                    start_date=first,state="closed",close_date=date(2026,1,31))
+                def entry(fund,kind,day,amount,status="effective"):
+                    cat=FinCategory.objects.create(tenant_id=tid,fund=fund,kind=kind,name=kind)
+                    return FinEntry.objects.create(tenant_id=tid,fund=fund,category=cat,kind=kind,
+                        code=str(uuid.uuid4()),event_date=day,amount=amount,status=status,
+                        method="cash",content="Private donor fixture",creator=owner)
+                row=entry(main,"income",first,40)
+                entry(main,"expense",feb,20)
+                entry(main,"income",feb,999,"cancelled")
+                entry(unit_fund,"income",feb,5)
+                entry(season,"income",first,15)
+                FundAdjustment.objects.create(tenant_id=tid,fund=main,event_date=feb,amount=-5,
+                    reason="Fixture",actor=owner,request_id=uuid.uuid4(),request_digest="x"*64)
+                for source,target,amount in ((build,main,10),(season,build,15)):
+                    FundTransfer.objects.create(tenant_id=tid,source=source,target=target,event_date=first,
+                        amount=amount,reason="Fixture",actor=owner,request_id=uuid.uuid4(),request_digest="x"*64)
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Report monitor fixture",scope_types=["fund"])
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.monitor",field_group="")
+                def grant(fund):
+                    return AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                        starts_at=now,scope_type="fund",scope_fund=fund)
+                first_grant=grant(main)
+                grant(unit_fund)
+            report=fund_report(raw,main.pk,start,end)
+            self.assertEqual(report["totals"],{"carry_forward":None,"opening_in_period":100,
+                "income":40,"expense":20,"net_income":20,"adjustment":-5,
+                "transfer_in":10,"transfer_out":0,"closing":125})
+            self.assertNotIn("Private donor fixture",str(report))
+            self.assertEqual(sum(c["amount"] for c in report["categories"]),60)
+            self.assertIsNone(fund_report(raw,main.pk,start,date(2026,1,9))["totals"])
+            feb_report=fund_report(raw,main.pk,feb,end)
+            self.assertEqual(feb_report["totals"]["carry_forward"],150)
+            self.assertEqual(feb_report["totals"]["opening_in_period"],0)
+            self.assertEqual(feb_report["totals"]["closing"],125)
+            with self.assertRaises(ValidationError):
+                fund_report(raw,main.pk,end,start)
+            with self.assertRaises(PermissionDenied):
+                fund_report(raw,foreign,start,end)
+            with self.assertRaises(PermissionDenied):
+                fund_report(raw,build.pk,start,end)
+            with self.assertRaises(PermissionDenied):
+                entry_detail(raw,main.pk,row.pk)
+            partial=finance_overview(raw,start,end)
+            self.assertFalse(partial["church"]["complete"])
+            self.assertEqual(partial["church"]["totals"]["transfer_in"],10)
+            self.assertEqual(partial["church"]["totals"]["closing"],125)
+            self.assertEqual([r["fund_id"] for r in partial["units"]],[unit_fund.pk])
+            self.assertEqual(partial["units"][0]["totals"]["closing"],35)
+            with tenant_transaction(tid):
+                grant(build)
+                grant(season)
+            full=finance_overview(raw,start,end)
+            self.assertTrue(full["church"]["complete"])
+            self.assertEqual(full["church"]["totals"]["transfer_in"],0)
+            self.assertEqual(full["church"]["totals"]["transfer_out"],0)
+            self.assertEqual(full["church"]["totals"]["closing"],180)
+            self.assertEqual(fund_report(raw,season.pk,start,end)["totals"]["income"],15)
+            with tenant_transaction(tid):
+                self.assertFalse(FundPeriod.objects.exists())
+                first_grant.revoked_at=timezone.now()
+                first_grant.save(update_fields=["revoked_at"])
+            with self.assertRaises(PermissionDenied):
+                fund_report(raw,main.pk,start,end)
