@@ -7826,3 +7826,105 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(other):
                 self.assertEqual(FinEntry.objects.get().pk,foreign_entry.pk)
                 self.assertFalse(FinEntryRevision.objects.exists())
+
+    def test_finance_entry_create_period_balance_and_idempotency(self):
+        from datetime import date
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from finance.models import FinCategory, FinEntry, FinEntryRevision, FundPeriod
+        from finance.ledger import preview_entry, confirm_entry
+        from .models import AccountPersonLink, AuditEvent, MinistryAssignment, OrganizationUnit, Person
+
+        owner, stranger = [self.pending("finance-entry-"+k) for k in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Entry fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(stranger.pk,"Entry foreign fixture","Fixture").request_id,stranger.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(other):
+                foreign=Fund.objects.get(kind="self_support")
+                foreign_category=FinCategory.objects.create(tenant_id=other,fund=foreign,kind="income",name="Foreign")
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                fixed=Fund.objects.get(kind="self_support")
+                fixed.start_date=date(2026,1,1)
+                fixed.opening_amount=100
+                fixed.save(update_fields=["start_date","opening_amount"])
+                no_grant=Fund.objects.get(kind="construction")
+                season=Fund.objects.create(tenant_id=tid,kind="season",name="Season",start_date=date(2026,1,1))
+                unit=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="Unit fixture")
+                unit_fund=Fund.objects.create(tenant_id=tid,kind="unit",unit=unit,name="Unit fixture",start_date=date(2026,1,1))
+                income=FinCategory.objects.create(tenant_id=tid,fund=fixed,kind="income",name="Income")
+                expense=FinCategory.objects.create(tenant_id=tid,fund=fixed,kind="expense",name="Expense")
+                disabled=FinCategory.objects.create(tenant_id=tid,fund=fixed,kind="income",name="Disabled",active=False)
+                season_expense=FinCategory.objects.create(tenant_id=tid,fund=season,kind="expense",name="Expense")
+                unit_income=FinCategory.objects.create(tenant_id=tid,fund=unit_fund,kind="income",name="Income")
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Entry fixture",scope_types=["fund"])
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.create",field_group="")
+                for fund in (fixed,season,unit_fund):
+                    AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                        starts_at=now,scope_type="fund",scope_fund=fund)
+            data={"request_id":str(uuid.uuid4()),"event_date":"2026-03-10","kind":"income",
+                  "category_id":income.pk,"amount":50,"method":"cash","content":"Receipt fixture"}
+            def post(fund, values):
+                return confirm_entry(raw,fund.pk,values,preview_entry(raw,fund.pk,values)["token"])
+            for fund in (foreign,no_grant):
+                with self.assertRaises(PermissionDenied):
+                    preview_entry(raw,fund.pk,data)
+            for changes in ({"amount":0},{"amount":-1},{"category_id":expense.pk},
+                            {"category_id":disabled.pk},{"category_id":foreign_category.pk},
+                            {"category_id":season_expense.pk},{"event_date":"2025-12-31"}):
+                with self.assertRaises(ValidationError):
+                    preview_entry(raw,fixed.pk,dict(data,**changes))
+            proof=preview_entry(raw,fixed.pk,data)
+            self.assertFalse(proof["duplicate_warning"])
+            with tenant_transaction(tid):
+                self.assertFalse(FinEntry.objects.exists())
+            with self.assertRaises(ValidationError):
+                confirm_entry(raw,fixed.pk,dict(data,amount=99),proof["token"])
+            first=confirm_entry(raw,fixed.pk,data,proof["token"])
+            self.assertEqual(confirm_entry(raw,fixed.pk,data,proof["token"]),first)
+            self.assertTrue(preview_entry(raw,fixed.pk,dict(data,request_id=str(uuid.uuid4())))["duplicate_warning"])
+            changed=dict(data,amount=51)
+            with self.assertRaises(ValidationError):
+                post(fixed,changed)
+            spend=dict(data,request_id=str(uuid.uuid4()),event_date="2026-04-10",
+                kind="expense",category_id=expense.pk,amount=140,content="Payment fixture")
+            post(fixed,spend)
+            # Earlier expense looks affordable at that date but would make
+            # the later daily balance negative.
+            with self.assertRaises(ValidationError):
+                preview_entry(raw,fixed.pk,dict(spend,request_id=str(uuid.uuid4()),event_date="2026-02-01",amount=20))
+            post(season,dict(spend,request_id=str(uuid.uuid4()),category_id=season_expense.pk,amount=500))
+            with tenant_transaction(tid):
+                FundPeriod.objects.create(tenant_id=tid,fund=fixed,month=date(2026,5,1),locked=True)
+            with self.assertRaises(ValidationError):
+                preview_entry(raw,fixed.pk,dict(data,request_id=str(uuid.uuid4())))
+            pending=dict(data,request_id=str(uuid.uuid4()),event_date="2026-06-01")
+            token=preview_entry(raw,fixed.pk,pending)["token"]
+            with tenant_transaction(tid):
+                FundPeriod.objects.create(tenant_id=tid,fund=fixed,month=date(2026,6,1),locked=True)
+            with self.assertRaises(ValidationError):
+                confirm_entry(raw,fixed.pk,pending,token)
+            with tenant_transaction(tid):
+                pastor=Person.objects.create(tenant_id=tid,full_name="Pastor fixture",normalized_name="pastor fixture")
+                MinistryAssignment.objects.create(tenant_id=tid,person=pastor,kind="pastor",valid_from=timezone.localdate(),actor=owner)
+                AccountPersonLink.objects.create(tenant_id=tid,member=member,person=pastor,actor=owner,reason="Fixture")
+            with self.assertRaises(PermissionDenied):
+                preview_entry(raw,fixed.pk,pending)
+            post(unit_fund,dict(data,request_id=str(uuid.uuid4()),category_id=unit_income.pk))
+            with tenant_transaction(tid):
+                self.assertEqual(FinEntry.objects.count(),4)
+                self.assertEqual(FinEntryRevision.objects.filter(action="create").count(),4)
+                self.assertEqual(AuditEvent.objects.filter(action="finance.entry_create").count(),4)
+                self.assertEqual(FinEntry.objects.get(pk=first).event_date,date(2026,3,10))
+                self.assertEqual(FinEntry.objects.get(pk=first).creator_id,owner.pk)
+                self.assertEqual(Fund.objects.get(pk=fixed.pk).opening_amount,100)
+                self.assertFalse(FinEntry.objects.filter(fund=no_grant).exists())
+            with tenant_transaction(other):
+                self.assertFalse(FinEntry.objects.exists())
