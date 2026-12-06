@@ -3904,6 +3904,43 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(list(CpMembership.objects.order_by("pk").values()),cp_before)
                 self.assertEqual(list(OrganizationUnit.objects.order_by("pk").values()),unit_rows)
                 self.assertEqual(list(Fund.objects.order_by("pk").values()),fund_rows)
+            # Exercise HN/DN current attendance, aged subgroup rules and
+            # outstanding future fund grants without mutating them in preflight.
+            from datetime import timedelta
+            from .models import AgeRule,AgeRuleVersion,SubgroupMembership,MemberState
+            with tenant_transaction(tid):
+                today=timezone.localdate()
+                for unit_id in (hn,dn):
+                    BaseAttendance.objects.create(tenant_id=tid,unit_id=unit_id,person_id=pid,valid_from=today,actor=operator)
+                MemberState.objects.filter(person_id=pid,valid_to__isnull=True).update(state="inactive",reason="Fixture")
+                age_bn=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="age",name="Age closure fixture")
+                age_child=Subgroup.objects.create(tenant_id=tid,department=age_bn,mode="age",name="Age child closure fixture")
+                version=AgeRuleVersion.objects.create(tenant_id=tid,number=1,state="draft")
+                AgeRule.objects.create(tenant_id=tid,version=version,department=age_bn,min_age=0)
+                AgeRule.objects.create(tenant_id=tid,version=version,department=age_bn,subgroup=age_child,min_age=0)
+                BnMembership.objects.create(tenant_id=tid,department=age_bn,person_id=pid,kind="primary",valid_from=today,actor=operator)
+                SubgroupMembership.objects.create(tenant_id=tid,department=age_bn,subgroup=age_child,person_id=pid,valid_from=today,actor=operator)
+                age_before=list(AgeRule.objects.order_by("pk").values())
+                attendance_before=list(BaseAttendance.objects.order_by("pk").values())
+                group_before=list(SubgroupMembership.objects.order_by("pk").values())
+                fund_group=PermissionGroup.objects.create(tenant_id=tid,name="Future fund closure fixture",scope_types=["fund"])
+                future=AccessGrant.objects.create(tenant_id=tid,member=member,group=fund_group,issuer=owner,scope_type="fund",
+                    scope_fund=Fund.objects.get(unit_id=empty_hn),starts_at=now+timedelta(days=1))
+            for unit_id in (hn,dn):
+                self.assertTrue(any("Còn quan hệ sinh hoạt" in item for item in unit_detail(op_raw,unit_id)["closure_blockers"]))
+            self.assertTrue(any("Còn Tín Hữu thuộc Chi Phái" in item for item in unit_detail(op_raw,cp)["closure_blockers"]))
+            self.assertTrue(any("Còn quyền theo đơn vị hoặc quỹ" in item for item in unit_detail(op_raw,empty_hn)["closure_blockers"]))
+            age_review=department_detail(op_raw,age_bn.pk)
+            self.assertTrue(any("Cần kiểm tra cấu hình tuổi" in item for item in age_review["closure_blockers"]))
+            self.assertTrue(any("Còn quan hệ Ban viên" in item for item in age_review["closure_blockers"]))
+            self.assertEqual(set(age_review["groups"][0]["closure_blockers"]),{
+                "Còn quan hệ thành viên Ban con cần xử lý.","Cần xử lý cấu hình tuổi Ban con và phân bổ theo kỳ."})
+            with tenant_transaction(tid):
+                self.assertEqual(list(AgeRule.objects.order_by("pk").values()),age_before)
+                self.assertEqual(list(BaseAttendance.objects.order_by("pk").values()),attendance_before)
+                self.assertEqual(list(SubgroupMembership.objects.order_by("pk").values()),group_before)
+                self.assertIsNone(AccessGrant.objects.get(pk=future.pk).revoked_at)
+                self.assertTrue(OrganizationUnit.objects.get(pk=age_bn.pk).active)
             revoke_grant(raw,extra_grant,"Organization person fixture complete")
             # Replace the church-scoped source with an exact CP-only grant.
             from .grants import revoke_grant
