@@ -249,60 +249,74 @@ def finance_overview(raw, start=None, end=None):
 
 def entry_report(raw, fund_id, start=None, end=None, *, category_id=None,
                  kind=None, method=None, keyword=None, page=1):
-    """Ordinary effective-entry list; filtered totals are NOT fund balances.
-
-    Require both reporting and detail rights; only donor-authorized users
-    may search free text or receive text/donor fields. No receipt metadata.
-    """
-    scope = Scope("fund", fund_id)
-    with scoped_access(raw, scope, "finance.detail",
+    """Ordinary effective-entry list; filtered totals are not fund balances."""
+    with scoped_access(raw, Scope("fund", fund_id), "finance.detail",
                        business_guard=lambda fund: True) as (principal, fund):
-        if not can_report(principal, fund):
+        return _entry_report(principal, fund, start, end, category_id=category_id,
+                             kind=kind, method=method, keyword=keyword, page=page)
+
+
+def _entry_report(principal, fund, start=None, end=None, *, category_id=None,
+                  kind=None, method=None, keyword=None, page=1, export=False):
+    """Internal projection shared by list and export; caller authorizes detail."""
+    scope = Scope("fund", fund.pk)
+    if not can_report(principal, fund):
+        raise PermissionDenied()
+    allowed = donor_read(principal, scope)
+    if export:
+        allowed = allowed and permission_tuple_exists(principal, scope, "report.export", "donor")
+    if keyword is not None and not allowed:
+        raise PermissionDenied()
+    if (keyword is not None and (not isinstance(keyword, str)
+                                or not keyword.strip() or len(keyword) > 250)):
+        raise ValidationError("Từ khóa không hợp lệ.")
+    if kind is not None and kind not in ("income", "expense"):
+        raise ValidationError("Loại giao dịch không hợp lệ.")
+    if method is not None and method not in ("cash", "bank"):
+        raise ValidationError("Hình thức thanh toán không hợp lệ.")
+    if type(page) is not int or page < 1:
+        raise ValidationError("Trang không hợp lệ.")
+    start, end = dates(start, end)
+    base = _fund_report(fund, start, end)
+    rows = FinEntry.objects.filter(tenant_id=principal.tenant_id, fund=fund,
+        status="effective", event_date__range=(start, end))
+    if category_id is not None:
+        if type(category_id) is not int or category_id <= 0 or not FinCategory.objects.filter(
+                tenant_id=principal.tenant_id, fund=fund, pk=category_id).exists():
             raise PermissionDenied()
-        allowed = donor_read(principal, scope)
-        if keyword is not None and not allowed:
-            raise PermissionDenied()
-        if (keyword is not None and (not isinstance(keyword, str)
-                                    or not keyword.strip() or len(keyword) > 250)):
-            raise ValidationError("Từ khóa không hợp lệ.")
-        if kind is not None and kind not in ("income", "expense"):
-            raise ValidationError("Loại giao dịch không hợp lệ.")
-        if method is not None and method not in ("cash", "bank"):
-            raise ValidationError("Hình thức thanh toán không hợp lệ.")
-        if type(page) is not int or page < 1:
-            raise ValidationError("Trang không hợp lệ.")
-        start, end = dates(start, end)
-        base = _fund_report(fund, start, end)
-        rows = FinEntry.objects.filter(tenant_id=principal.tenant_id, fund=fund,
-            status="effective", event_date__range=(start, end))
-        if category_id is not None:
-            if type(category_id) is not int or category_id <= 0 or not FinCategory.objects.filter(
-                    tenant_id=principal.tenant_id, fund=fund, pk=category_id).exists():
-                raise PermissionDenied()
-            rows = rows.filter(category_id=category_id)
-        if kind is not None:
-            rows = rows.filter(kind=kind)
-        if method is not None:
-            rows = rows.filter(method=method)
-        if keyword is not None:
-            rows = rows.filter(content__icontains=keyword.strip())
-        pager = Paginator(rows.select_related("category").order_by("event_date", "pk"), 50)
+        rows = rows.filter(category_id=category_id)
+    if kind is not None:
+        rows = rows.filter(kind=kind)
+    if method is not None:
+        rows = rows.filter(method=method)
+    if keyword is not None:
+        rows = rows.filter(content__icontains=keyword.strip())
+    ordered = rows.select_related("category").order_by("event_date", "pk")
+    if export:
+        count = ordered.count()
+        if count > 20000:
+            raise ValidationError("Báo cáo vượt 20.000 dòng; hãy thu hẹp bộ lọc.")
+        current = ordered
+        pages = 1
+    else:
+        pager = Paginator(ordered, 50)
         if page > pager.num_pages:
             raise ValidationError("Trang không tồn tại.")
         current = pager.page(page)
-        income = total(rows.filter(kind="income"))
-        expense = total(rows.filter(kind="expense"))
-        return {"fund_id": fund.pk, "fund_name": fund.name, "unit_id": fund.unit_id,
-                "start": start.isoformat(), "end": end.isoformat(), "currency": "VND",
-                "data_status": base["data_status"], "period": base["period"],
-                "scope": "filtered_ordinary_entries", "filters": {
-                    "category_id": category_id, "kind": kind, "method": method,
-                    "keyword": keyword.strip() if keyword is not None else None},
-                "filtered_totals": {"income": income, "expense": expense,
-                                    "net_income": income - expense} if base["totals"] is not None else None,
-                "page": page, "pages": pager.num_pages, "count": pager.count,
-                "rows": [dict(project_entry(entry_state(row), allow_donor=allowed),
-                              category_name=row.category.name) for row in current]}
+        count, pages = pager.count, pager.num_pages
+    income = total(rows.filter(kind="income"))
+    expense = total(rows.filter(kind="expense"))
+    return {"fund_id": fund.pk, "fund_name": fund.name, "unit_id": fund.unit_id,
+            "start": start.isoformat(), "end": end.isoformat(), "currency": "VND",
+            "data_status": base["data_status"], "period": base["period"],
+            "scope": "filtered_ordinary_entries", "filters": {
+                "category_id": category_id, "kind": kind, "method": method,
+                "keyword": keyword.strip() if keyword is not None else None},
+            "filtered_totals": {"income": income, "expense": expense,
+                                "net_income": income - expense} if base["totals"] is not None else None,
+            "page": page, "pages": pages, "count": count,
+            "rows": [dict(project_entry(entry_state(row), allow_donor=allowed),
+                          category_name=row.category.name) for row in current]}
 
 
 def _authorized_report_fund(principal, fund_id):
