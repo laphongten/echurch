@@ -3,8 +3,13 @@ from django.urls import path
 
 from accounts import views
 from finance import views as finance_views
+from finance import report_views
 
 urlpatterns = [
+    path("finance/funds/", report_views.overview_view, name="finance_overview"),
+    path("finance/funds/export/", report_views.overview_export_view, name="finance_overview_export"),
+    path("finance/funds/<int:fund_id>/", report_views.fund_view, name="finance_fund_report"),
+    path("finance/funds/<int:fund_id>/export/", report_views.fund_export_view, name="finance_fund_export"),
     path("settings/finance/", finance_views.finance_settings, name="finance_settings"),
     path("settings/finance/season/create/", finance_views.finance_season_create, name="finance_season_create"),
     path("settings/finance/<int:fund_id>/<str:operation>/", finance_views.finance_setup_change, name="finance_setup_change"),
