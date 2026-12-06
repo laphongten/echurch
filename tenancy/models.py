@@ -260,6 +260,48 @@ class PersonVersion(models.Model):
         ]
 
 
+class AgeCandidate(models.Model):
+    """Cutoff projection, separate from actual membership history."""
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    cycle = models.ForeignKey(AgeCycle, on_delete=models.PROTECT)
+    person = models.ForeignKey(Person, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=12, choices=[("primary","Ban chính"),("supplement","Phụ Nữ bổ sung")])
+    source_department = models.ForeignKey(OrganizationUnit, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    target_department = models.ForeignKey(OrganizationUnit, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    source_subgroup = models.ForeignKey(Subgroup, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    target_subgroup = models.ForeignKey(Subgroup, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    warning = models.CharField(max_length=250, blank=True, default="")
+    refreshed_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","id"], name="age_candidate_tenant_id"),
+            models.UniqueConstraint(fields=["tenant","cycle","person","kind"], name="age_candidate_unique"),
+            models.CheckConstraint(condition=models.Q(kind__in=["primary","supplement"]), name="age_candidate_kind"),
+            models.CheckConstraint(condition=models.Q(source_subgroup__isnull=True)|models.Q(source_department__isnull=False), name="age_candidate_source_parent"),
+            models.CheckConstraint(condition=models.Q(target_subgroup__isnull=True)|models.Q(target_department__isnull=False), name="age_candidate_target_parent"),
+            models.CheckConstraint(condition=models.Q(kind="primary")|(models.Q(source_department__isnull=False,target_department__isnull=False)&models.Q(source_department=models.F("target_department"))), name="age_candidate_supplement_stays"),
+        ]
+
+
+class AgeMove(models.Model):
+    """One durable execution outcome per candidate; retries update failures only."""
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    candidate = models.OneToOneField(AgeCandidate, on_delete=models.PROTECT)
+    result = models.CharField(max_length=12, choices=[("success","Đã chuyển"),("unchanged","Không đổi"),("exception","Ngoại lệ"),("error","Lỗi")])
+    event = models.ForeignKey(PersonVersion, on_delete=models.PROTECT, null=True, blank=True)
+    reason = models.CharField(max_length=250, blank=True, default="")
+    recorded_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(result__in=["success","unchanged","exception","error"]), name="age_move_result_valid"),
+            models.CheckConstraint(condition=models.Q(result="success",event__isnull=False)|(~models.Q(result="success")&models.Q(event__isnull=True)), name="age_move_event_required"),
+        ]
+
+
+
 class NewBelieverPeriod(models.Model):
     tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
     person = models.ForeignKey(Person, on_delete=models.PROTECT)
