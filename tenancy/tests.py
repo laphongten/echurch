@@ -8301,7 +8301,7 @@ class RegistrationTests(TransactionTestCase):
                 grant("finance.detail","receipt")
                 grant("file.download","receipt")
                 self.assertEqual(len(list_receipts(raw,fund.pk,eid)),2)
-                self.assertTrue(download_receipt(raw,fund.pk,eid,ids[0])["content"].startswith(b"\\x89PNG"))
+                self.assertTrue(download_receipt(raw,fund.pk,eid,ids[0])["content"].startswith(bytes([137])+b"PNG"))
                 with self.assertRaises(PermissionDenied):
                     download_receipt(raw,foreign.pk,eid,ids[0])
                 with tenant_transaction(tid):
