@@ -98,6 +98,9 @@ def prepare(principal,unit,selection,data):
            "unit_name":unit.name,"person":person.pk,"operation":operation,"head":head,
            "old":old.pk if old else None,"old_group":old_group.pk if old_group else None,
            "new_group":group_id,"date":effective.isoformat(),"seq":seq}
+    if operation=="leave":
+        from .unit_offices import impact_proof
+        proof["office_impact"]=impact_proof(principal,person.pk,unit.pk,effective,seq)
     return person,old,old_group,group_id,effective,seq,proof
 
 
@@ -106,6 +109,7 @@ def preview_supplement(raw,department_id,selection,data):
         person,*_,proof=prepare(principal,unit,selection,data)
         return {"name":person.full_name,"code":person.member_code,
                 "operation":"Tham gia" if proof["operation"]=="join" else "Kết thúc tham gia",
+                "review_unit_leadership":proof.get("office_impact",{}).get("review",False),
                 "token":signing.dumps(proof,salt=MOVE_SALT)}
 
 

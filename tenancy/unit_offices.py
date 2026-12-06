@@ -291,6 +291,25 @@ def confirm(raw,unit_id,operation,target,data,token):
         return obj.pk
 
 
+def affected_offices(tenant_id,person_id,day,sequence,*,unit_id=None):
+    """Internal snapshot for a signed digest, not a source-profile projection."""
+    rows=UnitOfficeAssignment.objects.filter(tenant_id=tenant_id,person_id=person_id,
+        valid_to__isnull=True,unit__kind__in=("cp","bn")).filter(
+        Q(valid_from__lt=day)|Q(valid_from=day,from_sequence__lte=sequence))
+    if unit_id is not None:
+        rows=rows.filter(unit_id=unit_id)
+    return [snapshot(row) for row in rows.order_by("pk")]
+
+
+def impact_proof(p,person_id,unit_id,day,sequence):
+    """Expose a flag only to reviewers of the affected unit; never sign raw IDs."""
+    rows=affected_offices(p.tenant_id,person_id,day,sequence,unit_id=unit_id)
+    scope=Scope("unit",unit_id)
+    permitted=all(allowed(p,a,f) or permission_tuple_exists(p,scope,a,f)
+        for a,f in (("org.view",""),("leadership.review",""),("person.view","identity"),("person.view","state")))
+    return {"digest":digest_data({"offices":rows},[]),"review":bool(rows) and permitted}
+
+
 WARNING_SALT="unit-office-warning"
 
 

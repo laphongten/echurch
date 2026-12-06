@@ -8,6 +8,6 @@
 <input type="hidden" name="selection" value="{{ row.selection }}"><input type="hidden" name="operation" value="{{ row.operation }}">
 <label>Ngày hiệu lực <input name="effective_on" type="date" value="{{ today }}" required></label>
 <button name="stage" value="preview">{% if row.operation == "join" %}Xem trước tham gia{% else %}Xem trước kết thúc tham gia{% endif %}</button></form>{% endfor %}
-{% if preview %}<h2>Xem trước — chưa lưu</h2><p>{{ preview.name }} — {{ preview.code }}: {{ preview.operation }} {{ name }}.</p><p>Rà soát chức vụ và quyền liên quan; hệ thống không tự thay đổi các quyền này.</p>
+{% if preview %}<h2>Xem trước — chưa lưu</h2><p>{{ preview.name }} — {{ preview.code }}: {{ preview.operation }} {{ name }}.</p>{% if preview.review_unit_leadership %}<p role="status">Có chức vụ tại Ban này cần rà soát.</p>{% endif %}<p>Rà soát chức vụ và quyền liên quan; hệ thống không tự thay đổi các quyền này.</p>
 <form method="post">{% csrf_token %}<input type="hidden" name="selection" value="{{ selection }}"><input type="hidden" name="operation" value="{{ data.operation }}"><input type="hidden" name="effective_on" value="{{ data.effective_on }}"><input type="hidden" name="preview" value="{{ preview.token }}"><button name="stage" value="confirm">Xác nhận</button></form>{% endif %}
 <p><a href="{% url 'department_detail' department_id %}">Về Ban Ngành</a></p></section>{% endblock %}

@@ -739,6 +739,13 @@ def state_impact(principal, person, before, after):
             "review_leadership":after in ("inactive","deceased")}
 
 
+def allocation_office_impact(principal,person,plan,day,sequence):
+    if not plan or not plan["old"] or plan["old"]==plan["new"]:
+        return {}
+    from .unit_offices import impact_proof
+    return impact_proof(principal,person.pk,plan["old"],day,sequence)
+
+
 def prepare_edit(principal, person, group, data):
     d=clean_fields(PersonEditForm(data,group=group),data)
     effective=d["effective_on"]
@@ -771,7 +778,9 @@ def prepare_edit(principal, person, group, data):
         if candidates and group=="contact" and not can_edit_group(principal, "contact"):
             raise ValidationError("Cần người có thẩm quyền cấp Hội Thánh kiểm tra trước khi lưu.")
     impact=state_impact(principal,person,before["state"],after["state"]) if group=="state" else None
-    digest=digest_data({"data":d,"before":before,"last":last,"seq":seq,"plan":plan,"impact":impact},candidates)
+    office_impact=allocation_office_impact(principal,person,plan,effective,seq)
+    digest=digest_data({"data":d,"before":before,"last":last,"seq":seq,"plan":plan,"impact":impact,
+        "office_impact":office_impact},candidates)
     proof={"tenant":principal.tenant_id,"actor":principal.account_id,"person":person.pk,"group":group,"digest":digest}
     return d,before,after,seq,plan,candidates,proof
 
@@ -797,7 +806,8 @@ def preview_edit(raw,person_id,group,data):
                 state_effect["base_count"]=len(impact["bases"])
         return {"state_effect":state_effect,"token":signing.dumps(proof,salt="person-edit"),"suspected":bool(candidates),
             "allocation_changed":changed, "allocation_labels":labels,
-            "allocation_warning":bool(plan and plan["warning"])}
+            "allocation_warning":bool(plan and plan["warning"]),
+            "review_unit_leadership":allocation_office_impact(principal,person,plan,d["effective_on"],seq).get("review",False)}
 
 
 def confirm_edit(raw,person_id,group,data,token,verified_distinct=False):

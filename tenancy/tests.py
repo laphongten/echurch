@@ -1018,7 +1018,7 @@ class RegistrationTests(TransactionTestCase):
         from .models import OrganizationUnit,Person,PersonCapacity,MemberState,CpMembership,BnMembership,UnitOfficeRole,UnitOfficeAssignment,UnitOfficeWarning,PersonVersion
         from .unit_offices import record_unit_warnings,warning_rows,preview_warning,confirm_warning,preview,confirm
         from .organization import authorized
-        from .chi_phai import persist_move
+        from .chi_phai import persist_move,preview_move,confirm_move,preview_bulk
         from .people import preview_edit,confirm_edit,close_period
         owner, outsider=[self.pending("unit-warning-"+key) for key in ("owner","other")]
         with self.runtime():
@@ -1036,7 +1036,7 @@ class RegistrationTests(TransactionTestCase):
                 group=PermissionGroup.objects.create(tenant_id=tid,name="Office warning fixture rights")
                 for action,field in (("org.view",""),("leadership.assign",""),("leadership.end",""),("leadership.review",""),
                     ("person.view","identity"),("person.view","state"),("person.view","state_reason"),
-                    ("person.edit_state","state"),("person.edit_state","state_reason")):
+                    ("person.edit_state","state"),("person.edit_state","state_reason"),("cp.transfer",""),("person.search","identity")):
                     GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
                 AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,starts_at=now)
                 cp=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="CP warning fixture")
@@ -1054,9 +1054,21 @@ class RegistrationTests(TransactionTestCase):
                 ca=UnitOfficeAssignment.objects.create(tenant_id=tid,unit=cp,role=cpr,kind="head",person=person,valid_from=day,actor=owner)
                 ba=UnitOfficeAssignment.objects.create(tenant_id=tid,unit=bn,role=bnr,kind="head",person=person,valid_from=day,actor=owner)
                 grants=list(AccessGrant.objects.order_by("pk").values())
+            move={"branch":str(cp2.pk),"effective_on":day.isoformat()}
+            proof=preview_move(raw,person.pk,move)
+            self.assertTrue(proof["review_unit_leadership"])
+            self.assertTrue(preview_bulk(raw,[str(person.pk)],move)["rows"][0]["review_unit_leadership"])
+            with tenant_transaction(tid):
+                review_permission=GroupPermission.objects.get(group=group,action_code="leadership.review")
+                review_permission.delete()
+            self.assertFalse(preview_move(raw,person.pk,move)["review_unit_leadership"])
+            with self.assertRaises(ValidationError):
+                confirm_move(raw,person.pk,move,proof["token"],True)
+            with tenant_transaction(tid):
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="leadership.review",field_group="")
+                self.assertFalse(UnitOfficeWarning.objects.exists())
+            confirm_move(raw,person.pk,move,preview_move(raw,person.pk,move)["token"],True)
             with authorized(raw,["org.view"]) as (principal,_):
-                persist_move(principal,person,current,cp2.pk,day,2,"cp.transfer",
-                    {"old":cp.pk,"new":cp2.pk,"old_name":cp.name,"new_name":cp2.name})
                 event=PersonVersion.objects.get(person=person,sequence=2)
                 record_unit_warnings(event,lost_cp=cp.pk)
             with tenant_transaction(tid):

@@ -78,6 +78,9 @@ def prepare(principal, person_id, data, *, shared=None):
     proof = {"tenant": principal.tenant_id, "actor": principal.account_id, "person": person.pk,
              "old": old_id, "new": target, "old_name": old_name, "new_name": new_name,
              "interval": current.pk if current else None, "head": head, "date": effective.isoformat()}
+    if current and old_id!=target:
+        from .unit_offices import impact_proof
+        proof["office_impact"]=impact_proof(principal,person.pk,old_id,effective,seq)
     return person, current, target, effective, seq, action, proof
 
 
@@ -86,7 +89,8 @@ def preview_move(raw, person_id, data):
         *_, proof = prepare(principal, person_id, data)
         return {"token": signing.dumps(proof, salt=SALT), "old": proof["old_name"], "new": proof["new_name"],
                 "moving": proof["old"] is not None and proof["new"] != proof["old"],
-                "changed": proof["old"] != proof["new"]}
+                "changed": proof["old"] != proof["new"],
+                "review_unit_leadership":proof.get("office_impact",{}).get("review",False)}
 
 
 def confirm_move(raw, person_id, data, token, confirmed=False):
@@ -151,7 +155,8 @@ def prepare_bulk(principal, member_ids, data):
         plans.append(plan)
         rows.append({"id": pk, "name": person.full_name, "error": "", "old": proof["old_name"],
                      "new": proof["new_name"], "changed": proof["old"] != proof["new"],
-                     "moving": proof["old"] is not None and proof["old"] != proof["new"]})
+                     "moving": proof["old"] is not None and proof["old"] != proof["new"],
+                     "review_unit_leadership":proof.get("office_impact",{}).get("review",False)})
     digest = hashlib.sha256(json.dumps([item[-1] for item in plans], sort_keys=True).encode()).hexdigest()
     return plans, rows, {"tenant": principal.tenant_id, "actor": principal.account_id, "ids": ids, "digest": digest}
 
@@ -278,9 +283,13 @@ def scoped_plans(principal, branch_id, selections, data):
                  "old_name": current.branch.name if current else OUTSIDE,
                  "new_name": branch_name if target else OUTSIDE,
                  "interval": current.pk if current else None, "head": head, "date": effective.isoformat()}
+        if current and current.branch_id!=target:
+            from .unit_offices import impact_proof
+            proof["office_impact"]=impact_proof(principal,person.pk,current.branch_id,effective,seq)
         plans.append((person, current, target, effective, seq, action, proof))
         rows.append({"name": person.full_name, "code": person.member_code, "old": proof["old_name"],
-                     "new": proof["new_name"], "moving": current is not None})
+                     "new": proof["new_name"], "moving": current is not None,
+                     "review_unit_leadership":proof.get("office_impact",{}).get("review",False)})
     digest = hashlib.sha256(json.dumps([plan[-1] for plan in plans], sort_keys=True).encode()).hexdigest()
     proof = {"tenant": principal.tenant_id, "actor": principal.account_id,
              "branch": branch_id, "direction": direction, "digest": digest}

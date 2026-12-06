@@ -37,7 +37,7 @@
       {% else %}
         <h2>Xem trước, chưa lưu</h2>
         <ul>{% for row in preview.rows %}
-          <li>{% if row.error %}Hồ sơ #{{ row.id }}: {{ row.error }}{% elif row.changed %}{{ row.name }}: {{ row.old }} → {{ row.new }}{% else %}{{ row.name }}: Không thay đổi{% endif %}.</li>
+          <li>{% if row.error %}Hồ sơ #{{ row.id }}: {{ row.error }}{% elif row.changed %}{{ row.name }}: {{ row.old }} → {{ row.new }}{% else %}{{ row.name }}: Không thay đổi{% endif %}.{% if row.review_unit_leadership %} Có chức vụ cần rà soát.{% endif %}</li>
         {% endfor %}</ul>
         {% for id in selected %}<input type="hidden" name="member" value="{{ id }}">{% endfor %}
       {% endif %}
