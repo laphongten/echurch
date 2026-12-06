@@ -5,7 +5,6 @@ from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_http_methods
-from django.utils import timezone
 
 from accounts.views import raw_session
 from tenancy.access import account_access
@@ -67,6 +66,21 @@ def finance_settings(request):
     return render(request, "finance/settings.html", {"church": church, "funds": rows, "can_create": create})
 
 
+PREVIEW_LABELS = {"name": "Tên", "kind": "Loại", "start_date": "Ngày bắt đầu",
+                  "expected_end": "Ngày kết thúc dự kiến", "opening_amount": "Số dư khởi tạo (VNĐ)",
+                  "opening_note": "Ghi chú", "position": "Thứ tự", "active": "Đang sử dụng"}
+
+
+def preview_rows(result, operation):
+    keys = {"opening": ("start_date", "opening_amount", "opening_note"),
+            "category_create": ("name", "kind", "position", "active"),
+            "category_update": ("name", "position", "active"),
+            "category_delete": ("name", "kind", "position", "active"),
+            "season_create": ("name", "start_date", "expected_end", "opening_amount")}[operation]
+    return [{"label": PREVIEW_LABELS[key], "before": result.get("before", {}).get(key),
+             "after": result.get("after", {}).get(key)} for key in keys]
+
+
 OPERATIONS = {"opening": (OpeningForm, "Khai báo số dư khởi tạo"),
               "category_create": (NewCategoryForm, "Thêm danh mục"),
               "category_update": (CategoryForm, "Sửa danh mục"),
@@ -111,6 +125,7 @@ def finance_setup_change(request, fund_id, operation, category_id=None):
                 return redirect("finance_settings")
             result = preview(raw, fund_id, operation, data, category_id=category_id)
             context["preview"] = result
+            context["changes"] = preview_rows(result, operation)
         except ValidationError as exc:
             form.add_error(None, exc)
             return render(request, "finance/setup_change.html", context, status=400)
@@ -139,7 +154,9 @@ def finance_season_create(request):
             if request.POST.get("preview"):
                 confirm_season(raw, tenant_id, data, request.POST["preview"])
                 return redirect("finance_settings")
-            context["preview"] = preview_season(raw, tenant_id, data)
+            result = preview_season(raw, tenant_id, data)
+            context["preview"] = result
+            context["changes"] = preview_rows(result, "season_create")
         except ValidationError as exc:
             form.add_error(None, exc)
             return render(request, "finance/setup_change.html", context, status=400)
