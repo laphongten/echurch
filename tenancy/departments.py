@@ -214,14 +214,18 @@ def version_snapshot(tenant_id, version):
         .values("department_id", "subgroup_id", "min_age", "max_age"))
 
 
-def impact_preview(principal, draft, effective, page):
+def impact_preview(principal, draft, effective, page, *, unit=None):
     """Read-only simulation at a chosen cutoff; never activates a draft."""
     from django.core.paginator import Paginator
-    from .models import Person, PersonCapacity, MemberState, BnMembership, SubgroupMembership
+    from .models import Person, PersonCapacity, MemberState, BnMembership, SubgroupMembership, UnitOfficeAssignment
     from .people import age_at, allowed
     tid = principal.tenant_id
-    if not all(allowed(principal, "person.view", field) for field in ("identity", "state")):
-        raise PermissionDenied()
+    if unit is None:
+        if not all(allowed(principal, "person.view", field) for field in ("identity", "state")):
+            raise PermissionDenied()
+    else:
+        from .department_members import require_scope
+        require_scope(principal,unit)
     if not coverage(tid, draft):
         raise ValidationError("Cấu hình Ban chính chưa hợp lệ; không thể dự kiến phân Ban.")
     rules = list(AgeRule.objects.filter(tenant_id=tid, version=draft, department__active=True)
@@ -252,10 +256,27 @@ def impact_preview(principal, draft, effective, page):
         valid_to__isnull=True, person_id__in=people.values("pk")).select_related("subgroup")}
     names = dict(OrganizationUnit.objects.filter(tenant_id=tid,kind="bn").values_list("pk","name"))
     group_names = dict(Subgroup.objects.filter(tenant_id=tid).values_list("pk","name"))
+    offices={}
+    office_query=UnitOfficeAssignment.objects.filter(tenant_id=tid,unit__kind="bn",valid_to__isnull=True,
+        person_id__in=people.values("pk"))
+    if unit is not None:
+        office_query=office_query.filter(unit=unit)
+    for pid,department,group_id in office_query.values_list("person_id","unit_id","role__subgroup_id"):
+        offices.setdefault((pid,department),set()).add(group_id)
     rows = []
     counts = {"people":0,"affected":0,"exceptions":0}
+    visible_affected,visible_exceptions=set(),set()
     def add(person, age, before, after, old_group, new_group, warning, kind):
+        if unit is not None and unit.pk not in (before,after):
+            return
+        if before!=after or old_group!=new_group:
+            visible_affected.add(person.pk)
+        if warning:
+            visible_exceptions.add(person.pk)
+        held=offices.get((person.pk,before),set())
+        office_warning=bool((before!=after and held) or (old_group is not None and old_group!=new_group and old_group in held))
         rows.append({"name":person.full_name,"code":person.member_code,"age":age,"kind":kind,
+            "office_warning":office_warning,
             "before":names.get(before,"Chưa phân"),"after":names.get(after,"Chưa phân"),
             "old_group":group_names.get(old_group,"Chưa phân"),"new_group":group_names.get(new_group,"Chưa phân"),
             "warning":warning})
@@ -298,7 +319,68 @@ def impact_preview(principal, draft, effective, page):
                         affected |= existing_id!=proposed
         counts["affected"] += int(affected)
         counts["exceptions"] += int(exception)
+    if unit is not None:
+        counts={"affected":len(visible_affected),"exceptions":len(visible_exceptions)}
     return {"counts":counts,"page":Paginator(rows,50).get_page(page),"effective":effective}
+
+
+class AgeCycleForm(forms.Form):
+    notice_date = forms.DateField(label="Ngày thông báo", widget=forms.DateInput(attrs={"type":"date"}))
+    cutoff_date = forms.DateField(label="Ngày giới hạn", widget=forms.DateInput(attrs={"type":"date"}))
+    recurring = forms.BooleanField(label="Lặp hằng năm", required=False)
+
+    def clean(self):
+        data=super().clean()
+        notice,cutoff=data.get("notice_date"),data.get("cutoff_date")
+        if notice and cutoff and (notice>cutoff or cutoff<timezone.localdate()):
+            raise ValidationError("Ngày thông báo không sau ngày giới hạn; ngày giới hạn không trước hôm nay.")
+        return data
+
+
+def cycle_snapshot(cycle):
+    if cycle is None:
+        return {}
+    return {"id":cycle.pk,"notice_date":cycle.notice_date.isoformat(),
+        "cutoff_date":cycle.cutoff_date.isoformat(),"recurring":cycle.recurring,"state":cycle.state}
+
+
+def save_age_cycle(raw,data):
+    """Configure a single upcoming church-wide cycle; never execute it here."""
+    from .models import AgeCycle
+    with authorized(raw,["org.view","age.configure"]) as (principal,_):
+        cleaned=clean_fields(AgeCycleForm(data),data)
+        cycle=AgeCycle.objects.filter(tenant_id=principal.tenant_id,state__in=["scheduled","running"]).first()
+        if cycle and (cycle.state!="scheduled" or cycle.cutoff_date<timezone.localdate()):
+            raise ValidationError("Kỳ đã đến hạn xử lý; không ghi đè lịch.")
+        if AgeCycle.objects.filter(tenant_id=principal.tenant_id,cutoff_date=cleaned["cutoff_date"]).exclude(pk=cycle.pk if cycle else None).exists():
+            raise ValidationError("Ngày giới hạn đã có kỳ Tiễn–Đón.")
+        before=cycle_snapshot(cycle)
+        if cycle is None:
+            cycle=AgeCycle.objects.create(tenant_id=principal.tenant_id,actor_id=principal.account_id,**cleaned)
+        else:
+            for field,value in cleaned.items():
+                setattr(cycle,field,value)
+            cycle.save(update_fields=list(cleaned))
+        AuditEvent.objects.create(tenant_id=principal.tenant_id,actor_id=principal.account_id,
+            action="age.configure",object_kind="age_cycle",object_id=str(cycle.pk),result="success",
+            before=before,after=cycle_snapshot(cycle))
+        return cycle.pk
+
+
+def scheduled_preview(principal, *, unit=None, page=None):
+    """Live read-only in-app notice for the configured review window."""
+    from .models import AgeCycle
+    today=timezone.localdate()
+    cycle=AgeCycle.objects.filter(tenant_id=principal.tenant_id,state="scheduled",
+        notice_date__lte=today,cutoff_date__gte=today).first()
+    if cycle is None:
+        return None
+    version=version_for(principal.tenant_id,"draft") or version_for(principal.tenant_id,"current")
+    try:
+        impact=impact_preview(principal,version,cycle.cutoff_date,page,unit=unit)
+    except ValidationError as exc:
+        return {"cutoff":cycle.cutoff_date,"error":exc.messages[0]}
+    return {"cutoff":cycle.cutoff_date,"impact":impact}
 
 
 def overview(raw, cutoff=None, page=None):
@@ -324,7 +406,11 @@ def overview(raw, cutoff=None, page=None):
                 impact = impact_preview(principal,draft,effective,page)
             except ValidationError as exc:
                 impact_error = exc.messages[0]
-        return {"current": labels(current), "draft": labels(draft),
+        from .models import AgeCycle
+        cycle=AgeCycle.objects.filter(tenant_id=principal.tenant_id,state__in=["scheduled","running"]).first()
+        notice=scheduled_preview(principal,page=page) if all(allowed(principal,"person.view",f) for f in ("identity","state")) else None
+        return {"notice":notice,"cycle":cycle_snapshot(cycle),"cycle_editable":not cycle or (cycle.state=="scheduled" and cycle.cutoff_date>=timezone.localdate()),
+            "current": labels(current), "draft": labels(draft),
             "valid": coverage(principal.tenant_id, draft), "initial": current is None, "snapshot": token,
             "can_preview":can_preview,"impact":impact,"impact_error":impact_error,
             "cutoff":cutoff if cutoff is not None else timezone.localdate().isoformat()}
@@ -348,7 +434,7 @@ def confirm_initial(raw, snapshot):
             before={"state": "draft"}, after={"state": "current", "version": draft.number})
 
 
-def department_detail(raw, department_id):
+def department_detail(raw, department_id, page=None):
     from .department_members import member_scope, history_scope
     from .women_members import supplement_scope
     from .unit_offices import field_allowed
@@ -367,7 +453,8 @@ def department_detail(raw, department_id):
             for group in groups:
                 child=Subgroup.objects.get(tenant_id=principal.tenant_id,department=unit,pk=group["id"],active=True)
                 group["closure_blockers"]=closure_blockers(principal,unit,child)
-        return {"closure_blockers":closure_blockers(principal,unit) if can_review_closure else None,
+        notice=scheduled_preview(principal,unit=unit,page=page) if member_scope(principal,unit) is not None else None
+        return {"notice":notice,"closure_blockers":closure_blockers(principal,unit) if can_review_closure else None,
             "can_review_closure":can_review_closure,
             "can_leadership":field_allowed(principal,unit,"person.view","identity"),
             "id": unit.pk, "name": unit.name, "mode": unit.department_mode,

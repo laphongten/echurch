@@ -106,7 +106,7 @@ class TenantRLSTests(TransactionTestCase):
         from .context import TENANT_TABLES, require_runtime_role
         later=("tenancy_baseattendance","tenancy_family","tenancy_familymember",
                "tenancy_familyrepresentative","tenancy_familyversion","tenancy_privatefile",
-               "tenancy_personmerge","tenancy_ministryassignment","tenancy_accountpersonlink","tenancy_ministrywarning","tenancy_leadershipterm","tenancy_deaconmembership","tenancy_btsassignment","tenancy_btsrole","tenancy_deaconwarning","tenancy_unitofficerole","tenancy_unitofficeassignment","tenancy_unitofficewarning")
+               "tenancy_personmerge","tenancy_ministryassignment","tenancy_accountpersonlink","tenancy_ministrywarning","tenancy_leadershipterm","tenancy_deaconmembership","tenancy_btsassignment","tenancy_btsrole","tenancy_deaconwarning","tenancy_unitofficerole","tenancy_unitofficeassignment","tenancy_unitofficewarning","tenancy_agecycle")
         self.assertTrue(set(later).issubset(TENANT_TABLES))
         with self.runtime():
             require_runtime_role()
@@ -143,7 +143,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink, tenancy_ministrywarning, tenancy_leadershipterm, tenancy_deaconmembership, tenancy_btsassignment, tenancy_btsrole, tenancy_deaconwarning, tenancy_unitofficerole, tenancy_unitofficeassignment, tenancy_unitofficewarning TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink, tenancy_ministrywarning, tenancy_leadershipterm, tenancy_deaconmembership, tenancy_btsassignment, tenancy_btsrole, tenancy_deaconwarning, tenancy_unitofficerole, tenancy_unitofficeassignment, tenancy_unitofficewarning, tenancy_agecycle TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -3971,9 +3971,9 @@ class RegistrationTests(TransactionTestCase):
         from accounts.models import AuthSession, TotpDevice
         from accounts.security import new_token
         from .grants import create_business_group, create_grant, revoke_grant
-        from .models import OrganizationUnit, Subgroup, AgeRule, AgeRuleVersion
+        from .models import OrganizationUnit, Subgroup, AgeRule, AgeRuleVersion, AgeCycle
         from .departments import (create_department, create_subgroup, configure_age, overview,
-                                  confirm_initial, select_department, select_subgroup)
+                                  confirm_initial, select_department, select_subgroup, save_age_cycle)
         from .scope_policy import Scope
         from django.core.exceptions import ValidationError
         from django.test import Client
@@ -4114,6 +4114,55 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(BnMembership.objects.get(person_id=after_draft,valid_to__isnull=True).department_id,b)
                 self.assertEqual(BnMembership.objects.get(person_id=birthday,valid_to__isnull=True).department_id,a)
                 self.assertFalse(BnMembership.objects.filter(person_id__in=(gap,overlap,missing)).exists())
+            with tenant_transaction(tid):
+                before_members=list(BnMembership.objects.order_by("pk").values())
+                before_versions=list(AgeRuleVersion.objects.order_by("pk").values())
+                before_history=list(PersonVersion.objects.order_by("pk").values())
+            from .models import UnitOfficeRole,UnitOfficeAssignment
+            with tenant_transaction(tid):
+                role=UnitOfficeRole.objects.create(tenant_id=tid,unit_id=b,kind="head",
+                    name="Trưởng Ban",normalized_name="truong ban",actor=operator)
+                UnitOfficeAssignment.objects.create(tenant_id=tid,unit_id=b,role=role,kind="head",
+                    person_id=after_draft,valid_from=today,actor=operator)
+            cutoff=today+timedelta(days=7)
+            schedule={"notice_date":today.isoformat(),"cutoff_date":cutoff.isoformat(),"recurring":True}
+            with self.assertRaises(PermissionDenied):
+                save_age_cycle(raw,schedule)
+            with self.assertRaises(ValidationError):
+                save_age_cycle(op_raw,{**schedule,"notice_date":(cutoff+timedelta(days=1)).isoformat()})
+            self.assertEqual(client.post("/settings/age/",{"operation":"schedule",**schedule},secure=True).status_code,302)
+            self.assertContains(client.get("/settings/age/",secure=True),"Lịch Tiễn–Đón chung Hội Thánh")
+            from .departments import department_detail
+            cycle_view=overview(op_raw)
+            self.assertEqual(cycle_view["notice"]["cutoff"],cutoff)
+            self.assertContains(client.get("/settings/age/",secure=True),"Dự kiến Tiễn–Đón theo lịch")
+            self.assertTrue(any(row["name"]=="Missing age fixture" for row in cycle_view["notice"]["impact"]["page"].object_list))
+            self.assertTrue(any(row["name"]=="Draft version fixture" and row["office_warning"] for row in cycle_view["notice"]["impact"]["page"].object_list))
+            scoped_notice=department_detail(op_raw,a)["notice"]
+            self.assertFalse(any(row["name"]=="Missing age fixture" for row in scoped_notice["impact"]["page"].object_list))
+            self.assertNotIn("people",scoped_notice["impact"]["counts"])
+            with patch("django.utils.timezone.localdate",return_value=today-timedelta(days=1)):
+                self.assertIsNone(overview(op_raw)["notice"])
+            with patch("django.utils.timezone.localdate",return_value=cutoff+timedelta(days=1)):
+                self.assertIsNone(overview(op_raw)["notice"])
+            cycle=cycle_view["cycle"]
+            self.assertEqual(cycle["cutoff_date"],cutoff.isoformat())
+            self.assertTrue(cycle["recurring"])
+            later=cutoff+timedelta(days=1)
+            self.assertEqual(save_age_cycle(op_raw,{**schedule,"cutoff_date":later.isoformat()}),cycle["id"])
+            with patch("django.utils.timezone.localdate",return_value=later+timedelta(days=1)):
+                with self.assertRaises(ValidationError):
+                    save_age_cycle(op_raw,{"notice_date":later.isoformat(),"cutoff_date":(later+timedelta(days=7)).isoformat()})
+            with tenant_transaction(tid):
+                self.assertEqual(AgeCycle.objects.count(),1)
+                self.assertEqual(list(BnMembership.objects.order_by("pk").values()),before_members)
+                self.assertEqual(list(AgeRuleVersion.objects.order_by("pk").values()),before_versions)
+                self.assertEqual(list(PersonVersion.objects.order_by("pk").values()),before_history)
+                self.assertIsNone(AgeCycle.objects.get().rule_version_id)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                AgeCycle.objects.create(tenant_id=tid,notice_date=today,cutoff_date=cutoff,actor=operator)
+            with tenant_transaction(other):
+                self.assertFalse(AgeCycle.objects.exists())
             revoke_grant(raw,person_grant,"Age exception fixture complete")
             with tenant_transaction(other):
                 foreign = OrganizationUnit.objects.create(tenant_id=other, kind="bn", name="Foreign", department_mode="manual")
@@ -4127,6 +4176,8 @@ class RegistrationTests(TransactionTestCase):
                 AgeRule.objects.create(tenant_id=tid, version=current, department_id=b,
                     subgroup_id=first_group, min_age=0, max_age=5)
             revoke_grant(raw, grant, "Fixture limit")
+            with self.assertRaises(PermissionDenied):
+                save_age_cycle(op_raw,schedule)
             unit_gid = create_business_group(raw, "Unit editor fixture", "unit", [("org.view", ""), ("org.update", "")])
             create_grant(raw, member.pk, unit_gid, scope=Scope("unit", a))
             from .organization import update_unit
@@ -4139,6 +4190,8 @@ class RegistrationTests(TransactionTestCase):
                 foreign_units=list(OrganizationUnit.objects.order_by("pk").values())
             update_unit(op_raw, a, {"name": "Renamed department fixture"})
             self.assertContains(client.get(f"/units/departments/{a}/", secure=True), "Renamed department fixture")
+            self.assertIsNone(department_detail(op_raw,a)["notice"])
+            self.assertNotContains(client.get(f"/units/departments/{a}/",secure=True),"Dự kiến Tiễn–Đón theo lịch")
             with self.assertRaises(PermissionDenied):
                 update_unit(op_raw, b, {"name": "Denied rename"})
             with self.assertRaises(PermissionDenied):
@@ -4161,6 +4214,15 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(client.get(f"/units/departments/{manual}/", secure=True).status_code, 403)
             self.assertEqual(client.get(f"/units/departments/{a}/", secure=True).status_code, 200)
             self.assertEqual(AgeRule.objects.count(), 0)
+            notice_gid=create_business_group(raw,"Scoped notice fixture","unit",[
+                ("org.view",""),("person.view","identity"),("person.view","state")])
+            create_grant(raw,member.pk,notice_gid,scope=Scope("unit",a))
+            notice=department_detail(op_raw,a)["notice"]
+            self.assertTrue(any(row["name"]=="Draft version fixture" and not row["office_warning"] for row in notice["impact"]["page"].object_list))
+            self.assertFalse(any(row["name"]=="Missing age fixture" for row in notice["impact"]["page"].object_list))
+            self.assertNotIn("people",notice["impact"]["counts"])
+            self.assertContains(client.get(f"/units/departments/{a}/",secure=True),"Dự kiến Tiễn–Đón theo lịch")
+            self.assertEqual(client.get(f"/units/departments/{b}/",secure=True).status_code,403)
             # TC-BN-01c: scoped organization management may rename and
             # manage subgroups but cannot create new departments or funds.
             with self.assertRaises(PermissionDenied):
