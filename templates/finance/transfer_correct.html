@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} — eChurch.space{% endblock %}
+{% block content %}<section class="panel narrow"><h1>{{ title }}</h1><p>Quỹ chuyển: {{ fund_name }} · Quỹ nhận: {{ target_name }}</p><p>Giao dịch {{ transfer_id }} · {{ old_date }} · {{ old_amount }} VNĐ</p><p>Thay đổi đồng thời cả hai quỹ. Không thay đổi cặp quỹ. Quỹ đã đóng phải xử lý lại quyết toán trước khi sửa hoặc hủy.</p>
+<form method="post">{% csrf_token %}{{ form.as_p }}
+{% if preview %}<h2>Đối chiếu trước xác nhận</h2><dl><dt>Ngày phát sinh</dt><dd>{{ preview.before.event_date }} → {{ preview.after.event_date }}</dd><dt>Số tiền</dt><dd>{{ preview.before.amount }} → {{ preview.after.amount }} VNĐ</dd><dt>Trạng thái</dt><dd>{% if preview.after.status == 'cancelled' %}Đã hủy (không còn hiệu lực){% else %}Có hiệu lực{% endif %}</dd><dt>Phiên bản</dt><dd>{{ preview.before.version }} → {{ preview.after.version }}</dd></dl><input type="hidden" name="preview" value="{{ preview.token }}"><button type="submit">Xác nhận {{ title|lower }}</button> <a href="{{ request.path }}">Xem trước lại</a>{% else %}<button type="submit">Xem trước</button>{% endif %}</form>
+{% if can_report %}<p><a href="{% url 'finance_fund_report' fund_id %}">Sổ tài chính</a></p>{% endif %}<p><a href="{% url 'home' %}">Tổng quan Hội Thánh</a></p></section>{% endblock %}
