@@ -8318,9 +8318,20 @@ class RegistrationTests(TransactionTestCase):
                 token=preview_attach(raw,fund.pk,eid,removal,[])["token"]
                 confirm_attach(raw,fund.pk,eid,removal,[],token)
                 self.assertEqual(len(list_receipts(raw,fund.pk,eid)),1)
+                initial=dict(data,request_id=str(uuid.uuid4()))
+                with self.assertRaises(PermissionDenied):
+                    preview_entry(raw,fund.pk,initial,uploads=[image_upload()])
+                grant("finance.create","receipt")
+                token=preview_entry(raw,fund.pk,initial,uploads=[image_upload()])["token"]
+                with self.assertRaises(ValidationError):
+                    confirm_entry(raw,fund.pk,initial,token,uploads=[])
+                initial_id=confirm_entry(raw,fund.pk,initial,token,uploads=[image_upload()])
+                self.assertEqual(confirm_entry(raw,fund.pk,initial,token,uploads=[image_upload()]),initial_id)
+                self.assertEqual(len(list_receipts(raw,fund.pk,initial_id)),1)
+                self.assertEqual(len(list_receipts(raw,fund.pk,eid,history=True)),3)
                 with tenant_transaction(tid):
                     donor_grant.delete()
-                    self.assertEqual(EntryReceipt.objects.count(),3)
+                    self.assertEqual(EntryReceipt.objects.count(),4)
                     self.assertEqual(EntryReceipt.objects.filter(retired_at__isnull=False).count(),2)
                     FundPeriod.objects.create(tenant_id=tid,fund=fund,month=date(2026,2,1),locked=True)
                 with self.assertRaises(PermissionDenied):
