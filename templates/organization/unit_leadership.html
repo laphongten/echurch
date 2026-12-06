@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Ban Điều Hành — {{ unit_name }}{% endblock %}
+{% block content %}
+<section class="panel leadership-panel">
+<h1>Ban Điều Hành — {{ unit_name }}</h1>
+<p>{% if unit_kind == "bn" %}<a href="{% url 'department_detail' unit_id %}">Về Ban Ngành</a>{% else %}<a href="{% url 'organization_unit_detail' unit_id %}">Về Chi Phái</a>{% endif %} · <a href="{% url 'unit_leadership' unit_id %}">Hiện hành</a>{% if can_history %} · <a href="?history=1">Lịch sử</a>{% endif %}</p>
+<p>Số người đang đảm nhiệm: {{ current_people }}. {% if history %}Giai đoạn đã kết thúc{% else %}Lượt phân công hiện hành{% endif %}: {{ count }}.</p>
+{% if errors %}<div role="alert"><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>{% endif %}
+{% if preview %}
+<h2>Xem trước — chưa lưu</h2>
+{% if operation == "warning" %}<p>{{ preview.name }} — {{ preview.role }} · {{ preview.kind }}</p><p>Quyết định rà soát: {{ preview.resolution }}</p>
+{% else %}<p>Chức danh: {{ preview.name }}{% if preview.person %} — {{ preview.person }}{% endif %}</p>{% if preview.old %}<p>Kết thúc giai đoạn của {{ preview.old_person }} từ {{ preview.old.valid_from }}.</p>{% endif %}{% if preview.effective_on %}<p>Ngày hiệu lực: {{ preview.effective_on }}</p>{% endif %}{% endif %}
+<p>Không tự cấp hoặc thu hồi quyền, không đổi tư cách thành viên. Rà soát bàn giao quyền và tài chính riêng.</p>
+<form method="post">{% csrf_token %}<input type="hidden" name="operation" value="{{ operation }}"><input type="hidden" name="target_id" value="{{ target_id }}"><input type="hidden" name="source_q" value="{{ source_q }}">
+{% for field,value in confirmation_fields %}<input type="hidden" name="{{ field }}" value="{{ value }}">{% endfor %}
+<input type="hidden" name="preview" value="{{ preview.token }}"><button name="stage" value="confirm">Xác nhận lưu</button> <a href="{% url 'unit_leadership' unit_id %}">Hủy</a></form>
+{% endif %}
+{% if not history %}
+<h2>Danh mục chức danh</h2>
+<ul>{% for role in roles %}<li>{{ role.name }} — {% if role.occupied %}Có người đảm nhiệm{% else %}Còn trống{% endif %}</li>{% empty %}<li>Chưa thiết lập chức danh.</li>{% endfor %}</ul>
+{% if can_configure %}<details{% if retry.operation == "role" %} open{% endif %}><summary>Thiết lập chức danh</summary><form method="post">{% csrf_token %}<input type="hidden" name="operation" value="role">
+<label>Loại chức danh<select name="kind">{% if unit_kind == "bn" %}<option value="head"{% if retry.kind == "head" %} selected{% endif %}>Trưởng Ban</option><option value="treasurer"{% if retry.kind == "treasurer" %} selected{% endif %}>Thủ quỹ</option>{% endif %}<option value="additional"{% if retry.kind == "additional" %} selected{% endif %}>Bổ sung</option></select></label>
+<label>Tên chức danh bổ sung (để trống với chức danh cố định)<input name="name" maxlength="250" value="{% if retry.operation == 'role' %}{{ retry.name }}{% endif %}"></label><button name="stage" value="preview">Xem trước</button></form></details>{% endif %}
+{% if can_choose %}
+<h2>Chọn người từ hồ sơ nguồn</h2>
+<form method="post">{% csrf_token %}<label>Họ tên đầy đủ hoặc mã Tín Hữu (mỗi dòng một giá trị)<textarea name="q" rows="3" maxlength="12550" required>{{ source_q }}</textarea></label><button name="stage" value="pick">Tìm người đủ điều kiện</button></form>
+{% if searched %}{% if matches and roles %}
+<details open><summary>Phân công nhân sự</summary><form method="post">{% csrf_token %}<input type="hidden" name="operation" value="assign"><input type="hidden" name="source_q" value="{{ source_q }}">
+<label>Người đảm nhiệm<select name="person_id" required><option value="">Chọn người</option>{% for person in matches %}<option value="{{ person.pk }}"{% if retry.operation == "assign" and retry.person_id == person.pk|stringformat:"s" %} selected{% endif %}>{{ person.full_name }} — {{ person.member_code }}</option>{% endfor %}</select></label>
+<label>Chức danh<select name="role_choice" required><option value="">Chọn chức danh</option>{% for role in roles %}<option value="{{ role.input }}"{% if retry.operation == "assign" and retry.role_choice == role.input %} selected{% endif %}>{{ role.name }}</option>{% endfor %}</select></label>
+<label>Ngày hiệu lực<input type="date" name="effective_on" required max="{{ today }}" value="{% if retry.operation == 'assign' %}{{ retry.effective_on|default:today }}{% else %}{{ today }}{% endif %}"></label><button name="stage" value="preview">Xem trước phân công</button></form></details>
+{% elif not matches %}<p>Không tìm thấy người đủ điều kiện trong phạm vi được phép.</p>{% else %}<p>Cần thiết lập chức danh trước khi phân công.</p>{% endif %}{% endif %}
+{% endif %}
+{% endif %}
+<h2>{% if history %}Lịch sử chức vụ{% else %}Nhân sự đang đảm nhiệm{% endif %}</h2>
+{% for row in rows %}<article><h3>{{ row.name }} — {{ row.label }}</h3><p>Từ {{ row.valid_from }}{% if row.valid_to %} đến {{ row.valid_to }}{% endif %}</p>
+{% if not history and can_end %}
+<details{% if retry.operation == "end" and retry.target == row.id|stringformat:"s" %} open{% endif %}><summary>Kết thúc chức vụ</summary><form method="post">{% csrf_token %}<input type="hidden" name="operation" value="end"><input type="hidden" name="target_id" value="{{ row.id }}"><label>Ngày hiệu lực<input type="date" name="effective_on" required max="{{ today }}" value="{% if retry.operation == 'end' and retry.target == row.id|stringformat:'s' %}{{ retry.effective_on|default:today }}{% else %}{{ today }}{% endif %}"></label><button name="stage" value="preview">Xem trước kết thúc</button></form></details>
+{% if can_choose %}
+<details{% if retry.operation == "change" and retry.target == row.id|stringformat:"s" %} open{% endif %}><summary>Đổi chức danh</summary><form method="post">{% csrf_token %}<input type="hidden" name="operation" value="change"><input type="hidden" name="target_id" value="{{ row.id }}"><input type="hidden" name="person_id" value="{{ row.person_id }}">
+<label>Chức danh mới<select name="role_choice" required><option value="">Chọn chức danh</option>{% for role in roles %}{% if role.input != row.role_input %}<option value="{{ role.input }}"{% if retry.operation == "change" and retry.target == row.id|stringformat:"s" and retry.role_choice == role.input %} selected{% endif %}>{{ role.name }}</option>{% endif %}{% endfor %}</select></label>
+<label>Ngày hiệu lực<input type="date" name="effective_on" required max="{{ today }}" value="{% if retry.operation == 'change' and retry.target == row.id|stringformat:'s' %}{{ retry.effective_on|default:today }}{% else %}{{ today }}{% endif %}"></label><button name="stage" value="preview">Xem trước đổi chức danh</button></form></details>
+{% if matches %}<details{% if retry.operation == "replace" and retry.target == row.id|stringformat:"s" %} open{% endif %}><summary>Thay nhân sự</summary><form method="post">{% csrf_token %}<input type="hidden" name="operation" value="replace"><input type="hidden" name="target_id" value="{{ row.id }}"><input type="hidden" name="role_choice" value="{{ row.role_input }}"><input type="hidden" name="source_q" value="{{ source_q }}">
+<label>Người thay thế<select name="person_id" required><option value="">Chọn người</option>{% for person in matches %}{% if person.pk != row.person_id %}<option value="{{ person.pk }}"{% if retry.operation == "replace" and retry.target == row.id|stringformat:"s" and retry.person_id == person.pk|stringformat:"s" %} selected{% endif %}>{{ person.full_name }} — {{ person.member_code }}</option>{% endif %}{% endfor %}</select></label><label>Ngày hiệu lực<input type="date" name="effective_on" required max="{{ today }}" value="{% if retry.operation == 'replace' and retry.target == row.id|stringformat:'s' %}{{ retry.effective_on|default:today }}{% else %}{{ today }}{% endif %}"></label><button name="stage" value="preview">Xem trước thay nhân sự</button></form></details>{% endif %}
+{% endif %}{% endif %}
+</article>{% empty %}<p>Chưa có nhân sự trong danh sách.</p>{% endfor %}
+<p>{% if nav.previous %}<a href="?{% if history %}history=1&amp;{% endif %}page={{ nav.previous }}&amp;warning_page={{ warnings.nav.number|default:1 }}">Trang trước</a> · {% endif %}Trang {{ nav.number }}{% if nav.next %} · <a href="?{% if history %}history=1&amp;{% endif %}page={{ nav.next }}&amp;warning_page={{ warnings.nav.number|default:1 }}">Trang sau</a>{% endif %}</p>
+{% if can_review %}
+<h2>{% if history %}Cảnh báo đã xử lý{% else %}Cảnh báo cần rà soát{% endif %} ({{ warnings.count }})</h2>
+{% for warning in warnings.rows %}<article><p>{{ warning.name }} — {{ warning.role }} · {{ warning.kind }} · {{ warning.day|date:"d/m/Y" }}. {% if warning.ended %}Đã kết thúc chức vụ{% else %}Còn hiệu lực{% endif %}.</p>
+{% if history %}<p>{{ warning.resolution }} · {{ warning.resolved_at|date:"d/m/Y H:i" }}</p>{% else %}<form method="post">{% csrf_token %}<input type="hidden" name="operation" value="warning"><input type="hidden" name="target_id" value="{{ warning.id }}"><label>Quyết định xử lý<textarea name="resolution" maxlength="500" required>{% if retry.operation == "warning" and retry.target == warning.id|stringformat:"s" %}{{ retry.resolution }}{% endif %}</textarea></label><button name="stage" value="preview">Xem trước xử lý</button></form>{% endif %}</article>{% empty %}<p>Không có cảnh báo.</p>{% endfor %}
+<p>{% if warnings.nav.previous %}<a href="?{% if history %}history=1&amp;{% endif %}page={{ nav.number }}&amp;warning_page={{ warnings.nav.previous }}">Cảnh báo trước</a> · {% endif %}Trang {{ warnings.nav.number }}{% if warnings.nav.next %} · <a href="?{% if history %}history=1&amp;{% endif %}page={{ nav.number }}&amp;warning_page={{ warnings.nav.next }}">Cảnh báo sau</a>{% endif %}</p>
+{% endif %}
+</section>
+{% endblock %}
