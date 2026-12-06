@@ -247,6 +247,10 @@ class FinanceReportHTTPTests(TransactionTestCase):
             with TemporaryDirectory() as root,override_settings(ECHURCH_PRIVATE_ROOT=root):
                 from finance.receipts import MAX_BYTES
                 self.assertEqual(MAX_BYTES,999999)
+                pdf=SimpleUploadedFile("fixture.pdf",b"%PDF-1.7",content_type="application/pdf")
+                self.assertEqual(client.post(url,dict(initial,receipts=[pdf]),secure=True).status_code,400)
+                with tenant_transaction(tid):
+                    self.assertFalse(FinEntry.objects.filter(fund=fund,amount=26).exists())
                 valid=image_upload().read()
                 at_limit=SimpleUploadedFile("fixture.png",valid+b"x"*(1_000_000-len(valid)),content_type="image/png")
                 self.assertEqual(client.post(url,dict(initial,receipts=[at_limit]),secure=True).status_code,400)
