@@ -182,3 +182,26 @@ class EntryReceipt(models.Model):
         constraints = [
             models.CheckConstraint(condition=models.Q(size__gt=0,size__lte=10485760,media_type="image/png"),name="entry_receipt_valid"),
         ]
+
+class FundTransfer(models.Model):
+    """One atomic source row represents two equal and opposite fund movements."""
+    tenant = models.ForeignKey(Tenant,on_delete=models.PROTECT)
+    source = models.ForeignKey(Fund,on_delete=models.PROTECT,related_name="outgoing_transfers")
+    target = models.ForeignKey(Fund,on_delete=models.PROTECT,related_name="incoming_transfers")
+    event_date = models.DateField()
+    amount = models.PositiveBigIntegerField()
+    reason = models.TextField()
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    request_id = models.UUIDField()
+    request_digest = models.CharField(max_length=64)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","actor","request_id"],name="fund_transfer_request_unique"),
+            models.CheckConstraint(condition=models.Q(amount__gt=0) & ~models.Q(source=models.F("target")) & ~models.Q(reason=""),name="fund_transfer_valid"),
+        ]
+        indexes = [
+            models.Index(fields=["tenant","source","event_date"],name="fund_transfer_out_idx"),
+            models.Index(fields=["tenant","target","event_date"],name="fund_transfer_in_idx"),
+        ]
