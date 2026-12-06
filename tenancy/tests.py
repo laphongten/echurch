@@ -8669,7 +8669,7 @@ class RegistrationTests(TransactionTestCase):
         from accounts.security import new_token
         from django.core.exceptions import ValidationError
         from finance.models import FinCategory, FinEntry, FundAdjustment, FundTransfer, FundPeriod
-        from finance.reports import fund_report, finance_overview
+        from finance.reports import fund_report, finance_overview, entry_report
         from finance.privacy import entry_detail
         from .models import OrganizationUnit
 
@@ -8711,7 +8711,7 @@ class RegistrationTests(TransactionTestCase):
                 row=entry(main,"income",first,40)
                 entry(main,"expense",feb,20)
                 entry(main,"income",feb,999,"cancelled")
-                entry(unit_fund,"income",feb,5)
+                unit_entry=entry(unit_fund,"income",feb,5)
                 entry(season,"income",first,15)
                 FundAdjustment.objects.create(tenant_id=tid,fund=main,event_date=feb,amount=-5,
                     reason="Fixture",actor=owner,request_id=uuid.uuid4(),request_digest="x"*64)
@@ -8744,6 +8744,42 @@ class RegistrationTests(TransactionTestCase):
                 fund_report(raw,build.pk,start,end)
             with self.assertRaises(PermissionDenied):
                 entry_detail(raw,main.pk,row.pk)
+            quarter=fund_report(raw,main.pk,period="quarter",year=2026,number=1,compare_months=True)
+            self.assertEqual(quarter["totals"],report["totals"])
+            self.assertEqual([m["totals"]["closing"] for m in quarter["monthly"]],[150,125,125])
+            self.assertEqual(quarter["monthly"][0]["totals"]["opening_in_period"],100)
+            self.assertEqual(quarter["monthly"][1]["totals"]["opening_in_period"],0)
+            self.assertEqual(fund_report(raw,main.pk,period="month",year=2026,number=2)["end"],"2026-02-28")
+            self.assertEqual(fund_report(raw,main.pk,period="year",year=2026)["end"],"2026-12-31")
+            with self.assertRaises(ValidationError):
+                fund_report(raw,main.pk,period="quarter",year=2026,number=5)
+            with self.assertRaises(ValidationError):
+                fund_report(raw,main.pk,start,end,period="month",year=2026,number=1)
+            with self.assertRaises(PermissionDenied):
+                entry_report(raw,main.pk,start,end)
+            with tenant_transaction(tid):
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.detail",field_group="")
+            filtered=entry_report(raw,main.pk,start,end,category_id=row.category_id,kind="income",method="cash")
+            self.assertEqual(filtered["filtered_totals"],{"income":40,"expense":0,"net_income":40})
+            self.assertEqual(filtered["count"],1)
+            self.assertEqual(filtered["rows"][0]["id"],row.pk)
+            self.assertNotIn("closing",filtered)
+            self.assertNotIn("carry_forward",filtered)
+            self.assertNotIn("content",filtered["rows"][0])
+            self.assertNotIn("Private donor fixture",str(filtered))
+            with self.assertRaises(PermissionDenied):
+                entry_report(raw,main.pk,start,end,keyword="Private")
+            with self.assertRaises(PermissionDenied):
+                entry_report(raw,main.pk,start,end,category_id=unit_entry.category_id)
+            with tenant_transaction(tid):
+                donor=GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.detail",field_group="donor")
+            matched=entry_report(raw,main.pk,start,end,keyword="Private")
+            self.assertEqual(matched["count"],2)
+            self.assertEqual(matched["rows"][0]["content"],"Private donor fixture")
+            with tenant_transaction(tid):
+                donor.delete()
+            with self.assertRaises(PermissionDenied):
+                entry_report(raw,main.pk,start,end,keyword="Private")
             partial=finance_overview(raw,start,end)
             self.assertFalse(partial["church"]["complete"])
             self.assertEqual(partial["church"]["totals"]["transfer_in"],10)
@@ -8759,6 +8795,9 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(full["church"]["totals"]["transfer_out"],0)
             self.assertEqual(full["church"]["totals"]["closing"],180)
             self.assertEqual(fund_report(raw,season.pk,start,end)["totals"]["income"],15)
+            program=fund_report(raw,season.pk,period="program")
+            self.assertEqual((program["start"],program["end"]),("2026-01-10","2026-01-20"))
+            self.assertEqual(program["totals"]["closing"],0)
             after_close=fund_report(raw,season.pk,date(2026,1,21),date(2026,1,31))
             self.assertEqual(after_close["period"]["status"],"not_applicable")
             self.assertEqual(after_close["totals"]["closing"],0)
