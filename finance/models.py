@@ -195,10 +195,13 @@ class FundTransfer(models.Model):
     request_id = models.UUIDField()
     request_digest = models.CharField(max_length=64)
     recorded_at = models.DateTimeField(auto_now_add=True)
+    status = models.CharField(max_length=9,choices=[("effective","Có hiệu lực"),("cancelled","Đã hủy")],default="effective")
+    version = models.PositiveIntegerField(default=1)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["tenant","actor","request_id"],name="fund_transfer_request_unique"),
+            models.CheckConstraint(condition=models.Q(status__in=["effective","cancelled"],version__gt=0),name="fund_transfer_state_valid"),
             models.CheckConstraint(condition=models.Q(amount__gt=0) & ~models.Q(source=models.F("target")) & ~models.Q(reason=""),name="fund_transfer_valid"),
         ]
         indexes = [

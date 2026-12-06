@@ -8403,3 +8403,127 @@ class RegistrationTests(TransactionTestCase):
                 FundTransfer.objects.filter(pk=transfer).update(amount=1)
             with tenant_transaction(other):
                 self.assertFalse(FundTransfer.objects.exists())
+
+    def test_finance_transfer_revision_reprocess_deficit_and_unit_readiness(self):
+        from datetime import date
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from finance.models import FinCategory, FinEntry, FundTransfer, FundPeriod, FundVersion
+        from finance.transfers import (preview_transfer, confirm_transfer, preview_transfer_change,
+            confirm_transfer_change, preview_settlement, confirm_settlement, preview_reprocess, confirm_reprocess)
+        from finance.periods import month_snapshot, preview_period, confirm_period
+        from finance.unit_settlement import preview_unit_settlement, confirm_unit_settlement, financial_closure_ready
+        from finance.ledger import preview_entry, confirm_entry
+        from .models import OrganizationUnit
+
+        owner=self.pending("finance-revise-owner")
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Revision transfer fixture","Fixture").request_id,owner.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            day=date(2026,1,10)
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                source=Fund.objects.get(kind="self_support")
+                target=Fund.objects.get(kind="construction")
+                for fund,amount in ((source,300),(target,0)):
+                    fund.start_date=day
+                    fund.opening_amount=amount
+                    fund.save(update_fields=["start_date","opening_amount"])
+                season=Fund.objects.create(tenant_id=tid,kind="season",name="Deficit",start_date=day)
+                unit=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="Unit fixture")
+                unit_fund=Fund.objects.create(tenant_id=tid,kind="unit",unit=unit,name="Unit fixture",start_date=day)
+                expense=FinCategory.objects.create(tenant_id=tid,fund=season,kind="expense",name="Expense")
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Revision transfer fixture",scope_types=["fund"])
+                other_group=PermissionGroup.objects.create(tenant_id=tid,name="Other side fixture",scope_types=["fund"])
+                for action in ("finance.transfer","finance.settle","finance.edit","finance.cancel","finance.create","finance.lock","finance.reopen"):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group="")
+                for action in ("finance.transfer","finance.settle"):
+                    GroupPermission.objects.create(tenant_id=tid,group=other_group,action_code=action,field_group="")
+                for fund in (source,season,unit_fund):
+                    AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                        starts_at=now,scope_type="fund",scope_fund=fund)
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=other_group,issuer=owner,
+                    starts_at=now,scope_type="fund",scope_fund=target)
+            transfer_data={"request_id":str(uuid.uuid4()),"target_id":target.pk,"event_date":day.isoformat(),
+                "amount":100,"reason":"Transfer fixture"}
+            transfer=confirm_transfer(raw,source.pk,transfer_data,preview_transfer(raw,source.pk,transfer_data)["token"])
+            edit={"expected_version":1,"event_date":day.isoformat(),"amount":70,"reason":"Correction"}
+            with self.assertRaises(PermissionDenied):
+                preview_transfer_change(raw,source.pk,transfer,"edit",edit)
+            with tenant_transaction(tid):
+                for action in ("finance.edit","finance.cancel","finance.lock"):
+                    GroupPermission.objects.create(tenant_id=tid,group=other_group,action_code=action,field_group="")
+            with self.assertRaises(ValidationError):
+                preview_transfer_change(raw,source.pk,transfer,"edit",dict(edit,amount=301))
+            token=preview_transfer_change(raw,source.pk,transfer,"edit",edit)["token"]
+            with self.assertRaises(ValidationError):
+                confirm_transfer_change(raw,source.pk,transfer,"edit",dict(edit,amount=71),token)
+            confirm_transfer_change(raw,source.pk,transfer,"edit",edit,token)
+            with self.assertRaises(ValidationError):
+                confirm_transfer_change(raw,source.pk,transfer,"edit",edit,token)
+            with tenant_transaction(tid):
+                self.assertEqual(month_snapshot(source,day.replace(day=1))["closing"],230)
+                self.assertEqual(month_snapshot(target,day.replace(day=1))["closing"],70)
+                FundPeriod.objects.create(tenant_id=tid,fund=target,month=date(2026,2,1),locked=True)
+            cancel={"expected_version":2,"reason":"Cancelled fixture"}
+            with self.assertRaises(ValidationError):
+                preview_transfer_change(raw,source.pk,transfer,"cancel",cancel)
+            with tenant_transaction(tid):
+                # Fixture resets artificial lock; production uses explicit reopen.
+                FundPeriod.objects.filter(fund=target).update(locked=False)
+            token=preview_transfer_change(raw,source.pk,transfer,"cancel",cancel)["token"]
+            confirm_transfer_change(raw,source.pk,transfer,"cancel",cancel,token)
+            with tenant_transaction(tid):
+                self.assertEqual(FundTransfer.objects.get(pk=transfer).status,"cancelled")
+                self.assertEqual(month_snapshot(source,day.replace(day=1))["closing"],300)
+                self.assertEqual(month_snapshot(target,day.replace(day=1))["closing"],0)
+            entry={"request_id":str(uuid.uuid4()),"event_date":day.isoformat(),"kind":"expense",
+                   "category_id":expense.pk,"amount":150,"method":"cash","content":"Fixture"}
+            confirm_entry(raw,season.pk,entry,preview_entry(raw,season.pk,entry)["token"])
+            settle={"request_id":str(uuid.uuid4()),"fixed_id":target.pk,"event_date":day.isoformat(),"reason":"Deficit"}
+            with self.assertRaises(ValidationError):
+                preview_settlement(raw,season.pk,settle)
+            settle=dict(settle,fixed_id=source.pk)
+            proof=preview_settlement(raw,season.pk,settle)
+            self.assertEqual(proof["amount"],150)
+            self.assertEqual(proof["source_id"],source.pk)
+            confirm_settlement(raw,season.pk,settle,proof["token"])
+            with tenant_transaction(tid):
+                version=FundVersion.objects.filter(fund=season).latest("sequence")
+                transfer_id=version.after["transfer_id"]
+                self.assertEqual(month_snapshot(source,day.replace(day=1))["closing"],150)
+                self.assertEqual(month_snapshot(season,day.replace(day=1))["closing"],0)
+            with self.assertRaises(PermissionDenied):
+                preview_transfer_change(raw,source.pk,transfer_id,"cancel",{"expected_version":1,"reason":"Correction"})
+            reopen={"expected_sequence":version.sequence,"reason":"Reprocess fixture"}
+            token=preview_reprocess(raw,season.pk,reopen)["token"]
+            confirm_reprocess(raw,season.pk,reopen,token)
+            cancel={"expected_version":1,"reason":"Correct settlement transfer"}
+            confirm_transfer_change(raw,source.pk,transfer_id,"cancel",
+                cancel,preview_transfer_change(raw,source.pk,transfer_id,"cancel",cancel)["token"])
+            settle=dict(settle,request_id=str(uuid.uuid4()))
+            confirm_settlement(raw,season.pk,settle,preview_settlement(raw,season.pk,settle)["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(Fund.objects.get(pk=season.pk).state,"closed")
+                self.assertEqual(month_snapshot(season,day.replace(day=1))["closing"],0)
+                self.assertFalse(financial_closure_ready(unit_fund))
+            unit_data={"close_date":day.isoformat(),"reason":"Unit closure fixture"}
+            with self.assertRaises(ValidationError):
+                preview_unit_settlement(raw,unit_fund.pk,unit_data)
+            period_data={"month":"2026-01-01"}
+            confirm_period(raw,unit_fund.pk,"lock",period_data,
+                preview_period(raw,unit_fund.pk,"lock",period_data)["token"])
+            token=preview_unit_settlement(raw,unit_fund.pk,unit_data)["token"]
+            confirm_unit_settlement(raw,unit_fund.pk,unit_data,token)
+            with tenant_transaction(tid):
+                current=Fund.objects.get(pk=unit_fund.pk)
+                self.assertTrue(financial_closure_ready(current))
+                self.assertTrue(OrganizationUnit.objects.get(pk=unit.pk).active)
+                self.assertFalse(FundTransfer.objects.filter(source=unit_fund).exists())
+                self.assertFalse(FundTransfer.objects.filter(target=unit_fund).exists())

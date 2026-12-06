@@ -11,7 +11,7 @@ from tenancy.organization import clean_fields
 from tenancy.scope_policy import Scope, require_scoped_permission, scoped_access
 
 from .ledger import check_balance, check_date_and_period, digest
-from .models import FinEntry, Fund, FundAdjustment, FundTransfer, FundVersion
+from .models import FinEntry, Fund, FundAdjustment, FundPeriod, FundTransfer, FundVersion
 from .services import MAX_VND, fund_state, require_known_ledger, writable
 
 SALT="finance-transfer"
@@ -33,23 +33,26 @@ class SettleForm(forms.Form):
     reason=forms.CharField(max_length=10000)
 
 
-def balance_at(fund,day):
+def balance_at(fund,day,*,remove_transfer=None):
     entries=FinEntry.objects.filter(tenant_id=fund.tenant_id,fund=fund,status="effective",event_date__lte=day)
     def total(q):
         return q.aggregate(total=Sum("amount"))["total"] or 0
+    transfers=FundTransfer.objects.filter(tenant_id=fund.tenant_id,status="effective",event_date__lte=day)
+    if remove_transfer is not None:
+        transfers=transfers.exclude(pk=remove_transfer)
     return (fund.opening_amount+total(entries.filter(kind="income"))-total(entries.filter(kind="expense"))
         +total(FundAdjustment.objects.filter(tenant_id=fund.tenant_id,fund=fund,event_date__lte=day))
-        +total(FundTransfer.objects.filter(tenant_id=fund.tenant_id,target=fund,event_date__lte=day))
-        -total(FundTransfer.objects.filter(tenant_id=fund.tenant_id,source=fund,event_date__lte=day)))
+        +total(transfers.filter(target=fund))
+        -total(transfers.filter(source=fund)))
 
 
-def pair(principal,first_id,second_id):
+def pair(principal,first_id,second_id,*,action="finance.transfer"):
     require_known_ledger()
     ids={first_id,second_id}
     if len(ids)!=2:
         raise ValidationError("Hai quỹ phải khác nhau.")
     for fid in sorted(ids):
-        require_scoped_permission(principal,Scope("fund",fid),"finance.transfer",business_guard=writable)
+        require_scoped_permission(principal,Scope("fund",fid),action,business_guard=writable)
     rows={f.pk:f for f in Fund.objects.select_for_update().filter(tenant_id=principal.tenant_id,pk__in=ids).order_by("pk")}
     if len(rows)!=2:
         raise PermissionDenied()
@@ -144,7 +147,7 @@ def prepare_settlement(p,fund,data):
     check_date_and_period(season,day)
     if (FinEntry.objects.filter(tenant_id=p.tenant_id,fund=season,status="effective",event_date__gt=day).exists()
         or FundAdjustment.objects.filter(tenant_id=p.tenant_id,fund=season,event_date__gt=day).exists()
-        or FundTransfer.objects.filter(Q(source=season)|Q(target=season),tenant_id=p.tenant_id,event_date__gt=day).exists()):
+        or FundTransfer.objects.filter(Q(source=season)|Q(target=season),tenant_id=p.tenant_id,status="effective",event_date__gt=day).exists()):
         raise ValidationError("Còn biến động sau ngày quyết toán.")
     balance=balance_at(season,day)
     if bool(balance)!=bool(fixed):
@@ -182,4 +185,164 @@ def confirm_settlement(raw,season_id,data,token):
             before=before,after=after,reason=cleaned["reason"],actor_id=p.account_id)
         AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,action="finance.settle",
             object_kind="fund",object_id=str(season.pk),result="success",after=after)
+        return season.pk
+
+
+CHANGE_SALT="finance-transfer-change"
+
+
+class TransferChangeForm(forms.Form):
+    expected_version=forms.IntegerField(min_value=1,max_value=2**31-2)
+    reason=forms.CharField(max_length=10000)
+
+
+class TransferEditForm(TransferChangeForm):
+    event_date=forms.DateField()
+    amount=forms.IntegerField(min_value=1,max_value=MAX_VND)
+
+
+def transfer_state(row):
+    return {"id":row.pk,"source_id":row.source_id,"target_id":row.target_id,
+            "event_date":row.event_date.isoformat(),"amount":row.amount,"status":row.status,
+            "version":row.version,"reason":row.reason}
+
+
+def prepare_transfer_change(p,fund,transfer_id,operation,data):
+    require_known_ledger()
+    if operation not in ("edit","cancel") or type(transfer_id) is not int or transfer_id<=0:
+        raise PermissionDenied()
+    row=FundTransfer.objects.filter(tenant_id=p.tenant_id,source=fund,pk=transfer_id).first()
+    if not row:
+        raise PermissionDenied()
+    source,target=pair(p,row.source_id,row.target_id,action="finance."+operation)
+    row=FundTransfer.objects.select_for_update().get(tenant_id=p.tenant_id,pk=row.pk)
+    cleaned=clean_fields((TransferEditForm if operation=="edit" else TransferChangeForm)(data),data)
+    if row.status!="effective" or row.version!=cleaned["expected_version"]:
+        raise ValidationError("Giao dịch đã thay đổi hoặc đã hủy.")
+    day=cleaned.get("event_date")
+    amount=cleaned.get("amount",0)
+    old_month=row.event_date.replace(day=1)
+    new_month=day.replace(day=1) if day else old_month
+    for f,sign in ((source,-1),(target,1)):
+        if not f.start_date or row.event_date<f.start_date or (day and day<f.start_date):
+            raise ValidationError("Ngày trước ngày quản lý quỹ.")
+        for month in FundPeriod.objects.filter(tenant_id=p.tenant_id,fund=f,locked=True,
+                month__gte=min(old_month,new_month)).order_by("month").values_list("month",flat=True):
+            delta=(-sign*row.amount if old_month<month else 0)+(sign*amount if day and new_month<month else 0)
+            if month in (old_month,new_month) or delta:
+                raise ValidationError("Thay đổi ảnh hưởng kỳ đã khóa.")
+        check_balance(f,day,"income" if sign==1 else "expense",amount,remove_transfer=row.pk)
+    if day and balance_at(source,day,remove_transfer=row.pk)<amount:
+        raise ValidationError("Quỹ chuyển không đủ số dư.")
+    before=transfer_state(row)
+    after=dict(before,version=row.version+1)
+    if day:
+        after.update(event_date=day.isoformat(),amount=amount)
+    else:
+        after["status"]="cancelled"
+    marker=AuditEvent.objects.filter(tenant_id=p.tenant_id).aggregate(last=Max("pk"))["last"]
+    proof={"tenant":p.tenant_id,"actor":p.account_id,"operation":operation,
+           "before_digest":digest(before),"after_digest":digest(after),
+           "reason_digest":digest(cleaned["reason"]),"audit_marker":marker}
+    return row,cleaned,before,after,proof
+
+
+def preview_transfer_change(raw,source_id,transfer_id,operation,data):
+    if operation not in ("edit","cancel"):
+        raise PermissionDenied()
+    with scoped_access(raw,Scope("fund",source_id),"finance."+operation,business_guard=writable) as (p,fund):
+        _,_,before,after,proof=prepare_transfer_change(p,fund,transfer_id,operation,data)
+        return {"before":{k:v for k,v in before.items() if k!="reason"},
+                "after":{k:v for k,v in after.items() if k!="reason"},
+                "token":signing.dumps(proof,salt=CHANGE_SALT)}
+
+
+def confirm_transfer_change(raw,source_id,transfer_id,operation,data,token):
+    if operation not in ("edit","cancel"):
+        raise PermissionDenied()
+    with scoped_access(raw,Scope("fund",source_id),"finance."+operation,business_guard=writable) as (p,fund):
+        row,cleaned,before,after,proof=prepare_transfer_change(p,fund,transfer_id,operation,data)
+        check_token(token,CHANGE_SALT,proof)
+        fields=["version"]
+        if operation=="edit":
+            row.event_date=cleaned["event_date"]
+            row.amount=cleaned["amount"]
+            fields+=["event_date","amount"]
+        else:
+            row.status="cancelled"
+            fields+=["status"]
+        row.version+=1
+        row.save(update_fields=fields)
+        AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,
+            action="finance.transfer_"+operation,object_kind="fund_transfer",object_id=str(row.pk),
+            result="success",reason=cleaned["reason"],before=before,after=after)
+        return row.pk
+
+
+REOPEN_SALT="finance-settlement-reopen"
+
+
+class ReprocessForm(forms.Form):
+    reason=forms.CharField(max_length=10000)
+    expected_sequence=forms.IntegerField(min_value=1,max_value=2**31-2)
+
+
+def prepare_reprocess(p,fund,data):
+    require_known_ledger()
+    if fund.kind!=Fund.Kind.SEASON or fund.state!=Fund.State.CLOSED or not fund.close_date:
+        raise ValidationError("Chỉ xử lý lại quỹ phát sinh đã quyết toán.")
+    cleaned=clean_fields(ReprocessForm(data),data)
+    latest=FundVersion.objects.filter(tenant_id=p.tenant_id,fund=fund).order_by("-sequence").first()
+    if not latest or latest.sequence!=cleaned["expected_sequence"] or latest.action!="settle":
+        raise ValidationError("Phiên bản quyết toán đã thay đổi.")
+    transfer_id=latest.after.get("transfer_id")
+    transfer=None
+    ids={fund.pk}
+    if transfer_id:
+        transfer=FundTransfer.objects.filter(tenant_id=p.tenant_id,pk=transfer_id,status="effective").first()
+        if not transfer or fund.pk not in (transfer.source_id,transfer.target_id):
+            raise ValidationError("Không xác định được chuyển quỹ quyết toán.")
+        ids.update((transfer.source_id,transfer.target_id))
+        for fid in sorted(ids):
+            require_scoped_permission(p,Scope("fund",fid),"finance.transfer",
+                business_guard=lambda f:f.pk==fund.pk or writable(f))
+    # Keep the previous settlement movement intact. Reopening only permits
+    # subsequent explicit correction, followed by a fresh settlement.
+    for fid in sorted(ids):
+        require_scoped_permission(p,Scope("fund",fid),"finance.settle",
+            business_guard=lambda f:f.pk==fund.pk or writable(f))
+    rows={f.pk:f for f in Fund.objects.select_for_update().filter(tenant_id=p.tenant_id,pk__in=ids).order_by("pk")}
+    season=rows[fund.pk]
+    # Reprocessing changes lifecycle only, never money or period locks.
+    # Reopen any affected month explicitly after this transition, using
+    # finance.reopen before a correction that changes locked figures.
+    before=fund_state(season)
+    after=dict(before,state=Fund.State.ACTIVE,close_date=None)
+    marker=AuditEvent.objects.filter(tenant_id=p.tenant_id).aggregate(last=Max("pk"))["last"]
+    proof={"tenant":p.tenant_id,"actor":p.account_id,"fund":season.pk,
+           "sequence":latest.sequence,"before_digest":digest(before),"after_digest":digest(after),
+           "reason_digest":digest(cleaned["reason"]),"audit_marker":marker}
+    return season,cleaned,before,after,proof
+
+
+def preview_reprocess(raw,season_id,data):
+    with scoped_access(raw,Scope("fund",season_id),"finance.settle",
+                       business_guard=lambda f:f.kind==Fund.Kind.SEASON and f.state==Fund.State.CLOSED) as (p,fund):
+        _,_,_,_,proof=prepare_reprocess(p,fund,data)
+        return {"token":signing.dumps(proof,salt=REOPEN_SALT)}
+
+
+def confirm_reprocess(raw,season_id,data,token):
+    with scoped_access(raw,Scope("fund",season_id),"finance.settle",
+                       business_guard=lambda f:f.kind==Fund.Kind.SEASON and f.state==Fund.State.CLOSED) as (p,fund):
+        season,cleaned,before,after,proof=prepare_reprocess(p,fund,data)
+        check_token(token,REOPEN_SALT,proof)
+        season.state=Fund.State.ACTIVE
+        season.close_date=None
+        season.save(update_fields=["state","close_date"])
+        FundVersion.objects.create(tenant_id=p.tenant_id,fund=season,sequence=proof["sequence"]+1,
+            action="reprocess",before=before,after=after,reason=cleaned["reason"],actor_id=p.account_id)
+        AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,action="finance.settlement_reprocess",
+            object_kind="fund",object_id=str(season.pk),result="success",reason=cleaned["reason"],
+            before=before,after=after)
         return season.pk
