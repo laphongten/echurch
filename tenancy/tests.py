@@ -8796,7 +8796,7 @@ class RegistrationTests(TransactionTestCase):
                 fund_alerts(raw,foreign)
             with self.assertRaises(PermissionDenied):
                 movement_report(raw,build.pk,start,end,movement="transfer")
-            from finance.exports import export_finance
+            from finance.exports import export_finance, export_overview, export_special_report
             from io import BytesIO
             from zipfile import ZipFile
             from xml.etree import ElementTree as ET
@@ -8836,6 +8836,20 @@ class RegistrationTests(TransactionTestCase):
                 export_finance(raw,main.pk,start,end,detail=True,keyword="Private")
             with self.assertRaises(PermissionDenied):
                 export_finance(raw,foreign,start,end)
+            partial_export=export_overview(raw,start,end,format="print").decode()
+            self.assertIn("Hội Thánh — phạm vi một phần",partial_export)
+            self.assertIn("Unit report fixture",partial_export)
+            self.assertNotIn("Closed report fixture",partial_export)
+            self.assertNotIn(build.name,partial_export)
+            monthly_export=export_special_report(raw,main.pk,start,end,report_type="monthly",format="print").decode()
+            self.assertIn("Không cộng tồn cuối các tháng",monthly_export)
+            self.assertIn("2026-03-01",monthly_export)
+            transfer_export=export_special_report(raw,main.pk,start,end,report_type="transfer",format="print").decode()
+            self.assertNotIn(build.name,transfer_export)
+            adjustment_export=export_special_report(raw,main.pk,start,end,report_type="adjustment")
+            self.assertIn("-5",workbook_xml(adjustment_export)[0].decode())
+            with self.assertRaises(PermissionDenied):
+                export_special_report(raw,foreign,start,end,report_type="monthly")
             partial=finance_overview(raw,start,end)
             self.assertFalse(partial["church"]["complete"])
             self.assertEqual(partial["church"]["totals"]["transfer_in"],10)
@@ -8850,6 +8864,15 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(full["church"]["totals"]["transfer_in"],0)
             self.assertEqual(full["church"]["totals"]["transfer_out"],0)
             self.assertEqual(full["church"]["totals"]["closing"],180)
+            complete_export=export_overview(raw,start,end,format="print").decode()
+            self.assertIn("Tổng Hội Thánh",complete_export)
+            self.assertIn("Closed report fixture",complete_export)
+            self.assertIn("180",complete_export)
+            self.assertNotIn("phạm vi một phần",complete_export)
+            settled_export=export_special_report(raw,season.pk,report_type="settlement",format="print").decode()
+            self.assertIn("Chưa đủ bằng chứng quyết toán",settled_export)
+            with self.assertRaises(ValidationError):
+                export_special_report(raw,season.pk,start,end,report_type="settlement")
             visible=movement_report(raw,main.pk,start,end,movement="transfer")
             self.assertEqual(visible["rows"][0]["counterpart"]["fund_id"],build.pk)
             self.assertEqual(settlement_report(raw,season.pk)["settlement"]["status"],"unverified")
