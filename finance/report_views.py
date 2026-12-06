@@ -175,6 +175,10 @@ def fund_view(request,fund_id):
         from .transfer_views import transfer_allowed, settlement_allowed, counterpart_choices
         context["can_transfer"] = transfer_allowed(principal,fund) and bool(counterpart_choices(principal,fund,"transfer"))
         context["can_settle"] = settlement_allowed(principal,fund)
+        from .transfer_views import reprocess_allowed, transfer_actions
+        context["can_reprocess_season"] = reprocess_allowed(principal,fund)
+        if mode=="transfer":
+            transfer_actions(principal,fund,report["rows"])
         context.update(report=report,mode=mode,can_export=can_export,show_donor=options["donor"],
                        previous=page-1 if page>1 else None,
                        next_page=page+1 if page<report.get("pages",1) else None)
