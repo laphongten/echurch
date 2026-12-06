@@ -1,0 +1,4 @@
+{% extends "base.html" %}
+{% block title %}Điều chỉnh số dư — eChurch.space{% endblock %}
+{% block content %}<section class="panel"><h1>Điều chỉnh số dư</h1><p>Chọn quỹ được cấp quyền. Khoản điều chỉnh không phải thu hoặc chi.</p><p><a href="{% url 'home' %}">Tổng quan Hội Thánh</a></p>
+{% for fund in funds %}<fieldset class="finance-fund"><legend>{{ fund.name }}</legend><p>{{ fund.unit }}</p><a href="{% url 'finance_adjustment_change' fund.id %}">Điều chỉnh số dư</a></fieldset>{% endfor %}</section>{% endblock %}
