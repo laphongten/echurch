@@ -4413,6 +4413,24 @@ class RegistrationTests(TransactionTestCase):
                     self.assertEqual(list(BnMembership.objects.filter(kind="supplement").order_by("pk").values()),supplement_before)
                 with self.assertRaises(ValidationError):
                     execute_person(other,active_cycle.pk,after_draft)
+            # Result history requires all tuples at one live scope, not just a roster grant.
+            self.assertNotContains(client.get(f"/units/departments/{a}/",secure=True),"Kết quả và lịch sử Tiễn–Đón")
+            self.assertEqual(client.get(f"/units/departments/{a}/?result_cycle={active_cycle.pk}",secure=True).status_code,403)
+            history_gid=create_business_group(raw,"Age result history fixture","unit",[
+                ("org.view",""),("person.view","identity"),("person.view","state"),("audit.view","history")])
+            history_grant=create_grant(raw,member.pk,history_gid,scope=Scope("unit",a))
+            response=client.get(f"/units/departments/{a}/?result_cycle={active_cycle.pk}",secure=True)
+            self.assertContains(response,"Kết quả và lịch sử Tiễn–Đón")
+            panel=response.context["detail"]["results"]
+            self.assertEqual(panel["id"],active_cycle.pk)
+            rows=panel["page"].object_list
+            self.assertTrue(any(row["name"]=="Draft version fixture" and row["result"]=="Đã chuyển" for row in rows))
+            self.assertTrue(all(row["kind"]=="Ban chính" for row in rows))
+            self.assertFalse(any(row["name"]=="No birth cycle fixture" for row in rows))
+            self.assertTrue(any(row["effective"]==effective for row in rows))
+            self.assertEqual(client.get(f"/units/departments/{a}/?result_cycle={foreign_cycle.pk}",secure=True).status_code,403)
+            revoke_grant(raw,history_grant,"End age history scope fixture")
+            self.assertEqual(client.get(f"/units/departments/{a}/?result_cycle={active_cycle.pk}",secure=True).status_code,403)
             with tenant_transaction(other):
                 self.assertFalse(AgeCandidate.objects.exists())
                 self.assertFalse(AgeMove.objects.exists())
