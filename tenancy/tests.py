@@ -8304,14 +8304,29 @@ class RegistrationTests(TransactionTestCase):
                 self.assertTrue(download_receipt(raw,fund.pk,eid,ids[0])["content"].startswith(bytes([137])+b"PNG"))
                 with self.assertRaises(PermissionDenied):
                     download_receipt(raw,foreign.pk,eid,ids[0])
+                replacement={"expected_version":4,"reason":"Replace fixture","remove_ids":[ids[0]]}
+                token=preview_attach(raw,fund.pk,eid,replacement,[image_upload()])["token"]
+                new_ids=confirm_attach(raw,fund.pk,eid,replacement,[image_upload()],token)
+                self.assertEqual({row["id"] for row in list_receipts(raw,fund.pk,eid)},{ids[1],new_ids[0]})
+                with self.assertRaises(PermissionDenied):
+                    download_receipt(raw,fund.pk,eid,ids[0])
+                with self.assertRaises(PermissionDenied):
+                    download_receipt(raw,fund.pk,eid,ids[0],history=True)
+                grant("audit.view","receipt")
+                self.assertTrue(download_receipt(raw,fund.pk,eid,ids[0],history=True)["content"].startswith(bytes([137])+b"PNG"))
+                removal={"expected_version":5,"reason":"Remove fixture","remove_ids":[ids[1]]}
+                token=preview_attach(raw,fund.pk,eid,removal,[])["token"]
+                confirm_attach(raw,fund.pk,eid,removal,[],token)
+                self.assertEqual(len(list_receipts(raw,fund.pk,eid)),1)
                 with tenant_transaction(tid):
                     donor_grant.delete()
-                    self.assertEqual(EntryReceipt.objects.count(),2)
+                    self.assertEqual(EntryReceipt.objects.count(),3)
+                    self.assertEqual(EntryReceipt.objects.filter(retired_at__isnull=False).count(),2)
                     FundPeriod.objects.create(tenant_id=tid,fund=fund,month=date(2026,2,1),locked=True)
                 with self.assertRaises(PermissionDenied):
                     download_receipt(raw,fund.pk,eid,ids[0])
                 with self.assertRaises(ValidationError):
-                    preview_attach(raw,fund.pk,eid,dict(attach,expected_version=4),[image_upload()])
+                    preview_attach(raw,fund.pk,eid,dict(attach,expected_version=6),[image_upload()])
             with tenant_transaction(other):
                 self.assertFalse(EntryReceipt.objects.exists())
 
