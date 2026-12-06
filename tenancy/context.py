@@ -13,7 +13,7 @@ TENANT_TABLES = (
     "tenancy_grouppermission", "tenancy_accessgrant", "finance_fund", "tenancy_auditevent",
     "tenancy_invitation", "tenancy_groupchangepreview",
     "tenancy_organizationunit", "tenancy_churchstructure",
-    "tenancy_subgroup", "tenancy_ageruleversion", "tenancy_agerule", "tenancy_agecycle",
+    "tenancy_subgroup", "tenancy_ageruleversion", "tenancy_agerule", "tenancy_agecycle", "tenancy_agecandidate", "tenancy_agemove",
     "tenancy_person", "tenancy_personcapacity", "tenancy_memberstate", "tenancy_personversion", "tenancy_newbelieverperiod", "tenancy_bnmembership", "tenancy_subgroupmembership", "tenancy_cpmembership",
     "tenancy_baseattendance", "tenancy_family", "tenancy_familymember",
     "tenancy_familyrepresentative", "tenancy_familyversion", "tenancy_privatefile",
