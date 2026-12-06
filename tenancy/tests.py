@@ -886,7 +886,20 @@ class RegistrationTests(TransactionTestCase):
                 return confirm(raw,unit.pk,op,target,data,preview(raw,unit.pk,op,target,data)["token"])
             def assign(person,kind,name=""):
                 return {"person_id":person.pk,"kind":kind,"name":name,"effective_on":day}
-            run(cp,"role",None,{"kind":"additional","name":"Ủy viên fixture"})
+            from django.test import Client
+            client=Client()
+            client.cookies["echurch_auth"]=raw
+            path=f"/units/{cp.pk}/leadership/"
+            self.assertContains(client.get(f"/units/{cp.pk}/",secure=True),"Ban Điều Hành")
+            self.assertContains(client.get(path,secure=True),"Trưởng Chi Phái")
+            self.assertEqual(client.get(f"/units/{foreign_unit.pk}/leadership/",secure=True).status_code,403)
+            self.assertEqual(client.get(f"/units/{base.pk}/leadership/",secure=True).status_code,403)
+            self.assertContains(client.post(path,{"stage":"pick","q":people[0].member_code},secure=True),people[0].full_name)
+            self.assertNotContains(client.post(path,{"stage":"pick","q":people[2].member_code},secure=True),people[2].full_name)
+            role_data={"operation":"role","kind":"additional","name":"Ủy viên fixture"}
+            page=client.post(path,{"stage":"preview",**role_data},secure=True)
+            self.assertContains(page,"Xem trước — chưa lưu")
+            self.assertEqual(client.post(path,{"stage":"confirm",**role_data,"preview":page.context["preview"]["token"]},secure=True).status_code,302)
             run(bn,"role",None,{"kind":"head"})
             run(bn,"role",None,{"kind":"treasurer"})
             d=assign(people[0],"head")
@@ -895,7 +908,12 @@ class RegistrationTests(TransactionTestCase):
                 self.assertFalse(UnitOfficeAssignment.objects.exists())
             with self.assertRaises(ValidationError):
                 confirm(raw,cp.pk,"assign",None,assign(people[1],"head"),proof)
-            head=confirm(raw,cp.pk,"assign",None,d,proof)
+            post={"operation":"assign","person_id":people[0].pk,"role_choice":"head|","effective_on":day}
+            page=client.post(path,{"stage":"preview",**post},secure=True)
+            self.assertContains(page,"Xem trước — chưa lưu")
+            self.assertEqual(client.post(path,{"stage":"confirm","operation":"assign","person_id":people[0].pk,"kind":"head","name":"","effective_on":day,"preview":page.context["preview"]["token"]},secure=True).status_code,302)
+            with tenant_transaction(tid):
+                head=UnitOfficeAssignment.objects.get(unit=cp,kind="head",valid_to__isnull=True).pk
             for bad in (assign(people[1],"head"),assign(people[0],"treasurer"),assign(people[2],"additional","Ủy viên fixture"),assign(people[3],"treasurer")):
                 with self.assertRaises(ValidationError):
                     preview(raw,cp.pk,"assign",None,bad)
@@ -929,6 +947,9 @@ class RegistrationTests(TransactionTestCase):
                 cp_grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=unit_group,issuer=owner,
                     scope_type="unit",scope_unit=cp,starts_at=now)
             self.assertEqual(roster(raw,cp.pk)["current_people"],1)
+            self.assertEqual(client.get(f"/units/{bn.pk}/leadership/",secure=True).status_code,403)
+            self.assertEqual(client.get(path+"?history=1",secure=True).status_code,403)
+            self.assertNotContains(client.get(path,secure=True),"Thiết lập chức danh")
             self.assertEqual([row["pk"] for row in pick_sources(raw,cp.pk,people[0].member_code)],[people[0].pk])
             self.assertEqual(pick_sources(raw,cp.pk,people[2].member_code),[])
             self.assertEqual(pick_sources(raw,cp.pk,people[3].member_code),[])
@@ -942,6 +963,8 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 GroupPermission.objects.create(tenant_id=tid,group=unit_group,action_code="audit.view",field_group="history")
             self.assertEqual({row["id"] for row in roster(raw,cp.pk,history=True)["rows"]},{head,second})
+            self.assertContains(client.get(path+"?history=1",secure=True),"Lịch sử chức vụ")
+            self.assertEqual(client.post(path+"?history=1",{"stage":"pick","q":people[0].member_code},secure=True).status_code,403)
             self.assertFalse(any("address" in row or "state" in row for row in roster(raw,cp.pk)["rows"]))
             new_head=run(cp,"assign",None,assign(people[0],"head"))
             run(cp,"end",new_head,end)
@@ -1026,6 +1049,11 @@ class RegistrationTests(TransactionTestCase):
                 record_unit_warnings(event,lost_bn=bn.pk)
                 bw=UnitOfficeWarning.objects.get(assignment=ba,kind="bn_move")
             self.assertEqual(warning_rows(raw,cp.pk)["count"],1)
+            from django.test import Client
+            client=Client()
+            client.cookies["echurch_auth"]=raw
+            wpath=f"/units/{bn.pk}/leadership/"
+            self.assertContains(client.get(wpath,secure=True),"Cảnh báo cần rà soát")
             self.assertEqual(warning_rows(raw,cp2.pk)["count"],0)
             with self.assertRaises(PermissionDenied):
                 preview_warning(raw,cp.pk,bw.pk,{"resolution":"Denied"})
@@ -1034,8 +1062,10 @@ class RegistrationTests(TransactionTestCase):
             decision={"resolution":"Xác nhận ngoại lệ fixture"}
             with self.assertRaises(ValidationError):
                 preview_warning(raw,cp.pk,cw.pk,decision)
-            token=preview_warning(raw,bn.pk,bw.pk,decision)["token"]
-            confirm_warning(raw,bn.pk,bw.pk,decision,token)
+            page=client.post(wpath,{"stage":"preview","operation":"warning","target_id":bw.pk,**decision},secure=True)
+            self.assertContains(page,"Xem trước — chưa lưu")
+            token=page.context["preview"]["token"]
+            self.assertEqual(client.post(wpath,{"stage":"confirm","operation":"warning","target_id":bw.pk,**decision,"preview":token},secure=True).status_code,302)
             with self.assertRaises(PermissionDenied):
                 confirm_warning(raw,bn.pk,bw.pk,decision,token)
             with tenant_transaction(tid):
