@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}Xử lý lại quyết toán — eChurch.space{% endblock %}
+{% block content %}<section class="panel narrow"><h1>Xử lý lại quyết toán quỹ phát sinh</h1><p>Quỹ: {{ fund_name }} · Đã đóng ngày {{ close_date }}</p><p>Thao tác này chỉ mở lại trạng thái quỹ, không đảo chuyển quỹ đã thực hiện, không mở kỳ khóa và không tự thay đổi số tiền. Sau khi sửa sai sót theo quyền, phải quyết toán lại.</p>
+<form method="post">{% csrf_token %}{{ form.as_p }}
+{% if preview %}<h2>Đối chiếu trước xác nhận</h2><p>Trạng thái: Đã đóng → Hoạt động (cần quyết toán lại).</p><input type="hidden" name="preview" value="{{ preview.token }}"><button type="submit">Xác nhận xử lý lại</button> <a href="{{ request.path }}">Xem trước lại</a>{% else %}<button type="submit">Xem trước</button>{% endif %}</form>
+{% if can_report %}<p><a href="{% url 'finance_fund_report' fund_id %}">Sổ tài chính</a></p>{% endif %}<p><a href="{% url 'finance_transfer_funds' %}">Chọn quỹ</a></p></section>{% endblock %}

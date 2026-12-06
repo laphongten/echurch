@@ -168,6 +168,75 @@ class FinanceTransferHTTPTests(TransactionTestCase):
                 self.assertEqual(balance_at(deficit,day),0)
                 self.assertEqual(balance_at(build,day),10)
                 self.assertEqual(FundTransfer.objects.count(),3)
+                for action in ("finance.edit","finance.cancel"):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group="")
+                movement=FundTransfer.objects.get(source=fund,target=build)
+                closed_movement=FundTransfer.objects.get(source=season,target=build)
+                version=FundVersion.objects.get(fund=season,action="settle")
+            edit=reverse("finance_transfer_correct",args=[fund.pk,movement.pk,"edit"])
+            cancel=reverse("finance_transfer_correct",args=[fund.pk,movement.pk,"cancel"])
+            closed_edit=reverse("finance_transfer_correct",args=[season.pk,closed_movement.pk,"edit"])
+            reprocess=reverse("finance_season_reprocess",args=[season.pk])
+            self.assertEqual(client.get(closed_edit,secure=True).status_code,403)
+            self.assertEqual(client.get(reverse("finance_transfer_correct",args=[build.pk,movement.pk,"edit"]),secure=True).status_code,403)
+            self.assertContains(client.get(edit,secure=True),"Sửa chuyển quỹ")
+            change={"expected_version":"1","event_date":day.isoformat(),"amount":"35",
+                    "reason":"Correction fixture","csrfmiddlewaretoken":fields["csrfmiddlewaretoken"]}
+            with tenant_transaction(tid):
+                FundPeriod.objects.filter(fund=build).update(locked=True)
+            self.assertEqual(client.post(edit,change,secure=True).status_code,400)
+            with tenant_transaction(tid):
+                FundPeriod.objects.filter(fund=build).update(locked=False)
+            preview=client.post(edit,change,secure=True)
+            self.assertContains(preview,"Đối chiếu trước xác nhận")
+            token=preview.context["preview"]["token"]
+            self.assertEqual(client.post(edit,dict(change,amount="36",preview=token),secure=True).status_code,400)
+            self.assertEqual(client.post(edit,dict(change,preview=token),secure=True).status_code,302)
+            with tenant_transaction(tid):
+                movement.refresh_from_db()
+                self.assertEqual((movement.amount,movement.version),(35,2))
+                self.assertEqual((balance_at(fund,day),balance_at(build,day)),(65,15))
+            cancel_data={"expected_version":"2","reason":"Cancel fixture","csrfmiddlewaretoken":fields["csrfmiddlewaretoken"]}
+            # Cancelling this transfer now would make the receiving fixed fund negative.
+            self.assertEqual(client.post(cancel,cancel_data,secure=True).status_code,400)
+            reopen_data={"expected_sequence":str(version.sequence),"reason":"Reprocess fixture","csrfmiddlewaretoken":fields["csrfmiddlewaretoken"]}
+            preview=client.post(reprocess,reopen_data,secure=True)
+            self.assertContains(preview,"Đối chiếu trước xác nhận")
+            token=preview.context["preview"]["token"]
+            self.assertEqual(client.post(reprocess,dict(reopen_data,reason="Changed fixture",preview=token),secure=True).status_code,400)
+            self.assertEqual(client.post(reprocess,dict(reopen_data,preview=token),secure=True).status_code,302)
+            with tenant_transaction(tid):
+                season.refresh_from_db()
+                self.assertEqual(season.state,"active")
+                self.assertEqual(balance_at(season,day),0)
+                self.assertEqual(FundTransfer.objects.count(),3)
+                self.assertEqual(FundVersion.objects.filter(fund=season,action="reprocess").count(),1)
+            self.assertContains(client.get(closed_edit,secure=True),"Sửa chuyển quỹ")
+            settle_again=dict(data,request_id=str(uuid.uuid4()),fixed_id="")
+            preview=client.post(settle,settle_again,secure=True)
+            self.assertContains(preview,"Không phát sinh chuyển quỹ")
+            self.assertEqual(client.post(settle,dict(settle_again,preview=preview.context["preview"]["token"]),secure=True).status_code,302)
+            with tenant_transaction(tid):
+                season.refresh_from_db()
+                self.assertEqual(season.state,"closed")
+                self.assertEqual(FundTransfer.objects.count(),3)
+            small=dict(fields,request_id=str(uuid.uuid4()),amount="5")
+            preview=client.post(url,small,secure=True)
+            self.assertContains(preview,"Đối chiếu trước xác nhận")
+            self.assertEqual(client.post(url,dict(small,preview=preview.context["preview"]["token"]),secure=True).status_code,302)
+            with tenant_transaction(tid):
+                extra=FundTransfer.objects.get(request_id=small["request_id"])
+            extra_cancel=reverse("finance_transfer_correct",args=[fund.pk,extra.pk,"cancel"])
+            payload=dict(cancel_data,expected_version="1")
+            preview=client.post(extra_cancel,payload,secure=True)
+            self.assertContains(preview,"Đã hủy")
+            self.assertEqual(client.post(extra_cancel,dict(payload,preview=preview.context["preview"]["token"]),secure=True).status_code,302)
+            with tenant_transaction(tid):
+                extra.refresh_from_db()
+                self.assertEqual((extra.status,extra.version),("cancelled",2))
+                self.assertEqual((balance_at(fund,day),balance_at(build,day)),(65,15))
+                self.assertEqual(FundTransfer.objects.count(),4)
                 grant.revoked_at=timezone.now()
                 grant.save(update_fields=["revoked_at"])
+            self.assertEqual(client.get(edit,secure=True).status_code,403)
             self.assertEqual(client.post(url,dict(fields,request_id=str(uuid.uuid4())),secure=True).status_code,400)
