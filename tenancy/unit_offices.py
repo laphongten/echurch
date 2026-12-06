@@ -87,19 +87,21 @@ def roster(raw,unit_id,*,history=False,page=None):
         current=rows.filter(valid_to__isnull=True)
         roles=role_catalog(p,unit)
         for role in roles:
+            role["input"]=role["kind"]+"|"+(role["name"] if role["kind"]=="additional" else "")
             role["occupied"]=bool(role["id"] and current.filter(role_id=role["id"]).exists())
         pg=Paginator(rows.filter(valid_to__isnull=not history).select_related("person","role").order_by(
             "kind","role__normalized_name","person__normalized_name","-valid_from","-from_sequence","-pk"),25).get_page(page)
         # The assignment is the scoped relation here, including after a
         # member leaves. No contact, DOB, reason or source history is exposed.
         office_rows=[dict(snapshot(row),name=row.person.full_name,label=row.role.name,
-            role_kind=row.role.kind) for row in pg]
+            role_kind=row.role.kind,role_input=row.role.kind+"|"+(row.role.name if row.role.kind=="additional" else "")) for row in pg]
         return {"unit_id":unit.pk,"unit_name":unit.name,"unit_kind":unit.kind,
             "history":history,"can_history":can_history,
             "can_assign":can(p,"leadership.assign",unit),
             "can_choose":can(p,"leadership.assign",unit) and all(field_allowed(p,unit,a,f) for a,f in (
                 ("person.search","identity"),("person.view","state"))),
             "can_end":can(p,"leadership.end",unit),
+            "can_review":can(p,"leadership.review",unit) and field_allowed(p,unit,"person.view","state"),
             "can_configure":can(p,"leadership.assign",unit) if unit.kind=="bn" else can(p,"leadership.assign"),
             "roles":roles,"rows":office_rows,"count":pg.paginator.count,
             "current_people":current.values("person_id").distinct().count(),
