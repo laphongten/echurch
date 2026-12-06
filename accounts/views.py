@@ -1219,7 +1219,7 @@ def department_create(request):
 @require_http_methods(["GET"])
 def department_detail_view(request, department_id):
     from tenancy.departments import department_detail
-    return render(request, "organization/department.html", {"detail": department_detail(raw_session(request), department_id, request.GET.get("notice_page"))})
+    return render(request, "organization/department.html", {"detail": department_detail(raw_session(request), department_id, request.GET.get("notice_page"), result_cycle=request.GET.get("result_cycle"), result_page=request.GET.get("result_page"))})
 
 
 @never_cache
@@ -1272,7 +1272,7 @@ def age_overview(request):
     raw = raw_session(request)
     error = ""
     schedule_post=request.method=="POST" and request.POST.get("operation")=="schedule"
-    data=overview(raw,request.GET.get("cutoff"),request.GET.get("page"))
+    data=overview(raw,request.GET.get("cutoff"),request.GET.get("page"),result_cycle=request.GET.get("result_cycle"),result_page=request.GET.get("result_page"))
     form=AgeCycleForm(request.POST if schedule_post else None,initial=data["cycle"])
     if request.method == "POST":
         try:
