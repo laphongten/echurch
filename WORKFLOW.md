@@ -8,13 +8,13 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 |---|---|
 | Nhánh nguồn chính thức | `main` |
 | Giai đoạn ROADMAP | Source Code Development |
-| Active Task | DEV-03 — Điều hành và Tiễn–Đón tự động |
-| Roadmap Task | DEV-03 |
+| Active Task | DEV-04 — Tài chính và vòng đời đơn vị |
+| Roadmap Task | DEV-04 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-03 — xác minh CI #113 head ff3407a (4 TC hồi quy cuối), merge/kiểm blob và DoD; 72 P + 4 W + 2 X DEV-04; đồng bộ báo cáo DEV-02/ROADMAP/WORKFLOW, chuyển DEV-04 nếu đạt; xem DEV-03 |
+| Resume Task | DEV-04 — nền quỹ và vòng đời, Fund/FundVersion và danh mục theo FR-FIN-01–05; giữ quyền đúng quỹ/guard Quản nhiệm; xem DEV-04 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
-| Task kế tiếp dự kiến | DEV-04 — sau DEV-03 đạt DoD, tự tiếp tục theo D-108 |
+| Task kế tiếp dự kiến | DEV-05 — sau DEV-04 đạt DoD, tự tiếp tục theo D-108 |
 | Mốc kiểm định | Theo [ROADMAP Development Planning](docs/ROADMAP.md#kế-hoạch-development-planning-và-implementation-mvp-d-107), [DP-01](docs/reports/DP-01.md) và AGENTS.md |
 
 ## 2. Phạm vi và căn cứ
@@ -251,3 +251,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-03 checkpoint 06/12/2026: PR #112 CI đầu 47620553583 failure (1 error fixture bootstrap admin thiếu org.view, deny đúng thiết kế). Đã sửa fixture, bổ sung HTTP/BTS/đổi tên nguồn và deny thiếu identity; head hiện tại `55f73f7` thêm hồi quy người qua đời sau preview và bảo toàn CP/cơ sở/gia đình/quỹ/grant. [CI 47621260005](https://github.com/laphongten/echurch/actions/runs/47621260005) in_progress, chưa merge. DEV-03 IN_PROGRESS; tiếp tục CI, đối chiếu 13 FR/78 TC, DoD và bàn giao. Không schema/dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
 
 - DEV-03 checkpoint 06/12/2026: PR #112 CI 47621260005 success (88 tests/95.083s), merge `ad42da0`, 3/3 blob khớp; CI main 47633410790 success. Đối chiếu sơ bộ 78 TC = 72 P bằng chứng phát triển + 4 W chờ hồi quy cuối + 2 X tài chính DEV-04. [PR #113](https://github.com/laphongten/echurch/pull/113) head `ff3407a`, giữ BCS/BTS khi chuyển CP/BN, kết thúc chức vụ CP và trở lại không khôi phục, nhiều grant BN độc lập; [CI 47633651154](https://github.com/laphongten/echurch/actions/runs/47633651154) in_progress, chưa merge. DEV-03 IN_PROGRESS; tiếp tục CI/DoD và bàn giao DEV-04. Không schema/dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
+
+- 06/12/2026: DEV-03 COMPLETED cấp phát triển; PR #113 CI 47633651154 success (88 tests), merge `1356797`, 1/1 blob khớp, CI main 47635842369 success. 76 P + 2 X DEV-04, DEV-02 đã đồng bộ 119/121; báo cáo DEV-03 `2abb289`, ROADMAP `3e70eb9`. DEV-04 IN_PROGRESS theo D-108; 13 FR/99 TC baseline; nhận BCS-04c/d, CP-03h và hồi quy guard Quản nhiệm. Bắt đầu nền quỹ/FundVersion/danh mục, không mở ghi sổ trước guard và kiểm chứng. Không production/chi phí.
