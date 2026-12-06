@@ -4283,7 +4283,7 @@ class RegistrationTests(TransactionTestCase):
                     refresh_candidates(other,cycle["id"])
             # Ledger-only fixture: no actual transfer is implied by this test.
             from .models import AgeCandidate,AgeMove
-            from .age_cycles import record_outcome
+            from .age_cycles import record_outcome, recheck_person
             with tenant_transaction(other):
                 foreign_cycle=AgeCycle.objects.create(tenant_id=other,notice_date=today,cutoff_date=later,actor=other_owner)
                 self.assertFalse(AgeCandidate.objects.exists())
@@ -4325,11 +4325,21 @@ class RegistrationTests(TransactionTestCase):
                     self.assertEqual(AgeRuleVersion.objects.get(pk=old_version.pk).state,"retired")
                     self.assertEqual(AgeRuleVersion.objects.get(state="current").effective_on,effective)
                     self.assertEqual(list(BnMembership.objects.order_by("pk").values()),before_activation)
+                    # Recompute from the bound rule version, not the ledger fixture.
+                    check=recheck_person(tid,active_cycle.pk,after_draft)
+                    self.assertEqual(check["status"],"ready")
+                    primary=next(row for row in check["rows"] if row["relation_kind"]=="primary")
+                    self.assertEqual((primary["source_department_id"],primary["target_department_id"]),(b,a))
+                    self.assertTrue(primary["office_warning"])
+                    self.assertEqual(recheck_person(tid,active_cycle.pk,missing)["status"],"exception")
+                    self.assertEqual(list(BnMembership.objects.order_by("pk").values()),before_activation)
                     failure_id=record_outcome(tid,candidate.pk,"error",reason="Fixture error")
                     wrong=PersonVersion.objects.create(tenant_id=tid,person_id=birthday,action="age.move",
                         effective_on=effective,sequence=1,actor=operator)
                     with self.assertRaises(ValidationError):
                         record_outcome(tid,candidate.pk,"success",event_id=wrong.pk)
+                    self.assertEqual(recheck_person(tid,active_cycle.pk,birthday)["status"],"exception")
+
                     event=PersonVersion.objects.create(tenant_id=tid,person_id=after_draft,action="age.move",
                         effective_on=effective,sequence=1,actor=operator)
                     self.assertEqual(record_outcome(tid,candidate.pk,"success",event_id=event.pk),failure_id)
@@ -4343,6 +4353,8 @@ class RegistrationTests(TransactionTestCase):
                 self.assertFalse(AgeMove.objects.exists())
                 with self.assertRaises(ValidationError):
                     record_outcome(other,candidate.pk,"error")
+                with self.assertRaises(ValidationError):
+                    recheck_person(other,active_cycle.pk,after_draft)
             self.assertEqual(AgeCandidate.objects.count(),0)
             self.assertEqual(AgeMove.objects.count(),0)
 
