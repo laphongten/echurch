@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-03 — Điều hành và Tiễn–Đón tự động |
 | Roadmap Task | DEV-03 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-03 — xác minh CI/merge PR #92 hồi quy HN/DN; tiếp tục BCS/chuyển tư cách/hợp nhất, Ban con, guard ngừng và Tiễn–Đón; xem DEV-03 |
+| Resume Task | DEV-03 — xác minh CI/merge PR #93 hồi quy Chấp sự HN/DN và tích hợp #92; tiếp tục chuyển tư cách/hợp nhất, Ban con, guard ngừng và Tiễn–Đón; xem DEV-03 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-04 — sau DEV-03 đạt DoD, tự tiếp tục theo D-108 |
@@ -205,3 +205,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-03 checkpoint 06/12/2026: PR #89 [CI 47592612773](https://github.com/laphongten/echurch/actions/runs/47592612773) success, merge `0c252bb`, 10/10 blob khớp. PR #90 đóng do trùng 10/10 blob với #89, giữ nhánh. [PR #91](https://github.com/laphongten/echurch/pull/91) head `adbc891`, nguồn/phân quyền/UI điều hành HN/DN, cảnh báo kết thúc phục vụ, migration 0036 mở rộng nguyên nhân cảnh báo; [CI 47593231807](https://github.com/laphongten/echurch/actions/runs/47593231807) in_progress, chưa merge. DEV-03 IN_PROGRESS; tiếp tục CI, hồi quy HN/DN (BCS, trạng thái, HTTP, hợp nhất), Ban con, guard ngừng và Tiễn–Đón. Không dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
 
 - DEV-03 checkpoint 06/12/2026: PR #91 [CI 47593231807](https://github.com/laphongten/echurch/actions/runs/47593231807) success, merge `1264435`, 9/9 blob khớp. [PR #92](https://github.com/laphongten/echurch/pull/92) head `a060913`, hồi quy HTTP, trạng thái nguồn và cảnh báo HN/DN; [CI 47593615758](https://github.com/laphongten/echurch/actions/runs/47593615758) in_progress, chưa merge. DEV-03 IN_PROGRESS; tiếp tục CI, BCS/chuyển tư cách/hợp nhất HN/DN, Ban con, guard ngừng và Tiễn–Đón. Không schema/dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
+
+- DEV-03 checkpoint 06/12/2026: PR #92 [CI 47593615758](https://github.com/laphongten/echurch/actions/runs/47593615758) success, merge `c2c5794`, 1/1 blob khớp. [PR #93](https://github.com/laphongten/echurch/pull/93) head `cb58dba`, hồi quy nguồn Chấp sự và cảnh báo HN/DN; [CI 47593915346](https://github.com/laphongten/echurch/actions/runs/47593915346) in_progress, chưa merge; kiểm tra tích hợp #92 khi merge. DEV-03 IN_PROGRESS; tiếp tục CI, chuyển tư cách/hợp nhất HN/DN, Ban con, guard ngừng và Tiễn–Đón. Không schema/dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
