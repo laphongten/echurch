@@ -4340,14 +4340,38 @@ class RegistrationTests(TransactionTestCase):
                         record_outcome(tid,candidate.pk,"success",event_id=wrong.pk)
                     self.assertEqual(recheck_person(tid,active_cycle.pk,birthday)["status"],"exception")
 
-                    event=PersonVersion.objects.create(tenant_id=tid,person_id=after_draft,action="age.move",
-                        effective_on=effective,sequence=1,actor=operator)
-                    self.assertEqual(record_outcome(tid,candidate.pk,"success",event_id=event.pk),failure_id)
+            # Actual worker owns its transaction; failed ledger result is retried.
+            from .age_cycles import execute_person
+            from .models import UnitOfficeWarning,AuditEvent
+            with patch("django.utils.timezone.localdate",return_value=effective):
+                with patch("tenancy.unit_offices.record_unit_warnings",side_effect=ValidationError("Fixture rollback")):
+                    with self.assertRaises(ValidationError):
+                        execute_person(tid,active_cycle.pk,after_draft)
+                with tenant_transaction(tid):
+                    self.assertEqual(list(BnMembership.objects.order_by("pk").values()),before_activation)
+                    self.assertEqual(AgeMove.objects.get(pk=failure_id).result,"error")
+                    self.assertFalse(PersonVersion.objects.filter(person_id=after_draft,action="age.move").exists())
+                result=execute_person(tid,active_cycle.pk,after_draft)
+                self.assertEqual(result["primary"],failure_id)
+                self.assertEqual(execute_person(tid,active_cycle.pk,after_draft),result)
+                with tenant_transaction(tid):
+                    event=PersonVersion.objects.get(person_id=after_draft,action="age.move")
+                    self.assertEqual(event.effective_on,effective)
+                    self.assertFalse(event.actor.is_active)
+                    self.assertFalse(event.actor.has_usable_password())
+                    self.assertEqual(event.actor.account_state,"disabled")
+                    self.assertEqual(BnMembership.objects.get(person_id=after_draft,kind="primary",valid_to__isnull=True).department_id,a)
+                    self.assertEqual(BnMembership.objects.get(person_id=after_draft,kind="primary",department_id=b).valid_to,effective)
+                    self.assertTrue(UnitOfficeWarning.objects.filter(cause_event=event,kind="bn_move").exists())
+                    self.assertTrue(UnitOfficeAssignment.objects.filter(person_id=after_draft,unit_id=b,valid_to__isnull=True).exists())
+                    self.assertEqual(AuditEvent.objects.filter(action="age.move",object_id=str(after_draft)).count(),1)
                     self.assertEqual(record_outcome(tid,candidate.pk,"success",event_id=event.pk),failure_id)
                     with self.assertRaises(ValidationError):
                         record_outcome(tid,candidate.pk,"error")
                     self.assertEqual(AgeMove.objects.filter(candidate=candidate).count(),1)
                     self.assertEqual(AgeMove.objects.get(pk=failure_id).event_id,event.pk)
+                with self.assertRaises(ValidationError):
+                    execute_person(other,active_cycle.pk,after_draft)
             with tenant_transaction(other):
                 self.assertFalse(AgeCandidate.objects.exists())
                 self.assertFalse(AgeMove.objects.exists())
