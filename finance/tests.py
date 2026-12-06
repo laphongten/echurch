@@ -76,7 +76,7 @@ class FinanceSettingsHTTPTests(TransactionTestCase):
                     GroupPermission.objects.create(tenant_id=tid, group=group, action_code=action, field_group="")
                 grant = AccessGrant.objects.create(tenant_id=tid, member=member, group=group, issuer=owner,
                     starts_at=now, scope_type="fund", scope_fund=main)
-            client = Client(enforce_csrf_checks=True)
+            client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver", HTTP_X_FORWARDED_PROTO="https")
             client.cookies["echurch_auth"] = raw
             url = reverse("finance_settings")
             page = client.get(url)
