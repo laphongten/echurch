@@ -131,3 +131,105 @@ class FinanceReportHTTPTests(TransactionTestCase):
                 grant.save(update_fields=["revoked_at"])
             self.assertEqual(client.get(url, secure=True).status_code,403)
             self.assertEqual(client.post(export,dict(data,format="xlsx"), secure=True).status_code,403)
+
+    def test_entry_write_preview_confirm_and_cancel(self):
+        from datetime import date
+        from .models import FinEntryRevision
+        owner = self.pending("entry-ui-owner")
+        other = self.pending("entry-ui-other")
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk,"Entry UI fixture","Fixture").request_id,owner.pk).tenant_id
+            other_tid = activate_registration(begin_registration(other.pk,"Other entry UI fixture","Fixture").request_id,other.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw,digest = new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(other_tid):
+                foreign = Fund.objects.get(kind="self_support").pk
+            with tenant_transaction(tid):
+                fund = Fund.objects.get(kind="self_support")
+                build = Fund.objects.get(kind="construction")
+                fund.start_date = date(2026,1,1)
+                fund.opening_amount = 100
+                fund.save(update_fields=["start_date","opening_amount"])
+                category = FinCategory.objects.create(tenant_id=tid,fund=fund,kind="income",name="Entry income")
+                expense = FinCategory.objects.create(tenant_id=tid,fund=fund,kind="expense",name="Entry expense")
+                member = TenantAccount.objects.get(account=owner)
+                group = PermissionGroup.objects.create(tenant_id=tid,name="Entry UI grant",scope_types=["fund"])
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.create",field_group="")
+                grant = AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                    starts_at=now,scope_type="fund",scope_fund=fund)
+            client=Client(enforce_csrf_checks=True,HTTP_ORIGIN="https://testserver")
+            client.cookies["echurch_auth"]=raw
+            self.assertContains(client.get(reverse("finance_entry_funds"),secure=True),fund.name)
+            self.assertNotContains(client.get(reverse("finance_entry_funds"),secure=True),build.name)
+            url=reverse("finance_entry_create",args=[fund.pk,"income"])
+            self.assertEqual(client.get(reverse("finance_entry_create",args=[foreign,"income"]),secure=True).status_code,403)
+            page=client.get(url,secure=True)
+            self.assertContains(page,"Ghi khoản thu")
+            self.assertNotContains(page,"Entry expense")
+            self.assertNotContains(page,'name="donor_name"')
+            fields={"request_id":str(uuid.uuid4()),"event_date":"2026-01-10","kind":"income",
+                    "category_id":str(category.pk),"amount":"25","method":"cash",
+                    "content":"<script>Private fixture</script>","note":""}
+            self.assertEqual(client.post(url,fields,secure=True).status_code,403)
+            fields["csrfmiddlewaretoken"]=client.cookies["csrftoken"].value
+            self.assertEqual(client.post(url,dict(fields,donor_name="Denied fixture"),secure=True).status_code,403)
+            self.assertEqual(client.post(url,dict(fields,category_id=expense.pk),secure=True).status_code,400)
+            self.assertEqual(client.post(url,dict(fields,amount=0),secure=True).status_code,400)
+            preview=client.post(url,fields,secure=True)
+            self.assertContains(preview,"Xác nhận giao dịch")
+            token=preview.context["preview"]["token"]
+            with tenant_transaction(tid):
+                self.assertFalse(FinEntry.objects.exists())
+            self.assertEqual(client.post(url,dict(fields,amount="99",preview=token),secure=True).status_code,400)
+            self.assertEqual(client.post(url,dict(fields,preview=token),secure=True).status_code,302)
+            self.assertEqual(client.post(url,dict(fields,preview=token),secure=True).status_code,302)
+            with tenant_transaction(tid):
+                entry=FinEntry.objects.get(fund=fund)
+                self.assertEqual(entry.amount,25)
+                self.assertEqual(entry.version,1)
+            duplicate=client.post(url,dict(fields,request_id=str(uuid.uuid4())),secure=True)
+            self.assertContains(duplicate,"Có dấu hiệu trùng giao dịch")
+            detail=reverse("finance_entry_detail",args=[fund.pk,entry.pk])
+            edit=reverse("finance_entry_change",args=[fund.pk,entry.pk,"edit"])
+            cancel=reverse("finance_entry_change",args=[fund.pk,entry.pk,"cancel"])
+            self.assertEqual(client.get(detail,secure=True).status_code,403)
+            with tenant_transaction(tid):
+                for action in ("finance.detail","finance.edit","finance.cancel"):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group="")
+            self.assertNotContains(client.get(detail,secure=True),"Private fixture")
+            self.assertEqual(client.get(edit,secure=True).status_code,403)
+            with tenant_transaction(tid):
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.detail",field_group="donor")
+            self.assertContains(client.get(detail,secure=True),"&lt;script&gt;Private fixture&lt;/script&gt;")
+            self.assertContains(client.get(edit,secure=True),"Sửa giao dịch")
+            edit_data={key:value for key,value in fields.items() if key not in ("request_id","kind")}
+            edit_data.update(expected_version="1",reason="Correction fixture",amount="30")
+            preview=client.post(edit,edit_data,secure=True)
+            self.assertContains(preview,"Xác nhận giao dịch")
+            token=preview.context["preview"]["token"]
+            self.assertEqual(client.post(edit,dict(edit_data,amount="31",preview=token),secure=True).status_code,400)
+            self.assertEqual(client.post(edit,dict(edit_data,preview=token),secure=True).status_code,302)
+            with tenant_transaction(tid):
+                current=FinEntry.objects.get(pk=entry.pk)
+                self.assertEqual((current.amount,current.version,current.code,current.creator_id),(30,2,entry.code,owner.pk))
+                FundPeriod.objects.create(tenant_id=tid,fund=fund,month=date(2026,1,1),locked=True)
+            cancel_data={"expected_version":"2","reason":"Cancel fixture","csrfmiddlewaretoken":fields["csrfmiddlewaretoken"]}
+            self.assertEqual(client.post(cancel,cancel_data,secure=True).status_code,400)
+            with tenant_transaction(tid):
+                FundPeriod.objects.filter(fund=fund).update(locked=False)
+            preview=client.post(cancel,cancel_data,secure=True)
+            self.assertContains(preview,"Xác nhận giao dịch")
+            token=preview.context["preview"]["token"]
+            self.assertEqual(client.post(cancel,dict(cancel_data,preview=token),secure=True).status_code,302)
+            self.assertContains(client.get(detail,secure=True),"Đã hủy")
+            with tenant_transaction(tid):
+                self.assertEqual(FinEntry.objects.get(pk=entry.pk).status,"cancelled")
+                self.assertEqual(list(FinEntryRevision.objects.filter(entry=entry).order_by("sequence").values_list("action",flat=True)),["create","edit","cancel"])
+                grant.revoked_at=timezone.now()
+                grant.save(update_fields=["revoked_at"])
+            self.assertEqual(client.get(detail,secure=True).status_code,403)
+            self.assertEqual(client.post(url,fields,secure=True).status_code,403)
