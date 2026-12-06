@@ -18,7 +18,7 @@ from tenancy.organization import clean_fields
 from tenancy.scope_policy import Scope, permission_tuple_exists, scoped_access
 from tenancy.people import allowed, official_query, current_cp_id, current_bn_ids, base_scope_ids
 
-from .models import FinCategory, FinEntry, FinEntryRevision, Fund, FundAdjustment, FundPeriod
+from .models import FinCategory, FinEntry, FinEntryRevision, Fund, FundAdjustment, FundPeriod, FundTransfer
 from .services import MAX_VND, fund_state, require_known_ledger, writable
 
 SALT = "finance-entry-create"
@@ -134,6 +134,12 @@ def check_balance(fund, day, kind, amount, *, remove=None, adjustment=0):
         if not fund.start_date or d<fund.start_date:
             raise ValidationError("Điều chỉnh trước ngày quản lý; cần đối chiếu.")
         deltas[d]=deltas.get(d,0)+row["total"]
+    for field,sign in (("source", -1),("target", 1)):
+        for row in FundTransfer.objects.filter(tenant_id=fund.tenant_id,**{field:fund}).values("event_date").annotate(total=Sum("amount")):
+            d=row["event_date"]
+            if not fund.start_date or d<fund.start_date:
+                raise ValidationError("Chuyển quỹ trước ngày quản lý.")
+            deltas[d]=deltas.get(d,0)+sign*row["total"]
     if day is not None:
         deltas[day] = deltas.get(day,0) + (amount if kind=="income" else -amount) + adjustment
     for d in sorted(deltas):
