@@ -10,7 +10,12 @@ from finance import period_views
 
 from finance import adjustment_views
 
+from finance import transfer_views
+
 urlpatterns = [
+    path("finance/transfers/", transfer_views.transfer_funds, name="finance_transfer_funds"),
+    path("finance/funds/<int:fund_id>/transfer/<str:operation>/", transfer_views.transfer_change, name="finance_transfer_change"),
+    path("finance/funds/<int:fund_id>/settlement/saved/", transfer_views.settlement_saved, name="finance_settlement_saved"),
     path("finance/adjustments/", adjustment_views.adjustment_funds, name="finance_adjustment_funds"),
     path("finance/funds/<int:fund_id>/adjustments/new/", adjustment_views.adjustment_change, name="finance_adjustment_change"),
     path("finance/funds/<int:fund_id>/adjustments/saved/", adjustment_views.adjustment_saved, name="finance_adjustment_saved"),
