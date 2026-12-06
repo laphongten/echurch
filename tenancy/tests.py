@@ -7272,7 +7272,8 @@ class RegistrationTests(TransactionTestCase):
         from unittest.mock import patch
         from django.core.exceptions import ValidationError
         from .models import (AgeCycle,AgeRule,AgeRuleVersion,OrganizationUnit,Person,
-            PersonCapacity,MemberState,BnMembership,AgeCandidate,AgeMove,PersonVersion)
+            PersonCapacity,MemberState,BnMembership,AgeCandidate,AgeMove,PersonVersion,
+            CpMembership,BaseAttendance,Family,FamilyMember,FamilyRepresentative)
         from .age_cycles import run_tenant_age_day,execute_person,complete_cycle,next_year
 
         owner=self.pending("age-job-owner")
@@ -7296,16 +7297,29 @@ class RegistrationTests(TransactionTestCase):
                 AgeRule.objects.create(tenant_id=tid,version=version,department=unit,min_age=0)
                 cycle=AgeCycle.objects.create(tenant_id=tid,notice_date=today,cutoff_date=cutoff,actor=owner,recurring=True)
                 first=person_at("JOB-01",today)
+                dead=person_at("JOB-04",today)
+                cp=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="CP retention fixture")
+                hn=OrganizationUnit.objects.create(tenant_id=tid,kind="hn",name="Base retention fixture")
+                common={"tenant_id":tid,"person_id":first,"valid_from":today,"actor":owner}
+                CpMembership.objects.create(**common,branch=cp)
+                BaseAttendance.objects.create(**common,unit=hn)
+                family=Family.objects.create(tenant_id=tid,code="AGE-FAM",name="Age family fixture")
+                member=FamilyMember.objects.create(**common,family=family,relationship="representative")
+                FamilyRepresentative.objects.create(tenant_id=tid,family=family,member=member,valid_from=today,actor=owner)
+                preserved_models=(CpMembership,BaseAttendance,Family,FamilyMember,FamilyRepresentative,Fund,AccessGrant)
+                preserved={model: list(model.objects.order_by("pk").values()) for model in preserved_models}
             with patch("django.utils.timezone.localdate",return_value=today-timedelta(days=1)):
                 self.assertEqual(run_tenant_age_day(tid),{"status":"idle"})
             with patch("django.utils.timezone.localdate",return_value=today):
                 self.assertEqual(run_tenant_age_day(tid)["status"],"preview")
                 self.assertEqual(run_tenant_age_day(other),{"status":"idle"})
             with tenant_transaction(tid):
-                self.assertEqual(list(AgeCandidate.objects.values_list("person_id",flat=True)),[first])
+                self.assertEqual(set(AgeCandidate.objects.values_list("person_id",flat=True)),{first,dead})
                 self.assertFalse(BnMembership.objects.exists())
                 late=person_at("JOB-02",cutoff)
                 after=person_at("JOB-03",effective)
+                # The deceased person was in the original preview; recheck must refuse transfer.
+                MemberState.objects.filter(person_id=dead,valid_to__isnull=True).update(state="deceased")
             def fail_one(tenant_id,cycle_id,person_id):
                 if person_id==late:
                     raise ValidationError("Private fixture detail")
@@ -7313,7 +7327,7 @@ class RegistrationTests(TransactionTestCase):
             with patch("django.utils.timezone.localdate",return_value=effective):
                 with patch("tenancy.age_cycles.execute_person",side_effect=fail_one):
                     result=run_tenant_age_day(tid)
-                self.assertEqual((result["processed"],result["errors"]),(1,1))
+                self.assertEqual((result["processed"],result["errors"]),(2,1))
                 self.assertEqual(result["status"],"running")
                 self.assertFalse(complete_cycle(tid,cycle.pk))
                 with tenant_transaction(tid):
@@ -7336,6 +7350,10 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(AgeMove.objects.get(pk=success.pk).event_id,success.event_id)
                 self.assertEqual(set(BnMembership.objects.values_list("person_id",flat=True)),{first,late})
                 self.assertEqual(PersonVersion.objects.filter(action="age.move").count(),2)
+                self.assertEqual(AgeMove.objects.get(candidate__person_id=dead).result,"exception")
+                self.assertFalse(BnMembership.objects.filter(person_id=dead).exists())
+                for model in preserved_models:
+                    self.assertEqual(list(model.objects.order_by("pk").values()),preserved[model])
                 self.assertFalse(AgeCandidate.objects.filter(person_id=after).exists())
                 self.assertEqual(AgeCycle.objects.get(pk=cycle.pk).state,"completed")
                 following=AgeCycle.objects.get(state="scheduled")
