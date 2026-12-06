@@ -4235,6 +4235,57 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(list(Tenant.objects.values_list("pk",flat=True)),[other])
                 self.assertEqual(list(Fund.objects.order_by("pk").values()),foreign_funds)
                 self.assertEqual(list(OrganizationUnit.objects.order_by("pk").values()),foreign_units)
+            # Ledger-only fixture: no actual transfer is implied by this test.
+            from .models import AgeCandidate,AgeMove
+            from .age_cycles import record_outcome
+            with tenant_transaction(other):
+                foreign_cycle=AgeCycle.objects.create(tenant_id=other,notice_date=today,cutoff_date=later,actor=other_owner)
+                self.assertFalse(AgeCandidate.objects.exists())
+                self.assertFalse(AgeMove.objects.exists())
+            with tenant_transaction(tid):
+                active_cycle=AgeCycle.objects.get(pk=cycle["id"])
+                candidate=AgeCandidate.objects.create(tenant_id=tid,cycle=active_cycle,person_id=after_draft,kind="primary",
+                    source_department_id=b,target_department_id=a)
+                with self.assertRaises(ValidationError):
+                    record_outcome(tid,candidate.pk,"error")
+            for invalid in (
+                {"cycle_id":foreign_cycle.pk,"person_id":after_draft,"kind":"primary"},
+                {"cycle_id":active_cycle.pk,"person_id":after_draft,"kind":"primary"},
+                {"cycle_id":active_cycle.pk,"person_id":birthday,"kind":"primary","target_department_id":b,"target_subgroup_id":first_group},
+                {"cycle_id":active_cycle.pk,"person_id":birthday,"kind":"supplement","source_department_id":a,"target_department_id":b},
+            ):
+                with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                    AgeCandidate.objects.create(tenant_id=tid,**invalid)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                AgeMove.objects.create(tenant_id=tid,candidate=candidate,result="success")
+            effective=later+timedelta(days=1)
+            with tenant_transaction(tid):
+                active_cycle.state="running"
+                active_cycle.rule_version=AgeRuleVersion.objects.get(state="current")
+                active_cycle.save(update_fields=["state","rule_version"])
+                with self.assertRaises(ValidationError):
+                    record_outcome(tid,candidate.pk,"error")
+                with patch("django.utils.timezone.localdate",return_value=effective):
+                    failure_id=record_outcome(tid,candidate.pk,"error",reason="Fixture error")
+                    wrong=PersonVersion.objects.create(tenant_id=tid,person_id=birthday,action="age.move",
+                        effective_on=effective,sequence=1,actor=operator)
+                    with self.assertRaises(ValidationError):
+                        record_outcome(tid,candidate.pk,"success",event_id=wrong.pk)
+                    event=PersonVersion.objects.create(tenant_id=tid,person_id=after_draft,action="age.move",
+                        effective_on=effective,sequence=1,actor=operator)
+                    self.assertEqual(record_outcome(tid,candidate.pk,"success",event_id=event.pk),failure_id)
+                    self.assertEqual(record_outcome(tid,candidate.pk,"success",event_id=event.pk),failure_id)
+                    with self.assertRaises(ValidationError):
+                        record_outcome(tid,candidate.pk,"error")
+                    self.assertEqual(AgeMove.objects.filter(candidate=candidate).count(),1)
+                    self.assertEqual(AgeMove.objects.get(pk=failure_id).event_id,event.pk)
+            with tenant_transaction(other):
+                self.assertFalse(AgeCandidate.objects.exists())
+                self.assertFalse(AgeMove.objects.exists())
+                with self.assertRaises(ValidationError):
+                    record_outcome(other,candidate.pk,"error")
+            self.assertEqual(AgeCandidate.objects.count(),0)
+            self.assertEqual(AgeMove.objects.count(),0)
 
 
     def test_person_intake_projection_duplicates_and_initial_allocation(self):
