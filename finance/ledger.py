@@ -113,7 +113,7 @@ def check_date_and_period(fund, day):
         raise ValidationError("Giao dịch ảnh hưởng kỳ đã khóa; cần đối chiếu và mở lại đúng quyền.")
 
 
-def check_balance(fund, day, kind, amount, *, remove=None, adjustment=0):
+def check_balance(fund, day, kind, amount, *, remove=None, adjustment=0, remove_transfer=None):
     if fund.kind == Fund.Kind.SEASON:
         return
     # Group by effective day, not creation order. Check all subsequent
@@ -135,7 +135,10 @@ def check_balance(fund, day, kind, amount, *, remove=None, adjustment=0):
             raise ValidationError("Điều chỉnh trước ngày quản lý; cần đối chiếu.")
         deltas[d]=deltas.get(d,0)+row["total"]
     for field,sign in (("source", -1),("target", 1)):
-        for row in FundTransfer.objects.filter(tenant_id=fund.tenant_id,**{field:fund}).values("event_date").annotate(total=Sum("amount")):
+        transfers=FundTransfer.objects.filter(tenant_id=fund.tenant_id,status="effective",**{field:fund})
+        if remove_transfer is not None:
+            transfers=transfers.exclude(pk=remove_transfer)
+        for row in transfers.values("event_date").annotate(total=Sum("amount")):
             d=row["event_date"]
             if not fund.start_date or d<fund.start_date:
                 raise ValidationError("Chuyển quỹ trước ngày quản lý.")
