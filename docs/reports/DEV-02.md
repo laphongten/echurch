@@ -420,3 +420,11 @@ Tổng đối chiếu cuối DEV-02 sau PR #62: 115 PASS, 1 PARTIAL, 5 NOT_RUN =
 | TH-07c | NOT_RUN | DEV-05 thống kê quá khứ không suy diễn thiếu lịch sử |
 
 Các kiểm chứng xuyên nhóm DEV-01 về quyền, audit, retention, file và NFR tiếp tục tại DEV-03–05/TA-01 theo DP-01; không mở lại DEV-01, không báo PASS toàn ca khi thiếu hành vi. Tích hợp/hiệu năng/backup/restore/TLS/production, kiểm browser và nghiệm thu phần mềm thuộc TA-01/DEP-01, không dùng dữ liệu thật. Giữ D-105/D-108/D-110. Kết luận: COMPLETED về đầu ra phát triển DEV-02 theo DoD DP-01 và AGENTS.md, không phải nghiệm thu MVP hay 121/121 TC. DEV-03 đủ phụ thuộc để bắt đầu theo D-108. Không thay đổi nghiệp vụ/chính sách quyền/kiến trúc hoặc chi phí.
+
+### Bàn giao DEV-03 đã xử lý — 06/12/2026
+
+- HT-06d: #112 merge `ad42da0`, CI 47621260005 success; hồ sơ HT đọc nhân sự Mục vụ/BCS/BTS từ nguồn, kiểm đổi tên/thay/kết thúc và deny thiếu quyền.
+- TH-02e: #69/#73/#85 và #113, kiểm cảnh báo từ thay đổi trạng thái nguồn, không tự kết thúc/chuyển quyền; CI cuối 47633651154 success.
+- BN-02c: #83/#96, chức vụ ngoài Ban/Ban con không tự sinh quan hệ thành viên.
+- BN-05f: #104/#105/#112/#113, hồi quy kỳ Tiễn–Đón giữ nguyên quan hệ Phụ Nữ bổ sung. Đối chiếu [DEV-03](DEV-03.md), CI tổng 88 tests success; 4 ca bàn giao trên có bằng chứng phát triển, không tính nghiệm thu E2E độc lập.
+- Cập nhật ma trận DEV-02: 119/121 có bằng chứng phát triển, 2 NOT_RUN (CP-03h DEV-04; TH-07c DEV-05); giữ COMPLETED cấp development, TA-01 chưa nghiệm thu.
