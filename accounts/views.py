@@ -219,12 +219,14 @@ def home(request):
         can_age_history = can_view_age_results(principal)
         from tenancy.chi_phai import scoped_branch_options
         cp_move_units = scoped_branch_options(principal)
+        from finance.report_views import can_open_reports
+        can_finance_reports = can_open_reports(principal)
     try:
         with tenant_access(raw, "access.view"):
             can_manage = True
     except PermissionDenied:
         can_manage = False
-    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit, "can_org": can_org, "can_units": can_units, "can_people": can_people, "can_ministry": can_ministry, "can_leadership": can_leadership, "cp_move_units": cp_move_units, "cp_history_units": cp_history_units, "can_age_history": can_age_history})
+    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit, "can_org": can_org, "can_units": can_units, "can_people": can_people, "can_ministry": can_ministry, "can_leadership": can_leadership, "cp_move_units": cp_move_units, "cp_history_units": cp_history_units, "can_age_history": can_age_history, "can_finance_reports": can_finance_reports})
 
 
 @never_cache
