@@ -148,10 +148,13 @@ def confirm(raw, operation, assignment_id, data, token):
         action = "leadership.end" if operation == "end" else "leadership.assign"
         # Record a shared-source event without cloning personal data.
         for obj in {person.pk: person, **({old.person_id: old.person} if old else {})}.values():
-            PersonVersion.objects.create(tenant_id=p.tenant_id, person=obj, actor_id=p.account_id,
+            event=PersonVersion.objects.create(tenant_id=p.tenant_id, person=obj, actor_id=p.account_id,
                 action=action, effective_on=day, sequence=seq,
                 before={"ministry_assignment": before.get("id")} if old and obj.pk == old.person_id else {},
                 after={"ministry_assignment": new.pk if new and obj.pk == person.pk else None})
+            if old and old.person_id==obj.pk and (new is None or new.person_id!=obj.pk):
+                from .unit_offices import record_unit_warnings
+                record_unit_warnings(event,service_ended=True)
         AuditEvent.objects.create(tenant_id=p.tenant_id, actor_id=p.account_id,
             action=action, object_kind="ministry_assignment", object_id=str((new or old).pk),
             result="success", before=before, after=after)

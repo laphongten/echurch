@@ -880,8 +880,7 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual([row["pk"] for row in pick_sources(raw,bn.pk,people[2].member_code)], [people[2].pk])
             with self.assertRaises(PermissionDenied):
                 catalog(raw,foreign_unit.pk)
-            with self.assertRaises(PermissionDenied):
-                catalog(raw,base.pk)
+            self.assertEqual({row["name"] for row in catalog(raw,base.pk)},{"Người phụ trách","Thủ quỹ"})
             def run(unit,op,target,data):
                 return confirm(raw,unit.pk,op,target,data,preview(raw,unit.pk,op,target,data)["token"])
             def assign(person,kind,name=""):
@@ -893,7 +892,7 @@ class RegistrationTests(TransactionTestCase):
             self.assertContains(client.get(f"/units/{cp.pk}/",secure=True),"Ban Điều Hành")
             self.assertContains(client.get(path,secure=True),"Trưởng Chi Phái")
             self.assertEqual(client.get(f"/units/{foreign_unit.pk}/leadership/",secure=True).status_code,403)
-            self.assertEqual(client.get(f"/units/{base.pk}/leadership/",secure=True).status_code,403)
+            self.assertContains(client.get(f"/units/{base.pk}/leadership/",secure=True),"Nhân sự phụ trách")
             self.assertContains(client.post(path,{"stage":"pick","q":people[0].member_code},secure=True),people[0].full_name)
             self.assertNotContains(client.post(path,{"stage":"pick","q":people[2].member_code},secure=True),people[2].full_name)
             role_data={"operation":"role","kind":"additional","name":"Ủy viên fixture"}
@@ -1010,6 +1009,108 @@ class RegistrationTests(TransactionTestCase):
                 confirm(raw,bn.pk,"end",extra,end,token)
             with tenant_transaction(tid):
                 self.assertIsNone(UnitOfficeAssignment.objects.get(pk=extra).valid_to)
+
+    def test_base_office_sources_scope_and_ministry_end_warning(self):
+        from accounts.models import AuthSession,TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from django.test import Client
+        from .models import OrganizationUnit,Person,PersonCapacity,MemberState,MinistryAssignment,BaseAttendance,UnitOfficeAssignment,UnitOfficeWarning
+        from .unit_offices import catalog,preview,confirm,pick_sources,roster,warning_rows,preview_warning,confirm_warning
+        from .ministry import preview as ministry_preview,confirm as ministry_confirm
+        owner,outsider=[self.pending("base-office-"+key) for key in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Base office fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(outsider.pk,"Other base office fixture","Fixture").request_id,outsider.pk).tenant_id
+            owner.refresh_from_db()
+            day=timezone.localdate()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            rights=[("org.view",""),("leadership.assign",""),("leadership.end",""),("leadership.review",""),
+                ("person.view","identity"),("person.view","state"),("person.search","identity"),("audit.view","history")]
+            with tenant_transaction(other):
+                foreign=OrganizationUnit.objects.create(tenant_id=other,kind="hn",name="Foreign base fixture")
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Base office fixture rights")
+                for action,field in rights:
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
+                grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,starts_at=now)
+                hn=OrganizationUnit.objects.create(tenant_id=tid,kind="hn",name="HN office fixture")
+                dn=OrganizationUnit.objects.create(tenant_id=tid,kind="dn",name="DN office fixture")
+                official=Person.objects.create(tenant_id=tid,full_name="Official base fixture",normalized_name="official base fixture",
+                    member_code="TH-BASE-OFFICE",gender="female",address="Fixture")
+                PersonCapacity.objects.create(tenant_id=tid,person=official,kind="official",valid_from=day,actor=owner)
+                MemberState.objects.create(tenant_id=tid,person=official,state="active",valid_from=day,actor=owner)
+                external=[]
+                for name in ("Ministry base fixture","Attendance only fixture"):
+                    person=Person.objects.create(tenant_id=tid,full_name=name,normalized_name=name.lower(),gender="female",address="Fixture")
+                    PersonCapacity.objects.create(tenant_id=tid,person=person,kind="external",valid_from=day,actor=owner)
+                    external.append(person)
+                ministry,visitor=external
+                serving=MinistryAssignment.objects.create(tenant_id=tid,person=ministry,kind="assistant",valid_from=day,actor=owner)
+                BaseAttendance.objects.create(tenant_id=tid,person=visitor,unit=hn,valid_from=day,actor=owner)
+                attendance=list(BaseAttendance.objects.order_by("pk").values())
+                grants=list(AccessGrant.objects.order_by("pk").values())
+                capacities=list(PersonCapacity.objects.order_by("pk").values())
+            client=Client()
+            client.cookies["echurch_auth"]=raw
+            self.assertContains(client.get(f"/units/{hn.pk}/",secure=True),"Nhân sự phụ trách")
+            self.assertContains(client.get(f"/units/{hn.pk}/leadership/",secure=True),"Người phụ trách")
+            self.assertEqual({r["name"] for r in catalog(raw,dn.pk)},{"Người phụ trách","Thủ quỹ"})
+            self.assertEqual(client.get(f"/units/{foreign.pk}/leadership/",secure=True).status_code,403)
+            self.assertEqual([r["pk"] for r in pick_sources(raw,hn.pk,ministry.full_name)],[ministry.pk])
+            self.assertEqual(pick_sources(raw,hn.pk,visitor.full_name),[])
+            def assign(unit,person,kind,name=""):
+                data={"person_id":person.pk,"kind":kind,"name":name,"effective_on":day}
+                return confirm(raw,unit.pk,"assign",None,data,preview(raw,unit.pk,"assign",None,data)["token"])
+            with self.assertRaises(ValidationError):
+                assign(hn,visitor,"head")
+            first=assign(hn,ministry,"head")
+            second=assign(dn,ministry,"head")
+            assign(hn,official,"treasurer")
+            with self.assertRaises(ValidationError):
+                assign(dn,ministry,"treasurer")
+            role={"kind":"additional","name":"Nhân sự hỗ trợ"}
+            confirm(raw,dn.pk,"role",None,role,preview(raw,dn.pk,"role",None,role)["token"])
+            assign(dn,official,"additional","Nhân sự hỗ trợ")
+            end={"effective_on":day}
+            ministry_confirm(raw,"end",serving.pk,end,ministry_preview(raw,"end",serving.pk,end)["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(UnitOfficeWarning.objects.filter(kind="service_end",assignment_id__in=[first,second]).count(),2)
+                self.assertEqual(UnitOfficeAssignment.objects.filter(pk__in=[first,second],valid_to__isnull=True).count(),2)
+                warning=UnitOfficeWarning.objects.get(assignment_id=first,kind="service_end")
+                self.assertEqual(list(BaseAttendance.objects.order_by("pk").values()),attendance)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
+                self.assertEqual(list(PersonCapacity.objects.order_by("pk").values()),capacities)
+            self.assertEqual(pick_sources(raw,hn.pk,ministry.full_name),[])
+            self.assertEqual(warning_rows(raw,hn.pk)["count"],1)
+            decision={"resolution":"Đã bàn giao fixture"}
+            with self.assertRaises(ValidationError):
+                preview_warning(raw,hn.pk,warning.pk,decision)
+            confirm(raw,hn.pk,"end",first,end,preview(raw,hn.pk,"end",first,end)["token"])
+            confirm_warning(raw,hn.pk,warning.pk,decision,preview_warning(raw,hn.pk,warning.pk,decision)["token"])
+            with tenant_transaction(tid):
+                grant.revoked_at=timezone.now()
+                grant.save(update_fields=["revoked_at"])
+                scoped=PermissionGroup.objects.create(tenant_id=tid,name="Base scoped fixture",scope_types=["unit"])
+                for action,field in rights:
+                    GroupPermission.objects.create(tenant_id=tid,group=scoped,action_code=action,field_group=field)
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=scoped,issuer=owner,starts_at=now,scope_type="unit",scope_unit=dn)
+            current=roster(raw,dn.pk)
+            self.assertFalse(current["can_assign"])
+            self.assertFalse(current["can_review"])
+            self.assertFalse(current["can_end"])
+            with self.assertRaises(PermissionDenied):
+                preview(raw,dn.pk,"end",second,end)
+            with self.assertRaises(PermissionDenied):
+                pick_sources(raw,dn.pk,official.full_name)
+            with self.assertRaises(PermissionDenied):
+                warning_rows(raw,dn.pk)
+            self.assertEqual(client.get(f"/units/{hn.pk}/leadership/",secure=True).status_code,403)
 
     def test_unit_office_warnings_source_events_and_review(self):
         from accounts.models import AuthSession,TotpDevice
