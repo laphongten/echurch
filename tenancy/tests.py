@@ -7741,3 +7741,88 @@ class RegistrationTests(TransactionTestCase):
                 preview_season(raw,tid,data)
             with tenant_transaction(other):
                 self.assertEqual(Fund.objects.count(),2)
+
+    def test_finance_ledger_foundation_and_setup_reference_guards(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from finance.models import FinCategory, FinEntry, FinEntryRevision, FundPeriod
+        from finance.services import preview, confirm
+
+        owner, other_owner = [self.pending("finance-ledger-"+k) for k in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Ledger fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(other_owner.pk,"Ledger foreign fixture","Fixture").request_id,other_owner.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            day=timezone.localdate()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(other):
+                foreign_fund=Fund.objects.get(kind="self_support")
+                foreign_cat=FinCategory.objects.create(tenant_id=other,fund=foreign_fund,kind="income",name="Foreign fixture")
+                foreign_entry=FinEntry.objects.create(tenant_id=other,fund=foreign_fund,category=foreign_cat,
+                    code="Foreign fixture",event_date=day,kind="income",amount=500,method="cash",content="Fixture",creator=other_owner)
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                fixed=Fund.objects.get(kind="self_support")
+                construction=Fund.objects.get(kind="construction")
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Ledger setup fixture",scope_types=["fund"])
+                for action in ("finance.opening_adjust","finance.category"):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group="")
+                for fund in (fixed,construction):
+                    AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                        starts_at=now,scope_type="fund",scope_fund=fund)
+                category=FinCategory.objects.create(tenant_id=tid,fund=fixed,kind="income",name="Old fixture")
+                replacement=FinCategory.objects.create(tenant_id=tid,fund=fixed,kind="income",name="Current fixture")
+                unused=FinCategory.objects.create(tenant_id=tid,fund=fixed,kind="expense",name="Unused fixture")
+                other_category=FinCategory.objects.create(tenant_id=tid,fund=construction,kind="income",name="Other fund fixture")
+                self.assertFalse(FinEntry.objects.exists())
+                self.assertFalse(FinEntryRevision.objects.exists())
+                self.assertFalse(FundPeriod.objects.exists())
+                entry=FinEntry.objects.create(tenant_id=tid,fund=fixed,category=category,
+                    code="Receipt fixture",event_date=day,kind="income",amount=100,method="cash",content="Fixture",creator=owner)
+                revision=FinEntryRevision.objects.create(tenant_id=tid,fund=fixed,entry=entry,category=category,
+                    sequence=1,action="create",actor=owner)
+                entry.category=replacement
+                entry.version=2
+                entry.save(update_fields=["category","version"])
+                FinEntryRevision.objects.create(tenant_id=tid,fund=fixed,entry=entry,category=replacement,
+                    sequence=2,action="edit",reason="Fixture reclassification",actor=owner)
+                FundPeriod.objects.create(tenant_id=tid,fund=construction,month=day.replace(day=1),locked=True)
+            opening={"start_date":day.isoformat(),"opening_amount":"10"}
+            for fid in (fixed.pk,construction.pk):
+                with self.assertRaises(ValidationError):
+                    preview(raw,fid,"opening",opening)
+            for cid in (category.pk,replacement.pk):
+                with self.assertRaises(ValidationError):
+                    preview(raw,fixed.pk,"category_delete",{},category_id=cid)
+            token=preview(raw,fixed.pk,"category_delete",{},category_id=unused.pk)["token"]
+            confirm(raw,fixed.pk,"category_delete",{},token,category_id=unused.pk)
+            for bad_category in (other_category,foreign_cat):
+                with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                    FinEntry.objects.create(tenant_id=tid,fund=fixed,category=bad_category,code="Invalid fixture",
+                        event_date=day,kind="income",amount=10,method="cash",content="Fixture",creator=owner)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                FinEntry.objects.create(tenant_id=tid,fund=fixed,category=replacement,code="Zero fixture",
+                    event_date=day,kind="income",amount=0,method="cash",content="Fixture",creator=owner)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                FinEntryRevision.objects.create(tenant_id=tid,fund=fixed,entry=foreign_entry,category=replacement,
+                    sequence=1,action="create",actor=owner)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                FinEntryRevision.objects.filter(pk=revision.pk).update(reason="Rewrite")
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                FinEntry.objects.filter(pk=entry.pk).update(code="Rewrite")
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                FinEntry.objects.filter(pk=entry.pk).update(kind="expense")
+            with tenant_transaction(tid):
+                self.assertEqual(FinEntry.objects.count(),1)
+                self.assertEqual(FinEntryRevision.objects.count(),2)
+                self.assertEqual(FundPeriod.objects.count(),1)
+                self.assertTrue(FinCategory.objects.filter(pk=category.pk).exists())
+            self.assertFalse(FinEntry.objects.exists())
+            with tenant_transaction(other):
+                self.assertEqual(FinEntry.objects.get().pk,foreign_entry.pk)
+                self.assertFalse(FinEntryRevision.objects.exists())
