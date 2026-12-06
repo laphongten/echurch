@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Thiết lập Tài Chính — eChurch.space{% endblock %}
+{% block content %}
+<section class="panel">
+<h1>Thiết lập Tài Chính</h1>
+<p><a href="{% url 'home' %}">Tổng quan Hội Thánh</a></p>
+<p>Quản lý quỹ và danh mục thu–chi trong phạm vi được cấp quyền. Mỗi quỹ có sổ riêng.</p>
+{% if can_create %}<p><a href="{% url 'finance_season_create' %}">Tạo quỹ phát sinh</a></p>{% endif %}
+{% for fund in funds %}
+<fieldset class="finance-fund">
+<legend>{{ fund.name }}</legend>
+<p>{{ fund.kind }} · {{ fund.unit }} · {{ fund.state }}</p>
+{% if fund.show_opening %}<dl><dt>Ngày bắt đầu quản lý</dt><dd>{{ fund.start_date|date:"d/m/Y"|default:"Chưa khai báo" }}</dd><dt>Số dư khởi tạo</dt><dd>{{ fund.opening_amount }} VNĐ</dd></dl>{% endif %}
+{% if fund.opening %}<p><a href="{% url 'finance_setup_change' fund.id 'opening' %}">Khai báo số dư khởi tạo</a></p>{% endif %}
+{% if fund.category %}<p><a href="{% url 'finance_setup_change' fund.id 'category_create' %}">Thêm danh mục thu–chi</a></p>{% endif %}
+{% if fund.categories %}
+<h2>Danh mục thu–chi</h2>
+<ul>{% for item in fund.categories %}<li>{{ item.name }} — {% if item.kind == 'income' %}Thu{% else %}Chi{% endif %} — {% if item.active %}Đang sử dụng{% else %}Ngừng sử dụng{% endif %}{% if fund.category %} · <a href="{% url 'finance_category_change' fund.id 'category_update' item.id %}">Sửa</a> · <a href="{% url 'finance_category_change' fund.id 'category_delete' item.id %}">Xóa</a>{% endif %}</li>{% endfor %}</ul>
+{% endif %}
+</fieldset>
+{% empty %}<p>Chưa có quỹ trong phạm vi được xem.</p>{% endfor %}
+</section>
+{% endblock %}
