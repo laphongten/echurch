@@ -7190,4 +7190,72 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(client.get(f"/people/{foreign.pk}/history/",secure=True).status_code,403)
             revoke_grant(raw,limited_grant,"Duplicate fixture complete")
 
+    def test_daily_age_job_discovers_cutoff_people_and_retries_failures(self):
+        from datetime import date,timedelta
+        from unittest.mock import patch
+        from django.core.exceptions import ValidationError
+        from .models import (AgeCycle,AgeRule,AgeRuleVersion,OrganizationUnit,Person,
+            PersonCapacity,MemberState,BnMembership,AgeCandidate,AgeMove,PersonVersion)
+        from .age_cycles import run_tenant_age_day,execute_person
+
+        owner=self.pending("age-job-owner")
+        other_owner=self.pending("age-job-other")
+        today=timezone.localdate()
+        cutoff=today+timedelta(days=1)
+        effective=cutoff+timedelta(days=1)
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Age job fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(other_owner.pk,"Age job other","Fixture").request_id,other_owner.pk).tenant_id
+            def person_at(code,day):
+                person=Person.objects.create(tenant_id=tid,member_code=code,full_name=code,
+                    normalized_name=code,gender="female",address="Fixture",birth_date=date(2000,1,1))
+                common={"tenant_id":tid,"person":person,"valid_from":day,"actor":owner}
+                PersonCapacity.objects.create(**common,kind="official")
+                MemberState.objects.create(**common,state="active")
+                return person.pk
+            with tenant_transaction(tid):
+                unit=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="age",name="Job fixture")
+                version=AgeRuleVersion.objects.create(tenant_id=tid,number=1,state="draft")
+                AgeRule.objects.create(tenant_id=tid,version=version,department=unit,min_age=0)
+                cycle=AgeCycle.objects.create(tenant_id=tid,notice_date=today,cutoff_date=cutoff,actor=owner)
+                first=person_at("JOB-01",today)
+            with patch("django.utils.timezone.localdate",return_value=today-timedelta(days=1)):
+                self.assertEqual(run_tenant_age_day(tid),{"status":"idle"})
+            with patch("django.utils.timezone.localdate",return_value=today):
+                self.assertEqual(run_tenant_age_day(tid)["status"],"preview")
+                self.assertEqual(run_tenant_age_day(other),{"status":"idle"})
+            with tenant_transaction(tid):
+                self.assertEqual(list(AgeCandidate.objects.values_list("person_id",flat=True)),[first])
+                self.assertFalse(BnMembership.objects.exists())
+                late=person_at("JOB-02",cutoff)
+                after=person_at("JOB-03",effective)
+            def fail_one(tenant_id,cycle_id,person_id):
+                if person_id==late:
+                    raise ValidationError("Private fixture detail")
+                return execute_person(tenant_id,cycle_id,person_id)
+            with patch("django.utils.timezone.localdate",return_value=effective):
+                with patch("tenancy.age_cycles.execute_person",side_effect=fail_one):
+                    result=run_tenant_age_day(tid)
+                self.assertEqual((result["processed"],result["errors"]),(1,1))
+                with tenant_transaction(tid):
+                    self.assertEqual(AgeCycle.objects.get(pk=cycle.pk).state,"running")
+                    failure=AgeMove.objects.get(candidate__person_id=late)
+                    self.assertEqual(failure.result,"error")
+                    self.assertNotIn("Private fixture detail",failure.reason)
+                    success=AgeMove.objects.get(candidate__person_id=first)
+                    self.assertEqual(success.result,"success")
+                    self.assertFalse(BnMembership.objects.filter(person_id__in=[late,after]).exists())
+                result=run_tenant_age_day(tid)
+                self.assertEqual((result["processed"],result["errors"]),(1,0))
+                result=run_tenant_age_day(tid)
+                self.assertEqual((result["processed"],result["errors"]),(0,0))
+            with tenant_transaction(tid):
+                self.assertEqual(AgeMove.objects.get(pk=failure.pk).result,"success")
+                self.assertEqual(AgeMove.objects.get(pk=success.pk).event_id,success.event_id)
+                self.assertEqual(set(BnMembership.objects.values_list("person_id",flat=True)),{first,late})
+                self.assertEqual(PersonVersion.objects.filter(action="age.move").count(),2)
+                self.assertFalse(AgeCandidate.objects.filter(person_id=after).exists())
+            with tenant_transaction(other):
+                self.assertFalse(AgeCandidate.objects.exists())
+                self.assertFalse(AgeMove.objects.exists())
 
