@@ -17,7 +17,7 @@
 <button name="stage" value="preview">Xem trước</button>
 </form>{% endif %}
 {% if preview %}<h2>Xem trước, chưa lưu</h2>
-<ul>{% for row in preview.rows %}<li>{{ row.name }} — {{ row.code }}: {{ row.old }} → {{ row.new }}</li>{% endfor %}</ul>
+<ul>{% for row in preview.rows %}<li>{{ row.name }} — {{ row.code }}: {{ row.old }} → {{ row.new }}{% if row.review_unit_leadership %} · Có chức vụ cần rà soát{% endif %}</li>{% endfor %}</ul>
 <form method="post">{% csrf_token %}
 {% for value in selected %}<input type="hidden" name="member" value="{{ value }}">{% endfor %}
 <input type="hidden" name="direction" value="{{ direction }}"><input type="hidden" name="effective_on" value="{{ effective }}">
