@@ -367,11 +367,14 @@ def confirm(raw,operation,target_id,data,token):
         def person_id(row):
             return row.person_id if isinstance(row,DeaconMembership) else row.deacon.person_id
         for person in plan["people"]:
-            PersonVersion.objects.create(tenant_id=p.tenant_id,person=person,actor_id=p.account_id,
+            event=PersonVersion.objects.create(tenant_id=p.tenant_id,person=person,actor_id=p.account_id,
                 action=action,effective_on=day,sequence=seq,
                 before={"church_leadership":before if old and person_id(old)==person.pk else None,
                     "closed_bts":[snapshot_ for row,snapshot_ in zip(plan["closing"],closed) if row.deacon.person_id==person.pk]},
                 after={"church_leadership":[snapshot(row) for row in created if person_id(row)==person.pk],"operation":operation})
+            if isinstance(old,DeaconMembership) and old.person_id==person.pk and not any(isinstance(row,DeaconMembership) and row.person_id==person.pk for row in created):
+                from .unit_offices import record_unit_warnings
+                record_unit_warnings(event,service_ended=True)
         AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,action=action,
             object_kind="church_leadership",object_id=str((created[0] if created else old).pk),
             result="success",before={"old":before,"closed_bts":closed},
