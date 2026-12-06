@@ -151,7 +151,7 @@ def unit_detail(raw, unit_id):
     with authorized(raw, ["org.view"], unit_id=unit_id) as (principal, unit):
         from .base_attendance import attendance_scope
         from .unit_offices import field_allowed
-        return {"can_leadership":unit.kind in ("cp","bn") and field_allowed(principal,unit,"person.view","identity"),
+        return {"can_leadership":unit.kind in ("cp","bn","hn","dn") and field_allowed(principal,unit,"person.view","identity"),
                 "id": unit.pk, "kind": unit.kind, "kind_label": unit.get_kind_display(),
                 "fields": values(unit, BASE_FIELDS), "can_edit": can(principal, "org.update", unit),
                 "can_attendance": attendance_scope(principal,unit) is not None}
