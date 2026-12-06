@@ -8675,7 +8675,7 @@ class RegistrationTests(TransactionTestCase):
         from finance.reports import fund_report, finance_overview, entry_report, fund_alerts, movement_report, settlement_report
         from unittest.mock import patch
         from finance.privacy import entry_detail
-        from .models import OrganizationUnit
+        from .models import OrganizationUnit, AuditEvent
 
         owner=self.pending("report-owner")
         outsider=self.pending("report-other")
