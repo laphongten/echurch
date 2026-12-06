@@ -917,8 +917,25 @@ class RegistrationTests(TransactionTestCase):
             for bad in (assign(people[1],"head"),assign(people[0],"treasurer"),assign(people[2],"additional","Ủy viên fixture"),assign(people[3],"treasurer")):
                 with self.assertRaises(ValidationError):
                     preview(raw,cp.pk,"assign",None,bad)
-            second=run(cp,"replace",head,assign(people[1],"head"))
-            changed=run(cp,"change",second,assign(people[1],"additional","Ủy viên fixture"))
+            source_q=people[1].member_code
+            self.assertContains(client.post(path,{"stage":"pick","q":source_q},secure=True),"Thay nhân sự")
+            def http_action(operation,target,person,role_choice):
+                data={"operation":operation,"target_id":target,"person_id":person.pk,
+                    "role_choice":role_choice,"effective_on":day.isoformat(),"source_q":source_q}
+                page=client.post(path,{"stage":"preview",**data},secure=True)
+                self.assertContains(page,"Xem trước — chưa lưu")
+                kind,name=role_choice.split("|",1)
+                payload={k:v for k,v in data.items() if k!="role_choice"}
+                payload.update(stage="confirm",kind=kind,name=name,preview=page.context["preview"]["token"])
+                invalid=client.post(path,{**payload,"preview":"invalid"},secure=True)
+                self.assertEqual(invalid.status_code,400)
+                self.assertEqual(invalid.context["retry"]["role_choice"],role_choice)
+                self.assertNotIn("preview",invalid.context)
+                self.assertEqual(client.post(path,payload,secure=True).status_code,302)
+                with tenant_transaction(tid):
+                    return UnitOfficeAssignment.objects.get(unit=cp,person=person,kind=kind,valid_to__isnull=True).pk
+            second=http_action("replace",head,people[1],"head|")
+            changed=http_action("change",second,people[1],"additional|Ủy viên fixture")
             bn_head=run(bn,"assign",None,assign(people[2],"head"))
             run(bn,"assign",None,assign(people[0],"treasurer"))
             with self.assertRaises(ValidationError):
@@ -967,7 +984,10 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(client.post(path+"?history=1",{"stage":"pick","q":people[0].member_code},secure=True).status_code,403)
             self.assertFalse(any("address" in row or "state" in row for row in roster(raw,cp.pk)["rows"]))
             new_head=run(cp,"assign",None,assign(people[0],"head"))
-            run(cp,"end",new_head,end)
+            end_post={"operation":"end","target_id":new_head,"effective_on":day.isoformat()}
+            page=client.post(path,{"stage":"preview",**end_post},secure=True)
+            self.assertContains(page,"Xem trước — chưa lưu")
+            self.assertEqual(client.post(path,{"stage":"confirm",**end_post,"preview":page.context["preview"]["token"]},secure=True).status_code,302)
             with tenant_transaction(tid):
                 cp_grant.revoked_at=timezone.now()
                 cp_grant.save(update_fields=["revoked_at"])
@@ -6390,6 +6410,29 @@ class RegistrationTests(TransactionTestCase):
                 self.assertFalse(DeaconMembership.objects.filter(person_id=term_dup,valid_to__isnull=True).exists())
             revoke_grant(raw,review_grant,"End BCS review fixture")
             revoke_grant(raw,state_grant,"End BCS state fixture")
+            from .models import UnitOfficeRole,UnitOfficeAssignment,UnitOfficeWarning
+            office_main=intake("Unit office merge fixture","Fixture")
+            office_dup=intake("Unit office merge fixture","Fixture")
+            office_conflict=intake("Unit office merge fixture","Fixture")
+            with tenant_transaction(tid):
+                unit=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",name="Merge office fixture")
+                head_role=UnitOfficeRole.objects.create(tenant_id=tid,unit=unit,kind="head",name="Trưởng Ban",normalized_name="trưởng ban",actor=operator)
+                fund_role=UnitOfficeRole.objects.create(tenant_id=tid,unit=unit,kind="treasurer",name="Thủ quỹ",normalized_name="thủ quỹ",actor=operator)
+                source_office=UnitOfficeAssignment.objects.create(tenant_id=tid,unit=unit,role=head_role,kind="head",person_id=office_dup,valid_from=today,actor=operator)
+                conflict_office=UnitOfficeAssignment.objects.create(tenant_id=tid,unit=unit,role=fund_role,kind="treasurer",person_id=office_conflict,valid_from=today,actor=operator)
+                snapshot_grants=list(AccessGrant.objects.order_by("pk").values())
+            with self.assertRaisesMessage(ValidationError,"Xung đột cặp chức danh"):
+                preview(op_raw,office_conflict,office_dup,bcs_data)
+            plan=preview(op_raw,office_main,office_dup,bcs_data)
+            self.assertTrue(any("Merge office fixture" in row for row in plan["summary"]))
+            self.assertEqual(confirm(op_raw,office_main,office_dup,bcs_data,plan["token"]),office_main)
+            with tenant_transaction(tid):
+                old=UnitOfficeAssignment.objects.get(pk=source_office.pk)
+                new=UnitOfficeAssignment.objects.get(unit=unit,person_id=office_main,kind="head",valid_to__isnull=True)
+                self.assertEqual((old.valid_to,old.to_sequence),(new.valid_from,new.from_sequence))
+                self.assertFalse(UnitOfficeAssignment.objects.filter(person_id=office_dup,valid_to__isnull=True).exists())
+                self.assertIsNone(UnitOfficeAssignment.objects.get(pk=conflict_office.pk).valid_to)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),snapshot_grants)
             revoke_grant(raw,role_grant,"End ministry merge test")
             photo_source=intake("Duplicate fixture","Source address")
             with TemporaryDirectory() as root,override_settings(ECHURCH_PRIVATE_ROOT=root):

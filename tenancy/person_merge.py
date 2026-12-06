@@ -272,6 +272,75 @@ def plan_church_leadership(p,main,dup,day,seq,dseq,official,left_state):
     return (source,target,moves),signature,summary,position,position
 
 
+def plan_unit_offices(p,main,dup,day,seq,dseq,official,left_state):
+    """Keep historical intervals and warnings on their original source."""
+    from .models import UnitOfficeAssignment,UnitOfficeWarning
+    from .unit_offices import snapshot as office_snapshot,FIXED
+    rows=list(UnitOfficeAssignment.objects.filter(tenant_id=p.tenant_id,
+        person_id__in=[main.pk,dup.pk]).select_related("unit","role").order_by("pk"))
+    pending=list(UnitOfficeWarning.objects.filter(tenant_id=p.tenant_id,
+        assignment__person=dup,resolved_at__isnull=True).order_by("pk").values_list("pk",flat=True))
+    signature={"rows":[office_snapshot(row) for row in rows],"pending":pending}
+    if pending:
+        require(p,"leadership.review")
+        raise ValidationError("Hồ sơ trùng còn cảnh báo điều hành đơn vị chưa xử lý; rà soát tại nghiệp vụ nguồn trước.")
+    source=[row for row in rows if row.person_id==dup.pk and row.valid_to is None]
+    target=[row for row in rows if row.person_id==main.pk and row.valid_to is None]
+    if not source:
+        return [],signature,[],seq,dseq
+    require(p,"leadership.assign")
+    require(p,"leadership.end")
+    capacity=single(PersonCapacity,dup)
+    state=single(MemberState,dup)
+    if not official or not left_state or left_state.state!="active" or not capacity or capacity.kind!="official" or not state or state.state!="active":
+        raise ValidationError("Chức vụ đơn vị cần nguồn Tín Hữu chính thức Đang sinh hoạt; xử lý trước hợp nhất.")
+    branches=set(CpMembership.objects.filter(tenant_id=p.tenant_id,person_id__in=[main.pk,dup.pk],
+        valid_to__isnull=True).values_list("branch_id",flat=True))
+    existing={(row.unit_id,row.role_id) for row in target}
+    fixed={(row.unit_id,row.kind) for row in target if row.kind in FIXED}
+    moves=[]
+    summary=[]
+    for row in source:
+        if not row.unit.active or row.unit.kind not in ("cp","bn"):
+            raise ValidationError("Chức vụ tại đơn vị chưa đủ điều kiện hợp nhất; xử lý tại nguồn trước.")
+        if row.unit.kind=="cp" and (branches!={row.unit_id} or not CpMembership.objects.filter(
+                tenant_id=p.tenant_id,person=dup,branch_id=row.unit_id,valid_to__isnull=True).exists()):
+            raise ValidationError("Chức vụ Chi Phái không còn đủ điều kiện nguồn; xử lý trước hợp nhất.")
+        key=(row.unit_id,row.role_id)
+        if row.kind in FIXED and any(unit==row.unit_id and kind!=row.kind for unit,kind in fixed):
+            raise ValidationError("Xung đột cặp chức danh Trưởng/Thủ quỹ; xử lý tại nguồn trước hợp nhất.")
+        add=key not in existing
+        existing.add(key)
+        if row.kind in FIXED:
+            fixed.add((row.unit_id,row.kind))
+        moves.append((row,add))
+        summary.append(row.unit.name+" — "+row.role.name+": "+("chuyển chức vụ sang hồ sơ chính." if add else "giữ chức vụ chung, kết thúc giai đoạn trùng."))
+    position=max(seq,dseq)
+    for row in rows:
+        for date,n in ((row.valid_from,row.from_sequence),(row.valid_to,row.to_sequence)):
+            if date is None:
+                continue
+            if date>day:
+                raise ValidationError("Ngày hợp nhất trước lịch sử chức vụ đơn vị.")
+            if date==day:
+                position=max(position,n+1)
+    return moves,signature,summary,position,position
+
+
+def apply_unit_offices(p,moves,main,day,seq):
+    from .models import UnitOfficeAssignment
+    from .unit_offices import snapshot as office_snapshot
+    for row,add in moves:
+        before=office_snapshot(row)
+        close_period(row,day,seq)
+        new=UnitOfficeAssignment.objects.create(tenant_id=p.tenant_id,unit_id=row.unit_id,
+            role_id=row.role_id,kind=row.kind,person=main,valid_from=day,from_sequence=seq,
+            actor_id=p.account_id) if add else None
+        AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,action="leadership.merge",
+            object_kind="unit_office_assignment",object_id=str(row.pk),result="success",before=before,
+            after={"closed":office_snapshot(row),"new":office_snapshot(new),"canonical_person_id":main.pk})
+
+
 def apply_church_leadership(p,plan,main,day,seq):
     from .church_leadership import snapshot as leadership_snapshot
     if not plan:
@@ -365,6 +434,8 @@ def prepare(p,main_id,duplicate_id,data):
     summary.extend(ministry_summary)
     church_plan,church_sig,church_summary,seq,dupseq=plan_church_leadership(p,main,dup,day,seq,dupseq,official,left_state)
     summary.extend(church_summary)
+    unit_moves,unit_sig,unit_summary,seq,dupseq=plan_unit_offices(p,main,dup,day,seq,dupseq,official,left_state)
+    summary.extend(unit_summary)
     if left_state and right_state and row_data(left_state,("state","reason","note"))!=row_data(right_state,("state","reason","note")):
         blocks.append("Trạng thái hoặc lý do/ghi chú khác nhau; đối chiếu và cập nhật nghiệp vụ trạng thái trước.")
     if left_state and left_state.state=="deceased" and any(model==BaseAttendance and add for model,_,add,_ in moves):
@@ -384,13 +455,13 @@ def prepare(p,main_id,duplicate_id,data):
     proof={"tenant":p.tenant_id,"actor":p.account_id,"main":main.pk,"duplicate":dup.pk,
         "digest":digest_data({"input":d,"main_values":row_data(main,fields),"duplicate_values":row_data(dup,fields),
             "seq":seq,"head":head,"dupseq":dupseq,"duphead":duphead,"day":day,
-            "relations":rel_sig,"family":family_sig,"ministry":ministry_sig,"church_leadership":church_sig,"account_links":[main_links,dup_links],
+            "relations":rel_sig,"family":family_sig,"ministry":ministry_sig,"church_leadership":church_sig,"unit_offices":unit_sig,"account_links":[main_links,dup_links],
             "states":[row_signature(x,("state","reason","note")) if x else None for x in (left_state,right_state)],
             "believer":[x.pk if x else None for x in believer],
             "photos":[str(x.storage_key) if x else None for x in pics],
             "capacities":[single(PersonCapacity,x).pk for x in (main,dup)]},[])}
     return {"main":main,"dup":dup,"data":d,"chosen":chosen,"day":day,"seq":seq,"dupseq":dupseq,
-        "moves":moves,"ministry_moves":ministry_moves,"church_plan":church_plan,"summary":summary,"left_family":left,"right_family":right,"pics":pics,
+        "moves":moves,"ministry_moves":ministry_moves,"church_plan":church_plan,"unit_moves":unit_moves,"summary":summary,"left_family":left,"right_family":right,"pics":pics,
         "believer":believer,"desired_believer":desired_believer,"proof":proof,"state":right_state,"fields":fields,"dup_capacity":dup_capacity}
 
 
@@ -450,6 +521,7 @@ def confirm(raw,main_id,duplicate_id,data,token):
                 result="success",before=before,after={"closed":ministry_snapshot(row),
                     "canonical_person_id":main.pk,"new_assignment":ministry_snapshot(new) if new else None})
         apply_church_leadership(p,plan["church_plan"],main,day,seq)
+        apply_unit_offices(p,plan["unit_moves"],main,day,seq)
         left,right=plan["left_family"],plan["right_family"]
         if right:
             family=right.family
