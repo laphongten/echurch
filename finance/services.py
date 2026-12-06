@@ -15,7 +15,7 @@ from tenancy.models import AuditEvent, OrganizationUnit
 from tenancy.organization import clean_fields
 from tenancy.scope_policy import Scope, scoped_access
 
-from .models import FinCategory, FinEntry, FinEntryRevision, Fund, FundAdjustment, FundPeriod, FundVersion
+from .models import EntryReceipt, FinCategory, FinEntry, FinEntryRevision, Fund, FundAdjustment, FundPeriod, FundVersion
 
 SALT = "finance-fund-setup"
 MAX_VND = 2**63 - 1
@@ -63,7 +63,7 @@ def writable(fund):
 def require_known_ledger():
     # Fail closed when further ledger models are introduced, until all
     # references and period effects are wired here.
-    if set(apps.get_app_config("finance").get_models()) != {Fund, FundVersion, FinCategory, FinEntry, FinEntryRevision, FundPeriod, FundAdjustment}:
+    if set(apps.get_app_config("finance").get_models()) != {Fund, FundVersion, FinCategory, FinEntry, FinEntryRevision, FundPeriod, FundAdjustment, EntryReceipt}:
         raise ValidationError("Cần kiểm tra giao dịch và kỳ sổ trước khi thực hiện.")
 
 
