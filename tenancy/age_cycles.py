@@ -1,4 +1,4 @@
-"""Internal age-cycle ledger. No HTTP mutation or scheduler entry point."""
+"""Internal age-cycle ledger and tenant job service. No HTTP mutation."""
 from datetime import timedelta
 import hashlib
 import json
@@ -291,3 +291,94 @@ def execute_person(tenant_id, cycle_id, person_id):
             object_kind="person",object_id=str(person_id),result="success",
             before=before,after={**after,"cycle_id":cycle.pk,"effective_on":effective.isoformat()})
         return results
+
+def pending_cycle_people(tenant_id, cycle):
+    """Caller holds the tenant lock; include cutoff roster and prior projections.
+
+    Use end-of-day effective periods, not today's state: a late intake before
+    cutoff must be discovered even when it missed the last preview. Previously
+    projected people remain eligible for an explicit exception outcome.
+    """
+    from django.db.models import Q
+    from .models import PersonCapacity, MemberState
+    period=Q(valid_to__isnull=True)|Q(valid_to__gt=cycle.cutoff_date)
+    capacity=PersonCapacity.objects.filter(tenant_id=tenant_id,kind="official",
+        valid_from__lte=cycle.cutoff_date).filter(period).values_list("person_id",flat=True)
+    active=MemberState.objects.filter(tenant_id=tenant_id,state="active",
+        valid_from__lte=cycle.cutoff_date,person_id__in=capacity).filter(period)
+    candidates=AgeCandidate.objects.filter(tenant_id=tenant_id,cycle=cycle)
+    people=set(active.values_list("person_id",flat=True))
+    people.update(candidates.values_list("person_id",flat=True))
+    terminal=set()
+    unfinished=set()
+    for pid,result in candidates.values_list("person_id","agemove__result"):
+        if result in ("success","unchanged","exception"):
+            terminal.add(pid)
+        else:
+            unfinished.add(pid)
+    # Retry only people without a complete terminal ledger.
+    return sorted(people-(terminal-unfinished))
+
+
+def persist_person_error(tenant_id, cycle_id, person_id):
+    """After a failed worker transaction, record a retryable outcome separately.
+
+    Never copy exception payloads into audit or user-visible ledger; another
+    worker may already have completed this person while the lock was released.
+    """
+    from .context import tenant_transaction
+    from .models import Person
+    from django.core.exceptions import PermissionDenied
+    with tenant_transaction(tenant_id):
+        lock_age_configuration(tenant_id)
+        if not Tenant.objects.filter(pk=tenant_id,state=Tenant.State.ACTIVE).exists():
+            raise PermissionDenied()
+        cycle=AgeCycle.objects.filter(tenant_id=tenant_id,pk=cycle_id,state="running").first()
+        if cycle is None or timezone.localdate()<=cycle.cutoff_date:
+            raise ValidationError("Kỳ không còn trong thời gian xử lý.")
+        if not Person.objects.filter(tenant_id=tenant_id,pk=person_id).exists():
+            raise ValidationError("Không tìm thấy hồ sơ trong Hội Thánh.")
+        candidates=list(AgeCandidate.objects.filter(tenant_id=tenant_id,cycle=cycle,person_id=person_id))
+        if not candidates:
+            candidates=[AgeCandidate.objects.create(tenant_id=tenant_id,cycle=cycle,person_id=person_id,kind="primary")]
+        terminal=AgeMove.objects.filter(tenant_id=tenant_id,candidate__in=candidates).exclude(result="error")
+        if terminal.exists():
+            return False
+        for candidate in candidates:
+            record_outcome(tenant_id,candidate.pk,"error",reason="Xử lý chưa thành công; sẽ thử lại.")
+        return True
+
+
+def run_tenant_age_day(tenant_id):
+    """One scheduler invocation for one trusted tenant; no HTTP entry point.
+
+    Preview only during the notice window. After cutoff, activate the proven
+    rule version and process each pending person in an independent transaction.
+    Completion/recurrence is a separate lifecycle transition.
+    """
+    from .context import tenant_transaction
+    from django.core.exceptions import PermissionDenied
+    from django.db import DatabaseError
+    with tenant_transaction(tenant_id):
+        lock_age_configuration(tenant_id)
+        if not Tenant.objects.filter(pk=tenant_id,state=Tenant.State.ACTIVE).exists():
+            raise PermissionDenied()
+        cycle=AgeCycle.objects.filter(tenant_id=tenant_id,state__in=["scheduled","running"]).first()
+        today=timezone.localdate()
+        if cycle is None or today<cycle.notice_date:
+            return {"status":"idle"}
+        if cycle.state=="scheduled" and today<=cycle.cutoff_date:
+            return {"status":"preview",**refresh_candidates(tenant_id,cycle.pk)}
+        begin_cycle(tenant_id,cycle.pk)
+        people=pending_cycle_people(tenant_id,cycle)
+        cycle_id=cycle.pk
+    processed=errors=0
+    for person_id in people:
+        try:
+            execute_person(tenant_id,cycle_id,person_id)
+            processed+=1
+        except (ValidationError,DatabaseError):
+            # The worker owns its transaction; this is outside its rollback.
+            if persist_person_error(tenant_id,cycle_id,person_id):
+                errors+=1
+    return {"status":"running","cycle_id":cycle_id,"processed":processed,"errors":errors}
