@@ -227,6 +227,61 @@ class FinanceReportHTTPTests(TransactionTestCase):
             self.assertEqual(client.post(url,dict(fields,pick_donor=str(external.pk)),secure=True).status_code,403)
             with tenant_transaction(tid):
                 self.assertEqual(FinEntry.objects.filter(fund=fund).count(),1)
+            from tempfile import TemporaryDirectory
+            from io import BytesIO
+            from PIL import Image
+            from django.core.files.uploadedfile import SimpleUploadedFile
+            from django.test import override_settings
+            from .models import EntryReceipt
+            def image_upload(color="red"):
+                stream=BytesIO()
+                Image.new("RGB",(8,8),color).save(stream,format="PNG")
+                return SimpleUploadedFile("fixture.png",stream.getvalue(),content_type="image/png")
+            initial=dict(fields,request_id=str(uuid.uuid4()),amount="26")
+            self.assertEqual(client.post(url,dict(initial,receipts=[image_upload()]),secure=True).status_code,403)
+            with tenant_transaction(tid):
+                for action,field in (("finance.create","receipt"),("finance.edit",""),("finance.edit","receipt"),
+                                     ("finance.detail",""),("finance.detail","donor"),("finance.detail","receipt"),
+                                     ("file.download","receipt")):
+                    GroupPermission.objects.get_or_create(tenant_id=tid,group=group,action_code=action,field_group=field)
+            with TemporaryDirectory() as root,override_settings(ECHURCH_PRIVATE_ROOT=root):
+                preview=client.post(url,dict(initial,receipts=[image_upload(),image_upload("blue")]),secure=True)
+                self.assertContains(preview,"Đã kiểm tra 2 ảnh")
+                token=preview.context["preview"]["token"]
+                self.assertEqual(client.post(url,dict(initial,preview=token),secure=True).status_code,400)
+                self.assertEqual(client.post(url,dict(initial,preview=token,receipts=[image_upload(),image_upload("blue")]),secure=True).status_code,302)
+                with tenant_transaction(tid):
+                    attached=FinEntry.objects.get(fund=fund,amount=26)
+                    first=EntryReceipt.objects.filter(entry=attached).order_by("pk").first()
+                listing=reverse("finance_receipts",args=[fund.pk,attached.pk])
+                change=reverse("finance_receipt_change",args=[fund.pk,attached.pk])
+                file_url=reverse("finance_receipt_file",args=[fund.pk,attached.pk,first.pk])
+                self.assertContains(client.get(listing,secure=True),"Chứng từ giao dịch")
+                download=client.get(file_url+"?download=1",secure=True)
+                self.assertEqual(download.status_code,200)
+                self.assertIn("attachment",download["Content-Disposition"])
+                self.assertIn("no-store",download["Cache-Control"])
+                self.assertTrue(download.content.startswith(bytes([137])+b"PNG"))
+                self.assertEqual(client.get(reverse("finance_receipt_file",args=[fund.pk,entry.pk,first.pk]),secure=True).status_code,403)
+                change_data={"csrfmiddlewaretoken":fields["csrfmiddlewaretoken"],"expected_version":"1","reason":"Receipt fixture","remove":[str(first.pk)]}
+                preview=client.post(change,dict(change_data,receipts=[image_upload("green")]),secure=True)
+                self.assertContains(preview,"Xác nhận thay đổi")
+                token=preview.context["preview"]["token"]
+                self.assertEqual(client.post(change,dict(change_data,preview=token,receipts=[image_upload("red")]),secure=True).status_code,400)
+                self.assertEqual(client.post(change,dict(change_data,preview=token,receipts=[image_upload("green")]),secure=True).status_code,302)
+                self.assertEqual(client.get(file_url,secure=True).status_code,403)
+                self.assertEqual(client.get(listing+"?history=1",secure=True).status_code,403)
+                with tenant_transaction(tid):
+                    for field in ("history","receipt","donor"):
+                        GroupPermission.objects.get_or_create(tenant_id=tid,group=group,action_code="audit.view",field_group=field)
+                self.assertContains(client.get(listing+"?history=1",secure=True),"Đã ngừng sử dụng")
+                self.assertEqual(client.get(file_url+"?history=1",secure=True).status_code,200)
+                with tenant_transaction(tid):
+                    self.assertEqual(EntryReceipt.objects.filter(entry=attached,retired_at__isnull=True).count(),2)
+                    GroupPermission.objects.filter(group=group,action_code="file.download",field_group="receipt").delete()
+                    # Restore the original fixture permissions for subsequent tests.
+                    GroupPermission.objects.filter(group=group,action_code__in=["finance.edit","finance.detail","audit.view"]).delete()
+                self.assertEqual(client.get(file_url+"?history=1",secure=True).status_code,403)
             duplicate=client.post(url,dict(fields,request_id=str(uuid.uuid4())),secure=True)
             self.assertContains(duplicate,"Có dấu hiệu trùng giao dịch")
             detail=reverse("finance_entry_detail",args=[fund.pk,entry.pk])
