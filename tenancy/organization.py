@@ -70,14 +70,17 @@ def can(principal, action, unit=None):
 
 
 @contextmanager
-def authorized(raw, actions, *, unit_id=None):
+def authorized(raw, actions, *, unit_id=None, include_inactive=False):
     actor = None
     try:
         with resolved_session(raw) as (principal, session, _, _):
             actor = principal.account_id
             unit = None
             if unit_id is not None:
-                unit = OrganizationUnit.objects.filter(pk=unit_id, tenant_id=principal.tenant_id, active=True).first()
+                units=OrganizationUnit.objects.filter(pk=unit_id,tenant_id=principal.tenant_id)
+                if not (include_inactive and actions==["org.view"] and can(principal,"org.view")):
+                    units=units.filter(active=True)
+                unit=units.first()
                 if unit is None:
                     raise PermissionDenied()
             if not all(can(principal, action, unit) for action in actions):
@@ -166,7 +169,7 @@ def closure_blockers(principal, unit, subgroup=None):
     """
     from django.db.models import Q
     from .models import (AccessGrant, AgeRule, BaseAttendance, BnMembership,
-        CpMembership, Subgroup, SubgroupMembership, UnitOfficeAssignment)
+        CpMembership, Invitation, Subgroup, SubgroupMembership, UnitOfficeAssignment)
     if not can(principal,"org.view") or not can(principal,"org.update"):
         raise PermissionDenied()
     if unit.tenant_id!=principal.tenant_id or not unit.active:
@@ -210,6 +213,9 @@ def closure_blockers(principal, unit, subgroup=None):
             tenant_id=principal.tenant_id,group_id__in=grants.filter(scope_type="fund").values("group_id")
             ).exclude(action_code__in=read_only).exists():
         blocks.append("Còn quyền theo đơn vị hoặc quỹ cần xử lý.")
+    if Invitation.objects.filter(tenant_id=principal.tenant_id,revoked_at__isnull=True,consumed_at__isnull=True,expires_at__gt=now).filter(
+            Q(scope_type="unit",scope_unit=unit)|Q(scope_type="fund",scope_fund__unit=unit)).exists():
+        blocks.append("Còn lời mời chưa sử dụng theo đơn vị hoặc quỹ cần xử lý.")
     from finance.unit_settlement import financial_closure_ready
     fund=Fund.objects.filter(tenant_id=principal.tenant_id,unit=unit,kind=Fund.Kind.UNIT).first()
     if fund is None:
@@ -220,11 +226,15 @@ def closure_blockers(principal, unit, subgroup=None):
 
 
 def unit_detail(raw, unit_id):
-    with authorized(raw, ["org.view"], unit_id=unit_id) as (principal, unit):
+    with authorized(raw, ["org.view"], unit_id=unit_id,include_inactive=True) as (principal, unit):
+        if not unit.active:
+            return {"id":unit.pk,"kind":unit.kind,"kind_label":unit.get_kind_display(),
+                    "active":False,"fields":values(unit,BASE_FIELDS),"can_edit":False,
+                    "can_leadership":False,"can_attendance":False,"closure_blockers":None}
         from .base_attendance import attendance_scope
         from .unit_offices import field_allowed
         return {"can_leadership":unit.kind in ("cp","bn","hn","dn") and field_allowed(principal,unit,"person.view","identity"),
-                "id": unit.pk, "kind": unit.kind, "kind_label": unit.get_kind_display(),
+                "id": unit.pk, "kind": unit.kind, "kind_label": unit.get_kind_display(), "active":True,
                 "fields": values(unit, BASE_FIELDS), "can_edit": can(principal, "org.update", unit),
                 "can_attendance": attendance_scope(principal,unit) is not None,
                 "closure_blockers": closure_blockers(principal,unit) if can(principal,"org.view") and can(principal,"org.update") else None}
