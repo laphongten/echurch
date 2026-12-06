@@ -217,8 +217,7 @@ def version_snapshot(tenant_id, version):
 def impact_preview(principal, draft, effective, page, *, unit=None):
     """Read-only simulation at a chosen cutoff; never activates a draft."""
     from django.core.paginator import Paginator
-    from .models import Person, PersonCapacity, MemberState, BnMembership, SubgroupMembership, UnitOfficeAssignment
-    from .people import age_at, allowed
+    from .people import allowed
     tid = principal.tenant_id
     if unit is None:
         if not all(allowed(principal, "person.view", field) for field in ("identity", "state")):
@@ -226,6 +225,14 @@ def impact_preview(principal, draft, effective, page, *, unit=None):
     else:
         from .department_members import require_scope
         require_scope(principal,unit)
+    rows,counts=impact_rows(tid,draft,effective,unit=unit)
+    return {"counts":counts,"page":Paginator(rows,50).get_page(page),"effective":effective}
+
+
+def impact_rows(tid, draft, effective, *, unit=None, include_unchanged=False):
+    """Shared internal projection; caller must establish trusted tenant scope."""
+    from .models import Person, PersonCapacity, MemberState, BnMembership, SubgroupMembership, UnitOfficeAssignment
+    from .people import age_at
     if not coverage(tid, draft):
         raise ValidationError("Cấu hình Ban chính chưa hợp lệ; không thể dự kiến phân Ban.")
     rules = list(AgeRule.objects.filter(tenant_id=tid, version=draft, department__active=True)
@@ -275,7 +282,10 @@ def impact_preview(principal, draft, effective, page, *, unit=None):
             visible_exceptions.add(person.pk)
         held=offices.get((person.pk,before),set())
         office_warning=bool((before!=after and held) or (old_group is not None and old_group!=new_group and old_group in held))
-        rows.append({"name":person.full_name,"code":person.member_code,"age":age,"kind":kind,
+        rows.append({"person_id":person.pk,"source_department_id":before,"target_department_id":after,
+            "source_subgroup_id":old_group,"target_subgroup_id":new_group,
+            "relation_kind":"primary" if kind=="Ban chính" else "supplement",
+            "name":person.full_name,"code":person.member_code,"age":age,"kind":kind,
             "office_warning":office_warning,
             "before":names.get(before,"Chưa phân"),"after":names.get(after,"Chưa phân"),
             "old_group":group_names.get(old_group,"Chưa phân"),"new_group":group_names.get(new_group,"Chưa phân"),
@@ -302,26 +312,26 @@ def impact_preview(principal, draft, effective, page, *, unit=None):
                 if warning:
                     exception = True
                     new_id = old_id if before==after else None
-                if before!=after or old_id!=new_id or warning:
+                if include_unchanged or before!=after or old_id!=new_id or warning:
                     add(person,age,before,after,old_id,new_id,warning,"Ban chính")
                     affected |= before!=after or old_id!=new_id
                 extra = supplement.get(person.pk)
                 if extra and extra.department.active:
-                    unit = extra.department_id
-                    existing = groups.get((person.pk,unit))
+                    supplement_unit = extra.department_id
+                    existing = groups.get((person.pk,supplement_unit))
                     existing_id = existing.subgroup_id if existing else None
-                    proposed, warning = target_group(unit,age,existing)
+                    proposed, warning = target_group(supplement_unit,age,existing)
                     if warning:
                         exception = True
                         proposed = existing_id
-                    if existing_id!=proposed or warning:
-                        add(person,age,unit,unit,existing_id,proposed,warning,"Phụ Nữ bổ sung")
+                    if include_unchanged or existing_id!=proposed or warning:
+                        add(person,age,supplement_unit,supplement_unit,existing_id,proposed,warning,"Phụ Nữ bổ sung")
                         affected |= existing_id!=proposed
         counts["affected"] += int(affected)
         counts["exceptions"] += int(exception)
     if unit is not None:
         counts={"affected":len(visible_affected),"exceptions":len(visible_exceptions)}
-    return {"counts":counts,"page":Paginator(rows,50).get_page(page),"effective":effective}
+    return rows,counts
 
 
 class AgeCycleForm(forms.Form):
@@ -349,7 +359,7 @@ def save_age_cycle(raw,data):
     from .models import AgeCycle
     with authorized(raw,["org.view","age.configure"]) as (principal,_):
         cleaned=clean_fields(AgeCycleForm(data),data)
-        cycle=AgeCycle.objects.filter(tenant_id=principal.tenant_id,state__in=["scheduled","running"]).first()
+        cycle=AgeCycle.objects.select_for_update().filter(tenant_id=principal.tenant_id,state__in=["scheduled","running"]).first()
         if cycle and (cycle.state!="scheduled" or cycle.cutoff_date<timezone.localdate()):
             raise ValidationError("Kỳ đã đến hạn xử lý; không ghi đè lịch.")
         if AgeCycle.objects.filter(tenant_id=principal.tenant_id,cutoff_date=cleaned["cutoff_date"]).exclude(pk=cycle.pk if cycle else None).exists():

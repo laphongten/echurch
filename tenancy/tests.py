@@ -4235,6 +4235,39 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(list(Tenant.objects.values_list("pk",flat=True)),[other])
                 self.assertEqual(list(Fund.objects.order_by("pk").values()),foreign_funds)
                 self.assertEqual(list(OrganizationUnit.objects.order_by("pk").values()),foreign_units)
+            # Persisted projection uses the same cutoff rules as live notice.
+            from .age_cycles import refresh_candidates
+            from .models import AgeCandidate,MemberState
+            with tenant_transaction(tid):
+                membership_before=list(BnMembership.objects.order_by("pk").values())
+                history_before=list(PersonVersion.objects.order_by("pk").values())
+                config_before=list(AgeRuleVersion.objects.order_by("pk").values())
+                with patch("django.utils.timezone.localdate",return_value=today-timedelta(days=1)):
+                    with self.assertRaises(ValidationError):
+                        refresh_candidates(tid,cycle["id"])
+                summary=refresh_candidates(tid,cycle["id"])
+                candidate=AgeCandidate.objects.get(cycle_id=cycle["id"],person_id=after_draft,kind="primary")
+                self.assertEqual((candidate.source_department_id,candidate.target_department_id),(b,a))
+                self.assertTrue(AgeCandidate.objects.get(cycle_id=cycle["id"],person_id=missing,kind="primary").warning)
+                self.assertEqual(refresh_candidates(tid,cycle["id"]),summary)
+                self.assertEqual(AgeCandidate.objects.get(cycle_id=cycle["id"],person_id=after_draft,kind="primary").pk,candidate.pk)
+                self.assertEqual(list(BnMembership.objects.order_by("pk").values()),membership_before)
+                self.assertEqual(list(PersonVersion.objects.order_by("pk").values()),history_before)
+                self.assertEqual(list(AgeRuleVersion.objects.order_by("pk").values()),config_before)
+                # Source changes remove only a stale provisional row.
+                MemberState.objects.filter(person_id=missing,valid_to__isnull=True).update(state="inactive",reason="Fixture")
+                refresh_candidates(tid,cycle["id"])
+                self.assertFalse(AgeCandidate.objects.filter(cycle_id=cycle["id"],person_id=missing).exists())
+                with patch("django.utils.timezone.localdate",return_value=later+timedelta(days=1)):
+                    with self.assertRaises(ValidationError):
+                        refresh_candidates(tid,cycle["id"])
+                # Clear the projection in this isolated fixture before exercising
+                # the existing independent ledger-only assertions below.
+                AgeCandidate.objects.filter(cycle_id=cycle["id"]).delete()
+            with tenant_transaction(other):
+                self.assertFalse(AgeCandidate.objects.exists())
+                with self.assertRaises(ValidationError):
+                    refresh_candidates(other,cycle["id"])
             # Ledger-only fixture: no actual transfer is implied by this test.
             from .models import AgeCandidate,AgeMove
             from .age_cycles import record_outcome
