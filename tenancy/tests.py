@@ -8629,6 +8629,8 @@ class RegistrationTests(TransactionTestCase):
             confirm_disable_unit(raw,unit.pk,disable,token)
             self.assertFalse(unit_detail(raw,unit.pk)["active"])
             self.assertFalse(unit_detail(raw,unit.pk)["can_edit"])
+            from finance.reports import settlement_report
+            self.assertEqual(settlement_report(raw,fund.pk)["settlement"]["status"],"settled")
             with self.assertRaises(PermissionDenied):
                 confirm_disable_unit(raw,unit.pk,disable,token)
             with tenant_transaction(tid):
@@ -8662,3 +8664,258 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(AuditEvent.objects.filter(action="org.disable").count(),1)
             with self.assertRaises(PermissionDenied):
                 preview_period(raw,fund.pk,"reopen",period,_unit_correction=True)
+            self.assertEqual(settlement_report(raw,fund.pk)["settlement"]["status"],"settled")
+
+    def test_finance_period_reports_and_scoped_overview(self):
+        from datetime import date
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from finance.models import FinCategory, FinEntry, FundAdjustment, FundTransfer, FundPeriod
+        from finance.reports import fund_report, finance_overview, entry_report, fund_alerts, movement_report, settlement_report
+        from unittest.mock import patch
+        from finance.privacy import entry_detail
+        from .models import OrganizationUnit, AuditEvent
+
+        owner=self.pending("report-owner")
+        outsider=self.pending("report-other")
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Report church fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(outsider.pk,"Other report fixture","Fixture").request_id,outsider.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            first=date(2026,1,10)
+            start=date(2026,1,1)
+            feb=date(2026,2,1)
+            end=date(2026,3,31)
+            with tenant_transaction(other):
+                foreign=Fund.objects.get(kind="self_support").pk
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                main=Fund.objects.get(kind="self_support")
+                build=Fund.objects.get(kind="construction")
+                for fund,amount in ((main,100),(build,50)):
+                    fund.start_date=first
+                    fund.opening_amount=amount
+                    fund.save(update_fields=["start_date","opening_amount"])
+                unit=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="Report unit fixture")
+                unit_fund=Fund.objects.create(tenant_id=tid,kind="unit",unit=unit,name="Unit report fixture",
+                    start_date=first,opening_amount=30)
+                season=Fund.objects.create(tenant_id=tid,kind="season",name="Closed report fixture",
+                    start_date=first,state="closed",close_date=date(2026,1,20))
+                def entry(fund,kind,day,amount,status="effective"):
+                    cat=FinCategory.objects.create(tenant_id=tid,fund=fund,kind=kind,name=kind)
+                    return FinEntry.objects.create(tenant_id=tid,fund=fund,category=cat,kind=kind,
+                        code=str(uuid.uuid4()),event_date=day,amount=amount,status=status,
+                        method="cash",content="Private donor fixture",creator=owner)
+                row=entry(main,"income",first,40)
+                entry(main,"expense",feb,20)
+                entry(main,"income",feb,999,"cancelled")
+                unit_entry=entry(unit_fund,"income",feb,5)
+                entry(season,"income",first,15)
+                FundAdjustment.objects.create(tenant_id=tid,fund=main,event_date=feb,amount=-5,
+                    reason="Fixture",actor=owner,request_id=uuid.uuid4(),request_digest="x"*64)
+                for source,target,amount in ((build,main,10),(season,build,15)):
+                    FundTransfer.objects.create(tenant_id=tid,source=source,target=target,event_date=first,
+                        amount=amount,reason="Fixture",actor=owner,request_id=uuid.uuid4(),request_digest="x"*64)
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Report monitor fixture",scope_types=["fund"])
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.monitor",field_group="")
+                def grant(fund):
+                    return AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                        starts_at=now,scope_type="fund",scope_fund=fund)
+                first_grant=grant(main)
+                grant(unit_fund)
+            report=fund_report(raw,main.pk,start,end)
+            self.assertEqual(report["totals"],{"carry_forward":None,"opening_in_period":100,
+                "income":40,"expense":20,"net_income":20,"adjustment":-5,
+                "transfer_in":10,"transfer_out":0,"closing":125})
+            self.assertNotIn("Private donor fixture",str(report))
+            self.assertEqual(sum(c["amount"] for c in report["categories"]),60)
+            self.assertIsNone(fund_report(raw,main.pk,start,date(2026,1,9))["totals"])
+            feb_report=fund_report(raw,main.pk,feb,end)
+            self.assertEqual(feb_report["totals"]["carry_forward"],150)
+            self.assertEqual(feb_report["totals"]["opening_in_period"],0)
+            self.assertEqual(feb_report["totals"]["closing"],125)
+            with self.assertRaises(ValidationError):
+                fund_report(raw,main.pk,end,start)
+            with self.assertRaises(PermissionDenied):
+                fund_report(raw,foreign,start,end)
+            with self.assertRaises(PermissionDenied):
+                fund_report(raw,build.pk,start,end)
+            with self.assertRaises(PermissionDenied):
+                entry_detail(raw,main.pk,row.pk)
+            quarter=fund_report(raw,main.pk,period="quarter",year=2026,number=1,compare_months=True)
+            self.assertEqual(quarter["totals"],report["totals"])
+            self.assertEqual([m["totals"]["closing"] for m in quarter["monthly"]],[150,125,125])
+            self.assertEqual(quarter["monthly"][0]["totals"]["opening_in_period"],100)
+            self.assertEqual(quarter["monthly"][1]["totals"]["opening_in_period"],0)
+            self.assertEqual(fund_report(raw,main.pk,period="month",year=2026,number=2)["end"],"2026-02-28")
+            self.assertEqual(fund_report(raw,main.pk,period="year",year=2026)["end"],"2026-12-31")
+            with self.assertRaises(ValidationError):
+                fund_report(raw,main.pk,period="quarter",year=2026,number=5)
+            with self.assertRaises(ValidationError):
+                fund_report(raw,main.pk,start,end,period="month",year=2026,number=1)
+            with self.assertRaises(PermissionDenied):
+                entry_report(raw,main.pk,start,end)
+            with tenant_transaction(tid):
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.detail",field_group="")
+            filtered=entry_report(raw,main.pk,start,end,category_id=row.category_id,kind="income",method="cash")
+            self.assertEqual(filtered["filtered_totals"],{"income":40,"expense":0,"net_income":40})
+            self.assertEqual(filtered["count"],1)
+            self.assertEqual(filtered["rows"][0]["id"],row.pk)
+            self.assertNotIn("closing",filtered)
+            self.assertNotIn("carry_forward",filtered)
+            self.assertNotIn("content",filtered["rows"][0])
+            self.assertNotIn("Private donor fixture",str(filtered))
+            with self.assertRaises(PermissionDenied):
+                entry_report(raw,main.pk,start,end,keyword="Private")
+            with self.assertRaises(PermissionDenied):
+                entry_report(raw,main.pk,start,end,category_id=unit_entry.category_id)
+            with tenant_transaction(tid):
+                donor=GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.detail",field_group="donor")
+            matched=entry_report(raw,main.pk,start,end,keyword="Private")
+            self.assertEqual(matched["count"],2)
+            self.assertEqual(matched["rows"][0]["content"],"Private donor fixture")
+            with tenant_transaction(tid):
+                donor.delete()
+            with self.assertRaises(PermissionDenied):
+                entry_report(raw,main.pk,start,end,keyword="Private")
+            transfer=movement_report(raw,main.pk,start,end,movement="transfer")
+            self.assertEqual(transfer["totals"],{"transfer_in":10,"transfer_out":0})
+            self.assertEqual(transfer["rows"][0]["direction"],"in")
+            self.assertNotIn("counterpart",transfer["rows"][0])
+            self.assertNotIn("reason",transfer["rows"][0])
+            adjustment=movement_report(raw,main.pk,start,end,movement="adjustment")
+            self.assertEqual(adjustment["totals"],{"adjustment":-5})
+            self.assertEqual(adjustment["rows"][0]["amount"],-5)
+            with self.assertRaises(PermissionDenied):
+                fund_alerts(raw,foreign)
+            with self.assertRaises(PermissionDenied):
+                movement_report(raw,build.pk,start,end,movement="transfer")
+            from finance.exports import export_finance, export_overview, export_special_report
+            from io import BytesIO
+            from zipfile import ZipFile
+            from xml.etree import ElementTree as ET
+            with self.assertRaises(PermissionDenied):
+                export_finance(raw,main.pk,start,end)
+            with tenant_transaction(tid):
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="report.export",field_group="")
+            sheet_ns={"s":"http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+            def workbook_xml(data):
+                with ZipFile(BytesIO(data)) as archive:
+                    return [archive.read("xl/worksheets/sheet1.xml"),archive.read("xl/worksheets/sheet2.xml")]
+            summary=workbook_xml(export_finance(raw,main.pk,start,end))
+            self.assertIn("125",summary[0].decode())
+            self.assertNotIn("Private donor fixture",str(summary))
+            self.assertFalse(ET.fromstring(summary[0]).findall(".//s:f",sheet_ns))
+            printable=export_finance(raw,main.pk,start,end,format="print").decode()
+            self.assertIn("125",printable)
+            self.assertIn("Tồn cuối kỳ",printable)
+            self.assertNotIn("Private donor fixture",printable)
+            detail=workbook_xml(export_finance(raw,main.pk,start,end,detail=True,category_id=row.category_id))
+            self.assertIn(row.code,detail[0].decode())
+            self.assertNotIn("Private donor fixture",str(detail))
+            with tenant_transaction(tid):
+                donor=GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.detail",field_group="donor")
+            with self.assertRaises(PermissionDenied):
+                export_finance(raw,main.pk,start,end,detail=True,keyword="Private")
+            with tenant_transaction(tid):
+                export_donor=GroupPermission.objects.create(tenant_id=tid,group=group,action_code="report.export",field_group="donor")
+            private=workbook_xml(export_finance(raw,main.pk,start,end,detail=True,keyword="Private"))
+            self.assertIn("Private donor fixture",private[0].decode())
+            with tenant_transaction(tid):
+                self.assertTrue(AuditEvent.objects.filter(action="report.export",object_kind="finance_report").exists())
+                self.assertNotIn("Private",str(list(AuditEvent.objects.filter(object_kind="finance_report").values_list("after",flat=True))))
+                donor.delete()
+                export_donor.delete()
+            with self.assertRaises(PermissionDenied):
+                export_finance(raw,main.pk,start,end,detail=True,keyword="Private")
+            with self.assertRaises(PermissionDenied):
+                export_finance(raw,foreign,start,end)
+            partial_export=export_overview(raw,start,end,format="print").decode()
+            self.assertIn("Hội Thánh — phạm vi một phần",partial_export)
+            self.assertIn("Unit report fixture",partial_export)
+            self.assertNotIn("Closed report fixture",partial_export)
+            self.assertNotIn(build.name,partial_export)
+            monthly_export=export_special_report(raw,main.pk,start,end,report_type="monthly",format="print").decode()
+            self.assertIn("Không cộng tồn cuối các tháng",monthly_export)
+            self.assertIn("2026-03-01",monthly_export)
+            transfer_export=export_special_report(raw,main.pk,start,end,report_type="transfer",format="print").decode()
+            self.assertNotIn(build.name,transfer_export)
+            adjustment_export=export_special_report(raw,main.pk,start,end,report_type="adjustment")
+            self.assertIn("-5",workbook_xml(adjustment_export)[0].decode())
+            with self.assertRaises(PermissionDenied):
+                export_special_report(raw,foreign,start,end,report_type="monthly")
+            partial=finance_overview(raw,start,end)
+            self.assertFalse(partial["church"]["complete"])
+            self.assertEqual(partial["church"]["totals"]["transfer_in"],10)
+            self.assertEqual(partial["church"]["totals"]["closing"],125)
+            self.assertEqual([r["fund_id"] for r in partial["units"]],[unit_fund.pk])
+            self.assertEqual(partial["units"][0]["totals"]["closing"],35)
+            with tenant_transaction(tid):
+                grant(build)
+                grant(season)
+            full=finance_overview(raw,start,end)
+            self.assertTrue(full["church"]["complete"])
+            self.assertEqual(full["church"]["totals"]["transfer_in"],0)
+            self.assertEqual(full["church"]["totals"]["transfer_out"],0)
+            self.assertEqual(full["church"]["totals"]["closing"],180)
+            complete_export=export_overview(raw,start,end,format="print").decode()
+            self.assertIn("Tổng Hội Thánh",complete_export)
+            self.assertIn("Closed report fixture",complete_export)
+            self.assertIn("180",complete_export)
+            self.assertNotIn("phạm vi một phần",complete_export)
+            settled_export=export_special_report(raw,season.pk,report_type="settlement",format="print").decode()
+            self.assertIn("Chưa đủ bằng chứng quyết toán",settled_export)
+            with self.assertRaises(ValidationError):
+                export_special_report(raw,season.pk,start,end,report_type="settlement")
+            visible=movement_report(raw,main.pk,start,end,movement="transfer")
+            self.assertEqual(visible["rows"][0]["counterpart"]["fund_id"],build.pk)
+            self.assertEqual(settlement_report(raw,season.pk)["settlement"]["status"],"unverified")
+            with self.assertRaises(ValidationError):
+                settlement_report(raw,main.pk)
+            self.assertEqual(fund_report(raw,season.pk,start,end)["totals"]["income"],15)
+            program=fund_report(raw,season.pk,period="program")
+            self.assertEqual((program["start"],program["end"]),("2026-01-10","2026-01-20"))
+            self.assertEqual(program["totals"]["closing"],0)
+            after_close=fund_report(raw,season.pk,date(2026,1,21),date(2026,1,31))
+            self.assertEqual(after_close["period"]["status"],"not_applicable")
+            self.assertEqual(after_close["totals"]["closing"],0)
+            with tenant_transaction(tid):
+                self.assertFalse(FundPeriod.objects.exists())
+                deficit=Fund.objects.create(tenant_id=tid,kind="season",name="Deficit alert fixture",
+                    start_date=first,expected_end=date(2026,2,1))
+                entry(deficit,"expense",feb,10)
+                grant(deficit)
+                FinEntry.objects.create(tenant_id=tid,fund=unit_fund,category_id=unit_entry.category_id,
+                    kind="income",code=str(uuid.uuid4()),event_date=feb,amount=5,
+                    method="cash",content="Private duplicate fixture",creator=owner)
+                FundPeriod.objects.create(tenant_id=tid,fund=unit_fund,month=feb,locked=False,version=2)
+                counts=(FinEntry.objects.count(),FundTransfer.objects.count(),FundPeriod.objects.count(),
+                    list(Fund.objects.order_by("pk").values_list("pk","state","close_date")))
+            with patch("finance.reports.timezone.localdate",return_value=end):
+                negative=fund_alerts(raw,deficit.pk)
+                self.assertEqual({w["code"] for w in negative["warnings"]},
+                    {"season_deficit","season_overdue","previous_month_unlocked"})
+                self.assertEqual(next(w["balance"] for w in negative["warnings"] if w["code"]=="season_deficit"),-10)
+                ordinary=fund_alerts(raw,unit_fund.pk)
+                self.assertEqual({w["code"] for w in ordinary["warnings"]},
+                    {"previous_month_unlocked","possible_duplicates","period_reopened"})
+                closure=fund_alerts(raw,unit_fund.pk,closure_check=True)
+                self.assertEqual(next(w["balance"] for w in closure["warnings"] if w["code"]=="unit_closure_balance"),40)
+                self.assertNotIn("Private duplicate fixture",str(closure))
+                with self.assertRaises(ValidationError):
+                    fund_alerts(raw,main.pk,closure_check=True)
+            with tenant_transaction(tid):
+                self.assertEqual((FinEntry.objects.count(),FundTransfer.objects.count(),FundPeriod.objects.count(),
+                    list(Fund.objects.order_by("pk").values_list("pk","state","close_date"))),counts)
+                first_grant.revoked_at=timezone.now()
+                first_grant.save(update_fields=["revoked_at"])
+            with self.assertRaises(PermissionDenied):
+                fund_report(raw,main.pk,start,end)
+            with self.assertRaises(PermissionDenied):
+                export_finance(raw,main.pk,start,end)
