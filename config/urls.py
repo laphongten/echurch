@@ -15,6 +15,7 @@ from finance import transfer_views
 urlpatterns = [
     path("finance/funds/<int:fund_id>/transfer/<int:transfer_id>/<str:operation>/", transfer_views.transfer_correct, name="finance_transfer_correct"),
     path("finance/funds/<int:fund_id>/settlement/reprocess/", transfer_views.season_reprocess, name="finance_season_reprocess"),
+    path("finance/funds/<int:fund_id>/unit-settlement/<str:operation>/", transfer_views.unit_settlement_change, name="finance_unit_settlement"),
     path("finance/transfers/", transfer_views.transfer_funds, name="finance_transfer_funds"),
     path("finance/funds/<int:fund_id>/transfer/<str:operation>/", transfer_views.transfer_change, name="finance_transfer_change"),
     path("finance/funds/<int:fund_id>/settlement/saved/", transfer_views.settlement_saved, name="finance_settlement_saved"),
