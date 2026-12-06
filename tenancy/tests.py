@@ -1281,7 +1281,7 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
 
     def test_unit_office_foundation_tenant_scope_and_fixed_pair(self):
-        from .models import OrganizationUnit, Person, UnitOfficeRole, UnitOfficeAssignment
+        from .models import OrganizationUnit, Person, UnitOfficeRole, UnitOfficeAssignment, Subgroup
         owner, outsider = [self.pending("unit-office-foundation-"+key) for key in ("owner","other")]
         with self.runtime():
             tid=activate_registration(begin_registration(owner.pk,"Unit office fixture","Fixture").request_id,owner.pk).tenant_id
@@ -1290,6 +1290,8 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(other):
                 foreign=Person.objects.create(tenant_id=other,full_name="Other fixture",normalized_name="other fixture")
                 foreign_unit=OrganizationUnit.objects.create(tenant_id=other,kind="cp",name="Other CP fixture")
+                foreign_bn=OrganizationUnit.objects.create(tenant_id=other,kind="bn",name="Foreign BN fixture")
+                foreign_group=Subgroup.objects.create(tenant_id=other,department=foreign_bn,name="Foreign subgroup",mode="manual")
                 foreign_role=UnitOfficeRole.objects.create(tenant_id=other,unit=foreign_unit,kind="head",
                     name="Other head",normalized_name="other head",actor=outsider)
                 UnitOfficeAssignment.objects.create(tenant_id=other,unit=foreign_unit,role=foreign_role,
@@ -1299,6 +1301,9 @@ class RegistrationTests(TransactionTestCase):
                 self.assertFalse(UnitOfficeAssignment.objects.exists())
                 cp=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="CP fixture")
                 bn=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",name="BN fixture")
+                subgroup=Subgroup.objects.create(tenant_id=tid,department=bn,name="Subgroup fixture",mode="manual")
+                subgroup_role=UnitOfficeRole.objects.create(tenant_id=tid,unit=bn,subgroup=subgroup,kind="additional",
+                    name="Người phụ trách",normalized_name="nguoi phu trach",actor=owner)
                 first=Person.objects.create(tenant_id=tid,full_name="First fixture",normalized_name="first fixture")
                 second=Person.objects.create(tenant_id=tid,full_name="Second fixture",normalized_name="second fixture")
                 grants=list(AccessGrant.objects.order_by("pk").values())
@@ -1319,6 +1324,13 @@ class RegistrationTests(TransactionTestCase):
                 assign(cp,extra,second)
                 assign(bn,bn_head,first)
                 self.assertEqual(UnitOfficeAssignment.objects.count(),5)
+                self.assertEqual(subgroup_role.subgroup_id,subgroup.pk)
+                self.assertEqual(subgroup_role.unit_id,bn.pk)
+            for unit,group,kind in ((cp,subgroup,"additional"),(bn,foreign_group,"additional"),
+                    (bn,subgroup,"head"),(bn,subgroup,"additional")):
+                with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                    UnitOfficeRole.objects.create(tenant_id=tid,unit=unit,subgroup=group,kind=kind,
+                        name="Denied subgroup fixture",normalized_name="denied subgroup fixture",actor=owner)
             for kwargs in (
                 {"unit":cp,"role":head,"person":second,"kind":"head"},
                 {"unit":cp,"role":treasurer,"person":first,"kind":"treasurer"},
