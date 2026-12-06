@@ -402,7 +402,59 @@ def scheduled_preview(principal, *, unit=None, page=None):
     return {"cutoff":cycle.cutoff_date,"impact":impact}
 
 
-def overview(raw, cutoff=None, page=None):
+
+def age_results(principal, *, unit=None, cycle_id=None, page=None):
+    """Read recorded outcomes only, scoped to the exact history permission."""
+    from datetime import timedelta
+    from django.core.paginator import Paginator
+    from django.db.models import Q
+    from .models import AgeCandidate, AgeCycle
+    from .scope_policy import Scope, permission_tuple_exists
+    required=(("org.view",""),("person.view","identity"),("person.view","state"),("audit.view","history"))
+    scopes=[Scope("church",principal.tenant_id)]
+    if unit is not None:
+        require_department(unit)
+        scopes.append(Scope("unit",unit.pk))
+    if not any(all(permission_tuple_exists(principal,scope,a,f) for a,f in required) for scope in scopes):
+        if cycle_id or page:
+            raise PermissionDenied()
+        return None
+    tid=principal.tenant_id
+    rows=AgeCandidate.objects.filter(tenant_id=tid,cycle__state__in=("running","completed"))
+    if unit is not None:
+        rows=rows.filter(Q(source_department=unit)|Q(target_department=unit))
+    cycles=AgeCycle.objects.filter(tenant_id=tid,state__in=("running","completed"))
+    if unit is not None:
+        cycles=cycles.filter(pk__in=rows.values("cycle_id"))
+    options=list(cycles.order_by("-cutoff_date","-pk").values("pk","cutoff_date"))
+    selected=next((item for item in options if str(item["pk"])==str(cycle_id)),None) if cycle_id else (options[0] if options else None)
+    if cycle_id and selected is None:
+        raise PermissionDenied()
+    if selected is None:
+        return {"options":[]}
+    cycle=cycles.get(pk=selected["pk"])
+    rows=rows.filter(cycle=cycle).select_related("person","source_department","target_department",
+        "source_subgroup","target_subgroup","agemove","agemove__event").order_by("person__normalized_name","person_id","kind","pk")
+    # Scope filtering precedes pagination and counts. No full event payload or actor.
+    data=Paginator(rows,50).get_page(page)
+    projected=[]
+    for row in data.object_list:
+        move=getattr(row,"agemove",None)
+        projected.append({"name":row.person.full_name,"code":row.person.member_code,
+            "kind":row.get_kind_display(),"source":row.source_department.name if row.source_department else "Chưa phân",
+            "target":row.target_department.name if row.target_department else "Chưa phân",
+            "source_group":row.source_subgroup.name if row.source_subgroup else "Chưa phân",
+            "target_group":row.target_subgroup.name if row.target_subgroup else "Chưa phân",
+            "result":move.get_result_display() if move else "Chờ xử lý",
+            "reason":move.reason if move else row.warning,
+            "effective":move.event.effective_on if move and move.result=="success" else None,
+            "recorded":move.updated_at if move else None})
+    data.object_list=projected
+    return {"options":options,"id":cycle.pk,"cutoff":cycle.cutoff_date,
+        "state":cycle.get_state_display(),"page":data,"effective":cycle.cutoff_date+timedelta(days=1)}
+
+
+def overview(raw, cutoff=None, page=None, *, result_cycle=None, result_page=None):
     with authorized(raw, ["org.view", "age.configure"]) as (principal, _):
         current, draft = (version_for(principal.tenant_id, state) for state in ("current", "draft"))
         rows = version_snapshot(principal.tenant_id, draft)
@@ -428,7 +480,7 @@ def overview(raw, cutoff=None, page=None):
         from .models import AgeCycle
         cycle=AgeCycle.objects.filter(tenant_id=principal.tenant_id,state__in=["scheduled","running"]).first()
         notice=scheduled_preview(principal,page=page) if all(allowed(principal,"person.view",f) for f in ("identity","state")) else None
-        return {"notice":notice,"cycle":cycle_snapshot(cycle),"cycle_editable":not cycle or (cycle.state=="scheduled" and cycle.cutoff_date>=timezone.localdate()),
+        return {"results":age_results(principal,cycle_id=result_cycle,page=result_page),"notice":notice,"cycle":cycle_snapshot(cycle),"cycle_editable":not cycle or (cycle.state=="scheduled" and cycle.cutoff_date>=timezone.localdate()),
             "current": labels(current), "draft": labels(draft),
             "valid": coverage(principal.tenant_id, draft), "initial": current is None, "snapshot": token,
             "can_preview":can_preview,"impact":impact,"impact_error":impact_error,
@@ -455,7 +507,7 @@ def confirm_initial(raw, snapshot):
             before={"state": "draft"}, after={"state": "current", "version": draft.number})
 
 
-def department_detail(raw, department_id, page=None):
+def department_detail(raw, department_id, page=None, *, result_cycle=None, result_page=None):
     from .department_members import member_scope, history_scope
     from .women_members import supplement_scope
     from .unit_offices import field_allowed
@@ -475,7 +527,7 @@ def department_detail(raw, department_id, page=None):
                 child=Subgroup.objects.get(tenant_id=principal.tenant_id,department=unit,pk=group["id"],active=True)
                 group["closure_blockers"]=closure_blockers(principal,unit,child)
         notice=scheduled_preview(principal,unit=unit,page=page) if member_scope(principal,unit) is not None else None
-        return {"notice":notice,"closure_blockers":closure_blockers(principal,unit) if can_review_closure else None,
+        return {"results":age_results(principal,unit=unit,cycle_id=result_cycle,page=result_page),"notice":notice,"closure_blockers":closure_blockers(principal,unit) if can_review_closure else None,
             "can_review_closure":can_review_closure,
             "can_leadership":field_allowed(principal,unit,"person.view","identity"),
             "id": unit.pk, "name": unit.name, "mode": unit.department_mode,

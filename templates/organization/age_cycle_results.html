@@ -1,0 +1,18 @@
+{% if results is not None %}
+<section>
+<h2>Kết quả và lịch sử Tiễn–Đón</h2>
+{% if results.options %}
+<form method="get">
+<label>Kỳ theo ngày giới hạn
+<select name="result_cycle">{% for option in results.options %}<option value="{{ option.pk }}" {% if option.pk == results.id %}selected{% endif %}>{{ option.cutoff_date|date:"d/m/Y" }}</option>{% endfor %}</select>
+</label><button type="submit">Xem kết quả</button>
+</form>
+<p>{{ results.state }} · Ngày giới hạn {{ results.cutoff|date:"d/m/Y" }} · Ngày hiệu lực dự kiến {{ results.effective|date:"d/m/Y" }}.</p>
+<p>Hiển thị từng quan hệ trong phạm vi được phép. Đích dự kiến không phải kết quả chuyển thực tế nếu trạng thái chưa thành công. Tên Ban và Tín Hữu hiển thị theo danh mục hiện tại.</p>
+<div style="overflow-x:auto"><table><thead><tr><th>Tín Hữu</th><th>Quan hệ</th><th>Ban nguồn → đích</th><th>Ban con nguồn → đích</th><th>Kết quả</th><th>Ghi chú</th><th>Hiệu lực thực tế</th><th>Cập nhật kết quả</th></tr></thead><tbody>
+{% for row in results.page.object_list %}<tr><td>{{ row.name }} ({{ row.code|default_if_none:"" }})</td><td>{{ row.kind }}</td><td>{{ row.source }} → {{ row.target }}</td><td>{{ row.source_group }} → {{ row.target_group }}</td><td>{{ row.result }}</td><td>{{ row.reason }}</td><td>{{ row.effective|date:"d/m/Y"|default:"—" }}</td><td>{{ row.recorded|date:"d/m/Y H:i"|default:"—" }}</td></tr>{% empty %}<tr><td colspan="8">Không có kết quả trong phạm vi xem.</td></tr>{% endfor %}
+</tbody></table></div>
+{% if results.page.has_previous %}<a href="?result_cycle={{ results.id }}&amp;result_page={{ results.page.previous_page_number }}">Trang trước</a>{% endif %} Trang {{ results.page.number }} / {{ results.page.paginator.num_pages }} {% if results.page.has_next %}<a href="?result_cycle={{ results.id }}&amp;result_page={{ results.page.next_page_number }}">Trang sau</a>{% endif %}
+{% else %}<p>Chưa có kỳ đã bắt đầu xử lý trong phạm vi xem.</p>{% endif %}
+</section>
+{% endif %}
