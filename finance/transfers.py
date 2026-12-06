@@ -11,7 +11,7 @@ from tenancy.organization import clean_fields
 from tenancy.scope_policy import Scope, require_scoped_permission, scoped_access
 
 from .ledger import check_balance, check_date_and_period, digest
-from .models import FinEntry, Fund, FundAdjustment, FundTransfer, FundVersion
+from .models import FinEntry, Fund, FundAdjustment, FundPeriod, FundTransfer, FundVersion
 from .services import MAX_VND, fund_state, require_known_ledger, writable
 
 SALT="finance-transfer"
@@ -33,14 +33,17 @@ class SettleForm(forms.Form):
     reason=forms.CharField(max_length=10000)
 
 
-def balance_at(fund,day):
+def balance_at(fund,day,*,remove_transfer=None):
     entries=FinEntry.objects.filter(tenant_id=fund.tenant_id,fund=fund,status="effective",event_date__lte=day)
     def total(q):
         return q.aggregate(total=Sum("amount"))["total"] or 0
+    transfers=FundTransfer.objects.filter(tenant_id=fund.tenant_id,status="effective",event_date__lte=day)
+    if remove_transfer is not None:
+        transfers=transfers.exclude(pk=remove_transfer)
     return (fund.opening_amount+total(entries.filter(kind="income"))-total(entries.filter(kind="expense"))
         +total(FundAdjustment.objects.filter(tenant_id=fund.tenant_id,fund=fund,event_date__lte=day))
-        +total(FundTransfer.objects.filter(tenant_id=fund.tenant_id,target=fund,event_date__lte=day))
-        -total(FundTransfer.objects.filter(tenant_id=fund.tenant_id,source=fund,event_date__lte=day)))
+        +total(transfers.filter(target=fund))
+        -total(transfers.filter(source=fund)))
 
 
 def pair(principal,first_id,second_id):
@@ -144,7 +147,7 @@ def prepare_settlement(p,fund,data):
     check_date_and_period(season,day)
     if (FinEntry.objects.filter(tenant_id=p.tenant_id,fund=season,status="effective",event_date__gt=day).exists()
         or FundAdjustment.objects.filter(tenant_id=p.tenant_id,fund=season,event_date__gt=day).exists()
-        or FundTransfer.objects.filter(Q(source=season)|Q(target=season),tenant_id=p.tenant_id,event_date__gt=day).exists()):
+        or FundTransfer.objects.filter(Q(source=season)|Q(target=season),tenant_id=p.tenant_id,status="effective",event_date__gt=day).exists()):
         raise ValidationError("Còn biến động sau ngày quyết toán.")
     balance=balance_at(season,day)
     if bool(balance)!=bool(fixed):
