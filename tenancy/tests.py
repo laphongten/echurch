@@ -7275,3 +7275,66 @@ class RegistrationTests(TransactionTestCase):
                 self.assertFalse(AgeCandidate.objects.exists())
                 self.assertFalse(AgeMove.objects.exists())
 
+    def test_age_scheduler_runtime_dispatch_and_disabled_actor_guard(self):
+        import json
+        from datetime import timedelta
+        from io import StringIO
+        from unittest.mock import patch
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        from accounts.models import AuthSession
+        from accounts.security import new_token
+        from .models import AgeCycle,AgeRule,AgeRuleVersion,OrganizationUnit,AuditEvent
+        from .age_cycles import refresh_candidates,system_age_actor,run_registered_age_day
+
+        owners=[self.pending("age-dispatch-"+name) for name in ("invalid","valid","suspended")]
+        day=timezone.localdate()
+        cutoff=day-timedelta(days=1)
+        with self.assertRaises(PermissionDenied):
+            run_registered_age_day()
+        with self.runtime():
+            ids=[activate_registration(begin_registration(owner.pk,"Age dispatch "+str(i),"Fixture").request_id,owner.pk).tenant_id
+                for i,owner in enumerate(owners)]
+            invalid,valid,suspended=ids
+            cycles={}
+            for tid,owner in zip(ids,owners):
+                with tenant_transaction(tid):
+                    unit=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="age",name="Fixture")
+                    version=AgeRuleVersion.objects.create(tenant_id=tid,state="draft",number=1)
+                    AgeRule.objects.create(tenant_id=tid,version=version,department=unit,min_age=0)
+                    cycle=AgeCycle.objects.create(tenant_id=tid,notice_date=cutoff,cutoff_date=cutoff,actor=owner)
+                    cycles[tid]=cycle.pk
+                    if tid!=invalid:
+                        with patch("django.utils.timezone.localdate",return_value=cutoff):
+                            refresh_candidates(tid,cycle.pk)
+                    if tid==suspended:
+                        Tenant.objects.filter(pk=tid).update(state=Tenant.State.SUSPENDED)
+            with self.assertRaises(CommandError):
+                call_command("age_cycle_daily",stdout=StringIO())
+            output=StringIO()
+            with self.assertRaises(CommandError):
+                call_command("age_cycle_daily",execute=True,stdout=output)
+            totals=json.loads(output.getvalue())
+            self.assertEqual((totals["failed"],totals["completed"],totals["skipped"]),(1,1,1))
+            with tenant_transaction(valid):
+                cycle=AgeCycle.objects.get(pk=cycles[valid])
+                self.assertEqual(cycle.state,"completed")
+                self.assertEqual(AgeCycle.objects.count(),1)  # No recurrence requested.
+                audit=AuditEvent.objects.get(action="age.complete")
+                actor=User.objects.get(pk=system_age_actor())
+                self.assertEqual(audit.actor_id,actor.pk)
+                self.assertFalse(actor.can_use_account)
+                _,digest=new_token()
+                session=AuthSession.objects.create(account=actor,digest=digest,epoch=actor.session_epoch,
+                    created_at=timezone.now(),last_seen=timezone.now())
+                with self.assertRaises(PermissionDenied):
+                    system_age_actor()
+                session.delete()
+                self.assertEqual(system_age_actor(),actor.pk)
+            for tid in (invalid,suspended):
+                with tenant_transaction(tid):
+                    self.assertEqual(AgeCycle.objects.get(pk=cycles[tid]).state,"scheduled")
+                    self.assertFalse(AuditEvent.objects.filter(action="age.complete").exists())
+            self.assertEqual(Tenant.objects.count(),0)
+            self.assertEqual(AgeCycle.objects.count(),0)
+
