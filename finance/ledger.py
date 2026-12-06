@@ -151,7 +151,14 @@ def check_balance(fund, day, kind, amount, *, remove=None, adjustment=0, remove_
             raise ValidationError("Giao dịch làm âm số dư quỹ tại ngày bị ảnh hưởng.")
 
 
-def entry_proof(principal, fund, request_id, cleaned):
+def request_payload(cleaned,receipt_files):
+    result=payload(cleaned)
+    if receipt_files:
+        result["receipt_files"]=receipt_files
+    return result
+
+
+def entry_proof(principal, fund, request_id, cleaned, receipt_files=()):
     check_date_and_period(fund, cleaned["event_date"])
     category = FinCategory.objects.filter(tenant_id=principal.tenant_id, fund=fund,
         pk=cleaned["category_id"], kind=cleaned["kind"], active=True).first()
@@ -165,29 +172,37 @@ def entry_proof(principal, fund, request_id, cleaned):
         amount=cleaned["amount"], category=category, method=cleaned["method"]).exists()
     marker = AuditEvent.objects.filter(tenant_id=principal.tenant_id).aggregate(last=Max("pk"))["last"]
     return {"tenant":principal.tenant_id,"actor":principal.account_id,"fund":fund.pk,
-        "request_id":request_id,"digest":digest(payload(cleaned)),
+        "request_id":request_id,"digest":digest(request_payload(cleaned,receipt_files)),
         "fund_digest":digest(fund_state(fund)), "category_name":category.name,
         "duplicate":duplicate,"audit_marker":marker}
 
 
-def preview_entry(raw, fund_id, data):
+def preview_entry(raw, fund_id, data, *, uploads=()):
+    from .receipts import prepare_initial,receipt_metadata
+    from tenancy.private_files import quota,QUOTA_BYTES
     with scoped_access(raw, Scope("fund",fund_id), "finance.create",
                        business_guard=writable) as (principal,fund):
         fund = locked_fund(principal,fund)
         request_id, cleaned = normalized(data)
         validate_donor(principal,fund,"finance.create",data,cleaned)
-        proof = entry_proof(principal,fund,request_id,cleaned)
+        blobs=prepare_initial(principal,fund,uploads)
+        if blobs and quota(principal)["used"]+sum(map(len,blobs))>QUOTA_BYTES:
+            raise ValidationError("Kho riêng tư đã đầy (5 GiB).")
+        proof = entry_proof(principal,fund,request_id,cleaned,receipt_metadata(blobs))
         return {"token":signing.dumps(proof,salt=SALT), "duplicate_warning":proof["duplicate"]}
 
 
-def confirm_entry(raw, fund_id, data, token):
+def confirm_entry(raw, fund_id, data, token, *, uploads=()):
+    from .receipts import prepare_initial,receipt_metadata,store_receipts
     with scoped_access(raw, Scope("fund",fund_id), "finance.create",
                        business_guard=writable) as (principal,fund):
         fund = locked_fund(principal,fund)
         request_id, cleaned = normalized(data)
         validate_donor(principal,fund,"finance.create",data,cleaned)
+        blobs=prepare_initial(principal,fund,uploads)
+        metadata=receipt_metadata(blobs)
         expected = {"tenant":principal.tenant_id,"actor":principal.account_id,
-            "fund":fund.pk,"request_id":request_id,"digest":digest(payload(cleaned))}
+            "fund":fund.pk,"request_id":request_id,"digest":digest(request_payload(cleaned,metadata))}
         try:
             signed = signing.loads(token,salt=SALT,max_age=1800)
         except signing.BadSignature as exc:
@@ -207,12 +222,13 @@ def confirm_entry(raw, fund_id, data, token):
             if not original or original.after.get("request_digest") != expected["digest"]:
                 raise ValidationError("Mã yêu cầu đã được sử dụng.")
             return existing.pk
-        proof = entry_proof(principal,fund,request_id,cleaned)
+        proof = entry_proof(principal,fund,request_id,cleaned,metadata)
         check_token(token,SALT,proof)
         entry = FinEntry.objects.create(tenant_id=principal.tenant_id,fund=fund,
             code=code,creator_id=principal.account_id,**cleaned)
+        ids=store_receipts(principal,fund,entry,blobs)
         after = dict(payload(cleaned),code=code,status="effective",version=1,
-            request_digest=expected["digest"])
+            request_digest=expected["digest"],receipt_added_ids=ids)
         FinEntryRevision.objects.create(tenant_id=principal.tenant_id,fund=fund,
             entry=entry,category_id=entry.category_id,sequence=1,action="create",
             actor_id=principal.account_id,after=after)
