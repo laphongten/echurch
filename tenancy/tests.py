@@ -8314,3 +8314,92 @@ class RegistrationTests(TransactionTestCase):
                     preview_attach(raw,fund.pk,eid,dict(attach,expected_version=4),[image_upload()])
             with tenant_transaction(other):
                 self.assertFalse(EntryReceipt.objects.exists())
+
+    def test_finance_internal_transfer_and_season_settlement(self):
+        from datetime import date
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from finance.models import FinEntry, FundTransfer, FundPeriod, FundVersion
+        from finance.transfers import preview_transfer, confirm_transfer, preview_settlement, confirm_settlement
+        from finance.periods import month_snapshot
+
+        owner,stranger=[self.pending("finance-transfer-"+k) for k in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Transfer fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(stranger.pk,"Transfer foreign","Fixture").request_id,stranger.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            day=date(2026,1,10)
+            with tenant_transaction(other):
+                foreign=Fund.objects.get(kind="self_support")
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                source=Fund.objects.get(kind="self_support")
+                target=Fund.objects.get(kind="construction")
+                for fund,amount in ((source,300),(target,0)):
+                    fund.start_date=day
+                    fund.opening_amount=amount
+                    fund.save(update_fields=["start_date","opening_amount"])
+                season=Fund.objects.create(tenant_id=tid,kind="season",name="Season",start_date=day,opening_amount=40)
+                zero=Fund.objects.create(tenant_id=tid,kind="season",name="Zero",start_date=day)
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Transfer fixture",scope_types=["fund"])
+                for action in ("finance.transfer","finance.settle"):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group="")
+                def grant(fund):
+                    AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                        starts_at=now,scope_type="fund",scope_fund=fund)
+                for fund in (source,season,zero):
+                    grant(fund)
+            data={"request_id":str(uuid.uuid4()),"target_id":target.pk,"event_date":day.isoformat(),
+                "amount":100,"reason":"Fixture transfer"}
+            with self.assertRaises(PermissionDenied):
+                preview_transfer(raw,source.pk,data)
+            with self.assertRaises(PermissionDenied):
+                preview_transfer(raw,source.pk,dict(data,target_id=foreign.pk))
+            with tenant_transaction(tid):
+                grant(target)
+                self.assertFalse(FundTransfer.objects.exists())
+            with self.assertRaises(ValidationError):
+                preview_transfer(raw,source.pk,dict(data,amount=301))
+            token=preview_transfer(raw,source.pk,data)["token"]
+            with self.assertRaises(ValidationError):
+                confirm_transfer(raw,source.pk,dict(data,amount=101),token)
+            transfer=confirm_transfer(raw,source.pk,data,token)
+            self.assertEqual(confirm_transfer(raw,source.pk,data,token),transfer)
+            with tenant_transaction(tid):
+                a=month_snapshot(source,day.replace(day=1))
+                b=month_snapshot(target,day.replace(day=1))
+                self.assertEqual((a["closing"],b["closing"],a["transfer_out"],b["transfer_in"]),(200,100,100,100))
+                self.assertEqual(a["expense"]+b["income"],0)
+                self.assertFalse(FinEntry.objects.exists())
+                FundPeriod.objects.create(tenant_id=tid,fund=target,month=date(2026,2,1),locked=True)
+            with self.assertRaises(ValidationError):
+                preview_transfer(raw,source.pk,dict(data,request_id=str(uuid.uuid4())))
+            settle={"request_id":str(uuid.uuid4()),"fixed_id":source.pk,"event_date":day.isoformat(),"reason":"Close season"}
+            proof=preview_settlement(raw,season.pk,settle)
+            self.assertEqual(proof["amount"],40)
+            confirm_settlement(raw,season.pk,settle,proof["token"])
+            with self.assertRaises(PermissionDenied):
+                preview_transfer(raw,season.pk,data)
+            z=dict(settle,request_id=str(uuid.uuid4()))
+            z.pop("fixed_id")
+            proof=preview_settlement(raw,zero.pk,z)
+            self.assertEqual(proof["amount"],0)
+            confirm_settlement(raw,zero.pk,z,proof["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(FundTransfer.objects.count(),2)
+                self.assertEqual(Fund.objects.get(pk=season.pk).state,"closed")
+                self.assertEqual(Fund.objects.get(pk=zero.pk).state,"closed")
+                self.assertEqual(FundVersion.objects.filter(action="settle").count(),2)
+                self.assertEqual(month_snapshot(season,day.replace(day=1))["closing"],0)
+                self.assertEqual(month_snapshot(source,day.replace(day=1))["closing"],240)
+                self.assertEqual(month_snapshot(target,day.replace(day=1))["closing"],100)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                FundTransfer.objects.filter(pk=transfer).update(amount=1)
+            with tenant_transaction(other):
+                self.assertFalse(FundTransfer.objects.exists())
