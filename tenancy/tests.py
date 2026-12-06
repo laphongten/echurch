@@ -857,7 +857,7 @@ class RegistrationTests(TransactionTestCase):
         from accounts.models import AuthSession,TotpDevice
         from accounts.security import new_token
         from django.core.exceptions import ValidationError
-        from .models import OrganizationUnit,Person,PersonCapacity,MemberState,CpMembership,BnMembership,UnitOfficeRole,UnitOfficeAssignment
+        from .models import OrganizationUnit,Person,PersonCapacity,MemberState,CpMembership,BnMembership,UnitOfficeRole,UnitOfficeAssignment,Subgroup,SubgroupMembership
         from .unit_offices import catalog,preview,confirm,roster,pick_sources
         owner, outsider=[self.pending("unit-office-service-"+key) for key in ("owner","other")]
         with self.runtime():
@@ -959,6 +959,27 @@ class RegistrationTests(TransactionTestCase):
             second=http_action("replace",head,people[1],"head|")
             changed=http_action("change",second,people[1],"additional|Ủy viên fixture")
             bn_head=run(bn,"assign",None,assign(people[2],"head"))
+            with tenant_transaction(tid):
+                child=Subgroup.objects.create(tenant_id=tid,department=bn,name="Ban con fixture",mode="manual")
+                other_bn=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",name="Other BN fixture")
+                other_child=Subgroup.objects.create(tenant_id=tid,department=other_bn,name="Other subgroup",mode="manual")
+            bpath=f"/units/{bn.pk}/leadership/"
+            self.assertContains(client.get(bpath,secure=True),"Người phụ trách — Ban con fixture")
+            with self.assertRaises(PermissionDenied):
+                preview(raw,bn.pk,"assign",None,assign(people[2],"subgroup",str(other_child.pk)))
+            with self.assertRaises(ValidationError):
+                preview(raw,cp.pk,"assign",None,assign(people[0],"subgroup",str(child.pk)))
+            post={"operation":"assign","person_id":people[2].pk,"role_choice":"subgroup|"+str(child.pk),"effective_on":day}
+            page=client.post(bpath,{"stage":"preview",**post},secure=True)
+            self.assertContains(page,"Xem trước — chưa lưu")
+            self.assertEqual(client.post(bpath,{"stage":"confirm","operation":"assign","person_id":people[2].pk,
+                "kind":"subgroup","name":str(child.pk),"effective_on":day,"preview":page.context["preview"]["token"]},secure=True).status_code,302)
+            with tenant_transaction(tid):
+                child_office=UnitOfficeAssignment.objects.get(role__subgroup=child,person=people[2],valid_to__isnull=True)
+                self.assertFalse(SubgroupMembership.objects.filter(person=people[2]).exists())
+                self.assertFalse(BnMembership.objects.filter(person=people[2]).exists())
+            with self.assertRaises(ValidationError):
+                preview(raw,bn.pk,"assign",None,assign(people[2],"subgroup",str(child.pk)))
             run(bn,"assign",None,assign(people[0],"treasurer"))
             with self.assertRaises(ValidationError):
                 preview(raw,bn.pk,"assign",None,assign(people[2],"treasurer"))
@@ -1022,6 +1043,17 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(pick_sources(raw,bn.pk,people[2].member_code),[])
             with self.assertRaises(PermissionDenied):
                 preview(raw,bn.pk,"assign",None,assign(people[2],"additional","Outside fixture"))
+            with self.assertRaises(PermissionDenied):
+                preview(raw,bn.pk,"assign",None,assign(people[2],"subgroup",str(child.pk)))
+            replaced_child=run(bn,"replace",child_office.pk,assign(people[0],"subgroup",str(child.pk)))
+            run(bn,"end",replaced_child,end)
+            with tenant_transaction(tid):
+                prior=UnitOfficeAssignment.objects.get(pk=child_office.pk)
+                later=UnitOfficeAssignment.objects.get(pk=replaced_child)
+                self.assertEqual((prior.valid_to,prior.to_sequence),(later.valid_from,later.from_sequence))
+                self.assertIsNotNone(later.valid_to)
+                self.assertFalse(SubgroupMembership.objects.filter(person__in=people).exists())
+            self.assertContains(client.get(bpath+"?history=1",secure=True),"Người phụ trách — Ban con fixture")
             run(bn,"role",None,{"kind":"additional","name":"Ủy viên Ban fixture"})
             extra=run(bn,"assign",None,assign(people[0],"additional","Ủy viên Ban fixture"))
             token=preview(raw,bn.pk,"end",extra,end)["token"]
