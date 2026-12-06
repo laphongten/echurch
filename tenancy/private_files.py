@@ -54,15 +54,15 @@ def private_dir():
         os.close(fd)
 
 
-def canonical_image(upload):
+def canonical_image(upload, *, max_bytes=MAX_BYTES):
     expected={".png":"PNG",".jpg":"JPEG",".jpeg":"JPEG"}.get(Path(upload.name).suffix.lower())
     types={"PNG":"image/png","JPEG":"image/jpeg"}
-    if not expected or not 0<upload.size<=MAX_BYTES or upload.content_type not in (types[expected],"application/octet-stream"):
-        raise ValidationError("Chỉ nhận ảnh PNG/JPEG tối đa 5 MiB.")
+    if not expected or not 0<upload.size<=max_bytes or upload.content_type not in (types[expected],"application/octet-stream"):
+        raise ValidationError(f"Chỉ nhận ảnh PNG/JPEG tối đa {max_bytes//1048576} MiB.")
     source=io.BytesIO()
     for chunk in upload.chunks():
-        if source.tell()+len(chunk)>MAX_BYTES:
-            raise ValidationError("Ảnh vượt 5 MiB.")
+        if source.tell()+len(chunk)>max_bytes:
+            raise ValidationError("Ảnh vượt giới hạn dung lượng.")
         source.write(chunk)
     source.seek(0)
     try:
@@ -83,8 +83,8 @@ def canonical_image(upload):
                 clean.save(output,format="PNG")
     except (OSError,ValueError,SyntaxError,UnidentifiedImageError,Image.DecompressionBombError,Image.DecompressionBombWarning) as exc:
         raise ValidationError("Không đọc được ảnh an toàn.") from exc
-    if not 0<output.tell()<=MAX_BYTES:
-        raise ValidationError("Ảnh sau chuẩn hóa vượt 5 MiB.")
+    if not 0<output.tell()<=max_bytes:
+        raise ValidationError("Ảnh sau chuẩn hóa vượt giới hạn dung lượng.")
     return output.getvalue()
 
 
@@ -143,6 +143,8 @@ def image_meta(p,kind,person_id=None):
 def quota(p):
     # Retired versions still occupy space and count until authorized retention.
     used=PrivateFile.objects.filter(tenant_id=p.tenant_id).aggregate(total=Sum("size"))["total"] or 0
+    from finance.models import EntryReceipt
+    used+=EntryReceipt.objects.filter(tenant_id=p.tenant_id).aggregate(total=Sum("size"))["total"] or 0
     percent=used*100//QUOTA_BYTES
     return {"used":used,"limit":QUOTA_BYTES,"percent":percent,
             "warning":90 if percent>=90 else 80 if percent>=80 else None}
