@@ -76,3 +76,68 @@ class FinCategory(models.Model):
             models.UniqueConstraint(fields=["tenant","fund","id"], name="fin_category_scope_id"),
             models.CheckConstraint(condition=models.Q(kind__in=["income","expense"]) & ~models.Q(name=""), name="fin_category_valid"),
         ]
+
+class FinEntry(models.Model):
+    """Ordinary receipts/payments only; no opening or transfer masquerading as income."""
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    fund = models.ForeignKey(Fund, on_delete=models.PROTECT)
+    category = models.ForeignKey(FinCategory, on_delete=models.PROTECT)
+    code = models.CharField(max_length=64)
+    event_date = models.DateField()
+    kind = models.CharField(max_length=8, choices=FinCategory.Kind.choices)
+    amount = models.PositiveBigIntegerField()
+    method = models.CharField(max_length=8, choices=[("cash","Tiền mặt"),("bank","Chuyển khoản")])
+    content = models.TextField()
+    note = models.TextField(blank=True, default="")
+    status = models.CharField(max_length=9, choices=[("effective","Có hiệu lực"),("cancelled","Đã hủy")], default="effective")
+    creator = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    version = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","fund","id"], name="fin_entry_scope_id"),
+            models.UniqueConstraint(fields=["tenant","fund","code"], name="fin_entry_code_unique"),
+            models.CheckConstraint(condition=models.Q(amount__gt=0, kind__in=["income","expense"],
+                method__in=["cash","bank"], status__in=["effective","cancelled"], version__gt=0)
+                & ~models.Q(code="") & ~models.Q(content=""), name="fin_entry_valid"),
+        ]
+        indexes = [models.Index(fields=["tenant","fund","event_date","id"], name="fin_entry_fund_day_idx")]
+
+
+class FinEntryRevision(models.Model):
+    """Append-only history; retain category references even after reclassification."""
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    fund = models.ForeignKey(Fund, on_delete=models.PROTECT)
+    entry = models.ForeignKey(FinEntry, on_delete=models.PROTECT)
+    category = models.ForeignKey(FinCategory, on_delete=models.PROTECT)
+    sequence = models.PositiveIntegerField()
+    action = models.CharField(max_length=8, choices=[("create","Tạo"),("edit","Sửa"),("cancel","Hủy")])
+    before = models.JSONField(default=dict)
+    after = models.JSONField(default=dict)
+    reason = models.TextField(blank=True, default="")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","fund","entry","sequence"], name="fin_revision_sequence"),
+            models.CheckConstraint(condition=models.Q(sequence__gt=0) &
+                (models.Q(action="create", sequence=1) |
+                 (models.Q(action__in=["edit","cancel"], sequence__gt=1) & ~models.Q(reason=""))), name="fin_revision_valid"),
+        ]
+
+
+class FundPeriod(models.Model):
+    """Monthly lock foundation; period snapshots are not ledger source."""
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    fund = models.ForeignKey(Fund, on_delete=models.PROTECT)
+    month = models.DateField()
+    locked = models.BooleanField(default=False)
+    version = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","fund","month"], name="fund_period_month_unique"),
+            models.CheckConstraint(condition=models.Q(month__day=1, version__gt=0), name="fund_period_valid"),
+        ]
