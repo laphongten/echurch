@@ -407,10 +407,13 @@ class RegistrationTests(TransactionTestCase):
         from accounts.security import new_token
         from django.core.exceptions import ValidationError
         from .models import (Person, PersonCapacity, MemberState, PersonVersion, LeadershipTerm,
-            DeaconMembership, BtsAssignment, DeaconWarning, AuditEvent)
+            DeaconMembership, BtsAssignment, DeaconWarning, AuditEvent, OrganizationUnit,
+            UnitOfficeAssignment, UnitOfficeWarning)
         from .church_leadership import (record_deacon_warnings, review_queue, preview_warning,
             confirm_warning, preview, confirm)
         from .people import preview_edit, confirm_edit
+        from .unit_offices import (preview as unit_preview, confirm as unit_confirm,
+            pick_sources, preview_warning as unit_preview_warning)
 
         owner, outsider = [self.pending("deacon-warning-"+k) for k in ("owner","other")]
         with self.runtime():
@@ -427,6 +430,7 @@ class RegistrationTests(TransactionTestCase):
                 member=TenantAccount.objects.get(account=owner)
                 group=PermissionGroup.objects.create(tenant_id=tid,name="Deacon review fixture rights")
                 for action,field in (("org.view",""),("leadership.review",""),("leadership.end",""),
+                    ("leadership.assign",""),("person.search","identity"),
                     ("person.view","identity"),("person.view","state"),("person.view","state_reason"),
                     ("person.edit_state","state"),("person.edit_state","state_reason")):
                     GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
@@ -442,7 +446,14 @@ class RegistrationTests(TransactionTestCase):
                     expected_end=day,actor=owner)
                 deacon=DeaconMembership.objects.create(tenant_id=tid,person=person,term=term,valid_from=day,actor=owner)
                 office=BtsAssignment.objects.create(tenant_id=tid,deacon=deacon,kind="secretary",valid_from=day,actor=owner)
+                hn=OrganizationUnit.objects.create(tenant_id=tid,kind="hn",name="Deacon HN fixture")
+                dn=OrganizationUnit.objects.create(tenant_id=tid,kind="dn",name="Deacon DN fixture")
                 grants=list(AccessGrant.objects.order_by("pk").values())
+            base_assignments=[]
+            for unit in (hn,dn):
+                d={"person_id":person.pk,"kind":"head","effective_on":day}
+                base_assignments.append(unit_confirm(raw,unit.pk,"assign",None,d,
+                    unit_preview(raw,unit.pk,"assign",None,d)["token"]))
             self.assertEqual([row["id"] for row in review_queue(raw)["terms"]],[term.pk])
             self.assertFalse(review_queue(raw)["warnings"])
             from django.test import Client
@@ -463,8 +474,11 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual([row["id"] for row in warning.affected_offices],[office.pk])
                 self.assertIsNone(DeaconMembership.objects.get(pk=deacon.pk).valid_to)
                 self.assertIsNone(BtsAssignment.objects.get(pk=office.pk).valid_to)
+                self.assertEqual(UnitOfficeWarning.objects.filter(assignment_id__in=base_assignments,kind="inactive").count(),2)
+            self.assertEqual([row["pk"] for row in pick_sources(raw,hn.pk,person.member_code)],[person.pk])
             with tenant_transaction(other):
                 self.assertFalse(DeaconWarning.objects.exists())
+                self.assertFalse(UnitOfficeWarning.objects.exists())
             self.assertEqual([row["id"] for row in review_queue(raw)["warnings"]],[warning.pk])
             data={"resolution":"Rà soát fixture"}
             token=preview_warning(raw,warning.pk,data)["token"]
@@ -494,6 +508,7 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(PermissionDenied):
                 preview_warning(raw,999999,data)
             edit_state("deceased")
+            self.assertEqual(pick_sources(raw,hn.pk,person.member_code),[])
             with tenant_transaction(tid):
                 dead=DeaconWarning.objects.get(deacon=deacon,kind="deceased")
                 self.assertIsNone(DeaconMembership.objects.get(pk=deacon.pk).valid_to)
@@ -508,6 +523,14 @@ class RegistrationTests(TransactionTestCase):
             proof=preview(raw,"end_deacon",deacon.pk,end)
             self.assertEqual([row["id"] for row in proof["closing"]],[office.pk])
             confirm(raw,"end_deacon",deacon.pk,end,proof["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(UnitOfficeWarning.objects.filter(assignment_id__in=base_assignments,kind="deceased").count(),2)
+                self.assertEqual(UnitOfficeWarning.objects.filter(assignment_id__in=base_assignments,kind="service_end").count(),2)
+                self.assertEqual(UnitOfficeAssignment.objects.filter(pk__in=base_assignments,valid_to__isnull=True).count(),2)
+                base_warning=UnitOfficeWarning.objects.get(assignment_id=base_assignments[0],kind="service_end")
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
+            with self.assertRaises(ValidationError):
+                unit_preview_warning(raw,hn.pk,base_warning.pk,data)
             self.assertFalse(review_queue(raw)["terms"])
             token=preview_warning(raw,dead.pk,data)["token"]
             history=client.get("/leadership/?history=1",secure=True)
