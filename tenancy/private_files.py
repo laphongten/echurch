@@ -260,7 +260,7 @@ def storage_inventory(*, now=None):
             except (ValueError,FileNotFoundError):
                 continue
             if stat.S_ISREG(info.st_mode) and info.st_uid==os.geteuid() and not stat.S_IMODE(info.st_mode)&0o077 and info.st_mtime<=cutoff:
-                candidates.add(key)
+                candidates.add(name)
         tenant_ids=list(Registration.objects.filter(state=Registration.State.ACTIVATED)
                         .order_by().values_list("activated_tenant_id",flat=True).distinct())
         for tid in tenant_ids:
