@@ -1206,7 +1206,7 @@ class RegistrationTests(TransactionTestCase):
         from accounts.models import AuthSession,TotpDevice
         from accounts.security import new_token
         from django.core.exceptions import ValidationError
-        from .models import OrganizationUnit,Person,PersonCapacity,MemberState,CpMembership,BnMembership,UnitOfficeRole,UnitOfficeAssignment,UnitOfficeWarning,PersonVersion,Subgroup
+        from .models import OrganizationUnit,Person,PersonCapacity,MemberState,CpMembership,BnMembership,UnitOfficeRole,UnitOfficeAssignment,UnitOfficeWarning,PersonVersion,Subgroup,DeaconMembership,BtsAssignment
         from .unit_offices import record_unit_warnings,warning_rows,preview_warning,confirm_warning,preview,confirm
         from .organization import authorized
         from .chi_phai import persist_move,preview_move,confirm_move,preview_bulk
@@ -1248,6 +1248,10 @@ class RegistrationTests(TransactionTestCase):
                 child_role=UnitOfficeRole.objects.create(tenant_id=tid,unit=bn,subgroup=child,kind="additional",
                     name="Người phụ trách",normalized_name="nguoi phu trach",actor=owner)
                 child_office=UnitOfficeAssignment.objects.create(tenant_id=tid,unit=bn,role=child_role,kind="additional",person=person,valid_from=day,actor=owner)
+                deacon=DeaconMembership.objects.create(tenant_id=tid,person=person,valid_from=day,actor=owner)
+                bts=BtsAssignment.objects.create(tenant_id=tid,deacon=deacon,kind="secretary",valid_from=day,actor=owner)
+                leadership_before=(DeaconMembership.objects.filter(pk=deacon.pk).values().get(),
+                    BtsAssignment.objects.filter(pk=bts.pk).values().get())
                 grants=list(AccessGrant.objects.order_by("pk").values())
             move={"branch":str(cp2.pk),"effective_on":day.isoformat()}
             proof=preview_move(raw,person.pk,move)
@@ -1270,6 +1274,8 @@ class RegistrationTests(TransactionTestCase):
                 cw=UnitOfficeWarning.objects.get(assignment=ca,kind="cp_move")
                 self.assertEqual(UnitOfficeWarning.objects.count(),1)
                 self.assertIsNone(UnitOfficeAssignment.objects.get(pk=ca.pk).valid_to)
+                self.assertEqual((DeaconMembership.objects.filter(pk=deacon.pk).values().get(),
+                    BtsAssignment.objects.filter(pk=bts.pk).values().get()),leadership_before)
                 close_period(membership,day,3)
                 event=PersonVersion.objects.create(tenant_id=tid,person=person,actor=owner,
                     action="person.identity",effective_on=day,sequence=3,after={"allocation":{"old":bn.pk,"new":None}})
@@ -1310,12 +1316,22 @@ class RegistrationTests(TransactionTestCase):
                 data={"effective_on":day.isoformat(),"state":state,"reason":reason}
                 confirm_edit(raw,person.pk,"state",data,preview_edit(raw,person.pk,"state",data)["token"])
             edit("inactive","Fixture")
+            with tenant_transaction(tid):
+                self.assertEqual(UnitOfficeWarning.objects.filter(kind="inactive").count(),3)
+            end_cp={"effective_on":day}
+            confirm(raw,cp.pk,"end",ca.pk,end_cp,preview(raw,cp.pk,"end",ca.pk,end_cp)["token"])
+            confirm_warning(raw,cp.pk,cw.pk,decision,preview_warning(raw,cp.pk,cw.pk,decision)["token"])
+            edit("active")
+            with tenant_transaction(tid):
+                self.assertIsNotNone(UnitOfficeAssignment.objects.get(pk=ca.pk).valid_to)
+                self.assertFalse(UnitOfficeAssignment.objects.filter(unit=cp,person=person,valid_to__isnull=True).exists())
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
             edit("deceased")
             with tenant_transaction(tid):
                 dead=UnitOfficeWarning.objects.get(assignment=ba,kind="deceased")
                 child_dead=UnitOfficeWarning.objects.get(assignment=child_office,kind="deceased")
                 self.assertEqual(UnitOfficeWarning.objects.filter(kind="inactive").count(),3)
-                self.assertEqual(UnitOfficeWarning.objects.filter(kind="deceased").count(),3)
+                self.assertEqual(UnitOfficeWarning.objects.filter(kind="deceased").count(),2)
                 self.assertIsNone(UnitOfficeAssignment.objects.get(pk=child_office.pk).valid_to)
                 self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
             with tenant_transaction(other):
@@ -5252,6 +5268,14 @@ class RegistrationTests(TransactionTestCase):
             self.assertNotContains(client.get(history,secure=True),"Women manual group")
             self.assertContains(client.get(path+"history/",secure=True),"Lịch sử thành viên")
             self.assertEqual(client.get(f"/units/departments/{women}/members/{group_pk}/history/",secure=True).status_code,403)
+            # Multiple grants remain independent; no rights flow into an ungranted Ban.
+            second_bn_grant=create_grant(raw,member.pk,bn_profile_group,scope=Scope("unit",child))
+            self.assertEqual(client.get(path,secure=True).status_code,200)
+            self.assertEqual(client.get(f"/units/departments/{child}/members/",secure=True).status_code,200)
+            self.assertEqual(client.get(f"/units/departments/{women}/members/",secure=True).status_code,403)
+            revoke_grant(raw,second_bn_grant,"End second Ban fixture")
+            self.assertEqual(client.get(f"/units/departments/{child}/members/",secure=True).status_code,403)
+            self.assertEqual(client.get(path,secure=True).status_code,200)
             response=client.post(path+"export/",{"gender":"female"},secure=True)
             self.assertEqual(response.status_code,200)
             from zipfile import ZipFile
@@ -7273,7 +7297,7 @@ class RegistrationTests(TransactionTestCase):
         from django.core.exceptions import ValidationError
         from .models import (AgeCycle,AgeRule,AgeRuleVersion,OrganizationUnit,Person,
             PersonCapacity,MemberState,BnMembership,AgeCandidate,AgeMove,PersonVersion,
-            CpMembership,BaseAttendance,Family,FamilyMember,FamilyRepresentative)
+            CpMembership,BaseAttendance,Family,FamilyMember,FamilyRepresentative,DeaconMembership,BtsAssignment)
         from .age_cycles import run_tenant_age_day,execute_person,complete_cycle,next_year
 
         owner=self.pending("age-job-owner")
@@ -7306,7 +7330,10 @@ class RegistrationTests(TransactionTestCase):
                 family=Family.objects.create(tenant_id=tid,code="AGE-FAM",name="Age family fixture")
                 member=FamilyMember.objects.create(**common,family=family,relationship="representative")
                 FamilyRepresentative.objects.create(tenant_id=tid,family=family,member=member,valid_from=today,actor=owner)
-                preserved_models=(CpMembership,BaseAttendance,Family,FamilyMember,FamilyRepresentative,Fund,AccessGrant)
+                deacon=DeaconMembership.objects.create(tenant_id=tid,person_id=first,valid_from=today,actor=owner)
+                BtsAssignment.objects.create(tenant_id=tid,deacon=deacon,kind="treasurer",valid_from=today,actor=owner)
+                preserved_models=(CpMembership,BaseAttendance,Family,FamilyMember,FamilyRepresentative,Fund,AccessGrant,
+                    DeaconMembership,BtsAssignment)
                 preserved={model: list(model.objects.order_by("pk").values()) for model in preserved_models}
             with patch("django.utils.timezone.localdate",return_value=today-timedelta(days=1)):
                 self.assertEqual(run_tenant_age_day(tid),{"status":"idle"})
