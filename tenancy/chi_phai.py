@@ -112,8 +112,11 @@ def persist_move(principal, person, current, target, effective, seq, action, pro
         CpMembership.objects.create(tenant_id=principal.tenant_id, person=person, branch_id=target,
                                     valid_from=effective, from_sequence=seq, actor_id=principal.account_id)
     before, after = {"chi_phai": proof["old_name"]}, {"chi_phai": proof["new_name"]}
-    PersonVersion.objects.create(tenant_id=principal.tenant_id, person=person, actor_id=principal.account_id,
+    event=PersonVersion.objects.create(tenant_id=principal.tenant_id, person=person, actor_id=principal.account_id,
                                  action=action, effective_on=effective, sequence=seq, before=before, after=after)
+    if current:
+        from .unit_offices import record_unit_warnings
+        record_unit_warnings(event,lost_cp=current.branch_id)
     AuditEvent.objects.create(tenant_id=principal.tenant_id, actor_id=principal.account_id, action=action,
                               object_kind="person", object_id=str(person.pk), result="success",
                               before={"branch_id": proof["old"]},
