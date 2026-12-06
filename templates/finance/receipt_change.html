@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Thay đổi chứng từ — eChurch.space{% endblock %}
 {% block content %}<section class="panel narrow"><h1>Thêm / thay thế chứng từ</h1><p>Quỹ: {{ fund_name }} · {{ unit_name }} · Mã: {{ entry_code }}</p>
-<p>Tối đa 5 chứng từ hiện hành, PNG/JPEG tối đa 10 MiB mỗi ảnh. PDF chưa hỗ trợ. Chứng từ ngừng sử dụng vẫn giữ lịch sử và chiếm dung lượng kho.</p>
+<p>Tối đa 5 chứng từ hiện hành, PNG/JPEG dưới 1 MB mỗi ảnh. PDF chưa hỗ trợ. Chứng từ ngừng sử dụng vẫn giữ lịch sử và chiếm dung lượng kho.</p>
 <form method="post" enctype="multipart/form-data">{% csrf_token %}{{ form.as_p }}
 <label for="receipts">Ảnh chứng từ mới</label><input type="file" id="receipts" name="receipts" accept="image/png,image/jpeg" multiple>
 {% if preview %}<h2>Xác nhận thay đổi</h2><p>Thêm {{ preview.count }} ảnh, ngừng sử dụng {{ remove_count }} chứng từ.</p>{% if preview.count %}<p role="alert">Chọn lại đúng các ảnh đã xem trước để xác nhận. Hệ thống kiểm tra nội dung ảnh khớp bản xem trước; không lưu tạm công khai.</p>{% endif %}
