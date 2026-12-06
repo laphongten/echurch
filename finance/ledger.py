@@ -308,22 +308,34 @@ def prepare_change(principal,fund,entry_id,operation,data):
     return entry,cleaned,before,after,reason,proof
 
 
-def preview_change(raw,fund_id,entry_id,operation,data):
+def preview_change(raw,fund_id,entry_id,operation,data,*,_unit_correction=False):
+    from .unit_settlement import correction_pending,require_correction
+    guard=correction_pending if _unit_correction else writable
     with scoped_access(raw,Scope("fund",fund_id),change_action(operation),
-                       business_guard=writable) as (principal,fund):
+                       business_guard=guard) as (principal,fund):
         fund=locked_fund(principal,fund)
-        _,_,before,after,_,proof=prepare_change(principal,fund,entry_id,operation,data)
+        if _unit_correction:
+            require_correction(principal,fund)
+        entry,_,before,after,_,proof=prepare_change(principal,fund,entry_id,operation,data)
+        if _unit_correction and (entry.event_date>fund.close_date or after["event_date"]>fund.close_date.isoformat()):
+            raise ValidationError("Không ghi biến động sau ngày quyết toán.")
         # Content and notes are not returned by a mutation-only grant.
         fields=("id","event_date","category_id","amount","method","status","version")
         return {"before":{k:before[k] for k in fields},"after":{k:after[k] for k in fields},
                 "token":signing.dumps(proof,salt=EDIT_SALT)}
 
 
-def confirm_change(raw,fund_id,entry_id,operation,data,token):
+def confirm_change(raw,fund_id,entry_id,operation,data,token,*,_unit_correction=False):
+    from .unit_settlement import correction_pending,require_correction
+    guard=correction_pending if _unit_correction else writable
     with scoped_access(raw,Scope("fund",fund_id),change_action(operation),
-                       business_guard=writable) as (principal,fund):
+                       business_guard=guard) as (principal,fund):
         fund=locked_fund(principal,fund)
+        if _unit_correction:
+            require_correction(principal,fund)
         entry,cleaned,before,after,reason,proof=prepare_change(principal,fund,entry_id,operation,data)
+        if _unit_correction and (entry.event_date>fund.close_date or after["event_date"]>fund.close_date.isoformat()):
+            raise ValidationError("Không ghi biến động sau ngày quyết toán.")
         check_token(token,EDIT_SALT,proof)
         if operation=="edit":
             for key,value in cleaned.items():
