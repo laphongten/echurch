@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-03 — Điều hành và Tiễn–Đón tự động |
 | Roadmap Task | DEV-03 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-03 — xác minh CI main/#105 hồi quy Ban con/Phụ Nữ/manual; discovery nguồn phát sinh, lưu lỗi/retry/job/lặp năm và guard actor; xác nhận ngừng cuối phụ thuộc DEV-04; xem DEV-03 |
+| Resume Task | DEV-03 — xác minh CI main/#106, hoàn tất kỳ/lặp năm, guard actor, scheduler entry và UI/lịch sử/DoD; xác nhận ngừng cuối phụ thuộc DEV-04; xem DEV-03 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-04 — sau DEV-03 đạt DoD, tự tiếp tục theo D-108 |
@@ -235,3 +235,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-03 checkpoint 06/12/2026: PR #103 [CI 47601824161](https://github.com/laphongten/echurch/actions/runs/47601824161) success, merge `7788abf`, 3/3 blob khớp; CI main 47602077864 in_progress. [PR #104](https://github.com/laphongten/echurch/pull/104) head `d691c9b`, chuyển Ban/nhóm atomic, actor hệ thống disabled, audit/cảnh báo/ledger, test rollback/retry; [CI 47602255275](https://github.com/laphongten/echurch/actions/runs/47602255275) in_progress, chưa merge. DEV-03 IN_PROGRESS; tiếp tục CI, hồi quy Ban con/Phụ Nữ/manual, discovery nguồn và job/retry/lặp năm; ngừng cuối phụ thuộc DEV-04. Không schema/dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
 
 - DEV-03 checkpoint 06/12/2026: PR #104 [CI 47602255275](https://github.com/laphongten/echurch/actions/runs/47602255275) success, merge `d9ab8b1`, 2/2 blob khớp; CI main #103 success, main 47609447130 in_progress. [PR #105](https://github.com/laphongten/echurch/pull/105) head `91a5f71`, hồi quy chuyển Ban con/Phụ Nữ, giữ nhóm thủ công, rollback và ngoại lệ; [CI 47609548214](https://github.com/laphongten/echurch/actions/runs/47609548214) queued, chưa merge. DEV-03 IN_PROGRESS; tiếp tục CI, discovery nguồn, lưu lỗi/job/retry/lặp năm, guard actor và DoD; ngừng cuối phụ thuộc DEV-04. Không schema/dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
+
+- DEV-03 checkpoint 06/12/2026: PR #105 [CI 47609548214](https://github.com/laphongten/echurch/actions/runs/47609548214) success, merge `baacd1f`, 1/1 blob khớp; CI main 47609869938 in_progress. [PR #106](https://github.com/laphongten/echurch/pull/106) head `b2bde4b`, điều phối preview/kỳ theo ngày, discovery đến cutoff, ledger lỗi bền vững và retry, test tenant; [CI 47609955557](https://github.com/laphongten/echurch/actions/runs/47609955557) in_progress, chưa merge. DEV-03 IN_PROGRESS; tiếp tục CI #106, hoàn tất kỳ/lặp năm, guard actor, scheduler entry và UI/lịch sử/DoD; ngừng cuối phụ thuộc DEV-04. Không schema/dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
