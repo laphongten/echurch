@@ -1219,7 +1219,7 @@ def department_create(request):
 @require_http_methods(["GET"])
 def department_detail_view(request, department_id):
     from tenancy.departments import department_detail
-    return render(request, "organization/department.html", {"detail": department_detail(raw_session(request), department_id)})
+    return render(request, "organization/department.html", {"detail": department_detail(raw_session(request), department_id, request.GET.get("notice_page"))})
 
 
 @never_cache
