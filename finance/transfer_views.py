@@ -12,10 +12,12 @@ from django.views.decorators.http import require_http_methods
 from accounts.views import raw_session
 from tenancy.access import account_access
 from tenancy.models import Tenant
-from tenancy.scope_policy import Scope, require_scoped_permission
-from .models import Fund
+from tenancy.scope_policy import Scope, require_scoped_permission, permission_tuple_exists, require_finance_identity
+from .models import Fund, FundTransfer, FundVersion
 from .transfers import (FIXED, TransferForm, SettleForm, preview_transfer, confirm_transfer,
-                        preview_settlement, confirm_settlement)
+                        preview_settlement, confirm_settlement, TransferChangeForm, TransferEditForm,
+                        preview_transfer_change, confirm_transfer_change, ReprocessForm,
+                        preview_reprocess, confirm_reprocess)
 from .reports import can_report
 from .views import write_allowed
 
@@ -46,8 +48,9 @@ def transfer_choices(principal):
     for fund in Fund.objects.filter(tenant_id=principal.tenant_id,start_date__isnull=False).order_by("pk"):
         transfer=transfer_allowed(principal,fund) and bool(counterpart_choices(principal,fund,"transfer"))
         settle=settlement_allowed(principal,fund)
-        if transfer or settle:
-            rows.append({"id":fund.pk,"name":fund.name,"transfer":transfer,"settle":settle})
+        reprocess=reprocess_allowed(principal,fund)
+        if transfer or settle or reprocess:
+            rows.append({"id":fund.pk,"name":fund.name,"transfer":transfer,"settle":settle,"reprocess":reprocess})
     return rows
 
 
@@ -132,3 +135,132 @@ def settlement_saved(request,fund_id):
         context={"church":Tenant.objects.get(pk=principal.tenant_id).name,"fund_id":fund.pk,
                  "fund_name":fund.name,"can_report":can_report(principal,fund)}
     return render(request,"finance/settlement_saved.html",context)
+
+
+def transfer_mutation_allowed(principal,row,operation):
+    if row.status!="effective" or operation not in ("edit","cancel"):
+        return False
+    return all(write_allowed(principal,f,"finance."+operation) for f in (row.source,row.target))
+
+
+def transfer_actions(principal,fund,rows):
+    # Only attach links to rows whose counterpart was already disclosed by the report.
+    visible={item["id"]:item for item in rows if item.get("counterpart")}
+    for row in FundTransfer.objects.filter(tenant_id=principal.tenant_id,pk__in=visible).select_related("source","target"):
+        if fund.pk not in (row.source_id,row.target_id):
+            continue
+        item=visible[row.pk]
+        for operation in ("edit","cancel"):
+            item["can_"+operation]=transfer_mutation_allowed(principal,row,operation)
+        if item["can_edit"] or item["can_cancel"]:
+            item["source_id"]=row.source_id
+
+
+def reprocess_allowed(principal,fund):
+    if fund.kind!=Fund.Kind.SEASON or fund.state!=Fund.State.CLOSED or not fund.close_date:
+        return False
+    try:
+        require_finance_identity(principal,fund,"finance.settle")
+        if not permission_tuple_exists(principal,Scope("fund",fund.pk),"finance.settle"):
+            return False
+        latest=FundVersion.objects.filter(tenant_id=principal.tenant_id,fund=fund).order_by("-sequence").first()
+        if not latest or latest.action!="settle":
+            return False
+        transfer_id=latest.after.get("transfer_id")
+        if transfer_id:
+            row=FundTransfer.objects.filter(tenant_id=principal.tenant_id,pk=transfer_id,status="effective").select_related("source","target").first()
+            if not row or fund.pk not in (row.source_id,row.target_id):
+                return False
+            other=row.target if row.source_id==fund.pk else row.source
+            if not permission_tuple_exists(principal,Scope("fund",fund.pk),"finance.transfer"):
+                return False
+            if not all(write_allowed(principal,other,action) for action in ("finance.transfer","finance.settle")):
+                return False
+        return True
+    except PermissionDenied:
+        return False
+
+
+def valid_mutation_post(request,form):
+    if request.method=="POST" and (request.FILES or set(request.POST)-set(form.fields)-{"csrfmiddlewaretoken","preview"}
+                                  or any(len(request.POST.getlist(k))!=1 for k in request.POST)):
+        raise PermissionDenied()
+
+
+@never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+@sensitive_variables("raw","data","form","context")
+def transfer_correct(request,fund_id,transfer_id,operation):
+    if operation not in ("edit","cancel"):
+        raise PermissionDenied()
+    raw=raw_session(request)
+    with account_access(raw) as principal:
+        fund=require_scoped_permission(principal,Scope("fund",fund_id),"finance."+operation,
+                                        business_guard=lambda f:write_allowed(principal,f,"finance."+operation))
+        row=FundTransfer.objects.filter(tenant_id=principal.tenant_id,source=fund,pk=transfer_id).select_related("source","target").first()
+        if not row or not transfer_mutation_allowed(principal,row,operation):
+            raise PermissionDenied()
+        initial={"expected_version":row.version}
+        if operation=="edit":
+            initial.update(event_date=row.event_date,amount=row.amount)
+        context={"church":Tenant.objects.get(pk=principal.tenant_id).name,
+                 "fund_id":fund.pk,"fund_name":fund.name,"target_name":row.target.name,
+                 "transfer_id":row.pk,"old_amount":row.amount,"old_date":row.event_date,
+                 "operation":operation,"title":"Sửa chuyển quỹ" if operation=="edit" else "Hủy chuyển quỹ",
+                 "can_report":can_report(principal,fund)}
+    form=(TransferEditForm if operation=="edit" else TransferChangeForm)(
+        request.POST if request.method=="POST" else None,initial=initial)
+    form.fields["expected_version"].widget=forms.HiddenInput()
+    form.fields["reason"].label="Lý do bắt buộc"
+    form.fields["reason"].widget=forms.Textarea(attrs={"rows":3})
+    if operation=="edit":
+        form.fields["event_date"].label="Ngày phát sinh"
+        form.fields["event_date"].widget=forms.DateInput(format="%Y-%m-%d",attrs={"type":"date"})
+        form.fields["amount"].label="Số tiền (VNĐ)"
+    valid_mutation_post(request,form)
+    if request.method=="POST" and form.is_valid():
+        data={k:request.POST[k] for k in form.fields}
+        try:
+            if request.POST.get("preview"):
+                confirm_transfer_change(raw,fund_id,transfer_id,operation,data,request.POST["preview"])
+                return redirect("finance_fund_report",fund_id=fund_id) if context["can_report"] else redirect("home")
+            context["preview"]=preview_transfer_change(raw,fund_id,transfer_id,operation,data)
+        except ValidationError as exc:
+            form.add_error(None,exc)
+    context["form"]=form
+    return render(request,"finance/transfer_correct.html",context,
+                  status=400 if request.method=="POST" and form.errors else 200)
+
+
+@never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+@sensitive_variables("raw","data","form","context")
+def season_reprocess(request,fund_id):
+    raw=raw_session(request)
+    with account_access(raw) as principal:
+        fund=require_scoped_permission(principal,Scope("fund",fund_id),"finance.settle",
+                                        business_guard=lambda f:reprocess_allowed(principal,f))
+        latest=FundVersion.objects.filter(tenant_id=principal.tenant_id,fund=fund).order_by("-sequence").first()
+        context={"church":Tenant.objects.get(pk=principal.tenant_id).name,
+                 "fund_id":fund.pk,"fund_name":fund.name,"close_date":fund.close_date,
+                 "can_report":can_report(principal,fund)}
+        initial={"expected_sequence":latest.sequence}
+    form=ReprocessForm(request.POST if request.method=="POST" else None,initial=initial)
+    form.fields["expected_sequence"].widget=forms.HiddenInput()
+    form.fields["reason"].label="Lý do xử lý lại"
+    form.fields["reason"].widget=forms.Textarea(attrs={"rows":3})
+    valid_mutation_post(request,form)
+    if request.method=="POST" and form.is_valid():
+        data={k:request.POST[k] for k in form.fields}
+        try:
+            if request.POST.get("preview"):
+                confirm_reprocess(raw,fund_id,data,request.POST["preview"])
+                return redirect("finance_transfer_change",fund_id=fund_id,operation="settle")
+            context["preview"]=preview_reprocess(raw,fund_id,data)
+        except ValidationError as exc:
+            form.add_error(None,exc)
+    context["form"]=form
+    return render(request,"finance/season_reprocess.html",context,
+                  status=400 if request.method=="POST" and form.errors else 200)
