@@ -231,7 +231,7 @@ def impact_preview(principal, draft, effective, page, *, unit=None):
     return {"counts":counts,"page":Paginator(rows,50).get_page(page),"effective":effective}
 
 
-def impact_rows(tid, draft, effective, *, unit=None, include_unchanged=False):
+def impact_rows(tid, draft, effective, *, unit=None, include_unchanged=False, person_id=None):
     """Shared internal projection; caller must establish trusted tenant scope."""
     from .models import Person, PersonCapacity, MemberState, BnMembership, SubgroupMembership, UnitOfficeAssignment
     from .people import age_at
@@ -257,6 +257,8 @@ def impact_rows(tid, draft, effective, *, unit=None, include_unchanged=False):
     official = PersonCapacity.objects.filter(tenant_id=tid, kind="official", valid_to__isnull=True).values("person_id")
     # Two simultaneous filters, not a union of state and capacity.
     people = Person.objects.filter(tenant_id=tid, pk__in=active).filter(pk__in=official).order_by("normalized_name", "pk")
+    if person_id is not None:
+        people = people.filter(pk=person_id)
     primary = {r.person_id:r for r in BnMembership.objects.filter(tenant_id=tid, kind="primary",
         valid_to__isnull=True, person_id__in=people.values("pk")).select_related("department")}
     supplement = {r.person_id:r for r in BnMembership.objects.filter(tenant_id=tid, kind="supplement",
