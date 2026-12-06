@@ -11,6 +11,7 @@ urlpatterns = [
     path("finance/funds/<int:fund_id>/entries/create/<str:kind>/", entry_views.entry_create_view, name="finance_entry_create"),
     path("finance/funds/<int:fund_id>/entries/saved/", entry_views.entry_saved_view, name="finance_entry_saved"),
     path("finance/funds/<int:fund_id>/entries/<int:entry_id>/", entry_views.entry_detail_view, name="finance_entry_detail"),
+    path("finance/funds/<int:fund_id>/entries/<int:entry_id>/history/", entry_views.entry_history_view, name="finance_entry_history"),
     path("finance/funds/<int:fund_id>/entries/<int:entry_id>/<str:operation>/", entry_views.entry_change_view, name="finance_entry_change"),
     path("finance/funds/", report_views.overview_view, name="finance_overview"),
     path("finance/funds/export/", report_views.overview_export_view, name="finance_overview_export"),
