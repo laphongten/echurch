@@ -6,6 +6,7 @@
 {% if can_create_entry %}<p><a href="{% url 'finance_entry_create' fund_id 'income' %}">+ Thu</a> · <a href="{% url 'finance_entry_create' fund_id 'expense' %}">+ Chi</a></p>{% endif %}
 {% if can_lock_period %}<p><a href="{% url 'finance_period_change' fund_id 'lock' %}">Khóa sổ tháng</a></p>{% endif %}{% if can_reopen_period %}<p><a href="{% url 'finance_period_change' fund_id 'reopen' %}">Mở lại kỳ</a></p>{% endif %}
 {% if can_adjust_balance %}<p><a href="{% url 'finance_adjustment_change' fund_id %}">Điều chỉnh số dư</a></p>{% endif %}
+{% if can_transfer %}<p><a href="{% url 'finance_transfer_change' fund_id 'transfer' %}">Chuyển quỹ nội bộ</a></p>{% endif %}{% if can_settle %}<p><a href="{% url 'finance_transfer_change' fund_id 'settle' %}">Quyết toán quỹ phát sinh</a></p>{% endif %}
 <form method="post">{% csrf_token %}{{ form.as_p }}
 <button type="submit">Xem báo cáo</button>
 {% if can_export %}<button name="format" value="xlsx" formaction="{% url 'finance_fund_export' fund_id %}">Xuất Excel</button><button name="format" value="print" formaction="{% url 'finance_fund_export' fund_id %}">Bản in / lưu PDF trên trình duyệt</button>{% endif %}
