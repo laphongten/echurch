@@ -131,8 +131,11 @@ def confirm_supplement(raw,department_id,selection,data,token):
             close_period(old,effective,seq)
         before={"phu_nu":None if join else unit.name}
         after={"phu_nu":unit.name if join else None}
-        PersonVersion.objects.create(tenant_id=principal.tenant_id,person=person,actor_id=principal.account_id,
+        event=PersonVersion.objects.create(tenant_id=principal.tenant_id,person=person,actor_id=principal.account_id,
             action="bn.supplement",effective_on=effective,sequence=seq,before=before,after=after)
+        if not join:
+            from .unit_offices import record_unit_warnings
+            record_unit_warnings(event,lost_bn=unit.pk)
         AuditEvent.objects.create(tenant_id=principal.tenant_id,actor_id=principal.account_id,action="bn.supplement",
             object_kind="person",object_id=str(person.pk),result="success",
             before={"department_id":None if join else unit.pk,"group_id":old_group.subgroup_id if old_group else None},
