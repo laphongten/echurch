@@ -351,6 +351,7 @@ def confirm_initial(raw, snapshot):
 def department_detail(raw, department_id):
     from .department_members import member_scope, history_scope
     from .women_members import supplement_scope
+    from .unit_offices import field_allowed
     with authorized(raw, ["org.view"], unit_id=department_id) as (principal, unit):
         require_department(unit)
         current, draft = (version_for(principal.tenant_id, state) for state in ("current", "draft"))
@@ -360,7 +361,8 @@ def department_detail(raw, department_id):
             "current": rows.get((current.pk if current else None, g.pk)),
             "draft": rows.get((draft.pk if draft else None, g.pk))}
             for g in Subgroup.objects.filter(department=unit, active=True).order_by("name", "pk")]
-        return {"id": unit.pk, "name": unit.name, "mode": unit.department_mode,
+        return {"can_leadership":field_allowed(principal,unit,"person.view","identity"),
+            "id": unit.pk, "name": unit.name, "mode": unit.department_mode,
             "current": rows.get((current.pk if current else None, None)), "draft": rows.get((draft.pk if draft else None, None)),
             "groups": groups, "can_manage": can(principal, "org.update", unit), "can_configure": can(principal, "age.configure"),
             "can_members": member_scope(principal, unit) is not None,
