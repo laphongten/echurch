@@ -209,6 +209,13 @@ class FinanceReportHTTPTests(TransactionTestCase):
                     GroupPermission.objects.create(tenant_id=tid,group=person_group,action_code=action,field_group=field)
                 AccessGrant.objects.create(tenant_id=tid,member=member,group=person_group,issuer=owner,
                     starts_at=now,scope_type="church")
+            with tenant_transaction(tid):
+                GroupPermission.objects.filter(group=person_group,action_code="person.search",field_group="identity").delete()
+            denied=client.post(url,dict(fields,find_donor="1",donor_query="Picker"),secure=True)
+            self.assertNotContains(denied,"Picker local fixture")
+            self.assertEqual(client.post(url,dict(fields,pick_donor=str(person.pk)),secure=True).status_code,403)
+            with tenant_transaction(tid):
+                GroupPermission.objects.create(tenant_id=tid,group=person_group,action_code="person.search",field_group="identity")
             found=client.post(url,dict(fields,find_donor="1",donor_query="Picker"),secure=True)
             self.assertContains(found,"Picker local fixture")
             self.assertNotContains(found,"Picker foreign fixture")
