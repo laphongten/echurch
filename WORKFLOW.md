@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-03 — Điều hành và Tiễn–Đón tự động |
 | Roadmap Task | DEV-03 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-03 — xác minh CI/merge PR #99 lịch Tiễn–Đón và tích hợp #98; triển khai dự kiến/thông báo, phiên bản kỳ, job/retry và lặp năm; xác nhận ngừng cuối phụ thuộc DEV-04; xem DEV-03 |
+| Resume Task | DEV-03 — xác minh CI/merge PR #99 sửa quyền runtime và dự kiến Tiễn–Đón, tích hợp #98; triển khai phiên bản kỳ, job/candidate/result/retry và lặp năm; xác nhận ngừng cuối phụ thuộc DEV-04; xem DEV-03 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-04 — sau DEV-03 đạt DoD, tự tiếp tục theo D-108 |
@@ -221,3 +221,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-03 checkpoint 06/12/2026: PR #97 [CI 47597897545](https://github.com/laphongten/echurch/actions/runs/47597897545) success, merge `efaafe9`, 5/5 blob khớp. [PR #98](https://github.com/laphongten/echurch/pull/98) head `cac440f`, hồi quy guard HN/DN, CP ngưng sinh hoạt, tuổi/Ban con và grant quỹ tương lai; [CI 47598186588](https://github.com/laphongten/echurch/actions/runs/47598186588) in_progress, chưa merge. DEV-03 IN_PROGRESS; tiếp tục CI #98, lịch/kỳ Tiễn–Đón FR-BN-06, thực thi và kiểm định; xác nhận ngừng cuối phụ thuộc DEV-04. Không schema/dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
 
 - DEV-03 checkpoint 06/12/2026: PR #98 [CI 47598186588](https://github.com/laphongten/echurch/actions/runs/47598186588) success, merge `f81c32e`, 1/1 blob khớp. [PR #99](https://github.com/laphongten/echurch/pull/99) head `63707e4`, lịch/kỳ chung HT, migration 0038 tương thích, cấu hình ngày/cờ lặp và kiểm thử quyền, không chuyển Ban ngay; [CI 47598634227](https://github.com/laphongten/echurch/actions/runs/47598634227) in_progress, chưa merge. DEV-03 IN_PROGRESS; tiếp tục CI #99, tích hợp #98, dự kiến/thông báo, phiên bản kỳ, job/retry và lặp năm; xác nhận ngừng cuối phụ thuộc DEV-04. Không dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
+
+- DEV-03 checkpoint 06/12/2026: PR #99 CI 47598634227 failure (5 lỗi thiếu quyền runtime test bảng agecycle; migration/legacy PASS). Đã sửa guard RLS/grant fixture, bổ sung live notice dự kiến theo lịch và quyền Ban, cảnh báo chức vụ. [PR #99](https://github.com/laphongten/echurch/pull/99) head `c6ae988`, [CI 47599204156](https://github.com/laphongten/echurch/actions/runs/47599204156) queued, chưa merge. DEV-03 IN_PROGRESS; tiếp tục CI và tích hợp #98, phiên bản kỳ, job/candidate/result/retry, lặp năm; xác nhận ngừng cuối phụ thuộc DEV-04. Không schema ngoài 0038/dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
