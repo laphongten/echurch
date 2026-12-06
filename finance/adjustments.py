@@ -52,7 +52,10 @@ def preview_adjustment(raw,fund_id,data):
         fund=locked_fund(principal,fund)
         request_id,cleaned=normalize(data)
         proof=prepare(principal,fund,request_id,cleaned)
-        return {"adjustment":payload(cleaned),"token":signing.dumps(proof,salt=SALT)}
+        from .transfers import balance_at
+        before=balance_at(fund,cleaned["event_date"])
+        return {"adjustment":payload(cleaned),"before_balance":before,
+                "after_balance":before+cleaned["amount"],"token":signing.dumps(proof,salt=SALT)}
 
 
 def confirm_adjustment(raw,fund_id,data,token):

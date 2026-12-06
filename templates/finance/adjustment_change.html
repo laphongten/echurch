@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Điều chỉnh số dư — eChurch.space{% endblock %}
+{% block content %}<section class="panel narrow"><h1>Điều chỉnh số dư</h1><p>Quỹ: {{ fund_name }} · {{ unit_name }}</p><p>Nhập số dương để tăng, số âm để giảm. Chỉ dùng khi cần điều chỉnh tồn đã có phát sinh; không ghi như thu–chi thường. Kỳ bị ảnh hưởng phải được mở hợp lệ.</p>
+<form method="post">{% csrf_token %}{{ form.as_p }}
+{% if preview %}<h2>Đối chiếu trước xác nhận</h2><dl><dt>Số dư tại ngày phát sinh trước điều chỉnh</dt><dd>{{ preview.before_balance }} VNĐ</dd><dt>Khoản điều chỉnh</dt><dd>{{ preview.adjustment.amount }} VNĐ</dd><dt>Số dư tại ngày phát sinh sau điều chỉnh</dt><dd>{{ preview.after_balance }} VNĐ</dd></dl>
+<input type="hidden" name="preview" value="{{ preview.token }}"><button type="submit">Xác nhận điều chỉnh</button> <a href="{{ request.path }}">Xem trước lại</a>{% else %}<button type="submit">Xem trước</button>{% endif %}</form>
+<p><a href="{% url 'finance_adjustment_funds' %}">Chọn quỹ</a></p>{% if can_report %}<p><a href="{% url 'finance_fund_report' fund_id %}">Sổ tài chính</a></p>{% endif %}</section>{% endblock %}
