@@ -1,0 +1,3 @@
+{% extends "base.html" %}
+{% block title %}Ghi thu–chi — eChurch.space{% endblock %}
+{% block content %}<section class="panel"><h1>Ghi thu–chi</h1><p>Quỹ: {{ fund_name }} · Đơn vị: {{ unit_name }}</p><p>Tiếp tục ghi khoản thu hoặc chi.</p><p><a href="{% url 'finance_entry_create' fund_id 'income' %}">+ Thu</a> · <a href="{% url 'finance_entry_create' fund_id 'expense' %}">+ Chi</a></p><p><a href="{% url 'finance_entry_funds' %}">Chọn quỹ</a></p>{% if can_report %}<p><a href="{% url 'finance_fund_report' fund_id %}">Sổ tài chính</a></p>{% endif %}</section>{% endblock %}
