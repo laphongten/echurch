@@ -4,8 +4,14 @@ from django.urls import path
 from accounts import views
 from finance import views as finance_views
 from finance import report_views
+from finance import entry_views
 
 urlpatterns = [
+    path("finance/entries/", entry_views.entry_funds, name="finance_entry_funds"),
+    path("finance/funds/<int:fund_id>/entries/create/<str:kind>/", entry_views.entry_create_view, name="finance_entry_create"),
+    path("finance/funds/<int:fund_id>/entries/saved/", entry_views.entry_saved_view, name="finance_entry_saved"),
+    path("finance/funds/<int:fund_id>/entries/<int:entry_id>/", entry_views.entry_detail_view, name="finance_entry_detail"),
+    path("finance/funds/<int:fund_id>/entries/<int:entry_id>/<str:operation>/", entry_views.entry_change_view, name="finance_entry_change"),
     path("finance/funds/", report_views.overview_view, name="finance_overview"),
     path("finance/funds/export/", report_views.overview_export_view, name="finance_overview_export"),
     path("finance/funds/<int:fund_id>/", report_views.fund_view, name="finance_fund_report"),

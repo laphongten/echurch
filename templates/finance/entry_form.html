@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} — eChurch.space{% endblock %}
+{% block content %}<section class="panel narrow"><h1>{{ title }}</h1><p>Quỹ: {{ fund_name }} · Đơn vị: {{ unit_name }}</p>
+{% if entry %}<p>Mã: {{ entry.code }} · {% if entry.kind == 'income' %}Thu{% else %}Chi{% endif %} · {{ entry.amount }} VNĐ · {{ entry.event_date }}</p><p>Không đổi mã, quỹ hoặc loại giao dịch.</p>{% endif %}
+<form method="post">{% csrf_token %}{{ form.as_p }}
+{% if operation == 'edit' and form.replace_donor %}<p>Chỉ chọn thay đổi người dâng/nhận nếu cần; nếu không chọn, danh tính cũ được giữ nguyên. Với Tín Hữu, nhập mã ID hồ sơ đã được phép xem.</p>{% endif %}
+{% if operation == 'create' and form.donor_kind %}<p>Với Tín Hữu, nhập mã ID hồ sơ đã được phép xem; không nhập tên thay thế.</p>{% endif %}
+{% if preview %}<h2>Xác nhận giao dịch</h2>
+{% if preview.duplicate_warning %}<p role="alert"><strong>Cảnh báo:</strong> Có dấu hiệu trùng giao dịch. Hãy kiểm tra lại, chỉ xác nhận nếu đây là giao dịch riêng biệt.</p>{% endif %}
+{% if changes %}<dl>{% for change in changes %}<dt>{{ change.label }}</dt><dd>Trước: {{ change.before }} · Sau: {{ change.after }}</dd>{% endfor %}</dl>{% endif %}
+<p>Kiểm tra lại nội dung đã nhập. Nếu chỉnh sửa, cần xem trước lại.</p><input type="hidden" name="preview" value="{{ preview.token }}"><button type="submit">Xác nhận và lưu</button> <a href="{{ request.path }}">Hủy / xem trước lại</a>
+{% else %}<button type="submit">Xem trước</button>{% endif %}
+</form>
+{% if entry %}<p><a href="{% url 'finance_entry_detail' fund_id entry.id %}">Chi tiết giao dịch</a></p>{% else %}<p><a href="{% url 'finance_entry_funds' %}">Chọn quỹ khác</a></p>{% endif %}
+{% if can_report %}<p><a href="{% url 'finance_fund_report' fund_id %}">Sổ tài chính</a></p>{% endif %}
+</section>{% endblock %}
