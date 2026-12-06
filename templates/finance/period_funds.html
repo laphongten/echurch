@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% block title %}Khóa sổ tài chính — eChurch.space{% endblock %}
+{% block content %}<section class="panel"><h1>Khóa và mở lại kỳ tài chính</h1><p>Đối chiếu theo tháng và từng quỹ độc lập. Không tự khóa sổ.</p><p><a href="{% url 'home' %}">Tổng quan Hội Thánh</a></p>
+{% for fund in funds %}<fieldset class="finance-fund"><legend>{{ fund.name }}</legend><p>{{ fund.unit }}</p>{% if fund.lock %}<a href="{% url 'finance_period_change' fund.id 'lock' %}">Khóa sổ tháng</a>{% endif %}{% if fund.reopen %} <a href="{% url 'finance_period_change' fund.id 'reopen' %}">Mở lại kỳ</a>{% endif %}</fieldset>{% endfor %}
+</section>{% endblock %}

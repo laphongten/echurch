@@ -6,7 +6,11 @@ from finance import views as finance_views
 from finance import report_views
 from finance import entry_views, receipt_views
 
+from finance import period_views
+
 urlpatterns = [
+    path("finance/periods/", period_views.period_funds, name="finance_period_funds"),
+    path("finance/funds/<int:fund_id>/periods/<str:operation>/", period_views.period_change, name="finance_period_change"),
     path("finance/entries/", entry_views.entry_funds, name="finance_entry_funds"),
     path("finance/funds/<int:fund_id>/entries/create/<str:kind>/", entry_views.entry_create_view, name="finance_entry_create"),
     path("finance/funds/<int:fund_id>/entries/saved/", entry_views.entry_saved_view, name="finance_entry_saved"),
