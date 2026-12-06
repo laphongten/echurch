@@ -5,6 +5,7 @@ from django import forms
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Q
 from django.shortcuts import render, redirect
+from accounts.security import normalize_identity
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
@@ -16,8 +17,8 @@ from tenancy.models import Tenant
 from tenancy.scope_policy import Scope, permission_tuple_exists, require_scoped_permission
 from .models import Fund, FinCategory, FundPeriod
 from .ledger import (EntryForm, EditForm, ChangeForm, DONOR_FIELDS, entry_state,
-                     preview_entry, confirm_entry, preview_change, confirm_change, change_action)
-from .privacy import scoped_entry, donor_read, project_entry
+                     preview_entry, confirm_entry, preview_change, confirm_change, change_action, donor_people)
+from .privacy import scoped_entry, donor_read, project_entry, entry_history
 from .services import writable
 from .views import write_allowed
 
@@ -90,19 +91,68 @@ def configure_form(form, categories, *, donor, edit=False):
     return form
 
 
-def post_data(request, form):
+def donor_picker(request, principal, fund, context, donor):
+    """POST-only search, no ledger mutation, no unauthorized person metadata."""
+    if request.method != "POST":
+        return None
+    fields = {"donor_query","find_donor","pick_donor"}
+    if not fields.intersection(request.POST):
+        return request.POST
+    if not donor or request.FILES or any(len(request.POST.getlist(k)) != 1 for k in request.POST):
+        raise PermissionDenied()
+    data = request.POST.copy()
+    search = data.pop("donor_query", [""])[0].strip()
+    find = data.pop("find_donor", [])
+    pick = data.pop("pick_donor", [])
+    if find and pick:
+        raise PermissionDenied()
+    if find or pick:
+        data.pop("preview",None)
+        context["picker_only"] = True
+        people = donor_people(principal,fund)
+        if pick:
+            person_id = forms.IntegerField(min_value=1,max_value=2**63-1).clean(pick[0])
+            person = people.filter(pk=person_id).first()
+            if person is None:
+                raise PermissionDenied()
+            data["donor_kind"] = "person"
+            data["donor_person_id"] = str(person.pk)
+            data["donor_name"] = ""
+            if context["operation"] == "edit":
+                data["replace_donor"] = "on"
+            context["selected_donor"] = {"name":person.full_name,"code":person.member_code}
+        elif 2 <= len(search) <= 100 and normalize_identity(search):
+            context["donor_query"] = search
+            context["donor_results"] = list(people.filter(
+                Q(normalized_name__contains=normalize_identity(search)) | Q(member_code__icontains=search)
+            ).order_by("normalized_name","pk").values("pk","full_name","member_code")[:30])
+            context["donor_searched"] = True
+        else:
+            context["donor_error"] = "Nhập từ 2 đến 100 ký tự để tìm Tín Hữu."
+    elif data.get("donor_kind") == "person" and data.get("donor_person_id"):
+        try:
+            person_id = forms.IntegerField(min_value=1,max_value=2**63-1).clean(data["donor_person_id"])
+        except ValidationError:
+            return data
+        person = donor_people(principal,fund).filter(pk=person_id).first()
+        if person:
+            context["selected_donor"] = {"name":person.full_name,"code":person.member_code}
+    return data
+
+
+def post_data(request, form, posted):
     if request.method != "POST":
         return None
     if request.FILES or any(key not in set(form.fields) | {"csrfmiddlewaretoken","preview"} or
-                            len(request.POST.getlist(key)) != 1 for key in request.POST):
+                            len(posted.getlist(key)) != 1 for key in posted):
         raise PermissionDenied()
-    return {key: request.POST[key] for key in form.fields if key in request.POST}
+    return {key: posted[key] for key in form.fields if key in posted}
 
 
 def render_form(request, context, form):
     context["form"] = form
     return render(request, "finance/entry_form.html", context,
-                  status=400 if request.method == "POST" and form.errors else 200)
+                  status=400 if request.method == "POST" and not context.get("picker_only") and form.errors else 200)
 
 
 @never_cache
@@ -123,15 +173,18 @@ def entry_create_view(request, fund_id, kind):
         context = dict(base_context(principal, fund), title="Ghi khoản thu" if kind=="income" else "Ghi khoản chi",
                        operation="create", can_report=any(permission_tuple_exists(principal,scope,a)
                                                           for a in ("finance.view","finance.monitor")))
+        posted = donor_picker(request,principal,fund,context,donor)
     initial = {"request_id":uuid.uuid4(),"kind":kind,"event_date":timezone.localdate(),"method":"cash"}
-    form = configure_form(EntryForm(request.POST if request.method=="POST" else None,initial=initial),cats,donor=donor)
-    data = post_data(request,form)
+    form = configure_form(EntryForm(posted,initial=initial),cats,donor=donor)
+    data = post_data(request,form,posted)
+    if context.get("picker_only"):
+        return render_form(request,context,configure_form(EntryForm(initial=data),cats,donor=donor))
     if data is not None and form.is_valid():
         if form.cleaned_data["kind"] != kind:
             raise PermissionDenied()
         try:
-            if request.POST.get("preview"):
-                confirm_entry(raw,fund_id,data,request.POST["preview"])
+            if posted.get("preview"):
+                confirm_entry(raw,fund_id,data,posted["preview"])
                 return redirect("finance_entry_saved", fund_id=fund_id)
             context["preview"] = preview_entry(raw,fund_id,data)
         except ValidationError as exc:
@@ -178,9 +231,12 @@ def entry_change_view(request,fund_id,entry_id,operation):
         initial = {"expected_version":entry.version}
         if edit:
             initial.update({key:row[key] for key in ("event_date","category_id","amount","method","content","note")})
+        posted = donor_picker(request,principal,fund,context,donor)
     form = configure_form((EditForm if edit else ChangeForm)(
-        request.POST if request.method=="POST" else None,initial=initial),cats,donor=donor,edit=edit)
-    data = post_data(request,form)
+        posted,initial=initial),cats,donor=donor,edit=edit)
+    data = post_data(request,form,posted)
+    if context.get("picker_only"):
+        return render_form(request,context,configure_form(EditForm(initial=data),cats,donor=donor,edit=True))
     if data is not None and form.is_valid():
         replace = form.cleaned_data.get("replace_donor",False)
         data.pop("replace_donor",None)
@@ -189,7 +245,7 @@ def entry_change_view(request,fund_id,entry_id,operation):
                 data.pop(key,None)
         try:
             if request.POST.get("preview"):
-                confirm_change(raw,fund_id,entry_id,operation,data,request.POST["preview"])
+                confirm_change(raw,fund_id,entry_id,operation,data,posted["preview"])
                 return redirect("finance_entry_detail",fund_id=fund_id,entry_id=entry_id)
             result = preview_change(raw,fund_id,entry_id,operation,data)
             context["preview"] = result
@@ -212,6 +268,25 @@ def entry_detail_view(request,fund_id,entry_id):
         category = FinCategory.objects.get(tenant_id=principal.tenant_id,fund=fund,pk=entry.category_id)
         context = dict(base_context(principal,fund),entry=row,category_name=category.name,
                        show_donor=donor_read(principal,scope),actions=entry_actions(principal,fund,row),
+                       can_history=permission_tuple_exists(principal,scope,"audit.view","history"),
                        can_report=any(permission_tuple_exists(principal,scope,a)
                                       for a in ("finance.view","finance.monitor")))
     return render(request,"finance/entry_detail.html",context)
+
+
+@never_cache
+@require_http_methods(["GET"])
+@sensitive_variables("raw","context","revisions")
+def entry_history_view(request,fund_id,entry_id):
+    raw=raw_session(request)
+    scope=Scope("fund",fund_id)
+    with account_access(raw) as principal:
+        fund=require_scoped_permission(principal,scope,"finance.detail",business_guard=lambda f:True)
+        if not permission_tuple_exists(principal,scope,"audit.view","history"):
+            raise PermissionDenied()
+        row=scoped_entry(principal,fund,entry_id)
+        context=dict(base_context(principal,fund),entry_id=row.pk,entry_code=row.code)
+    revisions=entry_history(raw,fund_id,entry_id)
+    from django.core.paginator import Paginator
+    context["page"]=Paginator(revisions,50).get_page(request.GET.get("page"))
+    return render(request,"finance/entry_history.html",context)
