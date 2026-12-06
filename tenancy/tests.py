@@ -8132,3 +8132,73 @@ class RegistrationTests(TransactionTestCase):
                     amount=5,reason="Fixture",actor=owner,request_id=uuid.uuid4(),request_digest="fixture")
             with tenant_transaction(other):
                 self.assertFalse(FundAdjustment.objects.exists())
+
+    def test_finance_private_projection_and_receipt_permission_gate(self):
+        from datetime import date
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from finance.models import FinCategory, FinEntry, FinEntryRevision
+        from finance.privacy import entry_detail, entry_history, receipt_read_allowed
+        from tenancy.scope_policy import Scope, scoped_access
+
+        owner, stranger = [self.pending("finance-privacy-"+k) for k in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Privacy fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(stranger.pk,"Privacy foreign","Fixture").request_id,stranger.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(other):
+                foreign=Fund.objects.get(kind="self_support")
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                fund=Fund.objects.get(kind="self_support")
+                category=FinCategory.objects.create(tenant_id=tid,fund=fund,kind="income",name="Receipt")
+                entry=FinEntry.objects.create(tenant_id=tid,fund=fund,category=category,code="Fixture",
+                    event_date=date(2026,1,1),kind="income",amount=10,method="cash",
+                    content="Sensitive fixture",note="Sensitive note",creator=owner)
+                FinEntryRevision.objects.create(tenant_id=tid,fund=fund,entry=entry,category=category,
+                    sequence=1,action="create",actor=owner,after={"amount":10,"content":"Sensitive fixture",
+                    "note":"Sensitive note","request_digest":"internal fixture"})
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Privacy fixture",scope_types=["fund"])
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.view",field_group="")
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                    starts_at=now,scope_type="fund",scope_fund=fund)
+            def grant(action,field=""):
+                with tenant_transaction(tid):
+                    return GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
+            def receipt_allowed():
+                scope=Scope("fund",fund.pk)
+                with scoped_access(raw,scope,"finance.detail",business_guard=lambda fund:True) as (principal,_):
+                    return receipt_read_allowed(principal,scope)
+            with self.assertRaises(PermissionDenied):
+                entry_detail(raw,fund.pk,entry.pk)
+            grant("finance.detail")
+            with self.assertRaises(PermissionDenied):
+                entry_detail(raw,foreign.pk,entry.pk)
+            self.assertEqual(entry_detail(raw,fund.pk,entry.pk)["amount"],10)
+            self.assertNotIn("content",entry_detail(raw,fund.pk,entry.pk))
+            self.assertNotIn("note",entry_detail(raw,fund.pk,entry.pk))
+            with self.assertRaises(PermissionDenied):
+                entry_history(raw,fund.pk,entry.pk)
+            grant("audit.view","history")
+            self.assertNotIn("content",entry_history(raw,fund.pk,entry.pk)[0]["after"])
+            grant("finance.detail","receipt")
+            grant("file.download","receipt")
+            self.assertFalse(receipt_allowed())
+            donor=grant("finance.detail","donor")
+            self.assertTrue(receipt_allowed())
+            self.assertEqual(entry_detail(raw,fund.pk,entry.pk)["content"],"Sensitive fixture")
+            self.assertNotIn("content",entry_history(raw,fund.pk,entry.pk)[0]["after"])
+            grant("audit.view","donor")
+            history=entry_history(raw,fund.pk,entry.pk)[0]["after"]
+            self.assertEqual(history["content"],"Sensitive fixture")
+            self.assertNotIn("request_digest",history)
+            with tenant_transaction(tid):
+                donor.delete()
+            self.assertFalse(receipt_allowed())
+            self.assertNotIn("content",entry_detail(raw,fund.pk,entry.pk))
+            self.assertNotIn("content",entry_history(raw,fund.pk,entry.pk)[0]["after"])
