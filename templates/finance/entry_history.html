@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Lịch sử giao dịch — eChurch.space{% endblock %}
+{% block content %}<section class="panel"><h1>Lịch sử giao dịch</h1><p>Quỹ: {{ fund_name }} · Đơn vị: {{ unit_name }}</p><p>Mã: {{ entry_code }}</p><p><a href="{% url 'finance_entry_detail' fund_id entry_id %}">Chi tiết giao dịch</a></p>
+{% for revision in page %}<fieldset class="finance-fund"><legend>Phiên bản {{ revision.sequence }}</legend><p>{{ revision.recorded_at }} · Mã người thao tác: {{ revision.actor_id }} · {{ revision.action }}</p>
+{% if revision.reason %}<p>Lý do: {{ revision.reason }}</p>{% endif %}
+{% if revision.before %}<h3>Trước thay đổi</h3>{% include "finance/history_values.html" with values=revision.before only %}{% endif %}
+{% if revision.after %}<h3>Sau thay đổi</h3>{% include "finance/history_values.html" with values=revision.after only %}{% endif %}
+</fieldset>{% empty %}<p>Chưa có lịch sử giao dịch.</p>{% endfor %}
+<p>Trang {{ page.number }}/{{ page.paginator.num_pages }}</p>{% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Trang trước</a>{% endif %} {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Trang sau</a>{% endif %}
+</section>{% endblock %}

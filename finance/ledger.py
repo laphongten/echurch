@@ -9,14 +9,14 @@ import json
 from django import forms
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db.models import Max, Sum
+from django.db.models import Max, Sum, Q
 from django.utils import timezone
 
 from tenancy.external_people import check_token
-from tenancy.models import AuditEvent
+from tenancy.models import AuditEvent, CpMembership, BnMembership, BaseAttendance
 from tenancy.organization import clean_fields
 from tenancy.scope_policy import Scope, permission_tuple_exists, scoped_access
-from tenancy.people import allowed, official_query, current_cp_id, current_bn_ids, base_scope_ids
+from tenancy.people import allowed, official_query
 
 from .models import FinCategory, FinEntry, FinEntryRevision, Fund, FundAdjustment, FundPeriod, FundTransfer
 from .services import MAX_VND, fund_state, require_known_ledger, writable
@@ -33,6 +33,27 @@ class DonorForm(forms.Form):
     donor_name=forms.CharField(max_length=250,required=False)
 
 
+def donor_people(principal, fund, *, search=False):
+    """One policy for donor selection and final validation; official persons only."""
+    people=official_query(principal)
+    if all(allowed(principal,"person.view",field) for field in ("identity","state")) and (
+            not search or allowed(principal,"person.search","identity")):
+        return people
+    if not fund.unit_id or not fund.unit.active:
+        return people.none()
+    scope=Scope("unit",fund.unit_id)
+    if not all(permission_tuple_exists(principal,scope,a,f)
+               for a,f in (("org.view",""),("person.view","identity"),("person.view","state"))) or (
+                search and not permission_tuple_exists(principal,scope,"person.search","identity")):
+        return people.none()
+    common={"tenant_id":principal.tenant_id,"valid_to__isnull":True}
+    cp=CpMembership.objects.filter(**common,branch_id=fund.unit_id,branch__active=True).values("person_id")
+    bn=BnMembership.objects.filter(**common,department_id=fund.unit_id,department__active=True).values("person_id")
+    base=BaseAttendance.objects.filter(**common,unit_id=fund.unit_id,unit__active=True,
+                                       unit__kind__in=("hn","dn")).values("person_id")
+    return people.filter(Q(pk__in=cp)|Q(pk__in=bn)|Q(pk__in=base))
+
+
 def validate_donor(principal,fund,action,data,cleaned):
     # Omitted donor fields preserve the existing identity during ordinary edits.
     if not any(key in data for key in DONOR_FIELDS):
@@ -46,19 +67,8 @@ def validate_donor(principal,fund,action,data,cleaned):
     if kind=="person":
         if not person_id or name:
             raise ValidationError("Chọn hồ sơ Tín Hữu, không nhập tên thay thế.")
-        person=official_query(principal).filter(pk=person_id).first()
+        person=donor_people(principal,fund).filter(pk=person_id).first()
         if person is None:
-            raise PermissionDenied()
-        church=all(allowed(principal,"person.view",field) for field in ("identity","state"))
-        unit=fund.unit_id
-        local=False
-        if unit:
-            unit_scope=Scope("unit",unit)
-            local=(unit==current_cp_id(person) or unit in current_bn_ids(person)) and all(
-                permission_tuple_exists(principal,unit_scope,a,f)
-                for a,f in (("org.view",""),("person.view","identity"),("person.view","state")))
-            local=local or unit in base_scope_ids(principal,person,[])
-        if not (church or local):
             raise PermissionDenied()
         cleaned["donor_name"]=person.full_name
     elif kind=="external":
