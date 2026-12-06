@@ -275,7 +275,7 @@ def plan_church_leadership(p,main,dup,day,seq,dseq,official,left_state):
 def plan_unit_offices(p,main,dup,day,seq,dseq,official,left_state):
     """Keep historical intervals and warnings on their original source."""
     from .models import UnitOfficeAssignment,UnitOfficeWarning
-    from .unit_offices import snapshot as office_snapshot,FIXED,BASE_KINDS,base_eligibility
+    from .unit_offices import snapshot as office_snapshot,FIXED,BASE_KINDS,base_eligibility,role_label
     rows=list(UnitOfficeAssignment.objects.filter(tenant_id=p.tenant_id,
         person_id__in=[main.pk,dup.pk]).select_related("unit","role").order_by("pk"))
     pending=list(UnitOfficeWarning.objects.filter(tenant_id=p.tenant_id,
@@ -312,6 +312,8 @@ def plan_unit_offices(p,main,dup,day,seq,dseq,official,left_state):
     for row in source:
         if not row.unit.active or row.unit.kind not in ("cp","bn",*BASE_KINDS):
             raise ValidationError("Chức vụ tại đơn vị chưa đủ điều kiện hợp nhất; xử lý tại nguồn trước.")
+        if row.role.subgroup_id and not row.role.subgroup.active:
+            raise ValidationError("Ban con đã ngừng; xử lý chức vụ tại nguồn trước hợp nhất.")
         if row.unit.kind in BASE_KINDS:
             if not base_source or not base_projected:
                 raise ValidationError("Nhân sự Hội Nhánh/Điểm Nhóm chưa đủ điều kiện nguồn sau hợp nhất; xử lý tại nguồn trước.")
@@ -328,7 +330,7 @@ def plan_unit_offices(p,main,dup,day,seq,dseq,official,left_state):
         if row.kind in FIXED:
             fixed.add((row.unit_id,row.kind))
         moves.append((row,add))
-        summary.append(row.unit.name+" — "+row.role.name+": "+("chuyển chức vụ sang hồ sơ chính." if add else "giữ chức vụ chung, kết thúc giai đoạn trùng."))
+        summary.append(row.unit.name+" — "+role_label(row.role)+": "+("chuyển chức vụ sang hồ sơ chính." if add else "giữ chức vụ chung, kết thúc giai đoạn trùng."))
     position=max(seq,dseq)
     for row in rows:
         for date,n in ((row.valid_from,row.from_sequence),(row.valid_to,row.to_sequence)):

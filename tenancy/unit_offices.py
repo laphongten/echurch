@@ -7,7 +7,7 @@ from django.utils import timezone
 from accounts.security import normalize_identity
 from .models import (AuditEvent, BnMembership, CpMembership, MemberState, Person,
     PersonCapacity, PersonMerge, PersonVersion, UnitOfficeAssignment, UnitOfficeRole, UnitOfficeWarning,
-    MinistryAssignment, DeaconMembership)
+    MinistryAssignment, DeaconMembership, Subgroup)
 from .organization import authorized, can, clean_fields
 from .scope_policy import Scope, permission_tuple_exists
 from .people import allowed, close_period, digest_data
@@ -26,7 +26,7 @@ class RoleForm(forms.Form):
 
 class AssignForm(forms.Form):
     person_id=forms.IntegerField(min_value=1,max_value=2**63-1)
-    kind=forms.ChoiceField(choices=UnitOfficeRole._meta.get_field("kind").choices)
+    kind=forms.ChoiceField(choices=[*UnitOfficeRole._meta.get_field("kind").choices,("subgroup","Người phụ trách Ban con")])
     name=forms.CharField(max_length=250,required=False)
     effective_on=forms.DateField()
 
@@ -69,11 +69,23 @@ def role_data(unit,kind,name):
     return name,norm
 
 
+def role_label(role):
+    return "Người phụ trách — "+role.subgroup.name if role.subgroup_id else role.name
+
+
+def role_input(role):
+    return "subgroup|"+str(role.subgroup_id) if role.subgroup_id else role.kind+"|"+(role.name if role.kind=="additional" else "")
+
+
 def role_catalog(p,unit):
-    rows=list(UnitOfficeRole.objects.filter(tenant_id=p.tenant_id,unit=unit).order_by("kind","normalized_name"))
+    rows=list(UnitOfficeRole.objects.filter(tenant_id=p.tenant_id,unit=unit,subgroup__isnull=True).order_by("kind","normalized_name"))
     result=[{"id":row.pk,"kind":row.kind,"name":row.name} for row in rows]
     if unit.kind in ("cp",*BASE_KINDS):
         result.extend({"id":None,"kind":k,"name":fixed_name(unit,k)} for k in FIXED if not any(row.kind==k for row in rows))
+    if unit.kind=="bn":
+        linked={r.subgroup_id:r.pk for r in UnitOfficeRole.objects.filter(tenant_id=p.tenant_id,unit=unit,subgroup__isnull=False)}
+        result.extend({"id":linked.get(group.pk),"kind":"subgroup","name":"Người phụ trách — "+group.name,
+            "subgroup_id":group.pk} for group in Subgroup.objects.filter(tenant_id=p.tenant_id,department=unit,active=True).order_by("name","pk"))
     return result
 
 
@@ -97,14 +109,14 @@ def roster(raw,unit_id,*,history=False,page=None):
         current=rows.filter(valid_to__isnull=True)
         roles=role_catalog(p,unit)
         for role in roles:
-            role["input"]=role["kind"]+"|"+(role["name"] if role["kind"]=="additional" else "")
+            role["input"]="subgroup|"+str(role["subgroup_id"]) if role["kind"]=="subgroup" else role["kind"]+"|"+(role["name"] if role["kind"]=="additional" else "")
             role["occupied"]=bool(role["id"] and current.filter(role_id=role["id"]).exists())
-        pg=Paginator(rows.filter(valid_to__isnull=not history).select_related("person","role").order_by(
+        pg=Paginator(rows.filter(valid_to__isnull=not history).select_related("person","role","role__subgroup").order_by(
             "kind","role__normalized_name","person__normalized_name","-valid_from","-from_sequence","-pk"),25).get_page(page)
         # The assignment is the scoped relation here, including after a
         # member leaves. No contact, DOB, reason or source history is exposed.
-        office_rows=[dict(snapshot(row),name=row.person.full_name,label=row.role.name,
-            role_kind=row.role.kind,role_input=row.role.kind+"|"+(row.role.name if row.role.kind=="additional" else "")) for row in pg]
+        office_rows=[dict(snapshot(row),name=row.person.full_name,label=role_label(row.role),
+            role_kind=row.role.kind,role_input=role_input(row.role)) for row in pg]
         return {"unit_id":unit.pk,"unit_name":unit.name,"unit_kind":unit.kind,
             "history":history,"can_history":can_history,
             "can_assign":office_can(p,"leadership.assign",unit),
@@ -185,7 +197,7 @@ def pick_sources(raw,unit_id,query):
 
 def snapshot(row):
     return None if row is None else {"id":row.pk,"unit_id":row.unit_id,"person_id":row.person_id,
-        "role_id":row.role_id,"kind":row.kind,"valid_from":row.valid_from.isoformat(),
+        "role_id":row.role_id,"subgroup_id":row.role.subgroup_id,"kind":row.kind,"valid_from":row.valid_from.isoformat(),
         "from_sequence":row.from_sequence,"valid_to":row.valid_to.isoformat() if row.valid_to else None,
         "to_sequence":row.to_sequence}
 
@@ -237,7 +249,8 @@ def prepare(p,unit,operation,target,data):
     if operation in ("role","assign") and target is not None:
         raise ValidationError("Không chọn chức vụ cũ khi thêm.")
     d=clean_fields(forms_by_op[operation](data),data)
-    roles=UnitOfficeRole.objects.filter(tenant_id=p.tenant_id,unit=unit)
+    all_roles=UnitOfficeRole.objects.filter(tenant_id=p.tenant_id,unit=unit)
+    roles=all_roles.filter(subgroup__isnull=True)
     assignments=UnitOfficeAssignment.objects.filter(tenant_id=p.tenant_id,unit=unit)
     proof={"tenant":p.tenant_id,"actor":p.account_id,"unit":unit.pk,"operation":operation,"target":target}
     if operation=="role":
@@ -259,6 +272,7 @@ def prepare(p,unit,operation,target,data):
     role=None
     kind=None
     eligibility=None
+    subgroup=None
     if operation!="assign":
         old=assignments.filter(pk=target,valid_to__isnull=True).select_related("person","role").first()
         if old is None:
@@ -266,9 +280,21 @@ def prepare(p,unit,operation,target,data):
     if operation!="end":
         person,eligibility=source(p,unit,d["person_id"],day)
         kind=d["kind"]
-        name,norm=role_data(unit,kind,d["name"])
-        role=roles.filter(kind=kind,normalized_name=norm).first()
-        if role is None and not (unit.kind in ("cp",*BASE_KINDS) and kind in FIXED):
+        if kind=="subgroup":
+            key=d["name"]
+            if unit.kind!="bn" or not key.isascii() or not key.isdecimal() or len(key)>19 or not 0<int(key)<2**63:
+                raise ValidationError("Chọn Ban con hợp lệ.")
+            subgroup=Subgroup.objects.filter(tenant_id=p.tenant_id,department=unit,pk=int(key),active=True).first()
+            if subgroup is None:
+                raise PermissionDenied()
+            kind="additional"
+            name="Người phụ trách — "+subgroup.name
+            norm=normalize_identity("Người phụ trách")
+            role=all_roles.filter(subgroup=subgroup).first()
+        else:
+            name,norm=role_data(unit,kind,d["name"])
+            role=roles.filter(kind=kind,normalized_name=norm).first()
+        if role is None and subgroup is None and not (unit.kind in ("cp",*BASE_KINDS) and kind in FIXED):
             raise ValidationError("Chức danh chưa được thiết lập tại đơn vị.")
         if operation=="change" and (old.person_id!=person.pk or old.role_id==(role.pk if role else None)):
             raise ValidationError("Đổi chức danh phải giữ người và chọn chức danh khác.")
@@ -280,7 +306,7 @@ def prepare(p,unit,operation,target,data):
         if role and current.filter(person=person,role=role).exists():
             raise ValidationError("Người này đang giữ chức danh.")
     else:
-        name=old.role.name
+        name=role_label(old.role)
         norm=old.role.normalized_name
     people={row.pk:row for row in (person,old.person if old else None) if row is not None}
     query=Q(person_id__in=list(people))
@@ -291,10 +317,10 @@ def prepare(p,unit,operation,target,data):
     history=list(assignments.filter(query).order_by("pk"))
     seq,heads=position(list(people.values()),day,history)
     proof["digest"]=digest_data({"data":d,"old":snapshot(old),"role":role.pk if role else None,
-        "name":name,"norm":norm,"eligibility":eligibility,"unit_kind":unit.kind,"history":[snapshot(row) for row in history],
+        "name":name,"norm":norm,"subgroup":subgroup.pk if subgroup else None,"eligibility":eligibility,"unit_kind":unit.kind,"history":[snapshot(row) for row in history],
         "heads":heads,"seq":seq},[])
     return {"proof":proof,"old":old,"person":person,"role":role,"kind":kind,"name":name,"norm":norm,
-        "day":day,"seq":seq,"people":people}
+        "day":day,"seq":seq,"people":people,"subgroup":subgroup}
 
 
 def preview(raw,unit_id,operation,target,data):
@@ -328,7 +354,8 @@ def confirm(raw,unit_id,operation,target,data,token):
         if operation!="end":
             role=plan["role"]
             if role is None:
-                role=UnitOfficeRole.objects.create(**common,kind=plan["kind"],name=plan["name"],normalized_name=plan["norm"])
+                role=UnitOfficeRole.objects.create(**common,kind=plan["kind"],subgroup=plan["subgroup"],
+                    name="Người phụ trách" if plan["subgroup"] else plan["name"],normalized_name=plan["norm"])
             new=UnitOfficeAssignment.objects.create(**common,person=plan["person"],role=role,kind=plan["kind"],
                 valid_from=day,from_sequence=seq)
         action="leadership.end" if operation=="end" else "leadership.assign"
@@ -412,7 +439,7 @@ def warning_rows(raw,unit_id,*,history=False,page=None):
         rows=UnitOfficeWarning.objects.filter(tenant_id=p.tenant_id,assignment__unit=unit,
             resolved_at__isnull=not history).select_related("assignment__person","assignment__role","cause_event")
         pg=Paginator(rows.order_by("-cause_event__effective_on","-pk"),25).get_page(page)
-        return {"rows":[{"id":row.pk,"name":row.assignment.person.full_name,"role":row.assignment.role.name,
+        return {"rows":[{"id":row.pk,"name":row.assignment.person.full_name,"role":role_label(row.assignment.role),
             "kind":row.get_kind_display(),"day":row.cause_event.effective_on,"ended":row.assignment.valid_to is not None,
             **({"resolution":row.resolution,"resolved_at":row.resolved_at,"resolved_by":row.resolved_by_id} if history else {})}
             for row in pg],"count":pg.paginator.count,"nav":{"number":pg.number,
@@ -453,7 +480,7 @@ def preview_warning(raw,unit_id,warning_id,data):
     with authorized(raw,["org.view"],unit_id=unit_id) as (p,unit):
         row,d,proof=prepare_warning(p,unit,warning_id,data)
         return {"token":signing.dumps(proof,salt=WARNING_SALT),"name":row.assignment.person.full_name,
-            "role":row.assignment.role.name,"kind":row.get_kind_display(),"ended":row.assignment.valid_to is not None,
+            "role":role_label(row.assignment.role),"kind":row.get_kind_display(),"ended":row.assignment.valid_to is not None,
             "resolution":d["resolution"]}
 
 
