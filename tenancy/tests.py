@@ -4412,12 +4412,22 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(members(op_raw,women,{})["page"].paginator.count,1)
             with self.assertRaises(PermissionDenied):
                 preview_supplement(op_raw,women2,selection,join)
+            from .models import UnitOfficeRole,UnitOfficeAssignment,UnitOfficeWarning
+            from .unit_offices import warning_rows,preview_warning,confirm_warning
+            with tenant_transaction(tid):
+                adult_role=UnitOfficeRole.objects.create(tenant_id=tid,unit_id=adult,kind="head",name="Trưởng Ban",normalized_name="trưởng ban",actor_id=operator.pk)
+                women_role=UnitOfficeRole.objects.create(tenant_id=tid,unit_id=women,kind="head",name="Trưởng Ban",normalized_name="trưởng ban",actor_id=operator.pk)
+                adult_office=UnitOfficeAssignment.objects.create(tenant_id=tid,unit_id=adult,role=adult_role,person_id=group_pk,kind="head",valid_from=timezone.localdate(),actor_id=operator.pk)
+                women_office=UnitOfficeAssignment.objects.create(tenant_id=tid,unit_id=women,role=women_role,person_id=group_pk,kind="head",valid_from=timezone.localdate(),actor_id=operator.pk)
             # Correct DOB changes only the age-based primary; supplement stays.
             changed={"effective_on":day,"full_name":"Group member fixture","gender":"female","birth_date":"2015-01-01"}
             confirm_edit(op_raw,group_pk,"identity",changed,preview_edit(op_raw,group_pk,"identity",changed)["token"])
             with tenant_transaction(tid):
                 self.assertEqual(BnMembership.objects.get(person_id=group_pk,kind="primary",valid_to__isnull=True).department_id,child)
                 self.assertEqual(BnMembership.objects.get(person_id=group_pk,kind="supplement",valid_to__isnull=True).department_id,women)
+                self.assertTrue(UnitOfficeWarning.objects.filter(assignment=adult_office,kind="bn_move").exists())
+                self.assertFalse(UnitOfficeWarning.objects.filter(assignment=women_office).exists())
+                self.assertIsNone(UnitOfficeAssignment.objects.get(pk=adult_office.pk).valid_to)
             changed["birth_date"]="2000-01-01"
             confirm_edit(op_raw,group_pk,"identity",changed,preview_edit(op_raw,group_pk,"identity",changed)["token"])
             with tenant_transaction(tid):
@@ -4466,6 +4476,30 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(BnMembership.objects.get(person_id=group_pk,kind="primary",valid_to__isnull=True).department_id,adult)
                 self.assertFalse(BnMembership.objects.filter(person_id=group_pk,kind="supplement",valid_to__isnull=True).exists())
                 self.assertFalse(SubgroupMembership.objects.filter(person_id=group_pk,department_id=women,valid_to__isnull=True).exists())
+            with tenant_transaction(tid):
+                warning=UnitOfficeWarning.objects.get(assignment=women_office,kind="bn_move")
+                self.assertIsNone(UnitOfficeAssignment.objects.get(pk=women_office.pk).valid_to)
+            with self.assertRaises(PermissionDenied):
+                warning_rows(op_raw,women)
+            review_group=create_business_group(raw,"Women leadership review fixture","unit",[
+                ("org.view",""),("person.view","identity"),("person.view","state"),("leadership.review","")])
+            review_grant=create_grant(raw,member.pk,review_group,scope=Scope("unit",women))
+            self.assertEqual(warning_rows(op_raw,women)["count"],1)
+            with self.assertRaises(PermissionDenied):
+                warning_rows(op_raw,adult)
+            with self.assertRaises(PermissionDenied):
+                warning_rows(op_raw,women,history=True)
+            decision={"resolution":"Xác nhận tiếp tục theo ngoại lệ fixture"}
+            proof=preview_warning(op_raw,women,warning.pk,decision)["token"]
+            revoke_grant(raw,review_grant,"Revoke warning review fixture")
+            with self.assertRaises(PermissionDenied):
+                confirm_warning(op_raw,women,warning.pk,decision,proof)
+            review_grant=create_grant(raw,member.pk,review_group,scope=Scope("unit",women))
+            confirm_warning(op_raw,women,warning.pk,decision,preview_warning(op_raw,women,warning.pk,decision)["token"])
+            with tenant_transaction(tid):
+                self.assertIsNotNone(UnitOfficeWarning.objects.get(pk=warning.pk).resolved_at)
+                self.assertIsNone(UnitOfficeAssignment.objects.get(pk=women_office.pk).valid_to)
+            revoke_grant(raw,review_grant,"Warning review fixture complete")
             revoke_grant(raw,women_grant,"Women fixture complete")
             # Male fixture belongs to adult and remains outside the subsequent
             # subgroup test selection; filter counts below use its active state.
@@ -5198,8 +5232,10 @@ class RegistrationTests(TransactionTestCase):
             family_grant=create_grant(raw,member.pk,family_group)
             family_data={"name":"Capacity family fixture","declaration":"unknown","roster":original_code+" | representative"}
             family_pk=confirm_family(op_raw,None,family_data,preview_family(op_raw,None,family_data)["token"])
-            from .models import DeaconMembership,BtsAssignment,DeaconWarning
+            from .models import DeaconMembership,BtsAssignment,DeaconWarning,UnitOfficeRole,UnitOfficeAssignment,UnitOfficeWarning
             with tenant_transaction(tid):
+                bn_role=UnitOfficeRole.objects.create(tenant_id=tid,unit_id=dept,kind="head",name="Trưởng Ban",normalized_name="trưởng ban",actor_id=operator.pk)
+                bn_office=UnitOfficeAssignment.objects.create(tenant_id=tid,unit_id=dept,role=bn_role,person_id=new_pk,kind="head",valid_from=timezone.localdate(),actor_id=operator.pk)
                 deacon=DeaconMembership.objects.create(tenant_id=tid,person_id=new_pk,valid_from=timezone.localdate(),actor_id=operator.pk)
                 bts=BtsAssignment.objects.create(tenant_id=tid,deacon=deacon,kind="secretary",valid_from=timezone.localdate(),actor_id=operator.pk)
             inactive={"state":"inactive","reason":"Chuyển Hội Thánh khác","effective_on":day}
@@ -5215,6 +5251,7 @@ class RegistrationTests(TransactionTestCase):
             preview=preview_demotion(op_raw,new_pk,demote)
             self.assertEqual(preview["bases"],2)
             self.assertTrue(preview["review_church_leadership"])
+            self.assertTrue(preview["review_unit_leadership"])
             revoke_grant(raw,promote_grant,"Fixture revoke demotion")
             with self.assertRaises(PermissionDenied):
                 confirm_demotion(op_raw,new_pk,demote,preview["token"])
@@ -5233,6 +5270,8 @@ class RegistrationTests(TransactionTestCase):
                 self.assertIsNone(BtsAssignment.objects.get(pk=bts.pk).valid_to)
                 self.assertEqual(set(DeaconWarning.objects.filter(deacon=deacon).values_list("kind",flat=True)),{"inactive","capacity"})
                 self.assertEqual(DeaconWarning.objects.get(deacon=deacon,kind="capacity").affected_offices[0]["id"],bts.pk)
+                self.assertIsNone(UnitOfficeAssignment.objects.get(pk=bn_office.pk).valid_to)
+                self.assertEqual(set(UnitOfficeWarning.objects.filter(assignment=bn_office).values_list("kind",flat=True)),{"inactive","capacity"})
                 self.assertFalse(FamilyMember.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
                 self.assertFalse(FamilyRepresentative.objects.filter(family_id=family_pk,valid_to__isnull=True).exists())
                 self.assertIsNotNone(Family.objects.get(pk=family_pk).closed_on)

@@ -360,14 +360,18 @@ def prepare_demotion(principal,person_id,data):
     bn=list(BnMembership.objects.filter(tenant_id=principal.tenant_id,person=person,valid_to__isnull=True).select_related("department").order_by("pk"))
     groups=list(SubgroupMembership.objects.filter(tenant_id=principal.tenant_id,person=person,valid_to__isnull=True).order_by("pk"))
     bases=list(BaseAttendance.objects.filter(tenant_id=principal.tenant_id,person=person,valid_to__isnull=True).order_by("pk").values_list("pk",flat=True))
-    from .models import DeaconMembership,BtsAssignment
+    from .models import DeaconMembership,BtsAssignment,UnitOfficeAssignment
     from .church_leadership import snapshot as leadership_snapshot
+    from .unit_offices import snapshot as office_snapshot
     bcs=list(DeaconMembership.objects.filter(tenant_id=principal.tenant_id,person=person,
         valid_to__isnull=True).order_by("pk"))
     bts=list(BtsAssignment.objects.filter(tenant_id=principal.tenant_id,deacon__in=bcs,
         valid_to__isnull=True).order_by("pk"))
+    unit_offices=list(UnitOfficeAssignment.objects.filter(tenant_id=principal.tenant_id,person=person,
+        unit__kind__in=("cp","bn"),valid_to__isnull=True).order_by("pk"))
     proof={"tenant":principal.tenant_id,"actor":principal.account_id,"person":person.pk,
            "date":effective.isoformat(),"seq":seq,"head":head,"capacity":old.pk,"state":state.pk,
+           "unit_offices":[office_snapshot(row) for row in unit_offices],
            "bcs":[leadership_snapshot(row) for row in bcs],"bts":[leadership_snapshot(row) for row in bts],
            "cp":cp.pk if cp else None,"bn":[row.pk for row in bn],"groups":[row.pk for row in groups],"bases":bases}
     return person,state,old,cp,bn,groups,effective,seq,proof
@@ -378,7 +382,8 @@ def preview_demotion(raw,person_id,data):
         person,state,old,cp,bn,groups,effective,seq,proof=prepare_demotion(principal,person_id,data)
         return {"token":signing.dumps(proof,salt=DEMOTE),"cp":cp.branch.name if cp else "Ngoài Chi Phái",
                 "departments":[row.department.name for row in bn],"groups":len(groups),"bases":len(proof["bases"]),
-                "review_church_leadership":bool(proof["bcs"] or proof["bts"])}
+                "review_church_leadership":bool(proof["bcs"] or proof["bts"]),
+                "review_unit_leadership":bool(proof["unit_offices"])}
 
 
 def confirm_demotion(raw,person_id,data,token):
