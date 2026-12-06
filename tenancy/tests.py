@@ -8045,3 +8045,90 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(other):
                 self.assertFalse(FinEntry.objects.exists())
                 self.assertFalse(FundPeriod.objects.exists())
+
+    def test_finance_signed_opening_adjustment_and_carry_forward(self):
+        from datetime import date
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from finance.models import FinCategory, FinEntry, FundAdjustment, FundPeriod
+        from finance.ledger import preview_entry, confirm_entry, preview_change
+        from finance.adjustments import preview_adjustment, confirm_adjustment
+        from finance.periods import month_snapshot
+        from finance.services import preview
+
+        owner, stranger = [self.pending("finance-adjust-"+k) for k in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Adjustment fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(stranger.pk,"Adjustment foreign","Fixture").request_id,stranger.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(other):
+                foreign=Fund.objects.get(kind="self_support")
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                fund=Fund.objects.get(kind="self_support")
+                fund.start_date=date(2026,1,1)
+                fund.opening_amount=100
+                fund.save(update_fields=["start_date","opening_amount"])
+                sibling=Fund.objects.get(kind="construction")
+                income=FinCategory.objects.create(tenant_id=tid,fund=fund,kind="income",name="Income")
+                expense=FinCategory.objects.create(tenant_id=tid,fund=fund,kind="expense",name="Expense")
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Adjustment fixture",scope_types=["fund"])
+                for action in ("finance.create","finance.edit","finance.cancel"):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group="")
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                    starts_at=now,scope_type="fund",scope_fund=fund)
+            data={"request_id":str(uuid.uuid4()),"event_date":"2026-02-01","amount":50,"reason":"Opening correction"}
+            with self.assertRaises(PermissionDenied):
+                preview_adjustment(raw,fund.pk,data)
+            with tenant_transaction(tid):
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.opening_adjust",field_group="")
+            for bad in (foreign.pk,sibling.pk):
+                with self.assertRaises(PermissionDenied):
+                    preview_adjustment(raw,bad,data)
+            with self.assertRaises(ValidationError):
+                preview_adjustment(raw,fund.pk,data)
+            def post(kind,category,amount,day):
+                values={"request_id":str(uuid.uuid4()),"event_date":day,"kind":kind,
+                    "category_id":category.pk,"amount":amount,"method":"cash","content":"Fixture"}
+                return confirm_entry(raw,fund.pk,values,preview_entry(raw,fund.pk,values)["token"])
+            receipt=post("income",income,20,"2026-01-10")
+            post("expense",expense,110,"2026-03-10")
+            for changes in ({"amount":0},{"reason":""},{"amount":-11},{"event_date":"2025-12-31"}):
+                with self.assertRaises(ValidationError):
+                    preview_adjustment(raw,fund.pk,dict(data,**changes))
+            token=preview_adjustment(raw,fund.pk,data)["token"]
+            with self.assertRaises(ValidationError):
+                confirm_adjustment(raw,fund.pk,dict(data,amount=51),token)
+            aid=confirm_adjustment(raw,fund.pk,data,token)
+            self.assertEqual(confirm_adjustment(raw,fund.pk,data,token),aid)
+            post("expense",expense,50,"2026-04-10")
+            with self.assertRaises(ValidationError):
+                preview_change(raw,fund.pk,receipt,"cancel",{"expected_version":1,"reason":"Mistake"})
+            with tenant_transaction(tid):
+                self.assertEqual(FundAdjustment.objects.count(),1)
+                self.assertEqual(FinEntry.objects.count(),3)
+                self.assertEqual(Fund.objects.get(pk=fund.pk).opening_amount,100)
+                feb=month_snapshot(fund,date(2026,2,1))
+                self.assertEqual((feb["carry_forward"],feb["income"],feb["adjustment"],feb["closing"]),(120,0,50,170))
+                march=month_snapshot(fund,date(2026,3,1))
+                self.assertEqual((march["carry_forward"],march["adjustment"],march["expense"],march["closing"]),(170,0,110,60))
+                FundPeriod.objects.create(tenant_id=tid,fund=fund,month=date(2026,5,1),locked=True)
+            with self.assertRaises(ValidationError):
+                preview_adjustment(raw,fund.pk,dict(data,request_id=str(uuid.uuid4())))
+            with self.assertRaises(ValidationError):
+                preview(raw,fund.pk,"opening",{"start_date":"2026-01-01","opening_amount":150})
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                FundAdjustment.objects.filter(pk=aid).update(amount=999)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                FundAdjustment.objects.filter(pk=aid).delete()
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                FundAdjustment.objects.create(tenant_id=tid,fund=foreign,event_date=date(2026,1,1),
+                    amount=5,reason="Fixture",actor=owner,request_id=uuid.uuid4(),request_digest="fixture")
+            with tenant_transaction(other):
+                self.assertFalse(FundAdjustment.objects.exists())
