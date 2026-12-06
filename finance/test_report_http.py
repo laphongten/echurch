@@ -135,6 +135,7 @@ class FinanceReportHTTPTests(TransactionTestCase):
     def test_entry_write_preview_confirm_and_cancel(self):
         from datetime import date
         from .models import FinEntryRevision
+        from tenancy.models import Person, PersonCapacity
         owner = self.pending("entry-ui-owner")
         other = self.pending("entry-ui-other")
         with self.runtime():
@@ -148,6 +149,10 @@ class FinanceReportHTTPTests(TransactionTestCase):
                 created_at=now,last_seen=now,second_factor_at=now)
             with tenant_transaction(other_tid):
                 foreign = Fund.objects.get(kind="self_support").pk
+                foreign_person=Person.objects.create(tenant_id=other_tid,member_code="TH-PICK-FOREIGN",
+                    full_name="Picker foreign fixture",normalized_name="picker foreign fixture",gender="male",address="Fixture")
+                PersonCapacity.objects.create(tenant_id=other_tid,person=foreign_person,kind="official",
+                    valid_from=date(2026,1,1),actor=other)
             with tenant_transaction(tid):
                 fund = Fund.objects.get(kind="self_support")
                 build = Fund.objects.get(kind="construction")
@@ -156,6 +161,11 @@ class FinanceReportHTTPTests(TransactionTestCase):
                 fund.save(update_fields=["start_date","opening_amount"])
                 category = FinCategory.objects.create(tenant_id=tid,fund=fund,kind="income",name="Entry income")
                 expense = FinCategory.objects.create(tenant_id=tid,fund=fund,kind="expense",name="Entry expense")
+                person=Person.objects.create(tenant_id=tid,member_code="TH-PICK-LOCAL",
+                    full_name="Picker local fixture",normalized_name="picker local fixture",gender="male",address="Fixture")
+                PersonCapacity.objects.create(tenant_id=tid,person=person,kind="official",valid_from=date(2026,1,1),actor=owner)
+                external=Person.objects.create(tenant_id=tid,full_name="Picker external fixture",normalized_name="picker external fixture")
+                PersonCapacity.objects.create(tenant_id=tid,person=external,kind="external",valid_from=date(2026,1,1),actor=owner)
                 member = TenantAccount.objects.get(account=owner)
                 group = PermissionGroup.objects.create(tenant_id=tid,name="Entry UI grant",scope_types=["fund"])
                 GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.create",field_group="")
@@ -191,6 +201,25 @@ class FinanceReportHTTPTests(TransactionTestCase):
                 entry=FinEntry.objects.get(fund=fund)
                 self.assertEqual(entry.amount,25)
                 self.assertEqual(entry.version,1)
+            self.assertEqual(client.post(url,dict(fields,find_donor="1",donor_query="Picker"),secure=True).status_code,403)
+            with tenant_transaction(tid):
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.create",field_group="donor")
+                person_group=PermissionGroup.objects.create(tenant_id=tid,name="Picker identity grant",scope_types=["church"])
+                for action,field in (("person.view","identity"),("person.view","state"),("person.search","identity")):
+                    GroupPermission.objects.create(tenant_id=tid,group=person_group,action_code=action,field_group=field)
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=person_group,issuer=owner,
+                    starts_at=now,scope_type="church")
+            found=client.post(url,dict(fields,find_donor="1",donor_query="Picker"),secure=True)
+            self.assertContains(found,"Picker local fixture")
+            self.assertNotContains(found,"Picker foreign fixture")
+            self.assertNotContains(found,"Picker external fixture")
+            picked=client.post(url,dict(fields,pick_donor=str(person.pk)),secure=True)
+            self.assertContains(picked,"Đã chọn: Picker local fixture")
+            self.assertEqual(picked.context["form"].initial["amount"],"25")
+            self.assertEqual(client.post(url,dict(fields,pick_donor=str(foreign_person.pk)),secure=True).status_code,403)
+            self.assertEqual(client.post(url,dict(fields,pick_donor=str(external.pk)),secure=True).status_code,403)
+            with tenant_transaction(tid):
+                self.assertEqual(FinEntry.objects.filter(fund=fund).count(),1)
             duplicate=client.post(url,dict(fields,request_id=str(uuid.uuid4())),secure=True)
             self.assertContains(duplicate,"Có dấu hiệu trùng giao dịch")
             detail=reverse("finance_entry_detail",args=[fund.pk,entry.pk])
@@ -226,10 +255,25 @@ class FinanceReportHTTPTests(TransactionTestCase):
             token=preview.context["preview"]["token"]
             self.assertEqual(client.post(cancel,dict(cancel_data,preview=token),secure=True).status_code,302)
             self.assertContains(client.get(detail,secure=True),"Đã hủy")
+            history=reverse("finance_entry_history",args=[fund.pk,entry.pk])
+            self.assertEqual(client.get(history,secure=True).status_code,403)
+            with tenant_transaction(tid):
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="audit.view",field_group="history")
+            page=client.get(history,secure=True)
+            self.assertContains(page,"Phiên bản 3")
+            self.assertNotContains(page,"Private fixture")
+            self.assertNotContains(page,"Cancel fixture")
+            with tenant_transaction(tid):
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="audit.view",field_group="donor")
+            page=client.get(history,secure=True)
+            self.assertContains(page,"&lt;script&gt;Private fixture&lt;/script&gt;")
+            self.assertContains(page,"Cancel fixture")
+            self.assertEqual(client.post(history,fields,secure=True).status_code,405)
             with tenant_transaction(tid):
                 self.assertEqual(FinEntry.objects.get(pk=entry.pk).status,"cancelled")
                 self.assertEqual(list(FinEntryRevision.objects.filter(entry=entry).order_by("sequence").values_list("action",flat=True)),["create","edit","cancel"])
                 grant.revoked_at=timezone.now()
                 grant.save(update_fields=["revoked_at"])
             self.assertEqual(client.get(detail,secure=True).status_code,403)
+            self.assertEqual(client.get(history,secure=True).status_code,403)
             self.assertEqual(client.post(url,fields,secure=True).status_code,403)
