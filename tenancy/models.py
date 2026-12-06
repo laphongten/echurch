@@ -117,6 +117,27 @@ class AgeRule(models.Model):
         ]
 
 
+class AgeCycle(models.Model):
+    """One church-wide scheduled cutoff; historical cycles are retained."""
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    notice_date = models.DateField()
+    cutoff_date = models.DateField()
+    recurring = models.BooleanField(default=False)
+    state = models.CharField(max_length=12, choices=[("scheduled","Đã lập lịch"),("running","Đang xử lý"),("completed","Đã kết thúc")], default="scheduled")
+    rule_version = models.ForeignKey(AgeRuleVersion, on_delete=models.PROTECT, null=True, blank=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","id"], name="age_cycle_tenant_id"),
+            models.UniqueConstraint(fields=["tenant","cutoff_date"], name="age_cycle_cutoff_unique"),
+            models.UniqueConstraint(fields=["tenant"], condition=models.Q(state__in=["scheduled","running"]), name="age_cycle_one_pending"),
+            models.CheckConstraint(condition=models.Q(notice_date__lte=models.F("cutoff_date")), name="age_cycle_notice_cutoff"),
+            models.CheckConstraint(condition=models.Q(state="scheduled",rule_version__isnull=True) | models.Q(state__in=["running","completed"],rule_version__isnull=False), name="age_cycle_state_version"),
+        ]
+
+
 class Person(models.Model):
     tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
     member_code = models.CharField(max_length=40, blank=True, null=True)
