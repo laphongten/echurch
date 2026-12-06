@@ -13,6 +13,7 @@
 <section aria-label="Xem trước"><h2>Xác nhận thay đổi</h2>
 {% if operation == 'category_delete' %}<p>Danh mục sẽ bị xóa khỏi quỹ.</p>{% endif %}
 <p>Kiểm tra lại thông tin trên trước khi xác nhận. Nếu chỉnh dữ liệu, phải xem trước lại.</p>
+<dl>{% for change in changes %}<dt>{{ change.label }}</dt><dd>Trước: {{ change.before|default_if_none:"—" }} · Sau: {{ change.after|default_if_none:"—" }}</dd>{% endfor %}</dl>
 <input type="hidden" name="preview" value="{{ preview.token }}">
 <button type="submit">Xác nhận</button>
 <a href="{{ request.path }}">Hủy / xem trước lại</a>
