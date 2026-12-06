@@ -125,6 +125,8 @@ class AgeCycle(models.Model):
     recurring = models.BooleanField(default=False)
     state = models.CharField(max_length=12, choices=[("scheduled","Đã lập lịch"),("running","Đang xử lý"),("completed","Đã kết thúc")], default="scheduled")
     rule_version = models.ForeignKey(AgeRuleVersion, on_delete=models.PROTECT, null=True, blank=True)
+    preview_digest = models.CharField(max_length=64, blank=True, default="")
+    previewed_on = models.DateField(null=True, blank=True)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     recorded_at = models.DateTimeField(auto_now_add=True)
 
