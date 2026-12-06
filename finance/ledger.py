@@ -1,6 +1,6 @@
 """Ordinary receipts/payments, under exact fund grants and tenant/fund locks.
 
-No HTTP endpoint, transfers, adjustment, donor or receipt data yet. Future
+No HTTP endpoint, transfers, donor or receipt data yet. Future
 ledger sources must be integrated before enabling mutations with those models.
 """
 import hashlib
@@ -17,7 +17,7 @@ from tenancy.models import AuditEvent
 from tenancy.organization import clean_fields
 from tenancy.scope_policy import Scope, scoped_access
 
-from .models import FinCategory, FinEntry, FinEntryRevision, Fund, FundPeriod
+from .models import FinCategory, FinEntry, FinEntryRevision, Fund, FundAdjustment, FundPeriod
 from .services import MAX_VND, fund_state, require_known_ledger, writable
 
 SALT = "finance-entry-create"
@@ -68,7 +68,7 @@ def check_date_and_period(fund, day):
         raise ValidationError("Giao dịch ảnh hưởng kỳ đã khóa; cần đối chiếu và mở lại đúng quyền.")
 
 
-def check_balance(fund, day, kind, amount, *, remove=None):
+def check_balance(fund, day, kind, amount, *, remove=None, adjustment=0):
     if fund.kind == Fund.Kind.SEASON:
         return
     # Group by effective day, not creation order. Check all subsequent
@@ -84,8 +84,13 @@ def check_balance(fund, day, kind, amount, *, remove=None):
         if not fund.start_date or d < fund.start_date:
             raise ValidationError("Sổ có giao dịch trước ngày quản lý; cần đối chiếu.")
         deltas[d] = deltas.get(d,0) + (row["total"] if row["kind"]=="income" else -row["total"])
+    for row in FundAdjustment.objects.filter(tenant_id=fund.tenant_id,fund=fund).values("event_date").annotate(total=Sum("amount")):
+        d=row["event_date"]
+        if not fund.start_date or d<fund.start_date:
+            raise ValidationError("Điều chỉnh trước ngày quản lý; cần đối chiếu.")
+        deltas[d]=deltas.get(d,0)+row["total"]
     if day is not None:
-        deltas[day] = deltas.get(day,0) + (amount if kind=="income" else -amount)
+        deltas[day] = deltas.get(day,0) + (amount if kind=="income" else -amount) + adjustment
     for d in sorted(deltas):
         balance += deltas[d]
         if balance < 0:
