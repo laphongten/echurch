@@ -6,7 +6,7 @@ from django.db.models import Q
 from django.utils import timezone
 from accounts.security import normalize_identity
 from .models import (AuditEvent, BnMembership, CpMembership, MemberState, Person,
-    PersonCapacity, PersonMerge, PersonVersion, UnitOfficeAssignment, UnitOfficeRole)
+    PersonCapacity, PersonMerge, PersonVersion, UnitOfficeAssignment, UnitOfficeRole, UnitOfficeWarning)
 from .organization import authorized, can, clean_fields
 from .scope_policy import Scope, permission_tuple_exists
 from .people import allowed, close_period, digest_data
@@ -287,3 +287,104 @@ def confirm(raw,unit_id,operation,target,data,token):
             object_kind="unit_office_assignment",object_id=str(obj.pk),result="success",
             before={"unit_office":before},after={"closed":snapshot(old),"new":snapshot(new),"operation":operation})
         return obj.pk
+
+
+WARNING_SALT="unit-office-warning"
+
+
+def record_unit_warnings(event, *, lost_cp=None, lost_bn=None):
+    """Called only from trusted writers, in the transaction of the source event."""
+    candidates=UnitOfficeAssignment.objects.filter(tenant_id=event.tenant_id,
+        person_id=event.person_id,valid_to__isnull=True,unit__kind__in=("cp","bn"))
+    kinds=[]
+    if event.action=="person.state":
+        kind=event.after.get("state")
+        if kind in ("inactive","deceased") and event.before.get("state")!=kind:
+            kinds.append((kind,candidates))
+    if event.action=="person.change_capacity" and event.after.get("capacity")=="Hồ sơ bổ sung":
+        kinds.append(("capacity",candidates))
+    if lost_cp is not None:
+        kinds.append(("cp_move",candidates.filter(unit_id=lost_cp,unit__kind="cp")))
+    if lost_bn is not None and not BnMembership.objects.filter(tenant_id=event.tenant_id,
+            person_id=event.person_id,department_id=lost_bn,valid_to__isnull=True).exists():
+        kinds.append(("bn_move",candidates.filter(unit_id=lost_bn,unit__kind="bn")))
+    for kind,rows in kinds:
+        for row in rows.filter(Q(valid_from__lt=event.effective_on)|Q(valid_from=event.effective_on,
+                from_sequence__lte=event.sequence)):
+            UnitOfficeWarning.objects.get_or_create(tenant_id=event.tenant_id,assignment=row,
+                cause_event=event,kind=kind)
+
+
+class WarningForm(forms.Form):
+    resolution=forms.CharField(max_length=500)
+
+
+def require_review(p,unit):
+    if not can(p,"leadership.review",unit) or not all(field_allowed(p,unit,"person.view",f)
+            for f in ("identity","state")):
+        raise PermissionDenied()
+
+
+def warning_rows(raw,unit_id,*,history=False,page=None):
+    from django.core.paginator import Paginator
+    with authorized(raw,["org.view"],unit_id=unit_id) as (p,unit):
+        unit_guard(unit)
+        require_review(p,unit)
+        if history and not field_allowed(p,unit,"audit.view","history"):
+            raise PermissionDenied()
+        rows=UnitOfficeWarning.objects.filter(tenant_id=p.tenant_id,assignment__unit=unit,
+            resolved_at__isnull=not history).select_related("assignment__person","assignment__role","cause_event")
+        pg=Paginator(rows.order_by("-cause_event__effective_on","-pk"),25).get_page(page)
+        return {"rows":[{"id":row.pk,"name":row.assignment.person.full_name,"role":row.assignment.role.name,
+            "kind":row.get_kind_display(),"day":row.cause_event.effective_on,"ended":row.assignment.valid_to is not None,
+            **({"resolution":row.resolution,"resolved_at":row.resolved_at,"resolved_by":row.resolved_by_id} if history else {})}
+            for row in pg],"count":pg.paginator.count,"nav":{"number":pg.number,
+            "previous":pg.previous_page_number() if pg.has_previous() else None,
+            "next":pg.next_page_number() if pg.has_next() else None}}
+
+
+def prepare_warning(p,unit,warning_id,data):
+    unit_guard(unit)
+    require_review(p,unit)
+    row=UnitOfficeWarning.objects.filter(tenant_id=p.tenant_id,assignment__unit=unit,pk=warning_id,
+        resolved_at__isnull=True).select_related("assignment__person","assignment__role","cause_event").first()
+    if row is None:
+        raise PermissionDenied()
+    d=clean_fields(WarningForm(data),data)
+    office=row.assignment
+    state=MemberState.objects.filter(tenant_id=p.tenant_id,person_id=office.person_id,valid_to__isnull=True).first()
+    capacity=PersonCapacity.objects.filter(tenant_id=p.tenant_id,person_id=office.person_id,valid_to__isnull=True).first()
+    members=membership(p,unit,office.person,timezone.localdate())
+    if office.valid_to is None:
+        if row.kind=="deceased" or (state and state.state=="deceased") or not capacity or capacity.kind!="official":
+            raise ValidationError("Cần xác nhận kết thúc chức vụ trước khi xử lý cảnh báo.")
+        if unit.kind=="cp" and not members:
+            raise ValidationError("Cần kết thúc chức vụ tại Chi Phái cũ trước khi xử lý cảnh báo.")
+        if row.kind=="bn_move" and (not state or state.state!="active"):
+            raise ValidationError("Chỉ xác nhận tiếp tục theo ngoại lệ khi Tín Hữu đang sinh hoạt.")
+    proof={"tenant":p.tenant_id,"actor":p.account_id,"unit":unit.pk,"warning":row.pk,
+        "digest":digest_data({"event":row.cause_event_id,"office":snapshot(office),"state":state.pk if state else None,
+            "capacity":capacity.pk if capacity else None,"members":members,"resolution":d["resolution"]},[])}
+    return row,d,proof
+
+
+def preview_warning(raw,unit_id,warning_id,data):
+    with authorized(raw,["org.view"],unit_id=unit_id) as (p,unit):
+        row,d,proof=prepare_warning(p,unit,warning_id,data)
+        return {"token":signing.dumps(proof,salt=WARNING_SALT),"name":row.assignment.person.full_name,
+            "role":row.assignment.role.name,"kind":row.get_kind_display(),"ended":row.assignment.valid_to is not None,
+            "resolution":d["resolution"]}
+
+
+def confirm_warning(raw,unit_id,warning_id,data,token):
+    with authorized(raw,["org.view"],unit_id=unit_id) as (p,unit):
+        row,d,proof=prepare_warning(p,unit,warning_id,data)
+        check_token(token,WARNING_SALT,proof)
+        row.resolved_by_id=p.account_id
+        row.resolved_at=timezone.now()
+        row.resolution=d["resolution"]
+        row.save(update_fields=["resolved_by","resolved_at","resolution"])
+        AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,action="leadership.review",
+            object_kind="unit_office_warning",object_id=str(row.pk),result="success",reason=row.resolution,
+            after={"unit_id":unit.pk,"assignment_id":row.assignment_id,"cause_event_id":row.cause_event_id})
+        return row.pk
