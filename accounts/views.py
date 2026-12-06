@@ -215,6 +215,8 @@ def home(request):
         from tenancy.church_leadership import can_view as can_view_leadership
         can_leadership = can_view_leadership(principal)
         cp_history_units = history_branch_options(principal)
+        from tenancy.departments import can_view_age_results
+        can_age_history = can_view_age_results(principal)
         from tenancy.chi_phai import scoped_branch_options
         cp_move_units = scoped_branch_options(principal)
     try:
@@ -222,7 +224,7 @@ def home(request):
             can_manage = True
     except PermissionDenied:
         can_manage = False
-    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit, "can_org": can_org, "can_units": can_units, "can_people": can_people, "can_ministry": can_ministry, "can_leadership": can_leadership, "cp_move_units": cp_move_units, "cp_history_units": cp_history_units})
+    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit, "can_org": can_org, "can_units": can_units, "can_people": can_people, "can_ministry": can_ministry, "can_leadership": can_leadership, "cp_move_units": cp_move_units, "cp_history_units": cp_history_units, "can_age_history": can_age_history})
 
 
 @never_cache
@@ -1263,6 +1265,15 @@ def department_age(request, department_id, subgroup_id=None):
         else:
             return redirect("department_detail", department_id=department_id)
     return render(request, "organization/department_form.html", {"form": form, "heading": "Cấu hình tuổi dự kiến"})
+
+
+@never_cache
+@require_http_methods(["GET"])
+def church_age_history(request):
+    from tenancy.departments import church_age_history as read_history
+    data=read_history(raw_session(request),cycle_id=request.GET.get("result_cycle"),
+        page=request.GET.get("result_page"),notice_page=request.GET.get("page"))
+    return render(request,"organization/age_history.html",data)
 
 
 @never_cache
