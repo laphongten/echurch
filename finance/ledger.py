@@ -33,16 +33,18 @@ class DonorForm(forms.Form):
     donor_name=forms.CharField(max_length=250,required=False)
 
 
-def donor_people(principal, fund):
+def donor_people(principal, fund, *, search=False):
     """One policy for donor selection and final validation; official persons only."""
     people=official_query(principal)
-    if all(allowed(principal,"person.view",field) for field in ("identity","state")):
+    if all(allowed(principal,"person.view",field) for field in ("identity","state")) and (
+            not search or allowed(principal,"person.search","identity")):
         return people
     if not fund.unit_id or not fund.unit.active:
         return people.none()
     scope=Scope("unit",fund.unit_id)
     if not all(permission_tuple_exists(principal,scope,a,f)
-               for a,f in (("org.view",""),("person.view","identity"),("person.view","state"))):
+               for a,f in (("org.view",""),("person.view","identity"),("person.view","state"))) or (
+                search and not permission_tuple_exists(principal,scope,"person.search","identity")):
         return people.none()
     common={"tenant_id":principal.tenant_id,"valid_to__isnull":True}
     cp=CpMembership.objects.filter(**common,branch_id=fund.unit_id,branch__active=True).values("person_id")
