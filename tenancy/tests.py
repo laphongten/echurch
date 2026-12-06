@@ -8304,14 +8304,40 @@ class RegistrationTests(TransactionTestCase):
                 self.assertTrue(download_receipt(raw,fund.pk,eid,ids[0])["content"].startswith(bytes([137])+b"PNG"))
                 with self.assertRaises(PermissionDenied):
                     download_receipt(raw,foreign.pk,eid,ids[0])
+                replacement={"expected_version":4,"reason":"Replace fixture","remove_ids":[ids[0]]}
+                token=preview_attach(raw,fund.pk,eid,replacement,[image_upload()])["token"]
+                new_ids=confirm_attach(raw,fund.pk,eid,replacement,[image_upload()],token)
+                self.assertEqual({row["id"] for row in list_receipts(raw,fund.pk,eid)},{ids[1],new_ids[0]})
+                with self.assertRaises(PermissionDenied):
+                    download_receipt(raw,fund.pk,eid,ids[0])
+                with self.assertRaises(PermissionDenied):
+                    download_receipt(raw,fund.pk,eid,ids[0],history=True)
+                grant("audit.view","receipt")
+                self.assertTrue(download_receipt(raw,fund.pk,eid,ids[0],history=True)["content"].startswith(bytes([137])+b"PNG"))
+                removal={"expected_version":5,"reason":"Remove fixture","remove_ids":[ids[1]]}
+                token=preview_attach(raw,fund.pk,eid,removal,[])["token"]
+                confirm_attach(raw,fund.pk,eid,removal,[],token)
+                self.assertEqual(len(list_receipts(raw,fund.pk,eid)),1)
+                initial=dict(data,request_id=str(uuid.uuid4()))
+                with self.assertRaises(PermissionDenied):
+                    preview_entry(raw,fund.pk,initial,uploads=[image_upload()])
+                grant("finance.create","receipt")
+                token=preview_entry(raw,fund.pk,initial,uploads=[image_upload()])["token"]
+                with self.assertRaises(ValidationError):
+                    confirm_entry(raw,fund.pk,initial,token,uploads=[])
+                initial_id=confirm_entry(raw,fund.pk,initial,token,uploads=[image_upload()])
+                self.assertEqual(confirm_entry(raw,fund.pk,initial,token,uploads=[image_upload()]),initial_id)
+                self.assertEqual(len(list_receipts(raw,fund.pk,initial_id)),1)
+                self.assertEqual(len(list_receipts(raw,fund.pk,eid,history=True)),3)
                 with tenant_transaction(tid):
                     donor_grant.delete()
-                    self.assertEqual(EntryReceipt.objects.count(),2)
+                    self.assertEqual(EntryReceipt.objects.count(),4)
+                    self.assertEqual(EntryReceipt.objects.filter(retired_at__isnull=False).count(),2)
                     FundPeriod.objects.create(tenant_id=tid,fund=fund,month=date(2026,2,1),locked=True)
                 with self.assertRaises(PermissionDenied):
                     download_receipt(raw,fund.pk,eid,ids[0])
                 with self.assertRaises(ValidationError):
-                    preview_attach(raw,fund.pk,eid,dict(attach,expected_version=4),[image_upload()])
+                    preview_attach(raw,fund.pk,eid,dict(attach,expected_version=6),[image_upload()])
             with tenant_transaction(other):
                 self.assertFalse(EntryReceipt.objects.exists())
 
@@ -8527,3 +8553,107 @@ class RegistrationTests(TransactionTestCase):
                 self.assertTrue(OrganizationUnit.objects.get(pk=unit.pk).active)
                 self.assertFalse(FundTransfer.objects.filter(source=unit_fund).exists())
                 self.assertFalse(FundTransfer.objects.filter(target=unit_fund).exists())
+
+    def test_finance_unit_disable_and_closed_unit_reprocessing(self):
+        from datetime import date
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from finance.models import FinCategory, FinEntry, FundVersion
+        from finance.ledger import preview_entry, confirm_entry, preview_change, confirm_change
+        from finance.periods import preview_period, confirm_period
+        from finance.unit_settlement import (preview_unit_settlement, confirm_unit_settlement,
+            preview_unit_reprocess, confirm_unit_reprocess, preview_unit_resettle,
+            confirm_unit_resettle, financial_closure_ready)
+        from .models import OrganizationUnit, AuditEvent
+        from .organization import preview_disable_unit, confirm_disable_unit, unit_detail
+
+        owner=self.pending("unit-close-owner")
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Unit close fixture","Fixture").request_id,owner.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            day=date(2026,1,10)
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                unit=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="Unit fixture")
+                fund=Fund.objects.create(tenant_id=tid,kind="unit",unit=unit,name="Unit fixture",start_date=day)
+                income=FinCategory.objects.create(tenant_id=tid,fund=fund,kind="income",name="Income")
+                expense=FinCategory.objects.create(tenant_id=tid,fund=fund,kind="expense",name="Expense")
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Unit finance fixture",scope_types=["fund"])
+                for action in ("finance.create","finance.edit","finance.cancel","finance.lock","finance.reopen","finance.settle"):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group="")
+                def grant_finance():
+                    return AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                        starts_at=now,scope_type="fund",scope_fund=fund)
+                grant=grant_finance()
+                church=PermissionGroup.objects.create(tenant_id=tid,name="Unit cessation fixture",scope_types=["church"])
+                for action in ("org.view","org.update"):
+                    GroupPermission.objects.create(tenant_id=tid,group=church,action_code=action,field_group="")
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=church,issuer=owner,
+                    starts_at=now,scope_type="church")
+            disable={"effective_on":timezone.localdate().isoformat(),"reason":"Closure fixture"}
+            with self.assertRaises(PermissionDenied):
+                preview_disable_unit(raw,unit.pk,disable)
+            with tenant_transaction(tid):
+                GroupPermission.objects.create(tenant_id=tid,group=church,action_code="org.disable",field_group="")
+            self.assertIsNone(preview_disable_unit(raw,unit.pk,disable)["token"])
+            def post(kind,cat):
+                data={"request_id":str(uuid.uuid4()),"event_date":day.isoformat(),"kind":kind,
+                      "category_id":cat.pk,"amount":100,"method":"cash","content":"Fixture"}
+                return confirm_entry(raw,fund.pk,data,preview_entry(raw,fund.pk,data)["token"])
+            receipt=post("income",income)
+            settlement={"close_date":day.isoformat(),"reason":"Settle fixture"}
+            with self.assertRaises(ValidationError):
+                preview_unit_settlement(raw,fund.pk,settlement)
+            payment=post("expense",expense)
+            period={"month":"2026-01-01","reason":"Reconcile fixture"}
+            confirm_period(raw,fund.pk,"lock",period,preview_period(raw,fund.pk,"lock",period)["token"])
+            confirm_unit_settlement(raw,fund.pk,settlement,preview_unit_settlement(raw,fund.pk,settlement)["token"])
+            self.assertIsNone(preview_disable_unit(raw,unit.pk,disable)["token"])
+            with tenant_transaction(tid):
+                grant.revoked_at=timezone.now()
+                grant.save(update_fields=["revoked_at"])
+            token=preview_disable_unit(raw,unit.pk,disable)["token"]
+            self.assertIsNotNone(token)
+            with self.assertRaises(ValidationError):
+                confirm_disable_unit(raw,unit.pk,dict(disable,reason="Tampered"),token)
+            confirm_disable_unit(raw,unit.pk,disable,token)
+            self.assertFalse(unit_detail(raw,unit.pk)["active"])
+            self.assertFalse(unit_detail(raw,unit.pk)["can_edit"])
+            with self.assertRaises(PermissionDenied):
+                confirm_disable_unit(raw,unit.pk,disable,token)
+            with tenant_transaction(tid):
+                self.assertFalse(OrganizationUnit.objects.get(pk=unit.pk).active)
+                grant_finance()
+                version=FundVersion.objects.filter(fund=fund).latest("sequence")
+            change={"expected_version":1,"reason":"Correction fixture","event_date":day.isoformat(),
+                    "category_id":expense.pk,"amount":100,"method":"bank","content":"Correction"}
+            with self.assertRaises(PermissionDenied):
+                preview_change(raw,fund.pk,payment,"edit",change,_unit_correction=True)
+            reprocess={"expected_sequence":version.sequence,"reason":"Reprocess fixture"}
+            confirm_unit_reprocess(raw,fund.pk,reprocess,preview_unit_reprocess(raw,fund.pk,reprocess)["token"])
+            with self.assertRaises(PermissionDenied):
+                preview_change(raw,fund.pk,payment,"edit",change)
+            with self.assertRaises(ValidationError):
+                preview_change(raw,fund.pk,payment,"edit",change,_unit_correction=True)
+            token=preview_period(raw,fund.pk,"reopen",period,_unit_correction=True)["token"]
+            confirm_period(raw,fund.pk,"reopen",period,token,_unit_correction=True)
+            token=preview_change(raw,fund.pk,payment,"edit",change,_unit_correction=True)["token"]
+            confirm_change(raw,fund.pk,payment,"edit",change,token,_unit_correction=True)
+            with self.assertRaises(ValidationError):
+                preview_unit_resettle(raw,fund.pk,settlement)
+            token=preview_period(raw,fund.pk,"lock",period,_unit_correction=True)["token"]
+            confirm_period(raw,fund.pk,"lock",period,token,_unit_correction=True)
+            confirm_unit_resettle(raw,fund.pk,settlement,preview_unit_resettle(raw,fund.pk,settlement)["token"])
+            with tenant_transaction(tid):
+                self.assertFalse(OrganizationUnit.objects.get(pk=unit.pk).active)
+                self.assertTrue(financial_closure_ready(Fund.objects.get(pk=fund.pk)))
+                self.assertEqual(FinEntry.objects.get(pk=payment).method,"bank")
+                self.assertEqual(AuditEvent.objects.filter(action="org.disable").count(),1)
+            with self.assertRaises(PermissionDenied):
+                preview_period(raw,fund.pk,"reopen",period,_unit_correction=True)

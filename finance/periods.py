@@ -91,18 +91,30 @@ def prepare_period(principal,fund,operation,data):
     return period,month,reason,before,after,proof
 
 
-def preview_period(raw,fund_id,operation,data):
+def preview_period(raw,fund_id,operation,data,*,_unit_correction=False):
+    from .unit_settlement import correction_pending,require_correction
+    guard=correction_pending if _unit_correction else writable
     with scoped_access(raw,Scope("fund",fund_id),period_action(operation),
-                       business_guard=writable) as (principal,fund):
+                       business_guard=guard) as (principal,fund):
         fund=locked_fund(principal,fund)
+        if _unit_correction:
+            require_correction(principal,fund)
+            if clean_fields(PeriodForm(data),data)["month"]>fund.close_date.replace(day=1):
+                raise ValidationError("Kỳ sau ngày quyết toán.")
         _,_,_,before,after,proof=prepare_period(principal,fund,operation,data)
         return {"before":before,"after":after,"token":signing.dumps(proof,salt=SALT)}
 
 
-def confirm_period(raw,fund_id,operation,data,token):
+def confirm_period(raw,fund_id,operation,data,token,*,_unit_correction=False):
+    from .unit_settlement import correction_pending,require_correction
+    guard=correction_pending if _unit_correction else writable
     with scoped_access(raw,Scope("fund",fund_id),period_action(operation),
-                       business_guard=writable) as (principal,fund):
+                       business_guard=guard) as (principal,fund):
         fund=locked_fund(principal,fund)
+        if _unit_correction:
+            require_correction(principal,fund)
+            if clean_fields(PeriodForm(data),data)["month"]>fund.close_date.replace(day=1):
+                raise ValidationError("Kỳ sau ngày quyết toán.")
         period,month,reason,before,after,proof=prepare_period(principal,fund,operation,data)
         check_token(token,SALT,proof)
         if period is None:

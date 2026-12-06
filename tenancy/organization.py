@@ -70,14 +70,17 @@ def can(principal, action, unit=None):
 
 
 @contextmanager
-def authorized(raw, actions, *, unit_id=None):
+def authorized(raw, actions, *, unit_id=None, include_inactive=False):
     actor = None
     try:
         with resolved_session(raw) as (principal, session, _, _):
             actor = principal.account_id
             unit = None
             if unit_id is not None:
-                unit = OrganizationUnit.objects.filter(pk=unit_id, tenant_id=principal.tenant_id, active=True).first()
+                units=OrganizationUnit.objects.filter(pk=unit_id,tenant_id=principal.tenant_id)
+                if not (include_inactive and actions==["org.view"] and can(principal,"org.view")):
+                    units=units.filter(active=True)
+                unit=units.first()
                 if unit is None:
                     raise PermissionDenied()
             if not all(can(principal, action, unit) for action in actions):
@@ -166,7 +169,7 @@ def closure_blockers(principal, unit, subgroup=None):
     """
     from django.db.models import Q
     from .models import (AccessGrant, AgeRule, BaseAttendance, BnMembership,
-        CpMembership, Subgroup, SubgroupMembership, UnitOfficeAssignment)
+        CpMembership, Invitation, Subgroup, SubgroupMembership, UnitOfficeAssignment)
     if not can(principal,"org.view") or not can(principal,"org.update"):
         raise PermissionDenied()
     if unit.tenant_id!=principal.tenant_id or not unit.active:
@@ -201,10 +204,18 @@ def closure_blockers(principal, unit, subgroup=None):
     now=timezone.now()
     # Include future grants not expired/revoked: they must not activate
     # unexpectedly after closure. No identity or permission details exposed.
-    if AccessGrant.objects.filter(tenant_id=principal.tenant_id,revoked_at__isnull=True).filter(
+    grants=AccessGrant.objects.filter(tenant_id=principal.tenant_id,revoked_at__isnull=True).filter(
         Q(expires_at__isnull=True)|Q(expires_at__gt=now)).filter(
-        Q(scope_type="unit",scope_unit=unit)|Q(scope_type="fund",scope_fund__unit=unit)).exists():
+        Q(scope_type="unit",scope_unit=unit)|Q(scope_type="fund",scope_fund__unit=unit))
+    read_only={"finance.view","finance.detail","finance.monitor","report.export","file.download","audit.view"}
+    # Explicit history-only fund grants may survive closure. Do not change grants.
+    if grants.filter(scope_type="unit").exists() or GroupPermission.objects.filter(
+            tenant_id=principal.tenant_id,group_id__in=grants.filter(scope_type="fund").values("group_id")
+            ).exclude(action_code__in=read_only).exists():
         blocks.append("Còn quyền theo đơn vị hoặc quỹ cần xử lý.")
+    if Invitation.objects.filter(tenant_id=principal.tenant_id,revoked_at__isnull=True,consumed_at__isnull=True,expires_at__gt=now).filter(
+            Q(scope_type="unit",scope_unit=unit)|Q(scope_type="fund",scope_fund__unit=unit)).exists():
+        blocks.append("Còn lời mời chưa sử dụng theo đơn vị hoặc quỹ cần xử lý.")
     from finance.unit_settlement import financial_closure_ready
     fund=Fund.objects.filter(tenant_id=principal.tenant_id,unit=unit,kind=Fund.Kind.UNIT).first()
     if fund is None:
@@ -215,11 +226,15 @@ def closure_blockers(principal, unit, subgroup=None):
 
 
 def unit_detail(raw, unit_id):
-    with authorized(raw, ["org.view"], unit_id=unit_id) as (principal, unit):
+    with authorized(raw, ["org.view"], unit_id=unit_id,include_inactive=True) as (principal, unit):
+        if not unit.active:
+            return {"id":unit.pk,"kind":unit.kind,"kind_label":unit.get_kind_display(),
+                    "active":False,"fields":values(unit,BASE_FIELDS),"can_edit":False,
+                    "can_leadership":False,"can_attendance":False,"closure_blockers":None}
         from .base_attendance import attendance_scope
         from .unit_offices import field_allowed
         return {"can_leadership":unit.kind in ("cp","bn","hn","dn") and field_allowed(principal,unit,"person.view","identity"),
-                "id": unit.pk, "kind": unit.kind, "kind_label": unit.get_kind_display(),
+                "id": unit.pk, "kind": unit.kind, "kind_label": unit.get_kind_display(), "active":True,
                 "fields": values(unit, BASE_FIELDS), "can_edit": can(principal, "org.update", unit),
                 "can_attendance": attendance_scope(principal,unit) is not None,
                 "closure_blockers": closure_blockers(principal,unit) if can(principal,"org.view") and can(principal,"org.update") else None}
@@ -255,3 +270,63 @@ def unit_list(raw, page_number):
     except PermissionDenied:
         SecurityEvent.objects.create(account_id=actor, action="access.denied", result="denied")
         raise
+
+
+class DisableUnitForm(forms.Form):
+    effective_on=forms.DateField()
+    reason=forms.CharField(max_length=10000)
+
+
+def prepare_disable(principal,unit,data):
+    from django.db.models import Max
+    from finance.ledger import digest
+    from finance.models import FundVersion
+    from .models import AgeCycle
+    from .departments import coverage,version_for
+    if not all(can(principal,a) for a in ("org.view","org.update","org.disable")):
+        raise PermissionDenied()
+    cleaned=clean_fields(DisableUnitForm(data),data)
+    # Current active flag is not a scheduled or retroactive interval.
+    if cleaned["effective_on"]!=timezone.localdate():
+        raise ValidationError("Chỉ xác nhận ngừng tại ngày thực hiện.")
+    unit=OrganizationUnit.objects.select_for_update().get(tenant_id=principal.tenant_id,pk=unit.pk,active=True)
+    blocks=closure_blockers(principal,unit)
+    if unit.kind=="bn" and unit.department_mode=="age":
+        current=version_for(principal.tenant_id,"current")
+        if not coverage(principal.tenant_id,current) or AgeCycle.objects.filter(
+                tenant_id=principal.tenant_id,state="running").exists():
+            blocks.append("Cần xác minh bao phủ tuổi và hoàn thành kỳ Tiễn–Đón đang chạy.")
+    if blocks:
+        return unit,cleaned,blocks,None
+    fund=Fund.objects.select_for_update().get(tenant_id=principal.tenant_id,unit=unit,kind=Fund.Kind.UNIT)
+    latest=FundVersion.objects.filter(tenant_id=principal.tenant_id,fund=fund).order_by("-sequence").first()
+    proof={"tenant":principal.tenant_id,"actor":principal.account_id,"unit":unit.pk,
+           "fund":fund.pk,"settlement_sequence":latest.sequence,
+           "effective_on":cleaned["effective_on"].isoformat(),"reason_digest":digest(cleaned["reason"]),
+           "unit_digest":digest(values(unit,BASE_FIELDS)),
+           "audit_marker":AuditEvent.objects.filter(tenant_id=principal.tenant_id).aggregate(last=Max("pk"))["last"]}
+    return unit,cleaned,[],proof
+
+
+def preview_disable_unit(raw,unit_id,data):
+    from django.core import signing
+    with authorized(raw,["org.view","org.update","org.disable"],unit_id=unit_id) as (principal,unit):
+        _,_,blocks,proof=prepare_disable(principal,unit,data)
+        return {"blockers":blocks,"token":signing.dumps(proof,salt="org-unit-disable") if proof else None}
+
+
+def confirm_disable_unit(raw,unit_id,data,token):
+    from .external_people import check_token
+    with authorized(raw,["org.view","org.update","org.disable"],unit_id=unit_id) as (principal,unit):
+        unit,cleaned,blocks,proof=prepare_disable(principal,unit,data)
+        if blocks:
+            raise ValidationError("Đơn vị chưa đủ điều kiện ngừng.")
+        check_token(token,"org-unit-disable",proof)
+        unit.active=False
+        unit.save(update_fields=["active"])
+        AuditEvent.objects.create(tenant_id=principal.tenant_id,actor_id=principal.account_id,
+            action="org.disable",object_kind="organization_unit",object_id=str(unit.pk),
+            result="success",reason=cleaned["reason"],before={"active":True},
+            after={"active":False,"effective_on":proof["effective_on"],"fund_id":proof["fund"],
+                   "settlement_sequence":proof["settlement_sequence"]})
+        return unit.pk
