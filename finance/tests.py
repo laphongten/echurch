@@ -76,42 +76,42 @@ class FinanceSettingsHTTPTests(TransactionTestCase):
                     GroupPermission.objects.create(tenant_id=tid, group=group, action_code=action, field_group="")
                 grant = AccessGrant.objects.create(tenant_id=tid, member=member, group=group, issuer=owner,
                     starts_at=now, scope_type="fund", scope_fund=main)
-            client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver", HTTP_X_FORWARDED_PROTO="https")
+            client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
             client.cookies["echurch_auth"] = raw
             url = reverse("finance_settings")
-            page = client.get(url)
+            page = client.get(url, secure=True)
             self.assertContains(page, "Thiết lập Tài Chính")
             self.assertContains(page, main.name)
             self.assertNotContains(page, build.name)
             self.assertNotContains(page, "Tạo quỹ phát sinh")
             opening = reverse("finance_setup_change", args=[main.pk, "opening"])
-            self.assertEqual(client.get(reverse("finance_setup_change", args=[foreign,"opening"])).status_code, 403)
-            self.assertEqual(client.get(reverse("finance_setup_change", args=[build.pk,"opening"])).status_code, 403)
-            self.assertEqual(client.get(reverse("finance_season_create")).status_code, 403)
-            form = client.get(opening)
+            self.assertEqual(client.get(reverse("finance_setup_change", args=[foreign,"opening"]), secure=True).status_code, 403)
+            self.assertEqual(client.get(reverse("finance_setup_change", args=[build.pk,"opening"]), secure=True).status_code, 403)
+            self.assertEqual(client.get(reverse("finance_season_create"), secure=True).status_code, 403)
+            form = client.get(opening, secure=True)
             self.assertEqual(form.status_code, 200)
             data = {"start_date":"2026-01-10", "opening_amount":"125", "opening_note":"Fixture"}
-            self.assertEqual(client.post(opening, data).status_code, 403)
+            self.assertEqual(client.post(opening, data, secure=True).status_code, 403)
             data["csrfmiddlewaretoken"] = client.cookies["csrftoken"].value
-            preview = client.post(opening, data)
+            preview = client.post(opening, data, secure=True)
             self.assertContains(preview, "Xác nhận thay đổi")
             token = preview.context["preview"]["token"]
             with tenant_transaction(tid):
                 self.assertIsNone(Fund.objects.get(pk=main.pk).start_date)
-            self.assertEqual(client.post(opening, dict(data, opening_amount="999", preview=token)).status_code, 400)
-            self.assertEqual(client.post(opening, dict(data, preview=token)).status_code, 302)
+            self.assertEqual(client.post(opening, dict(data, opening_amount="999", preview=token), secure=True).status_code, 400)
+            self.assertEqual(client.post(opening, dict(data, preview=token), secure=True).status_code, 302)
             with tenant_transaction(tid):
                 self.assertEqual(Fund.objects.get(pk=main.pk).opening_amount,125)
             category = reverse("finance_setup_change", args=[main.pk, "category_create"])
             values = {"name":"Thu fixture", "kind":"income", "position":"1",
                       "csrfmiddlewaretoken":client.cookies["csrftoken"].value}
-            preview = client.post(category, values)
+            preview = client.post(category, values, secure=True)
             self.assertEqual(preview.status_code, 200)
             token = preview.context["preview"]["token"]
-            self.assertEqual(client.post(category,dict(values,preview=token)).status_code,302)
+            self.assertEqual(client.post(category,dict(values,preview=token), secure=True).status_code,302)
             with tenant_transaction(tid):
                 self.assertEqual(FinCategory.objects.get(fund=main).name,"Thu fixture")
                 grant.revoked_at = timezone.now()
                 grant.save(update_fields=["revoked_at"])
-            self.assertEqual(client.get(url).status_code,403)
-            self.assertEqual(client.post(category,dict(values,preview=token)).status_code,403)
+            self.assertEqual(client.get(url, secure=True).status_code,403)
+            self.assertEqual(client.post(category,dict(values,preview=token), secure=True).status_code,403)
