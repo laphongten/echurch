@@ -43,8 +43,8 @@ def month_snapshot(fund,month):
         raise ValidationError("Cần đối chiếu điều chỉnh trước ngày quản lý.")
     prior_adjust=adjustments.filter(event_date__lt=month).aggregate(total=Sum("amount"))["total"] or 0
     current_adjust=adjustments.filter(event_date__gte=month,event_date__lte=end).aggregate(total=Sum("amount"))["total"] or 0
-    outgoing=FundTransfer.objects.filter(tenant_id=fund.tenant_id,source=fund)
-    incoming=FundTransfer.objects.filter(tenant_id=fund.tenant_id,target=fund)
+    outgoing=FundTransfer.objects.filter(tenant_id=fund.tenant_id,status="effective",source=fund)
+    incoming=FundTransfer.objects.filter(tenant_id=fund.tenant_id,status="effective",target=fund)
     if outgoing.filter(event_date__lt=fund.start_date).exists() or incoming.filter(event_date__lt=fund.start_date).exists():
         raise ValidationError("Chuyển quỹ trước ngày quản lý.")
     def transfer_total(rows):
