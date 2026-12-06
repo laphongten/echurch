@@ -7593,3 +7593,89 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(FinCategory.objects.get().name,"Foreign fixture")
                 self.assertEqual(FundVersion.objects.count(),1)
 
+    def test_finance_setup_services_exact_scope_preview_and_pastor(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from finance.models import FinCategory, FundVersion
+        from finance.services import confirm, fund_detail, preview
+        from .models import AccountPersonLink, AuditEvent, MinistryAssignment, OrganizationUnit, Person
+
+        owner, other_owner = [self.pending("finance-service-"+k) for k in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Finance service fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(other_owner.pk,"Finance foreign fixture","Fixture").request_id,other_owner.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(other):
+                foreign=Fund.objects.get(kind="self_support").pk
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                fixed=Fund.objects.get(kind="self_support").pk
+                construction=Fund.objects.get(kind="construction").pk
+                unit=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="Finance unit")
+                unit_fund=Fund.objects.create(tenant_id=tid,kind="unit",unit=unit,name="Finance unit").pk
+            data={"start_date":timezone.localdate().isoformat(),"opening_amount":"123456","opening_note":"Fixture"}
+            with self.assertRaises(PermissionDenied):
+                preview(raw,fixed,"opening",data)
+            with tenant_transaction(tid):
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Finance setup fixture",scope_types=["fund"])
+                for action in ("finance.view","finance.opening_adjust","finance.category"):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group="")
+                for fund_id in (fixed,unit_fund):
+                    AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                        starts_at=now,scope_type="fund",scope_fund_id=fund_id)
+            for denied in (foreign,construction):
+                with self.assertRaises(PermissionDenied):
+                    preview(raw,denied,"opening",data)
+            with self.assertRaises(ValidationError):
+                preview(raw,fixed,"opening",dict(data,opening_amount="-1"))
+            proof=preview(raw,fixed,"opening",data)["token"]
+            with tenant_transaction(tid):
+                self.assertEqual(Fund.objects.get(pk=fixed).opening_amount,0)
+                self.assertFalse(FundVersion.objects.exists())
+            with self.assertRaises(ValidationError):
+                confirm(raw,fixed,"opening",dict(data,opening_amount="999"),proof)
+            self.assertEqual(confirm(raw,fixed,"opening",data,proof),fixed)
+            self.assertEqual(fund_detail(raw,fixed)["opening_amount"],123456)
+            with self.assertRaises(ValidationError):
+                confirm(raw,fixed,"opening",data,proof)
+            category_data={"kind":"income","name":"Fixture income","position":"1"}
+            token=preview(raw,fixed,"category_create",category_data)["token"]
+            cid=confirm(raw,fixed,"category_create",category_data,token)
+            with self.assertRaises(ValidationError):
+                confirm(raw,fixed,"category_create",category_data,token)
+            with self.assertRaises(PermissionDenied):
+                preview(raw,unit_fund,"category_delete",{},category_id=cid)
+            edited={"name":"Renamed fixture","position":"2","active":False}
+            token=preview(raw,fixed,"category_update",edited,category_id=cid)["token"]
+            confirm(raw,fixed,"category_update",edited,token,category_id=cid)
+            self.assertFalse(fund_detail(raw,fixed)["categories"][0]["active"])
+            token=preview(raw,fixed,"category_delete",{},category_id=cid)["token"]
+            confirm(raw,fixed,"category_delete",{},token,category_id=cid)
+            with tenant_transaction(tid):
+                self.assertFalse(FinCategory.objects.exists())
+                self.assertEqual(FundVersion.objects.get(fund_id=fixed).after["opening_amount"],123456)
+                self.assertEqual(AuditEvent.objects.filter(action__startswith="finance.").count(),4)
+                self.assertEqual(Fund.objects.get(pk=construction).opening_amount,0)
+                pastor=Person.objects.create(tenant_id=tid,full_name="Pastor fixture",normalized_name="pastor fixture")
+                MinistryAssignment.objects.create(tenant_id=tid,person=pastor,kind="pastor",
+                    valid_from=timezone.localdate(),actor=owner)
+                AccountPersonLink.objects.create(tenant_id=tid,member=member,person=pastor,actor=owner,reason="Fixture")
+            with self.assertRaises(PermissionDenied):
+                preview(raw,fixed,"opening",data)
+            with self.assertRaises(PermissionDenied):
+                preview(raw,fixed,"category_create",category_data)
+            self.assertEqual(fund_detail(raw,fixed)["opening_amount"],123456)
+            token=preview(raw,unit_fund,"opening",data)["token"]
+            confirm(raw,unit_fund,"opening",data,token)
+            with tenant_transaction(tid):
+                unit.active=False
+                unit.save(update_fields=["active"])
+            with self.assertRaises(PermissionDenied):
+                preview(raw,unit_fund,"category_create",category_data)
+            self.assertEqual(fund_detail(raw,unit_fund)["opening_amount"],123456)
