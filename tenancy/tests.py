@@ -4431,6 +4431,38 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(client.get(f"/units/departments/{a}/?result_cycle={foreign_cycle.pk}",secure=True).status_code,403)
             revoke_grant(raw,history_grant,"End age history scope fixture")
             self.assertEqual(client.get(f"/units/departments/{a}/?result_cycle={active_cycle.pk}",secure=True).status_code,403)
+            # Church-wide read-only access is separate from age.configure.
+            self.assertEqual(client.get("/age/history/",secure=True).status_code,403)
+            self.assertNotContains(client.get("/",secure=True),"/age/history/")
+            church_history_gid=create_business_group(raw,"Church age history fixture","church",[
+                ("org.view",""),("person.view","identity"),("person.view","state"),("audit.view","history")])
+            church_history_grant=create_grant(raw,member.pk,church_history_gid)
+            with tenant_transaction(tid):
+                old=AgeCycle.objects.create(tenant_id=tid,notice_date=today-timedelta(days=365),
+                    cutoff_date=today-timedelta(days=364),state="completed",
+                    rule_version_id=old_version.pk,actor=operator)
+                historical=AgeCandidate.objects.create(tenant_id=tid,cycle=old,person_id=no_birth,kind="primary")
+                AgeMove.objects.create(tenant_id=tid,candidate=historical,result="exception",reason="Historical fixture")
+                waiting=Person.objects.create(tenant_id=tid,full_name="Pending age history fixture",
+                    normalized_name="pending age history fixture")
+                AgeCandidate.objects.create(tenant_id=tid,cycle=active_cycle,person=waiting,kind="primary")
+            self.assertContains(client.get("/",secure=True),"/age/history/")
+            response=client.get("/age/history/",secure=True)
+            self.assertContains(response,"Tiễn–Đón Hội Thánh")
+            self.assertEqual(response.context["results"]["id"],active_cycle.pk)
+            self.assertContains(response,"Pending age history fixture")
+            self.assertContains(response,"Chờ xử lý")
+            self.assertContains(response,"Phụ Nữ bổ sung")
+            self.assertEqual(client.get("/settings/age/",secure=True).status_code,403)
+            self.assertEqual(client.post("/age/history/",{"operation":"schedule"},secure=True).status_code,405)
+            historical_response=client.get(f"/age/history/?result_cycle={old.pk}",secure=True)
+            self.assertContains(historical_response,"Historical fixture")
+            self.assertContains(historical_response,"Ngoại lệ")
+            self.assertNotContains(historical_response,"Pending age history fixture")
+            self.assertEqual(client.get(f"/age/history/?result_cycle={foreign_cycle.pk}",secure=True).status_code,403)
+            revoke_grant(raw,church_history_grant,"End church age history fixture")
+            self.assertEqual(client.get("/age/history/",secure=True).status_code,403)
+            self.assertNotContains(client.get("/",secure=True),"/age/history/")
             with tenant_transaction(other):
                 self.assertFalse(AgeCandidate.objects.exists())
                 self.assertFalse(AgeMove.objects.exists())
