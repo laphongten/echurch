@@ -3934,9 +3934,9 @@ class RegistrationTests(TransactionTestCase):
         from accounts.models import AuthSession, TotpDevice
         from accounts.security import new_token
         from .grants import create_business_group, create_grant, revoke_grant
-        from .models import OrganizationUnit, Subgroup, AgeRule, AgeRuleVersion
+        from .models import OrganizationUnit, Subgroup, AgeRule, AgeRuleVersion, AgeCycle
         from .departments import (create_department, create_subgroup, configure_age, overview,
-                                  confirm_initial, select_department, select_subgroup)
+                                  confirm_initial, select_department, select_subgroup, save_age_cycle)
         from .scope_policy import Scope
         from django.core.exceptions import ValidationError
         from django.test import Client
@@ -4077,6 +4077,36 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(BnMembership.objects.get(person_id=after_draft,valid_to__isnull=True).department_id,b)
                 self.assertEqual(BnMembership.objects.get(person_id=birthday,valid_to__isnull=True).department_id,a)
                 self.assertFalse(BnMembership.objects.filter(person_id__in=(gap,overlap,missing)).exists())
+            with tenant_transaction(tid):
+                before_members=list(BnMembership.objects.order_by("pk").values())
+                before_versions=list(AgeRuleVersion.objects.order_by("pk").values())
+                before_history=list(PersonVersion.objects.order_by("pk").values())
+            cutoff=today+timedelta(days=7)
+            schedule={"notice_date":today.isoformat(),"cutoff_date":cutoff.isoformat(),"recurring":True}
+            with self.assertRaises(PermissionDenied):
+                save_age_cycle(raw,schedule)
+            with self.assertRaises(ValidationError):
+                save_age_cycle(op_raw,{**schedule,"notice_date":(cutoff+timedelta(days=1)).isoformat()})
+            self.assertEqual(client.post("/settings/age/",{"operation":"schedule",**schedule},secure=True).status_code,302)
+            self.assertContains(client.get("/settings/age/",secure=True),"Lịch Tiễn–Đón chung Hội Thánh")
+            cycle=overview(op_raw)["cycle"]
+            self.assertEqual(cycle["cutoff_date"],cutoff.isoformat())
+            self.assertTrue(cycle["recurring"])
+            later=cutoff+timedelta(days=1)
+            self.assertEqual(save_age_cycle(op_raw,{**schedule,"cutoff_date":later.isoformat()}),cycle["id"])
+            with patch("django.utils.timezone.localdate",return_value=later+timedelta(days=1)):
+                with self.assertRaises(ValidationError):
+                    save_age_cycle(op_raw,{"notice_date":later.isoformat(),"cutoff_date":(later+timedelta(days=7)).isoformat()})
+            with tenant_transaction(tid):
+                self.assertEqual(AgeCycle.objects.count(),1)
+                self.assertEqual(list(BnMembership.objects.order_by("pk").values()),before_members)
+                self.assertEqual(list(AgeRuleVersion.objects.order_by("pk").values()),before_versions)
+                self.assertEqual(list(PersonVersion.objects.order_by("pk").values()),before_history)
+                self.assertIsNone(AgeCycle.objects.get().rule_version_id)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                AgeCycle.objects.create(tenant_id=tid,notice_date=today,cutoff_date=cutoff,actor=operator)
+            with tenant_transaction(other):
+                self.assertFalse(AgeCycle.objects.exists())
             revoke_grant(raw,person_grant,"Age exception fixture complete")
             with tenant_transaction(other):
                 foreign = OrganizationUnit.objects.create(tenant_id=other, kind="bn", name="Foreign", department_mode="manual")
@@ -4090,6 +4120,8 @@ class RegistrationTests(TransactionTestCase):
                 AgeRule.objects.create(tenant_id=tid, version=current, department_id=b,
                     subgroup_id=first_group, min_age=0, max_age=5)
             revoke_grant(raw, grant, "Fixture limit")
+            with self.assertRaises(PermissionDenied):
+                save_age_cycle(op_raw,schedule)
             unit_gid = create_business_group(raw, "Unit editor fixture", "unit", [("org.view", ""), ("org.update", "")])
             create_grant(raw, member.pk, unit_gid, scope=Scope("unit", a))
             from .organization import update_unit
