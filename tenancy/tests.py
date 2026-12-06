@@ -3867,6 +3867,28 @@ class RegistrationTests(TransactionTestCase):
                 person_before=list(Person.objects.order_by("pk").values())
                 cp_before=list(CpMembership.objects.order_by("pk").values())
                 self.assertEqual(CpMembership.objects.get(person_id=pid,valid_to__isnull=True).branch_id,cp)
+            # Lifecycle preflight is read-only and fails closed until finance
+            # settlement and lock evidence exists, even for an empty fund.
+            self.assertEqual(unit_detail(op_raw,empty_hn)["closure_blockers"],
+                ["Chưa xác minh quyết toán, tồn quỹ bằng 0 và khóa sổ (DEV-04)."])
+            self.assertTrue(any("Còn Tín Hữu thuộc Chi Phái" in item for item in unit_detail(op_raw,cp)["closure_blockers"]))
+            self.assertContains(client.get(f"/units/{cp}/",secure=True),"Kiểm tra điều kiện ngừng hoạt động")
+            from .departments import department_detail
+            from .models import UnitOfficeRole,UnitOfficeAssignment
+            with tenant_transaction(tid):
+                child_role=UnitOfficeRole.objects.create(tenant_id=tid,unit_id=bn,subgroup_id=subgroup,kind="additional",
+                    name="Người phụ trách",normalized_name="nguoi phu trach",actor=operator)
+                child_office=UnitOfficeAssignment.objects.create(tenant_id=tid,unit_id=bn,role=child_role,kind="additional",
+                    person_id=pid,valid_from=timezone.localdate(),actor=operator)
+                before_office=list(UnitOfficeAssignment.objects.order_by("pk").values())
+                before_grants=list(AccessGrant.objects.order_by("pk").values())
+            dept_review=department_detail(op_raw,bn)
+            self.assertTrue(any("Còn chức vụ" in item for item in dept_review["closure_blockers"]))
+            self.assertEqual(dept_review["groups"][0]["closure_blockers"],["Còn người phụ trách Ban con đang đảm nhiệm."])
+            with tenant_transaction(tid):
+                self.assertEqual(list(UnitOfficeAssignment.objects.order_by("pk").values()),before_office)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),before_grants)
+                self.assertIsNone(UnitOfficeAssignment.objects.get(pk=child_office.pk).valid_to)
             updated=profile(op_raw,{"name":"Final organization fixture","address":"Updated fixture"})
             self.assertEqual(updated["fields"]["name"],"Final organization fixture")
             self.assertEqual(updated["fields"]["address"],"Updated fixture")
@@ -3887,6 +3909,7 @@ class RegistrationTests(TransactionTestCase):
             from .grants import revoke_grant
             unit_group = create_business_group(raw, "CP-only fixture", "unit", [("org.view", ""), ("org.update", "")])
             unit_grant = create_grant(raw, member.pk, unit_group, scope=Scope("unit", cp))
+            self.assertTrue(any("Còn quyền theo đơn vị hoặc quỹ" in item for item in unit_detail(op_raw,cp)["closure_blockers"]))
             with tenant_transaction(tid):
                 church_grant = AccessGrant.objects.get(member=member, group_id=gid).pk
             revoke_grant(raw, church_grant, "Fixture scoped navigation")
@@ -3898,6 +3921,8 @@ class RegistrationTests(TransactionTestCase):
             self.assertContains(client.get("/", secure=True), "Cơ cấu tổ chức")
             self.assertEqual(client.get("/settings/church/", secure=True).status_code, 403)
             self.assertEqual(client.get(f"/units/{hn}/", secure=True).status_code, 403)
+            self.assertIsNone(unit_detail(op_raw,cp)["closure_blockers"])
+            self.assertNotContains(client.get(f"/units/{cp}/",secure=True),"Kiểm tra điều kiện ngừng hoạt động")
             update_unit(op_raw, cp, {"name": "CP scoped edit"})
             with self.assertRaises(PermissionDenied):
                 update_unit(op_raw, hn, {"name": "Out of scope"})
