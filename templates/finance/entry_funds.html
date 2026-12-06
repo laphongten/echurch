@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% block title %}Ghi thu–chi — eChurch.space{% endblock %}
+{% block content %}<section class="panel"><h1>Ghi thu–chi</h1><p><a href="{% url 'home' %}">Tổng quan Hội Thánh</a></p>
+{% for fund in funds %}<fieldset class="finance-fund"><legend>{{ fund.name }}</legend><p>{{ fund.unit }}</p><a href="{% url 'finance_entry_create' fund.id 'income' %}">+ Thu</a> · <a href="{% url 'finance_entry_create' fund.id 'expense' %}">+ Chi</a></fieldset>{% endfor %}
+</section>{% endblock %}
