@@ -637,6 +637,8 @@ class RegistrationTests(TransactionTestCase):
                 self.assertFalse(DeaconMembership.objects.exists())
             one,two=confirm(raw,"elect",None,data,token)
             self.assertContains(client.get("/leadership/",secure=True),"Chấp sự hiện hành: 2")
+            from tenancy.organization import profile
+            self.assertEqual(set(profile(raw)["personnel"]["deacons"]),{"Leadership fixture 0","Leadership fixture 1"})
             self.assertContains(client.get("/leadership/",secure=True),"Chấp sự Leadership fixture 0")
             with self.assertRaises(ValidationError):
                 run("elect",None,election(people[0]))
@@ -648,6 +650,9 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(ValidationError):
                 run("assign_office",None,office(one,"treasurer"))
             treasurer=run("assign_office",None,office(two,"treasurer"))[0]
+            self.assertEqual({(row["title"],row["name"]) for row in profile(raw)["personnel"]["offices"]},
+                {("Thư ký Hội Thánh","Leadership fixture 0"),("Thủ quỹ Hội Thánh","Leadership fixture 1")})
+            self.assertContains(client.get("/settings/church/",secure=True),"Thư ký Hội Thánh — Leadership fixture 0")
             with self.assertRaises(PermissionDenied):
                 run("assign_office",None,office(999999,"additional","Fixture"))
             with self.assertRaises(ValidationError):
@@ -719,6 +724,7 @@ class RegistrationTests(TransactionTestCase):
                 changed=BtsAssignment.objects.get(deacon_id=one,kind="additional",valid_to__isnull=True).pk
             end={"effective_on":day}
             run("end_office",secretary,end)
+            self.assertFalse(any(row["title"]=="Thư ký Hội Thánh" for row in profile(raw)["personnel"]["offices"]))
             with tenant_transaction(tid):
                 self.assertIsNone(DeaconMembership.objects.get(pk=one).valid_to)
                 self.assertIsNotNone(BtsAssignment.objects.get(pk=secretary).valid_to)
@@ -1559,6 +1565,8 @@ class RegistrationTests(TransactionTestCase):
                 preview(op_raw, "assign", None, dict(data, effective_on="2999-01-01"))
             token = preview(op_raw,"assign",None,data)["token"]
             first_role = confirm(op_raw,"assign",None,data,token)
+            from tenancy.organization import profile
+            self.assertEqual(profile(op_raw)["personnel"]["ministry"],[{"name":"Official fixture","title":"Quản nhiệm"}])
             with self.assertRaises(ValidationError):
                 confirm(op_raw,"assign",None,data,token)
             replacement = dict(data,person_id=second.pk)
@@ -1566,12 +1574,14 @@ class RegistrationTests(TransactionTestCase):
                 preview(op_raw,"assign",None,replacement)
             token = preview(op_raw,"replace",first_role,replacement)["token"]
             second_role = confirm(op_raw,"replace",first_role,replacement,token)
+            self.assertEqual(profile(op_raw)["personnel"]["ministry"],[{"name":"External fixture","title":"Quản nhiệm"}])
             changed = dict(replacement,title="Updated fixture")
             token = preview(op_raw,"change",second_role,changed)["token"]
             third_role = confirm(op_raw,"change",second_role,changed,token)
             end = {"effective_on": day.isoformat()}
             token = preview(op_raw,"end",third_role,end)["token"]
             confirm(op_raw,"end",third_role,end,token)
+            self.assertEqual(profile(op_raw)["personnel"]["ministry"],[])
             with tenant_transaction(tid):
                 old, new, changed_row = [MinistryAssignment.objects.get(pk=pk) for pk in (first_role,second_role,third_role)]
                 self.assertEqual((old.valid_to,old.to_sequence),(new.valid_from,new.from_sequence))
@@ -1588,6 +1598,9 @@ class RegistrationTests(TransactionTestCase):
             admin_client = Client()
             admin_client.cookies["echurch_auth"] = raw
             self.assertEqual(admin_client.get("/ministry/",secure=True).status_code,403)
+            with self.assertRaises(PermissionDenied):
+                profile(raw)
+            self.assertEqual(admin_client.get("/settings/church/",secure=True).status_code,403)
             self.assertContains(client.get("/",secure=True),"/ministry/")
             self.assertContains(client.get("/ministry/",secure=True),"chưa có người đảm nhiệm")
             self.assertEqual(client.get("/ministry/?history=1",secure=True).status_code,403)
@@ -1606,6 +1619,15 @@ class RegistrationTests(TransactionTestCase):
             result = client.post("/ministry/",dict(payload,stage="confirm",preview=token_ui),secure=True)
             self.assertRedirects(result,"/ministry/",fetch_redirect_response=False)
             self.assertContains(client.get("/ministry/",secure=True),"UI fixture")
+            page=client.get("/settings/church/",secure=True)
+            self.assertContains(page,"UI fixture — External fixture")
+            self.assertNotContains(page,"Foreign fixture")
+            self.assertNotContains(page,"Updated fixture")
+            with tenant_transaction(tid):
+                # Change only the source identity in this isolated fixture.
+                Person.objects.filter(pk=second.pk).update(full_name="Renamed source fixture",normalized_name="renamed source fixture")
+            self.assertContains(client.get("/settings/church/",secure=True),"UI fixture — Renamed source fixture")
+            self.assertNotContains(client.get("/settings/church/",secure=True),"UI fixture — External fixture")
             history_group = create_business_group(raw,"Ministry history fixture","church",[("audit.view","history")])
             history_grant = create_grant(raw,member.pk,history_group)
             self.assertContains(client.get("/ministry/?history=1",secure=True),"Updated fixture")
@@ -1618,6 +1640,11 @@ class RegistrationTests(TransactionTestCase):
             revoke_grant(raw,grant,"Fixture revoke")
             with self.assertRaises(PermissionDenied):
                 confirm(op_raw,"assign",None,dict(data,kind="assistant"),token)
+            readonly_group=create_business_group(raw,"Church profile no identity fixture","church",[("org.view","")])
+            create_grant(raw,member.pk,readonly_group)
+            self.assertIsNone(profile(op_raw)["personnel"])
+            self.assertNotContains(client.get("/settings/church/",secure=True),"Renamed source fixture")
+            self.assertNotContains(client.get("/settings/church/",secure=True),"Nhân sự hiện hành")
 
     def test_activation_atomic_and_idempotent(self):
         user = self.pending("fixture-register")
@@ -7245,7 +7272,8 @@ class RegistrationTests(TransactionTestCase):
         from unittest.mock import patch
         from django.core.exceptions import ValidationError
         from .models import (AgeCycle,AgeRule,AgeRuleVersion,OrganizationUnit,Person,
-            PersonCapacity,MemberState,BnMembership,AgeCandidate,AgeMove,PersonVersion)
+            PersonCapacity,MemberState,BnMembership,AgeCandidate,AgeMove,PersonVersion,
+            CpMembership,BaseAttendance,Family,FamilyMember,FamilyRepresentative)
         from .age_cycles import run_tenant_age_day,execute_person,complete_cycle,next_year
 
         owner=self.pending("age-job-owner")
@@ -7269,16 +7297,29 @@ class RegistrationTests(TransactionTestCase):
                 AgeRule.objects.create(tenant_id=tid,version=version,department=unit,min_age=0)
                 cycle=AgeCycle.objects.create(tenant_id=tid,notice_date=today,cutoff_date=cutoff,actor=owner,recurring=True)
                 first=person_at("JOB-01",today)
+                dead=person_at("JOB-04",today)
+                cp=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="CP retention fixture")
+                hn=OrganizationUnit.objects.create(tenant_id=tid,kind="hn",name="Base retention fixture")
+                common={"tenant_id":tid,"person_id":first,"valid_from":today,"actor":owner}
+                CpMembership.objects.create(**common,branch=cp)
+                BaseAttendance.objects.create(**common,unit=hn)
+                family=Family.objects.create(tenant_id=tid,code="AGE-FAM",name="Age family fixture")
+                member=FamilyMember.objects.create(**common,family=family,relationship="representative")
+                FamilyRepresentative.objects.create(tenant_id=tid,family=family,member=member,valid_from=today,actor=owner)
+                preserved_models=(CpMembership,BaseAttendance,Family,FamilyMember,FamilyRepresentative,Fund,AccessGrant)
+                preserved={model: list(model.objects.order_by("pk").values()) for model in preserved_models}
             with patch("django.utils.timezone.localdate",return_value=today-timedelta(days=1)):
                 self.assertEqual(run_tenant_age_day(tid),{"status":"idle"})
             with patch("django.utils.timezone.localdate",return_value=today):
                 self.assertEqual(run_tenant_age_day(tid)["status"],"preview")
                 self.assertEqual(run_tenant_age_day(other),{"status":"idle"})
             with tenant_transaction(tid):
-                self.assertEqual(list(AgeCandidate.objects.values_list("person_id",flat=True)),[first])
+                self.assertEqual(set(AgeCandidate.objects.values_list("person_id",flat=True)),{first,dead})
                 self.assertFalse(BnMembership.objects.exists())
                 late=person_at("JOB-02",cutoff)
                 after=person_at("JOB-03",effective)
+                # The deceased person was in the original preview; recheck must refuse transfer.
+                MemberState.objects.filter(person_id=dead,valid_to__isnull=True).update(state="deceased")
             def fail_one(tenant_id,cycle_id,person_id):
                 if person_id==late:
                     raise ValidationError("Private fixture detail")
@@ -7286,7 +7327,7 @@ class RegistrationTests(TransactionTestCase):
             with patch("django.utils.timezone.localdate",return_value=effective):
                 with patch("tenancy.age_cycles.execute_person",side_effect=fail_one):
                     result=run_tenant_age_day(tid)
-                self.assertEqual((result["processed"],result["errors"]),(1,1))
+                self.assertEqual((result["processed"],result["errors"]),(2,1))
                 self.assertEqual(result["status"],"running")
                 self.assertFalse(complete_cycle(tid,cycle.pk))
                 with tenant_transaction(tid):
@@ -7309,6 +7350,10 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(AgeMove.objects.get(pk=success.pk).event_id,success.event_id)
                 self.assertEqual(set(BnMembership.objects.values_list("person_id",flat=True)),{first,late})
                 self.assertEqual(PersonVersion.objects.filter(action="age.move").count(),2)
+                self.assertEqual(AgeMove.objects.get(candidate__person_id=dead).result,"exception")
+                self.assertFalse(BnMembership.objects.filter(person_id=dead).exists())
+                for model in preserved_models:
+                    self.assertEqual(list(model.objects.order_by("pk").values()),preserved[model])
                 self.assertFalse(AgeCandidate.objects.filter(person_id=after).exists())
                 self.assertEqual(AgeCycle.objects.get(pk=cycle.pk).state,"completed")
                 following=AgeCycle.objects.get(state="scheduled")

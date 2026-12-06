@@ -119,7 +119,18 @@ def profile(raw, data=None):
             tenant.save(update_fields=list(cleaned))
             audit(principal, "org.profile_update", tenant, before, values(tenant, PROFILE_FIELDS))
         from .private_files import image_meta,quota
-        return {"fields": values(tenant, PROFILE_FIELDS), "can_edit": can(principal, "org.update"),
+        from .people import allowed
+        personnel=None
+        if allowed(principal,"person.view","identity"):
+            from .models import MinistryAssignment,DeaconMembership,BtsAssignment
+            common={"tenant_id":principal.tenant_id,"valid_to__isnull":True}
+            ministry=MinistryAssignment.objects.filter(**common).select_related("person").order_by("kind","person__normalized_name","pk")
+            deacons=DeaconMembership.objects.filter(**common).select_related("person").order_by("person__normalized_name","pk")
+            offices=BtsAssignment.objects.filter(**common,deacon__valid_to__isnull=True).select_related("deacon__person").order_by("kind","deacon__person__normalized_name","pk")
+            personnel={"ministry":[{"name":row.person.full_name,"title":row.title or row.get_kind_display()} for row in ministry],
+                "deacons":[row.person.full_name for row in deacons],
+                "offices":[{"name":row.deacon.person.full_name,"title":row.title or row.get_kind_display()} for row in offices]}
+        return {"personnel":personnel,"fields": values(tenant, PROFILE_FIELDS), "can_edit": can(principal, "org.update"),
                 "images":[image_meta(principal,k) for k in ("church_logo","church_image")],
                 "quota":quota(principal) if can(principal,"org.update") else None}
 
