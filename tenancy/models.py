@@ -904,3 +904,21 @@ class UnitOfficeAssignment(models.Model):
             models.CheckConstraint(condition=models.Q(kind__in=["head","treasurer","additional"]),name="unit_office_assignment_kind"),
             models.CheckConstraint(condition=(models.Q(from_sequence__gt=0) & (models.Q(valid_to__isnull=True,to_sequence__isnull=True) | (models.Q(valid_to__isnull=False,to_sequence__isnull=False) & (models.Q(valid_to__gt=models.F("valid_from")) | models.Q(valid_to=models.F("valid_from"),to_sequence__gt=models.F("from_sequence")))))),name="unit_office_interval"),
         ]
+
+
+class UnitOfficeWarning(models.Model):
+    """Durable review event; does not change an assignment interval."""
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    assignment = models.ForeignKey(UnitOfficeAssignment, on_delete=models.PROTECT)
+    cause_event = models.ForeignKey(PersonVersion, on_delete=models.PROTECT)
+    kind = models.CharField(max_length=16, choices=[("inactive","Ngưng sinh hoạt"),("deceased","Qua đời"),("capacity","Mất tư cách Tín Hữu"),("cp_move","Chuyển Chi Phái"),("bn_move","Rời Ban Ngành")])
+    resolved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolution = models.CharField(max_length=500, blank=True, default="")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["assignment","cause_event","kind"],name="unit_warning_event_unique"),
+            models.CheckConstraint(condition=models.Q(kind__in=["inactive","deceased","capacity","cp_move","bn_move"]),name="unit_warning_kind"),
+            models.CheckConstraint(condition=(models.Q(resolved_by__isnull=True,resolved_at__isnull=True,resolution="") | (models.Q(resolved_by__isnull=False,resolved_at__isnull=False) & ~models.Q(resolution=""))),name="unit_warning_resolution"),
+        ]

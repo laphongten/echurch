@@ -401,6 +401,8 @@ def confirm_demotion(raw,person_id,data,token):
             after={"capacity":"Hồ sơ bổ sung","state":None})
         from .church_leadership import record_deacon_warnings
         record_deacon_warnings(event)
+        from .unit_offices import record_unit_warnings
+        record_unit_warnings(event)
         if cp:
             from .chi_phai import persist_move
             persist_move(principal,person,cp,None,effective,seq+1,"cp.transfer",

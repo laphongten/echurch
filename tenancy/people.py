@@ -862,6 +862,8 @@ def confirm_edit(raw,person_id,group,data,token,verified_distinct=False):
             record_state_warnings(event)
             from .church_leadership import record_deacon_warnings
             record_deacon_warnings(event)
+        from .unit_offices import record_unit_warnings
+        record_unit_warnings(event,lost_bn=plan["old"] if plan and plan["old"]!=plan["new"] else None)
         AuditEvent.objects.create(tenant_id=principal.tenant_id,actor_id=principal.account_id,
             action=EDIT_ACTIONS[group],object_kind="person",object_id=str(person.pk),result="success",
             before={},after={"sequence":seq,"effective_on":effective.isoformat(),"group":group,**({"state_impact":history_after["state_impact"]} if impact else {})})
