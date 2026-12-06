@@ -109,7 +109,7 @@ def donor_picker(request, principal, fund, context, donor):
     if find or pick:
         data.pop("preview",None)
         context["picker_only"] = True
-        people = donor_people(principal,fund)
+        people = donor_people(principal,fund,search=True)
         if pick:
             try:
                 person_id = forms.IntegerField(min_value=1,max_value=2**63-1).clean(pick[0])
@@ -137,7 +137,7 @@ def donor_picker(request, principal, fund, context, donor):
             person_id = forms.IntegerField(min_value=1,max_value=2**63-1).clean(data["donor_person_id"])
         except ValidationError:
             return data
-        person = donor_people(principal,fund).filter(pk=person_id).first()
+        person = donor_people(principal,fund,search=True).filter(pk=person_id).first()
         if person:
             context["selected_donor"] = {"name":person.full_name,"code":person.member_code}
     return data
