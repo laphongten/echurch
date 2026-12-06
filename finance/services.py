@@ -111,7 +111,7 @@ def prepare(principal, fund, operation, data, category_id):
                 raise PermissionDenied()
             before = category_state(category)
             if operation == "category_delete":
-                require_preledger()
+                require_known_ledger()
                 if FinEntry.objects.filter(category=category).exists() or FinEntryRevision.objects.filter(category=category).exists():
                     raise ValidationError("Danh mục đã có lịch sử giao dịch; chỉ được ngừng sử dụng.")
                 if data:
