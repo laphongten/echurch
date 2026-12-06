@@ -4089,7 +4089,19 @@ class RegistrationTests(TransactionTestCase):
                 save_age_cycle(op_raw,{**schedule,"notice_date":(cutoff+timedelta(days=1)).isoformat()})
             self.assertEqual(client.post("/settings/age/",{"operation":"schedule",**schedule},secure=True).status_code,302)
             self.assertContains(client.get("/settings/age/",secure=True),"Lịch Tiễn–Đón chung Hội Thánh")
-            cycle=overview(op_raw)["cycle"]
+            from .departments import department_detail
+            cycle_view=overview(op_raw)
+            self.assertEqual(cycle_view["notice"]["cutoff"],cutoff)
+            self.assertContains(client.get("/settings/age/",secure=True),"Dự kiến Tiễn–Đón theo lịch")
+            self.assertTrue(any(row["name"]=="Missing age fixture" for row in cycle_view["notice"]["impact"]["page"].object_list))
+            scoped_notice=department_detail(op_raw,a)["notice"]
+            self.assertFalse(any(row["name"]=="Missing age fixture" for row in scoped_notice["impact"]["page"].object_list))
+            self.assertNotIn("people",scoped_notice["impact"]["counts"])
+            with patch("django.utils.timezone.localdate",return_value=today-timedelta(days=1)):
+                self.assertIsNone(overview(op_raw)["notice"])
+            with patch("django.utils.timezone.localdate",return_value=cutoff+timedelta(days=1)):
+                self.assertIsNone(overview(op_raw)["notice"])
+            cycle=cycle_view["cycle"]
             self.assertEqual(cycle["cutoff_date"],cutoff.isoformat())
             self.assertTrue(cycle["recurring"])
             later=cutoff+timedelta(days=1)
@@ -4134,6 +4146,8 @@ class RegistrationTests(TransactionTestCase):
                 foreign_units=list(OrganizationUnit.objects.order_by("pk").values())
             update_unit(op_raw, a, {"name": "Renamed department fixture"})
             self.assertContains(client.get(f"/units/departments/{a}/", secure=True), "Renamed department fixture")
+            self.assertIsNone(department_detail(op_raw,a)["notice"])
+            self.assertNotContains(client.get(f"/units/departments/{a}/",secure=True),"Dự kiến Tiễn–Đón theo lịch")
             with self.assertRaises(PermissionDenied):
                 update_unit(op_raw, b, {"name": "Denied rename"})
             with self.assertRaises(PermissionDenied):
