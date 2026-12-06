@@ -1268,17 +1268,23 @@ def department_age(request, department_id, subgroup_id=None):
 @never_cache
 @require_http_methods(["GET", "POST"])
 def age_overview(request):
-    from tenancy.departments import overview, confirm_initial
+    from tenancy.departments import overview, confirm_initial, save_age_cycle, AgeCycleForm
     raw = raw_session(request)
     error = ""
+    schedule_post=request.method=="POST" and request.POST.get("operation")=="schedule"
+    data=overview(raw,request.GET.get("cutoff"),request.GET.get("page"))
+    form=AgeCycleForm(request.POST if schedule_post else None,initial=data["cycle"])
     if request.method == "POST":
         try:
-            confirm_initial(raw, request.POST.get("snapshot", ""))
-        except ValidationError:
-            error = "Cấu hình không hợp lệ, đã thay đổi hoặc chưa đến kỳ áp dụng."
+            if schedule_post:
+                save_age_cycle(raw,{k:v for k,v in request.POST.items() if k not in ("csrfmiddlewaretoken","operation")})
+            else:
+                confirm_initial(raw, request.POST.get("snapshot", ""))
+        except ValidationError as exc:
+            error = exc.messages[0]
         else:
             return redirect("age_overview")
-    return render(request, "organization/age_overview.html", {"data": overview(raw,request.GET.get("cutoff"),request.GET.get("page")), "error": error})
+    return render(request, "organization/age_overview.html", {"data":data, "cycle_form":form, "error": error})
 
 
 @never_cache
