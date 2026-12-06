@@ -352,6 +352,7 @@ def department_detail(raw, department_id):
     from .department_members import member_scope, history_scope
     from .women_members import supplement_scope
     from .unit_offices import field_allowed
+    from .organization import closure_blockers
     with authorized(raw, ["org.view"], unit_id=department_id) as (principal, unit):
         require_department(unit)
         current, draft = (version_for(principal.tenant_id, state) for state in ("current", "draft"))
@@ -361,7 +362,14 @@ def department_detail(raw, department_id):
             "current": rows.get((current.pk if current else None, g.pk)),
             "draft": rows.get((draft.pk if draft else None, g.pk))}
             for g in Subgroup.objects.filter(department=unit, active=True).order_by("name", "pk")]
-        return {"can_leadership":field_allowed(principal,unit,"person.view","identity"),
+        can_review_closure=can(principal,"org.view") and can(principal,"org.update")
+        if can_review_closure:
+            for group in groups:
+                child=Subgroup.objects.get(tenant_id=principal.tenant_id,department=unit,pk=group["id"],active=True)
+                group["closure_blockers"]=closure_blockers(principal,unit,child)
+        return {"closure_blockers":closure_blockers(principal,unit) if can_review_closure else None,
+            "can_review_closure":can_review_closure,
+            "can_leadership":field_allowed(principal,unit,"person.view","identity"),
             "id": unit.pk, "name": unit.name, "mode": unit.department_mode,
             "current": rows.get((current.pk if current else None, None)), "draft": rows.get((draft.pk if draft else None, None)),
             "groups": groups, "can_manage": can(principal, "org.update", unit), "can_configure": can(principal, "age.configure"),
