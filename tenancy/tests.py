@@ -637,6 +637,8 @@ class RegistrationTests(TransactionTestCase):
                 self.assertFalse(DeaconMembership.objects.exists())
             one,two=confirm(raw,"elect",None,data,token)
             self.assertContains(client.get("/leadership/",secure=True),"Chấp sự hiện hành: 2")
+            from tenancy.organization import profile
+            self.assertEqual(set(profile(raw)["personnel"]["deacons"]),{"Leadership fixture 0","Leadership fixture 1"})
             self.assertContains(client.get("/leadership/",secure=True),"Chấp sự Leadership fixture 0")
             with self.assertRaises(ValidationError):
                 run("elect",None,election(people[0]))
@@ -1559,6 +1561,8 @@ class RegistrationTests(TransactionTestCase):
                 preview(op_raw, "assign", None, dict(data, effective_on="2999-01-01"))
             token = preview(op_raw,"assign",None,data)["token"]
             first_role = confirm(op_raw,"assign",None,data,token)
+            from tenancy.organization import profile
+            self.assertEqual(profile(op_raw)["personnel"]["ministry"],[{"name":"Official fixture","title":"Quản nhiệm"}])
             with self.assertRaises(ValidationError):
                 confirm(op_raw,"assign",None,data,token)
             replacement = dict(data,person_id=second.pk)
@@ -1566,12 +1570,14 @@ class RegistrationTests(TransactionTestCase):
                 preview(op_raw,"assign",None,replacement)
             token = preview(op_raw,"replace",first_role,replacement)["token"]
             second_role = confirm(op_raw,"replace",first_role,replacement,token)
+            self.assertEqual(profile(op_raw)["personnel"]["ministry"],[{"name":"External fixture","title":"Quản nhiệm"}])
             changed = dict(replacement,title="Updated fixture")
             token = preview(op_raw,"change",second_role,changed)["token"]
             third_role = confirm(op_raw,"change",second_role,changed,token)
             end = {"effective_on": day.isoformat()}
             token = preview(op_raw,"end",third_role,end)["token"]
             confirm(op_raw,"end",third_role,end,token)
+            self.assertEqual(profile(op_raw)["personnel"]["ministry"],[])
             with tenant_transaction(tid):
                 old, new, changed_row = [MinistryAssignment.objects.get(pk=pk) for pk in (first_role,second_role,third_role)]
                 self.assertEqual((old.valid_to,old.to_sequence),(new.valid_from,new.from_sequence))
@@ -1588,6 +1594,7 @@ class RegistrationTests(TransactionTestCase):
             admin_client = Client()
             admin_client.cookies["echurch_auth"] = raw
             self.assertEqual(admin_client.get("/ministry/",secure=True).status_code,403)
+            self.assertIsNone(profile(raw)["personnel"])
             self.assertContains(client.get("/",secure=True),"/ministry/")
             self.assertContains(client.get("/ministry/",secure=True),"chưa có người đảm nhiệm")
             self.assertEqual(client.get("/ministry/?history=1",secure=True).status_code,403)
