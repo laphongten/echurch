@@ -141,3 +141,22 @@ class FundPeriod(models.Model):
             models.UniqueConstraint(fields=["tenant","fund","month"], name="fund_period_month_unique"),
             models.CheckConstraint(condition=models.Q(month__day=1, version__gt=0), name="fund_period_valid"),
         ]
+
+class FundAdjustment(models.Model):
+    """Signed opening correction; retained as a separate effective ledger movement."""
+    tenant = models.ForeignKey(Tenant,on_delete=models.PROTECT)
+    fund = models.ForeignKey(Fund,on_delete=models.PROTECT)
+    event_date = models.DateField()
+    amount = models.BigIntegerField()
+    reason = models.TextField()
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    request_id = models.UUIDField()
+    request_digest = models.CharField(max_length=64)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","actor","request_id"],name="fund_adjustment_request_unique"),
+            models.CheckConstraint(condition=~models.Q(amount=0) & ~models.Q(reason=""),name="fund_adjustment_valid"),
+        ]
+        indexes = [models.Index(fields=["tenant","fund","event_date"],name="fund_adjustment_day_idx")]
