@@ -1,6 +1,6 @@
 # DEV-03 — Điều hành và Tiễn–Đón tự động
 
-IN_PROGRESS ngày 05/12/2026 theo D-108, sau DEV-02 COMPLETED ([báo cáo](DEV-02.md)). Nguồn [DP-01](DP-01.md), [SRS](../SRS.md), [BRD](../BRD.md), [ARCHITECTURE](../ARCHITECTURE.md), [DECISIONS](../DECISIONS.md), [UX-01](UX-01.md). Đọc AGENTS trước WORKFLOW; baseline main `85a0a578e20a0f36817d9786d0519a5a1b80f1e4`. Phạm vi development/test, D-108/D-110, không production/chi phí/dữ liệu thật.
+COMPLETED ngày 06/12/2026 về đầu ra phát triển theo D-108 (bắt đầu 05/12/2026), sau DEV-02 COMPLETED ([báo cáo](DEV-02.md)). Nguồn [DP-01](DP-01.md), [SRS](../SRS.md), [BRD](../BRD.md), [ARCHITECTURE](../ARCHITECTURE.md), [DECISIONS](../DECISIONS.md), [UX-01](UX-01.md). Đọc AGENTS trước WORKFLOW; baseline main `85a0a578e20a0f36817d9786d0519a5a1b80f1e4`. Phạm vi development/test, D-108/D-110, không production/chi phí/dữ liệu thật.
 
 ## Phạm vi và DoD theo DP-01
 
@@ -373,3 +373,19 @@ IN_PROGRESS ngày 05/12/2026 theo D-108, sau DEV-02 COMPLETED ([báo cáo](DEV-0
 - Đã đồng bộ [DEV-02](DEV-02.md) commit `ef54cac773a5f99fbfd7a23622da7a7160bc2645`: HT-06d, TH-02e, BN-02c, BN-05f có bằng chứng phát triển; 119/121, CP-03h và TH-07c bàn giao DEV-04/05.
 - Rà D-110: base.html dùng chung accounts/site.css (trắng, #025245, #34C4AC, focus, vùng chạm 44px, responsive leadership-panel); U06/U07 dùng source/service và form/preview-confirm theo các PR #65/#76–81/#87/#91/#96/#109/#111/#112. Kiểm source/HTTP, chưa nghiệm thu browser/thiết bị; phần hoàn thiện điều hướng Thiết lập U11 và tổng hợp giao diện ở DEV-05, kiểm thử trình duyệt ở TA-01.
 - DoD phát triển: bổ nhiệm/kết thúc/chuyển giao chức vụ và nguồn, lịch/preview/chuyển kỳ test, ngoại lệ/retry/concurrency, phạm vi tenant/quyền/cảnh báo đã có bằng chứng PR CI và blob tích hợp. Hai TC tài chính còn phụ thuộc DEV-04 đúng DP-01; chưa triển khai timer thật hoặc ghi sổ production. Chờ xác nhận CI main và đồng bộ trạng thái cuối trước chuyển nhóm. Không schema/dependency/production/chi phí.
+
+## Kết luận Definition of Done — 06/12/2026
+
+CI main sau merge #113 [47635842369](https://github.com/laphongten/echurch/actions/runs/47635842369) completed/success. Căn cứ CI PR, blob và CI main, kết luận 76/78 mã TC có bằng chứng phát triển; 2 TC xuyên tài chính (BCS-04c/d) chưa đủ toàn ca, bàn giao DEV-04 theo DP-01. Không coi đây là nghiệm thu 78/78 ca E2E.
+
+| DoD DP-01 | Kết quả |
+|---|---|
+| Mục vụ, BCS/BTS và điều hành CP/BN/Ban con/HN/DN theo nguồn, bổ nhiệm/kết thúc/thay/chuyển giao giữ lịch sử | PASS phát triển (#63–96, #112–113) |
+| Lịch HT, thông báo/preview, kỳ cấu hình, thực thi sau cutoff, ngoại lệ, retry/concurrency và lặp năm | PASS phát triển (#99–111/#112–113, test đồng hồ và command tenant runtime) |
+| Scope/chức vụ/cảnh báo/thu hồi và giới hạn Quản nhiệm | PASS phát triển (#67–69/#73–95/#109–113); kiểm lại ghi sổ DEV-04 |
+| Hồi quy 2 tenant giả lập, migration/legacy data, UI source/HTTP và theme D-110 | PASS phát triển (88 tests CI #113, CI main success); browser/thiết bị và môi trường thật chưa nghiệm thu |
+| TC bàn giao DEV-02 và ma trận truy vết | Đã đối chiếu/đồng bộ báo cáo DEV-02; 76 P + 2 X |
+
+Bàn giao DEV-04: TC-BCS-04c/d (thay Thủ quỹ giữ số dư/lịch sử, không mặc nhiên ghi quỹ khác); hồi quy TC-BCS-04e với ghi sổ thật trong test, ngừng đơn vị cuối (BCS-03g/CP-03h/FR-HT-05/BN-10), quỹ độc lập và chuyển giao số dư, HN/DN. DEV-05: tổng hợp số liệu từ nguồn, hoàn thiện điều hướng Thiết lập U11 và tích hợp UI. TA-01/DEP-01: kiểm browser/thiết bị, scheduler thực tế, tích hợp/hiệu năng/backup/restore và triển khai khi được giao; thiếu proof thật phải fail-closed, không tạo proof lùi ngày. Không mở rộng nghiệp vụ/chi phí/production.
+
+**COMPLETED — DEV-03 đạt DoD phát triển theo DP-01 và AGENTS.md.** Chuyển DEV-04 theo D-108, không cần phê duyệt lại nghiệp vụ đã duyệt; không phải nghiệm thu toàn MVP.
