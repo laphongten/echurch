@@ -4081,6 +4081,12 @@ class RegistrationTests(TransactionTestCase):
                 before_members=list(BnMembership.objects.order_by("pk").values())
                 before_versions=list(AgeRuleVersion.objects.order_by("pk").values())
                 before_history=list(PersonVersion.objects.order_by("pk").values())
+            from .models import UnitOfficeRole,UnitOfficeAssignment
+            with tenant_transaction(tid):
+                role=UnitOfficeRole.objects.create(tenant_id=tid,unit_id=b,kind="head",
+                    name="Trưởng Ban",normalized_name="truong ban",actor=operator)
+                UnitOfficeAssignment.objects.create(tenant_id=tid,unit_id=b,role=role,kind="head",
+                    person_id=after_draft,valid_from=today,actor=operator)
             cutoff=today+timedelta(days=7)
             schedule={"notice_date":today.isoformat(),"cutoff_date":cutoff.isoformat(),"recurring":True}
             with self.assertRaises(PermissionDenied):
@@ -4094,6 +4100,7 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(cycle_view["notice"]["cutoff"],cutoff)
             self.assertContains(client.get("/settings/age/",secure=True),"Dự kiến Tiễn–Đón theo lịch")
             self.assertTrue(any(row["name"]=="Missing age fixture" for row in cycle_view["notice"]["impact"]["page"].object_list))
+            self.assertTrue(any(row["name"]=="Draft version fixture" and row["office_warning"] for row in cycle_view["notice"]["impact"]["page"].object_list))
             scoped_notice=department_detail(op_raw,a)["notice"]
             self.assertFalse(any(row["name"]=="Missing age fixture" for row in scoped_notice["impact"]["page"].object_list))
             self.assertNotIn("people",scoped_notice["impact"]["counts"])
@@ -4170,6 +4177,15 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(client.get(f"/units/departments/{manual}/", secure=True).status_code, 403)
             self.assertEqual(client.get(f"/units/departments/{a}/", secure=True).status_code, 200)
             self.assertEqual(AgeRule.objects.count(), 0)
+            notice_gid=create_business_group(raw,"Scoped notice fixture","unit",[
+                ("org.view",""),("person.view","identity"),("person.view","state")])
+            create_grant(raw,member.pk,notice_gid,scope=Scope("unit",a))
+            notice=department_detail(op_raw,a)["notice"]
+            self.assertTrue(any(row["name"]=="Draft version fixture" and not row["office_warning"] for row in notice["impact"]["page"].object_list))
+            self.assertFalse(any(row["name"]=="Missing age fixture" for row in notice["impact"]["page"].object_list))
+            self.assertNotIn("people",notice["impact"]["counts"])
+            self.assertContains(client.get(f"/units/departments/{a}/",secure=True),"Dự kiến Tiễn–Đón theo lịch")
+            self.assertEqual(client.get(f"/units/departments/{b}/",secure=True).status_code,403)
             # TC-BN-01c: scoped organization management may rename and
             # manage subgroups but cannot create new departments or funds.
             with self.assertRaises(PermissionDenied):
