@@ -46,13 +46,13 @@ def balance_at(fund,day,*,remove_transfer=None):
         -total(transfers.filter(source=fund)))
 
 
-def pair(principal,first_id,second_id):
+def pair(principal,first_id,second_id,*,action="finance.transfer"):
     require_known_ledger()
     ids={first_id,second_id}
     if len(ids)!=2:
         raise ValidationError("Hai quỹ phải khác nhau.")
     for fid in sorted(ids):
-        require_scoped_permission(principal,Scope("fund",fid),"finance.transfer",business_guard=writable)
+        require_scoped_permission(principal,Scope("fund",fid),action,business_guard=writable)
     rows={f.pk:f for f in Fund.objects.select_for_update().filter(tenant_id=principal.tenant_id,pk__in=ids).order_by("pk")}
     if len(rows)!=2:
         raise PermissionDenied()
@@ -214,9 +214,7 @@ def prepare_transfer_change(p,fund,transfer_id,operation,data):
     row=FundTransfer.objects.filter(tenant_id=p.tenant_id,source=fund,pk=transfer_id).first()
     if not row:
         raise PermissionDenied()
-    source,target=pair(p,row.source_id,row.target_id)
-    for f in (source,target):
-        require_scoped_permission(p,Scope("fund",f.pk),"finance."+operation,business_guard=writable)
+    source,target=pair(p,row.source_id,row.target_id,action="finance."+operation)
     row=FundTransfer.objects.select_for_update().get(tenant_id=p.tenant_id,pk=row.pk)
     cleaned=clean_fields((TransferEditForm if operation=="edit" else TransferChangeForm)(data),data)
     if row.status!="effective" or row.version!=cleaned["expected_version"]:
