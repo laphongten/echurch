@@ -2228,6 +2228,12 @@ def unit_leadership_view(request,unit_id):
                     result=(service.preview_warning(raw,unit_id,target,data) if op=="warning" else
                         service.preview(raw,unit_id,op,target,data))
                     context.update(preview=result,operation=op,target_id=target_text,confirmation_fields=list(data.items()))
+                    if q and context["can_choose"]:
+                        try:
+                            context["matches"]=service.pick_sources(raw,unit_id,q)
+                            context["searched"]=True
+                        except ValidationError:
+                            pass
                 else:
                     if op=="warning":
                         service.confirm_warning(raw,unit_id,target,data,request.POST.get("preview",""))
