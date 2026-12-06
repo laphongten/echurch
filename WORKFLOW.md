@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-03 — Điều hành và Tiễn–Đón tự động |
 | Roadmap Task | DEV-03 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-03 — xác minh CI main/#111 lịch sử HT chỉ đọc, kiểm định tổng thể 13 FR/78 TC và các TC DEV-02 bàn giao, đồng bộ DoD; xác nhận ngừng cuối thuộc DEV-04; xem DEV-03 |
+| Resume Task | DEV-03 — xác minh CI #112 nguồn nhân sự hồ sơ HT (HT-06d), bổ sung kiểm chứng HTTP/BTS và nguồn đổi tên nếu cần, hoàn tất ma trận 13 FR/78 TC, TC DEV-02 bàn giao và DoD; xem DEV-03 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-04 — sau DEV-03 đạt DoD, tự tiếp tục theo D-108 |
@@ -245,3 +245,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-03 checkpoint 06/12/2026: PR #108 CI 47611993594 success, merge `8612293`, 3/3 blob khớp, CI main 47616789959 success. PR #109 CI 47617066342 success, merge `0b8a828`, 6/6 blob khớp; CI main 47617759015 in_progress. [PR #110](https://github.com/laphongten/echurch/pull/110) head `af718bb`, test đồng thời hai PostgreSQL runtime worker, thiếu proof fail-closed, retry và kỳ kế không trùng; [CI 47617861844](https://github.com/laphongten/echurch/actions/runs/47617861844) in_progress, chưa merge. DEV-03 IN_PROGRESS; tiếp tục CI, quyền lịch sử HT chỉ đọc và DoD; ngừng cuối phụ thuộc DEV-04. Không schema/dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
 
 - DEV-03 checkpoint 06/12/2026: PR #110 [CI 47617861844](https://github.com/laphongten/echurch/actions/runs/47617861844) success, merge `fe259ea`, 1/1 blob khớp; CI main #109 success, main 47618401459 in_progress. [PR #111](https://github.com/laphongten/echurch/pull/111) head `5af5d46`, lịch sử HT chỉ đọc GET-only theo quyền, kỳ cũ/chờ/ngoại lệ, không age.configure; [CI 47618587536](https://github.com/laphongten/echurch/actions/runs/47618587536) in_progress, chưa merge. DEV-03 IN_PROGRESS; tiếp tục CI và kiểm định tổng thể 13 FR/78 TC, TC DEV-02 bàn giao, đồng bộ DoD; ngừng cuối thuộc DEV-04. Không schema/dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
+
+- DEV-03 checkpoint 06/12/2026: PR #111 CI 47618587536 success (88 tests/130.641s), merge `2ed4975`, 6/6 blob khớp; CI main 47620361735 success. Đối chiếu 13 FR/78 TC với nhóm test và phát hiện thiếu HT-06d. [PR #112](https://github.com/laphongten/echurch/pull/112) head `a8d5b36`, nhân sự Mục vụ/BCS/BTS trên hồ sơ HT chỉ đọc từ nguồn đúng quyền; [CI 47620553583](https://github.com/laphongten/echurch/actions/runs/47620553583) in_progress, chưa merge. DEV-03 IN_PROGRESS; tiếp tục CI, rà assertion từng TC, DoD và bàn giao DEV-04/05/TA-01. Không schema/dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
