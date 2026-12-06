@@ -1,8 +1,8 @@
 """DEV-04 pre-ledger fund and category setup. No posting or settlement.
 
 Existing fund permissions are exact, not inherited from church/unit/admin.
-Creation of a new seasonal fund needs a separately defined authorization
-scope (there is no fund id to grant on before creation).
+Season creation uses only the explicit church-scoped D-078 create-fund
+permission; it confers no rights over any existing or newly created fund.
 """
 from django import forms
 from django.apps import apps
@@ -180,3 +180,43 @@ def confirm(raw, fund_id, operation, data, token, *, category_id=None):
             object_id=str(object_id), result="success", before=before,
             after=after)
         return object_id
+
+
+class SeasonForm(forms.Form):
+    name = forms.CharField(max_length=250)
+    start_date = forms.DateField()
+    expected_end = forms.DateField(required=False)
+
+
+def season_proof(principal, data):
+    cleaned = clean_fields(SeasonForm(data), data)
+    if cleaned["expected_end"] and cleaned["expected_end"] < cleaned["start_date"]:
+        raise ValidationError("Ngày kết thúc dự kiến không được trước ngày bắt đầu.")
+    after = {"name": cleaned["name"], "start_date": cleaned["start_date"].isoformat(),
+             "expected_end": cleaned["expected_end"].isoformat() if cleaned["expected_end"] else None,
+             "kind": Fund.Kind.SEASON, "opening_amount": 0}
+    marker = AuditEvent.objects.filter(tenant_id=principal.tenant_id).aggregate(last=Max("pk"))["last"]
+    return cleaned, {"tenant": principal.tenant_id, "actor": principal.account_id,
+                     "operation": "season_create", "after": after, "audit_marker": marker}
+
+
+def preview_season(raw, tenant_id, data):
+    with scoped_access(raw, Scope("church", tenant_id), "finance.fund_create",
+                       business_guard=lambda tenant: True) as (principal, _):
+        _, proof = season_proof(principal, data)
+        return {"after": proof["after"], "token": signing.dumps(proof, salt=SALT)}
+
+
+def confirm_season(raw, tenant_id, data, token):
+    with scoped_access(raw, Scope("church", tenant_id), "finance.fund_create",
+                       business_guard=lambda tenant: True) as (principal, _):
+        cleaned, proof = season_proof(principal, data)
+        check_token(token, SALT, proof)
+        fund = Fund.objects.create(tenant_id=principal.tenant_id, kind=Fund.Kind.SEASON, **cleaned)
+        after = fund_state(fund)
+        FundVersion.objects.create(tenant_id=principal.tenant_id, fund=fund, sequence=1,
+            action="season_create", after=after, actor_id=principal.account_id)
+        AuditEvent.objects.create(tenant_id=principal.tenant_id, actor_id=principal.account_id,
+            action="finance.fund_create", object_kind="fund", object_id=str(fund.pk),
+            result="success", after=after)
+        return fund.pk
