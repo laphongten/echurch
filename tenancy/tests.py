@@ -143,7 +143,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink, tenancy_ministrywarning, tenancy_leadershipterm, tenancy_deaconmembership, tenancy_btsassignment, tenancy_btsrole, tenancy_deaconwarning, tenancy_unitofficerole, tenancy_unitofficeassignment, tenancy_unitofficewarning, tenancy_agecycle, tenancy_agecandidate, tenancy_agemove TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, finance_fundversion, finance_fincategory, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink, tenancy_ministrywarning, tenancy_leadershipterm, tenancy_deaconmembership, tenancy_btsassignment, tenancy_btsrole, tenancy_deaconwarning, tenancy_unitofficerole, tenancy_unitofficeassignment, tenancy_unitofficewarning, tenancy_agecycle, tenancy_agecandidate, tenancy_agemove TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -7530,4 +7530,66 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(AuditEvent.objects.filter(action="age.complete",object_id=str(cycle.pk)).count(),1)
                 self.assertEqual(AuditEvent.objects.filter(action="age.schedule_next").count(),1)
             self.assertEqual(AgeCycle.objects.count(),0)
+
+    def test_finance_fund_foundation_scope_and_history(self):
+        from datetime import timedelta
+        from finance.models import Fund, FundVersion, FinCategory
+        owner, other_owner=[self.pending("finance-foundation-"+k) for k in ("owner","other")]
+        day=timezone.localdate()
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Finance foundation fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(other_owner.pk,"Other finance fixture","Fixture").request_id,other_owner.pk).tenant_id
+            with tenant_transaction(other):
+                foreign=Fund.objects.get(kind="self_support")
+                FinCategory.objects.create(tenant_id=other,fund=foreign,kind="income",name="Foreign fixture")
+                FundVersion.objects.create(tenant_id=other,fund=foreign,sequence=1,action="opening",actor=other_owner)
+            with tenant_transaction(tid):
+                self.assertEqual(set(Fund.objects.values_list("kind",flat=True)),{"self_support","construction"})
+                self.assertTrue(all(f.state=="active" and f.start_date is None and f.opening_amount==0 for f in Fund.objects.all()))
+                self.assertFalse(FinCategory.objects.exists())
+                self.assertFalse(FundVersion.objects.exists())
+                fixed=Fund.objects.get(kind="self_support")
+                season=Fund.objects.create(tenant_id=tid,kind="season",name="Giáng Sinh fixture",
+                    start_date=day,expected_end=day+timedelta(days=10))
+                another=Fund.objects.create(tenant_id=tid,kind="season",name=season.name,start_date=day+timedelta(days=365))
+                self.assertNotEqual(season.pk,another.pk)
+                first=FinCategory.objects.create(tenant_id=tid,fund=fixed,kind="income",name="Fixture income")
+                FinCategory.objects.create(tenant_id=tid,fund=season,kind="expense",name="Fixture expense")
+                history=FundVersion.objects.create(tenant_id=tid,fund=season,sequence=1,action="opening",
+                    after={"opening_amount":0},actor=owner)
+                self.assertEqual(FinCategory.objects.filter(fund=fixed).count(),1)
+                self.assertEqual(Fund.objects.get(pk=fixed.pk).opening_amount,0)
+            for kwargs in (
+                {"kind":"season","name":"No management start"},
+                {"kind":"season","name":"Invalid end","start_date":day,"expected_end":day-timedelta(days=1)},
+                {"kind":"season","name":"Invalid closed","start_date":day,"state":"closed"},
+            ):
+                with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                    Fund.objects.create(tenant_id=tid,**kwargs)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                Fund.objects.filter(pk=fixed.pk).update(state="closed",start_date=day,close_date=day)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                Fund.objects.filter(pk=fixed.pk).update(opening_amount=-1)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                FinCategory.objects.create(tenant_id=tid,fund=foreign,kind="income",name="Cross tenant")
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                FundVersion.objects.create(tenant_id=tid,fund=foreign,sequence=1,action="opening",actor=owner)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                FinCategory.objects.create(tenant_id=tid,fund=fixed,kind="transfer",name="Not normal income")
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                FundVersion.objects.filter(pk=history.pk).update(reason="Denied rewrite")
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                FundVersion.objects.filter(pk=history.pk).delete()
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                FundVersion.objects.create(tenant_id=tid,fund=season,sequence=1,action="opening",actor=owner)
+            with tenant_transaction(tid):
+                FinCategory.objects.filter(pk=first.pk).update(active=False)
+                self.assertEqual(FundVersion.objects.get(pk=history.pk).reason,"")
+                self.assertEqual(Fund.objects.get(pk=season.pk).state,"active")
+                self.assertEqual(Fund.objects.get(pk=fixed.pk).opening_amount,0)
+            self.assertFalse(FundVersion.objects.exists())
+            self.assertFalse(FinCategory.objects.exists())
+            with tenant_transaction(other):
+                self.assertEqual(FinCategory.objects.get().name,"Foreign fixture")
+                self.assertEqual(FundVersion.objects.count(),1)
 
