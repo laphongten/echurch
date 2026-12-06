@@ -117,6 +117,9 @@ class FinanceAdjustmentHTTPTests(TransactionTestCase):
                 FundPeriod.objects.create(tenant_id=tid,fund=fund,month=date(2026,2,1),locked=True)
             self.assertEqual(client.post(url,dict(fields,request_id=str(uuid.uuid4()),amount="10"),secure=True).status_code,400)
             with tenant_transaction(tid):
+                self.assertEqual(FundAdjustment.objects.filter(fund=fund).count(),1)
+                self.assertEqual(FinEntry.objects.filter(fund=fund).count(),1)
+            with tenant_transaction(tid):
                 grant.revoked_at=timezone.now()
                 grant.save(update_fields=["revoked_at"])
             self.assertEqual(client.get(listing,secure=True).status_code,403)
