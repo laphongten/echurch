@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-03 — Điều hành và Tiễn–Đón tự động |
 | Roadmap Task | DEV-03 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-03 — xác minh CI/merge PR #100 candidate/result; triển khai sinh candidate, phiên bản kỳ, job chuyển atomic/retry/lặp năm; xác nhận ngừng cuối phụ thuộc DEV-04; xem DEV-03 |
+| Resume Task | DEV-03 — xác minh CI/merge PR #101 sinh candidate; chốt phiên bản kỳ, job chuyển atomic/retry/lặp năm; xác nhận ngừng cuối phụ thuộc DEV-04; xem DEV-03 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEV-04 — sau DEV-03 đạt DoD, tự tiếp tục theo D-108 |
@@ -225,3 +225,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-03 checkpoint 06/12/2026: PR #99 CI 47598634227 failure (5 lỗi thiếu quyền runtime test bảng agecycle; migration/legacy PASS). Đã sửa guard RLS/grant fixture, bổ sung live notice dự kiến theo lịch và quyền Ban, cảnh báo chức vụ. [PR #99](https://github.com/laphongten/echurch/pull/99) head `c6ae988`, [CI 47599204156](https://github.com/laphongten/echurch/actions/runs/47599204156) queued, chưa merge. DEV-03 IN_PROGRESS; tiếp tục CI và tích hợp #98, phiên bản kỳ, job/candidate/result/retry, lặp năm; xác nhận ngừng cuối phụ thuộc DEV-04. Không schema ngoài 0038/dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
 
 - DEV-03 checkpoint 06/12/2026: PR #99 [CI 47599204156](https://github.com/laphongten/echurch/actions/runs/47599204156) success, merge `b313cd1`; CI main 47599414335 success, #98/#99 tích hợp. [PR #100](https://github.com/laphongten/echurch/pull/100) head `89202d3`, migration 0039 candidate/result RLS và ledger retry không ghi đè kết quả terminal; [CI 47599679331](https://github.com/laphongten/echurch/actions/runs/47599679331) in_progress, chưa merge. DEV-03 IN_PROGRESS; tiếp tục CI #100, sinh candidate, phiên bản kỳ, job chuyển atomic/retry/lặp năm và kiểm định; ngừng cuối phụ thuộc DEV-04. Không dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
+
+- DEV-03 checkpoint 06/12/2026: PR #100 [CI 47599679331](https://github.com/laphongten/echurch/actions/runs/47599679331) success, merge `f38126b`, 5/5 blob khớp; CI main 47600124958 in_progress. [PR #101](https://github.com/laphongten/echurch/pull/101) head `19abe25`, sinh/cập nhật candidate từ nguồn dùng chung projection, sửa scope Phụ Nữ, hồi quy thời gian/retry/tenant/bảo toàn dữ liệu; [CI 47600345178](https://github.com/laphongten/echurch/actions/runs/47600345178) in_progress, chưa merge. DEV-03 IN_PROGRESS; tiếp tục CI #101, phiên bản kỳ, job chuyển atomic/retry/lặp năm; ngừng cuối phụ thuộc DEV-04. Không schema/dependency/production/chi phí. [DEV-03](docs/reports/DEV-03.md).
