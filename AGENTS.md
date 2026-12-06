@@ -1,6 +1,6 @@
 # ECHURCH.SPACE — Quy định làm việc dành cho AI
 
-Trạng thái: APPROVED — Khung quản trị và quyền tự thực thi được phê duyệt ngày 30/11/2026; nguyên tắc kiểm định tập trung và phân cấp nhiệm vụ được phê duyệt ngày 01/12/2026 (D-011, kế thừa D-010); cơ cấu 7 tài liệu gốc được phê duyệt ngày 01/12/2026 (D-012, thay thế cơ cấu tại D-007); làm rõ áp dụng kiểm định theo D-013 ngày 01/12/2026.
+Trạng thái: APPROVED — Khung quản trị và quyền tự thực thi được phê duyệt ngày 30/11/2026; nguyên tắc kiểm định tập trung và phân cấp nhiệm vụ được phê duyệt ngày 01/12/2026 (D-011, kế thừa D-010); cơ cấu 7 tài liệu gốc được phê duyệt ngày 01/12/2026 (D-012, thay thế cơ cấu tại D-007); làm rõ áp dụng kiểm định theo D-013 ngày 01/12/2026; Checkpoint & Crash Recovery được chủ dự án phê duyệt ngày 06/12/2026 (D-111).
 
 ## 1. Vai trò và hiệu lực
 
@@ -134,6 +134,15 @@ Thực hiện theo WORKFLOW.md và tài liệu chuyên trách. Với task đư�
 6. Chỉ chuyển sang task lớn kế tiếp khi task lớn trước đạt Definition of Done, task kế tiếp đủ điều kiện phụ thuộc và nằm trong phạm vi đã giao. Việc chuyển giữa các subtask nội bộ không yêu cầu Definition of Done hoặc nghiệm thu riêng; vẫn phải đáp ứng các điều kiện phụ thuộc và an toàn. Nếu được giao một task, chỉ tự hoàn thành task đó. Nếu được giao một nhóm task hoặc một giai đoạn, tự thực hiện liên tục các task thuộc phạm vi ấy theo thứ tự đã duyệt, không xin phép lại sau mỗi task. Chỉ thực thi toàn bộ ROADMAP khi được cấp quyền rõ ràng. WORKFLOW xác định phạm vi được giao và điều hướng; một task được liệt kê là bước dự kiến không tự cấp quyền thực thi. Không đánh dấu hoàn thành chỉ để tiếp tục task sau.
 
 Báo cáo bằng tiếng Việt, ngắn, trực tiếp: việc đã làm, file thay đổi, kết quả kiểm chứng, việc chưa làm, blocker và bước tiếp theo nếu có. Phân biệt dự kiến, đã thực hiện, đã kiểm chứng và đã nghiệm thu. Không bịa việc đọc nguồn, test, commit, push, deployment, backup hay phê duyệt. Nếu không có công cụ hoặc quyền để lưu kết quả/bàn giao, nói rõ thay vì tuyên bố đã cập nhật.
+
+### 8.1. Checkpoint bền vững và phục hồi phiên gián đoạn (Checkpoint & Crash Recovery)
+
+- Chia công việc dài thành các lát thực thi có đầu ra kỹ thuật nhất quán, có thể kiểm chứng và tiếp quản, ưu tiên hoàn tất trong giới hạn công cụ/phiên hiện tại. Không giảm tiêu chuẩn chất lượng, không biến lát thực thi thành mốc nghiệm thu hoặc điểm chờ phê duyệt. Tiếp tục tự động trong phạm vi đã giao khi còn khả năng.
+- Lưu thay đổi hợp lệ lên nhánh làm việc được phép và lưu checkpoint bền vững tại các ranh giới có ý nghĩa: sau khi hoàn thành một nhóm thay đổi nhất quán, khi tạo/cập nhật PR và chờ CI, trước thao tác phụ thuộc có tác dụng phụ, hoặc trước khi dừng/bàn giao có thể dự kiến. Không đợi đến cuối task lớn mới lưu; không tạo checkpoint sau từng lệnh/file/subtask. Dùng commit/PR và WORKFLOW.md hoặc báo cáo task hiện có; không tạo file quản trị song song. Khi nguồn main chưa thể cập nhật an toàn, lưu checkpoint trên nhánh/PR hiện hành và đồng bộ nguồn chính thức khi đủ điều kiện.
+- Checkpoint ghi tối thiểu task/phạm vi được giao, nhánh, SHA gốc/head nếu có, PR và CI run liên quan, phần đã thực hiện/đã kiểm chứng, kiểm tra còn thiếu, trạng thái thực tế, blocker và bước tiếp theo cụ thể. Không lưu secret, dữ liệu thật hoặc kết quả chưa được xác minh dưới dạng PASS.
+- Khi tiếp quản phiên mới, lỗi phản hồi, mất kết nối hoặc thao tác trả kết quả không xác định: đọc AGENTS.md → WORKFLOW.md → nguồn liên quan; đối chiếu checkpoint với main, nhánh, commit, PR, CI và thay đổi hiện có. Git và kết quả kiểm thử xác nhận hiện trạng thực thi, không thay thế yêu cầu đã duyệt. Nếu checkpoint cũ hơn hiện trạng xác minh được, đồng bộ checkpoint; không chạy lại phần đã hoàn tất còn hiệu lực.
+- Trước khi thử lại thao tác ghi, commit, push, tạo PR hoặc merge có kết quả không xác định, tra cứu trạng thái thực tế và xác minh SHA/đích để tránh ghi trùng, PR trùng hoặc ghi đè. Nếu PR đã merge, xác minh kết quả CI và thay đổi đã tích hợp; nếu CI đang chạy, giữ trạng thái chờ và thực hiện phần độc lập an toàn nếu khả thi; nếu CI thất bại, chỉ sửa/tái kiểm phần liên quan theo mục 7.1. Không polling vô hạn hoặc hứa chạy nền. Sau lỗi lặp lại, thu hẹp lát thực thi hoặc đổi phương pháp an toàn; báo blocker thực nếu không thể tiếp tục.
+- Giữ IN_PROGRESS khi chưa đạt DoD; checkpoint phục hồi không phải COMPLETED, không tự mở rộng phạm vi hoặc bỏ qua CI/kiểm thử/phê duyệt. Ưu tiên lưu bằng chứng và bước tiếp theo trước khi giới hạn thực thi dự kiến làm gián đoạn phiên. Cơ chế này giảm nguy cơ mất tiến độ, không bảo đảm ngăn lỗi nền tảng hoặc phục hồi thay đổi chưa được lưu.
 
 ## 9. Definition of Done
 
