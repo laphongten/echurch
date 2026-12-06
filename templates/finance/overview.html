@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Tài chính — eChurch.space{% endblock %}
+{% block content %}
+<section class="panel">
+<h1>Tài chính</h1>
+<p><a href="{% url 'home' %}">Tổng quan Hội Thánh</a></p>
+<form method="post">{% csrf_token %}{{ form.as_p }}
+<button type="submit">Xem báo cáo</button>
+{% if can_export %}<button name="format" value="xlsx" formaction="{% url 'finance_overview_export' %}">Xuất Excel</button><button name="format" value="print" formaction="{% url 'finance_overview_export' %}">Bản in / lưu PDF trên trình duyệt</button>{% endif %}
+</form>
+{% if report %}
+<h2>{% if report.church.complete %}Tổng Hội Thánh{% else %}Hội Thánh — phạm vi một phần{% endif %}</h2>
+<p>Không bao gồm quỹ độc lập của các đơn vị.</p>
+{% if church_amounts %}<dl>{% for item in church_amounts %}<dt>{{ item.label }}</dt><dd>{{ item.value|default_if_none:"Chưa có dữ liệu" }} VNĐ</dd>{% endfor %}</dl>{% else %}<p>Chưa có dữ liệu được phép xem.</p>{% endif %}
+{% for row in report.church.funds %}{% include "finance/overview_row.html" %}{% empty %}<p>Không có quỹ Hội Thánh được phép xem trong kỳ.</p>{% endfor %}
+<h2>Đơn vị độc lập</h2>
+<p>Không cộng gộp các quỹ đơn vị.</p>
+{% for row in report.units %}{% include "finance/overview_row.html" %}{% empty %}<p>Không có quỹ đơn vị được phép xem trong kỳ.</p>{% endfor %}
+{% endif %}
+</section>
+{% endblock %}
