@@ -1,0 +1,5 @@
+<section class="panel">
+<h3><a href="{% url 'finance_fund_report' row.fund_id %}">{{ row.fund_name }}</a></h3>
+<p>{{ row.data_label }} · {{ row.lock_label }}</p>
+{% if row.amounts %}<dl>{% for item in row.amounts %}<dt>{{ item.label }}</dt><dd>{{ item.value|default_if_none:"Chưa có dữ liệu" }} VNĐ</dd>{% endfor %}</dl>{% endif %}
+</section>
