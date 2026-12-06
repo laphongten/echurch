@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} — eChurch.space{% endblock %}
+{% block content %}
+<section class="panel narrow">
+<h1>{{ title }}</h1>
+<p><a href="{% url 'finance_settings' %}">Thiết lập Tài Chính</a></p>
+{% if fund_name %}<p>Quỹ: {{ fund_name }}</p>{% endif %}
+{% if operation == 'category_delete' %}<p>Chỉ xóa danh mục chưa có lịch sử giao dịch. Danh mục đã sử dụng cần ngừng sử dụng thay vì xóa.</p>{% endif %}
+<form method="post">
+{% csrf_token %}
+{{ form.as_p }}
+{% if preview %}
+<section aria-label="Xem trước"><h2>Xác nhận thay đổi</h2>
+{% if operation == 'category_delete' %}<p>Danh mục sẽ bị xóa khỏi quỹ.</p>{% endif %}
+<p>Kiểm tra lại thông tin trên trước khi xác nhận. Nếu chỉnh dữ liệu, phải xem trước lại.</p>
+<input type="hidden" name="preview" value="{{ preview.token }}">
+<button type="submit">Xác nhận</button>
+<a href="{{ request.path }}">Hủy / xem trước lại</a>
+</section>
+{% else %}<button type="submit">Xem trước</button>{% endif %}
+</form>
+</section>
+{% endblock %}
