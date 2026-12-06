@@ -16,7 +16,7 @@ from tenancy.organization import clean_fields
 from tenancy.scope_policy import Scope, scoped_access
 
 from .ledger import digest, locked_fund
-from .models import FinEntry, FundPeriod
+from .models import FinEntry, FundAdjustment, FundPeriod
 from .services import fund_state, writable
 
 SALT="finance-period-change"
@@ -38,12 +38,17 @@ def month_snapshot(fund,month):
         return query.filter(kind=kind).aggregate(total=Sum("amount"))["total"] or 0
     prior=rows.filter(event_date__lt=month)
     current=rows.filter(event_date__gte=month,event_date__lte=end)
-    carry=(fund.opening_amount if fund.start_date<month else 0)+total(prior,"income")-total(prior,"expense")
+    adjustments=FundAdjustment.objects.filter(tenant_id=fund.tenant_id,fund=fund)
+    if adjustments.filter(event_date__lt=fund.start_date).exists():
+        raise ValidationError("Cần đối chiếu điều chỉnh trước ngày quản lý.")
+    prior_adjust=adjustments.filter(event_date__lt=month).aggregate(total=Sum("amount"))["total"] or 0
+    current_adjust=adjustments.filter(event_date__gte=month,event_date__lte=end).aggregate(total=Sum("amount"))["total"] or 0
+    carry=prior_adjust+(fund.opening_amount if fund.start_date<month else 0)+total(prior,"income")-total(prior,"expense")
     opening=fund.opening_amount if month<=fund.start_date<=end else 0
     income=total(current,"income")
     expense=total(current,"expense")
     return {"month":month.isoformat(),"carry_forward":carry,"opening_in_period":opening,
-            "income":income,"expense":expense,"closing":carry+opening+income-expense,
+            "income":income,"expense":expense,"adjustment":current_adjust,"closing":carry+opening+income-expense+current_adjust,
             "entry_count":current.count()}
 
 
