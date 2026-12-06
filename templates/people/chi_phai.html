@@ -8,6 +8,7 @@
     {{ form.as_p }}
     {% if preview %}
       <p role="status">Xem trước: {{ preview.old }} → {{ preview.new }}.</p>
+      {% if preview.review_unit_leadership %}<p role="status">Có chức vụ tại Chi Phái cũ cần rà soát.</p>{% endif %}
       {% if preview.changed %}
         {% if preview.moving %}
           <p>Thao tác giữ nguyên Ban Ngành, chức vụ và các quan hệ khác. Hãy rà soát chức vụ tại Chi Phái cũ.</p>
