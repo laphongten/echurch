@@ -43,7 +43,7 @@ def worksheet(rows):
     return xml(root)
 
 
-def member_workbook(columns, rows, metadata):
+def member_workbook(columns, rows, metadata, *, sheet_name="Tín Hữu"):
     content = ET.Element("Types", xmlns=CT)
     ET.SubElement(content, "Default", Extension="rels", ContentType="application/vnd.openxmlformats-package.relationships+xml")
     ET.SubElement(content, "Default", Extension="xml", ContentType="application/xml")
@@ -54,7 +54,7 @@ def member_workbook(columns, rows, metadata):
     package = ET.Element("Relationships", xmlns=PKG)
     ET.SubElement(package, "Relationship", Id="rId1", Type=REL+"/officeDocument", Target="xl/workbook.xml")
     bookrels = ET.Element("Relationships", xmlns=PKG)
-    for i, name in enumerate(("Tín Hữu", "Thông tin"), 1):
+    for i, name in enumerate((sheet_name, "Thông tin"), 1):
         ET.SubElement(sheets, tag("sheet"), {"name":name, "sheetId":str(i), f"{{{REL}}}id":f"rId{i}"})
         ET.SubElement(bookrels, "Relationship", Id=f"rId{i}", Type=REL+"/worksheet", Target=f"worksheets/sheet{i}.xml")
         ET.SubElement(content, "Override", PartName=f"/xl/worksheets/sheet{i}.xml",
