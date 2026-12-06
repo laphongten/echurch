@@ -8,7 +8,7 @@ from django.utils import timezone
 from tenancy.external_people import check_token
 from tenancy.models import AuditEvent
 from tenancy.organization import clean_fields
-from tenancy.scope_policy import Scope, scoped_access
+from tenancy.scope_policy import Scope, require_scoped_permission, scoped_access
 
 from .ledger import digest, locked_fund
 from .models import FinEntry, Fund, FundAdjustment, FundPeriod, FundTransfer, FundVersion
@@ -107,3 +107,88 @@ def financial_closure_ready(fund):
                 and latest.after.get("close_date")==fund.close_date.isoformat())
     except ValidationError:
         return False
+
+
+REPROCESS_SALT="finance-unit-reprocess"
+
+
+class UnitReprocessForm(forms.Form):
+    expected_sequence=forms.IntegerField(min_value=1,max_value=2**31-2)
+    reason=forms.CharField(max_length=10000)
+
+
+def closed_unit(fund):
+    return fund.kind==Fund.Kind.UNIT and fund.state==Fund.State.CLOSED and bool(fund.close_date)
+
+
+def latest_version(fund):
+    return FundVersion.objects.filter(tenant_id=fund.tenant_id,fund=fund).order_by("-sequence").first()
+
+
+def correction_pending(fund):
+    if not closed_unit(fund):
+        return False
+    latest=latest_version(fund)
+    return bool(latest and latest.action=="unit_reprocess")
+
+
+def require_correction(p,fund):
+    require_scoped_permission(p,Scope("fund",fund.pk),"finance.settle",business_guard=correction_pending)
+
+
+def prepare_reprocess(p,fund,data):
+    cleaned=clean_fields(UnitReprocessForm(data),data)
+    latest=latest_version(fund)
+    if not latest or latest.action!="unit_settle" or latest.sequence!=cleaned["expected_sequence"] or not financial_closure_ready(fund):
+        raise ValidationError("Quyết toán không hợp lệ hoặc đã thay đổi.")
+    proof={"tenant":p.tenant_id,"actor":p.account_id,"fund":fund.pk,"sequence":latest.sequence,
+        "fund_digest":digest(fund_state(fund)),"reason_digest":digest(cleaned["reason"]),
+        "audit_marker":AuditEvent.objects.filter(tenant_id=p.tenant_id).aggregate(last=Max("pk"))["last"]}
+    return cleaned,proof
+
+
+def preview_unit_reprocess(raw,fund_id,data):
+    with scoped_access(raw,Scope("fund",fund_id),"finance.settle",business_guard=closed_unit) as (p,fund):
+        fund=locked_fund(p,fund)
+        _,proof=prepare_reprocess(p,fund,data)
+        return {"token":signing.dumps(proof,salt=REPROCESS_SALT)}
+
+
+def confirm_unit_reprocess(raw,fund_id,data,token):
+    with scoped_access(raw,Scope("fund",fund_id),"finance.settle",business_guard=closed_unit) as (p,fund):
+        fund=locked_fund(p,fund)
+        cleaned,proof=prepare_reprocess(p,fund,data)
+        check_token(token,REPROCESS_SALT,proof)
+        state=fund_state(fund)
+        FundVersion.objects.create(tenant_id=p.tenant_id,fund=fund,sequence=proof["sequence"]+1,
+            action="unit_reprocess",before=state,after=state,reason=cleaned["reason"],actor_id=p.account_id)
+        AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,
+            action="finance.unit_reprocess",object_kind="fund",object_id=str(fund.pk),result="success",
+            reason=cleaned["reason"],after={"state":fund.state,"sequence":proof["sequence"]+1})
+        return fund.pk
+
+
+def preview_unit_resettle(raw,fund_id,data):
+    with scoped_access(raw,Scope("fund",fund_id),"finance.settle",business_guard=correction_pending) as (p,fund):
+        fund=locked_fund(p,fund)
+        cleaned,_,_,evidence,proof=prepare(p,fund,data)
+        if cleaned["close_date"]!=fund.close_date:
+            raise ValidationError("Giữ nguyên ngày quyết toán của đơn vị đã đóng.")
+        return {"closing":0,"locked_months":len(evidence),"token":signing.dumps(proof,salt="finance-unit-resettle")}
+
+
+def confirm_unit_resettle(raw,fund_id,data,token):
+    with scoped_access(raw,Scope("fund",fund_id),"finance.settle",business_guard=correction_pending) as (p,fund):
+        fund=locked_fund(p,fund)
+        cleaned,before,after,evidence,proof=prepare(p,fund,data)
+        if cleaned["close_date"]!=fund.close_date:
+            raise ValidationError("Giữ nguyên ngày quyết toán của đơn vị đã đóng.")
+        check_token(token,"finance-unit-resettle",proof)
+        latest=latest_version(fund)
+        FundVersion.objects.create(tenant_id=p.tenant_id,fund=fund,sequence=latest.sequence+1,
+            action="unit_settle",before=before,after=dict(after,lock_evidence=evidence),
+            reason=cleaned["reason"],actor_id=p.account_id)
+        AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,
+            action="finance.unit_resettle",object_kind="fund",object_id=str(fund.pk),result="success",
+            reason=cleaned["reason"],after={"state":fund.state,"close_date":fund.close_date.isoformat()})
+        return fund.pk

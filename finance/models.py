@@ -177,6 +177,7 @@ class EntryReceipt(models.Model):
     digest = models.CharField(max_length=64)
     uploader = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
+    retired_at = models.DateTimeField(null=True,blank=True)
 
     class Meta:
         constraints = [
