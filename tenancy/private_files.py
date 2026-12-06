@@ -239,6 +239,8 @@ def storage_inventory(*, now=None):
     """
     from .context import require_runtime_role,tenant_transaction
     from .models import Registration,Tenant
+    from finance.models import EntryReceipt
+    from finance.receipts import receipt_filename
     require_runtime_role()
     if not getattr(settings,"ECHURCH_PRIVATE_ROOT",""):
         return None
@@ -248,11 +250,11 @@ def storage_inventory(*, now=None):
     with private_dir() as directory:
         candidates=set()
         for name in os.listdir(directory):
-            if len(name)!=36 or not name.endswith(".png"):
+            if not name.endswith(".png"):
                 continue
             try:
-                key=uuid.UUID(hex=name[:-4])
-                if filename(key)!=name:
+                key=uuid.UUID(hex=name[8:-4] if name.startswith("receipt-") else name[:-4])
+                if name not in (filename(key),receipt_filename(key)):
                     continue
                 info=os.stat(name,dir_fd=directory,follow_symlinks=False)
             except (ValueError,FileNotFoundError):
@@ -265,14 +267,16 @@ def storage_inventory(*, now=None):
             with tenant_transaction(tid):
                 if not Tenant.objects.select_for_update().filter(pk=tid).exists():
                     raise PermissionDenied("Private-file inventory registry mismatch.")
-                for key,size in PrivateFile.objects.filter(tenant_id=tid).values_list("storage_key","size").iterator(chunk_size=1000):
-                    candidates.discard(key)
-                    try:
-                        info=os.stat(filename(key),dir_fd=directory,follow_symlinks=False)
-                    except FileNotFoundError:
-                        result["missing_linked_review"]+=1
-                        continue
-                    if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid() or stat.S_IMODE(info.st_mode)&0o077 or info.st_size!=size:
-                        result["unsafe_linked_review"]+=1
+                for model,namer in ((PrivateFile,filename),(EntryReceipt,receipt_filename)):
+                    for key,size in model.objects.filter(tenant_id=tid).values_list("storage_key","size").iterator(chunk_size=1000):
+                        name=namer(key)
+                        candidates.discard(name)
+                        try:
+                            info=os.stat(name,dir_fd=directory,follow_symlinks=False)
+                        except FileNotFoundError:
+                            result["missing_linked_review"]+=1
+                            continue
+                        if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid() or stat.S_IMODE(info.st_mode)&0o077 or info.st_size!=size:
+                            result["unsafe_linked_review"]+=1
         result["old_unlinked_review"]=len(candidates)
     return result
