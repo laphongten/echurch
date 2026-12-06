@@ -97,6 +97,44 @@ def refresh_candidates(tenant_id, cycle_id):
     return {"version_id":version.pk,"counts":counts,"candidate_count":len(retained)}
 
 
+
+def recheck_person(tenant_id, cycle_id, person_id):
+    """Internal, read-only decision using the bound rules and cutoff age.
+
+    Do not reuse stale projected destinations. A later history event requires
+    review rather than inserting an earlier periodic move. The eventual writer
+    must call this inside its own atomic tenant transaction and serialize with
+    other person mutations; this helper does not authorize a write.
+    """
+    from .departments import impact_rows
+    from .models import Person, MemberState, PersonCapacity, BnMembership, SubgroupMembership
+    lock_age_configuration(tenant_id)
+    cycle=AgeCycle.objects.select_for_update().filter(tenant_id=tenant_id,pk=cycle_id).first()
+    if cycle is None or cycle.state!="running" or timezone.localdate()<=cycle.cutoff_date or not cycle.rule_version_id:
+        raise ValidationError("Kỳ chưa sẵn sàng thực thi Tiễn–Đón.")
+    person=Person.objects.select_for_update(no_key=True).filter(tenant_id=tenant_id,pk=person_id).first()
+    if person is None:
+        raise ValidationError("Không tìm thấy hồ sơ trong Hội Thánh.")
+    state=MemberState.objects.filter(tenant_id=tenant_id,person=person,valid_to__isnull=True,state="active").exists()
+    official=PersonCapacity.objects.filter(tenant_id=tenant_id,person=person,valid_to__isnull=True,kind="official").exists()
+    if not state or not official:
+        return {"status":"exception","reason":"Không còn là Tín Hữu chính thức đang sinh hoạt.","rows":[]}
+    if PersonVersion.objects.filter(tenant_id=tenant_id,person=person,effective_on__gt=cycle.cutoff_date).exists():
+        return {"status":"exception","reason":"Hồ sơ có lịch sử sau ngày giới hạn; cần rà soát.","rows":[]}
+    for model in (MemberState,PersonCapacity,BnMembership,SubgroupMembership):
+        from django.db.models import Q
+        if model.objects.filter(tenant_id=tenant_id,person=person).filter(
+                Q(valid_from__gt=cycle.cutoff_date)|Q(valid_to__gt=cycle.cutoff_date)).exists():
+            return {"status":"exception","reason":"Quan hệ thay đổi sau ngày giới hạn; cần rà soát.","rows":[]}
+    if cycle.preview_digest!=version_proof(tenant_id,cycle,cycle.rule_version):
+        raise ValidationError("Phiên bản quy tắc của kỳ không còn khớp dự kiến.")
+    rows,_=impact_rows(tenant_id,cycle.rule_version,cycle.cutoff_date,
+        include_unchanged=True,person_id=person.pk)
+    if not rows:
+        return {"status":"exception","reason":"Không xác định được nguồn đủ điều kiện.","rows":[]}
+    return {"status":"ready","reason":"","rows":rows}
+
+
 def record_outcome(tenant_id, candidate_id, result, *, event_id=None, reason=""):
     """Call inside the same trusted tenant transaction as the membership move.
 
