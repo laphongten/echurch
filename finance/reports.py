@@ -196,6 +196,48 @@ def fund_report(raw, fund_id, start=None, end=None, *, period=None, year=None,
         raise
 
 
+def _finance_overview(principal, start, end, *, export=False):
+    """Filter each exact fund before any totals; export can narrow scope."""
+    funds = Fund.objects.filter(tenant_id=principal.tenant_id).filter(
+        Q(start_date__lte=end) | Q(start_date__isnull=True)).order_by("pk")
+    church, units = [], []
+    church_complete = True
+    for fund in funds:
+        if not can_report(principal, fund) or (export and not permission_tuple_exists(
+                principal, Scope("fund", fund.pk), "report.export")):
+            if fund.kind != Fund.Kind.UNIT:
+                church_complete = False
+            continue
+        report = _fund_report(fund, start, end)
+        if fund.kind == Fund.Kind.UNIT:
+            units.append(report)
+        else:
+            church.append(report)
+            if report["totals"] is None:
+                church_complete = False
+    if not church and not units:
+        raise PermissionDenied()
+    known = [row for row in church if row["totals"] is not None]
+    totals = None
+    if known:
+        totals = {key: sum(row["totals"][key] or 0 for row in known) for key in MONEY_KEYS}
+        if all(row["totals"]["carry_forward"] is None for row in known):
+            totals["carry_forward"] = None
+        # Remove transfers with BOTH sides in the visible, known church
+        # set; keep boundary movements for a partial-scope report.
+        ids = [row["fund_id"] for row in known]
+        internal = total(FundTransfer.objects.filter(
+            tenant_id=principal.tenant_id, status="effective",
+            source_id__in=ids, target_id__in=ids, event_date__range=(start, end)))
+        totals["transfer_in"] -= internal
+        totals["transfer_out"] -= internal
+        totals["net_income"] = totals["income"] - totals["expense"]
+    return {"start": start.isoformat(), "end": end.isoformat(), "currency": "VND",
+            "church": {"complete": bool(church and church_complete),
+                       "funds": church, "totals": totals},
+            "units": units}
+
+
 def finance_overview(raw, start=None, end=None):
     """Church-only totals and separate unit rows; no unit grand total."""
     actor = None
@@ -203,45 +245,10 @@ def finance_overview(raw, start=None, end=None):
         with resolved_session(raw) as (principal, session, _, _):
             actor = principal.account_id
             start, end = dates(start, end)
-            funds = Fund.objects.filter(tenant_id=principal.tenant_id).filter(
-                Q(start_date__lte=end) | Q(start_date__isnull=True)).order_by("pk")
-            church, units = [], []
-            church_complete = True
-            for fund in funds:
-                if not can_report(principal, fund):
-                    if fund.kind != Fund.Kind.UNIT:
-                        church_complete = False
-                    continue
-                report = _fund_report(fund, start, end)
-                if fund.kind == Fund.Kind.UNIT:
-                    units.append(report)
-                else:
-                    church.append(report)
-                    if report["totals"] is None:
-                        church_complete = False
-            if not church and not units:
-                raise PermissionDenied()
-            known = [row for row in church if row["totals"] is not None]
-            totals = None
-            if known:
-                totals = {key: sum(row["totals"][key] or 0 for row in known) for key in MONEY_KEYS}
-                if all(row["totals"]["carry_forward"] is None for row in known):
-                    totals["carry_forward"] = None
-                # Remove transfers with BOTH sides in the visible, known church
-                # set; keep boundary movements for a partial-scope report.
-                ids = [row["fund_id"] for row in known]
-                internal = total(FundTransfer.objects.filter(
-                    tenant_id=principal.tenant_id, status="effective",
-                    source_id__in=ids, target_id__in=ids, event_date__range=(start, end)))
-                totals["transfer_in"] -= internal
-                totals["transfer_out"] -= internal
-                totals["net_income"] = totals["income"] - totals["expense"]
+            result = _finance_overview(principal, start, end)
             session.last_seen = timezone.now()
             session.save(update_fields=["last_seen"])
-            return {"start": start.isoformat(), "end": end.isoformat(), "currency": "VND",
-                    "church": {"complete": bool(church and church_complete),
-                               "funds": church, "totals": totals},
-                    "units": units}
+            return result
     except PermissionDenied:
         SecurityEvent.objects.create(account_id=actor, action="access.denied", result="denied")
         raise
@@ -386,41 +393,90 @@ def movement_report(raw, fund_id, start=None, end=None, *, movement, page=1):
     scope = Scope("fund", fund_id)
     with scoped_access(raw, scope, "finance.detail",
                        business_guard=lambda fund: True) as (principal, fund):
-        if not can_report(principal, fund):
-            raise PermissionDenied()
-        if movement not in ("adjustment", "transfer") or type(page) is not int or page < 1:
-            raise ValidationError("Loại biến động hoặc trang không hợp lệ.")
-        start, end = dates(start, end)
-        base = _fund_report(fund, start, end)
-        common = {"tenant_id": principal.tenant_id, "event_date__range": (start, end)}
-        if movement == "adjustment":
-            rows = FundAdjustment.objects.filter(**common, fund=fund)
-        else:
-            rows = FundTransfer.objects.filter(**common, status="effective").filter(
-                Q(source=fund) | Q(target=fund)).select_related("source", "target")
-        pager = Paginator(rows.order_by("event_date", "pk"), 50)
+        return _movement_report(principal, fund, start, end, movement=movement, page=page)
+
+
+def _movement_report(principal, fund, start=None, end=None, *, movement, page=1, export=False):
+    if not can_report(principal, fund):
+        raise PermissionDenied()
+    if movement not in ("adjustment", "transfer") or type(page) is not int or page < 1:
+        raise ValidationError("Loại biến động hoặc trang không hợp lệ.")
+    start, end = dates(start, end)
+    base = _fund_report(fund, start, end)
+    common = {"tenant_id": principal.tenant_id, "event_date__range": (start, end)}
+    if movement == "adjustment":
+        rows = FundAdjustment.objects.filter(**common, fund=fund)
+    else:
+        rows = FundTransfer.objects.filter(**common, status="effective").filter(
+            Q(source=fund) | Q(target=fund)).select_related("source", "target")
+    ordered = rows.order_by("event_date", "pk")
+    if export:
+        count = ordered.count()
+        if count > 20000:
+            raise ValidationError("Báo cáo vượt 20.000 dòng; hãy thu hẹp kỳ.")
+        current, pages = ordered, 1
+    else:
+        pager = Paginator(ordered, 50)
         if page > pager.num_pages:
             raise ValidationError("Trang không tồn tại.")
-        output = []
-        for row in pager.page(page):
-            item = {"id": row.pk, "event_date": row.event_date.isoformat(), "amount": row.amount}
-            if movement == "transfer":
-                incoming = row.target_id == fund.pk
-                other = row.source if incoming else row.target
-                item["direction"] = "in" if incoming else "out"
-                # A transfer amount is already visible in the current fund.
-                # Counterparty ID/name and any free text are not.
-                if can_report(principal, other) and permission_tuple_exists(
-                        principal, Scope("fund", other.pk), "finance.detail"):
-                    item["counterpart"] = {"fund_id": other.pk, "name": other.name}
-            output.append(item)
-        keys = ("adjustment",) if movement == "adjustment" else ("transfer_in", "transfer_out")
-        return {"fund_id": fund.pk, "fund_name": fund.name, "unit_id": fund.unit_id,
-                "start": start.isoformat(), "end": end.isoformat(), "currency": "VND",
-                "data_status": base["data_status"], "period": base["period"],
-                "movement": movement, "page": page, "pages": pager.num_pages, "count": pager.count,
-                "totals": {key: base["totals"][key] for key in keys} if base["totals"] is not None else None,
-                "rows": output}
+        current, pages, count = pager.page(page), pager.num_pages, pager.count
+    output = []
+    for row in current:
+        item = {"id": row.pk, "event_date": row.event_date.isoformat(), "amount": row.amount}
+        if movement == "transfer":
+            incoming = row.target_id == fund.pk
+            other = row.source if incoming else row.target
+            item["direction"] = "in" if incoming else "out"
+            # A transfer amount is already visible in the current fund.
+            # Counterparty ID/name and any free text are not.
+            if can_report(principal, other) and permission_tuple_exists(
+                    principal, Scope("fund", other.pk), "finance.detail") and (
+                    not export or permission_tuple_exists(principal, Scope("fund", other.pk), "report.export")):
+                item["counterpart"] = {"fund_id": other.pk, "name": other.name}
+        output.append(item)
+    keys = ("adjustment",) if movement == "adjustment" else ("transfer_in", "transfer_out")
+    return {"fund_id": fund.pk, "fund_name": fund.name, "unit_id": fund.unit_id,
+            "start": start.isoformat(), "end": end.isoformat(), "currency": "VND",
+            "data_status": base["data_status"], "period": base["period"],
+            "movement": movement, "page": page, "pages": pages, "count": count,
+            "totals": {key: base["totals"][key] for key in keys} if base["totals"] is not None else None,
+            "rows": output}
+
+
+def _settlement_report(principal, fund):
+    from .unit_settlement import financial_closure_ready
+    if fund.kind not in (Fund.Kind.SEASON, Fund.Kind.UNIT) or not fund.start_date:
+        raise ValidationError("Quỹ chưa có kỳ quyết toán phù hợp.")
+    today = timezone.localdate()
+    end = fund.close_date or max(today, fund.start_date)
+    report = _fund_report(fund, fund.start_date, end)
+    latest = FundVersion.objects.filter(tenant_id=principal.tenant_id, fund=fund).order_by("-sequence").first()
+    status = "open"
+    movement = None
+    if latest and latest.action in ("reprocess", "unit_reprocess"):
+        status = "reprocessing"
+    elif fund.state == Fund.State.CLOSED:
+        status = "unverified"
+        if fund.kind == Fund.Kind.UNIT:
+            if financial_closure_ready(fund):
+                status = "settled"
+        elif (latest and latest.action == "settle"
+              and latest.after.get("close_date") == fund.close_date.isoformat()
+              and report["totals"]["closing"] == 0):
+            transfer_id = latest.after.get("transfer_id")
+            if transfer_id is None and "transfer_id" in latest.after:
+                status = "settled"
+                movement = {"amount": 0, "direction": "none"}
+            elif type(transfer_id) is int:
+                transfer = FundTransfer.objects.filter(tenant_id=fund.tenant_id,
+                    pk=transfer_id, status="effective", event_date=fund.close_date).filter(
+                        Q(source=fund) | Q(target=fund)).first()
+                if transfer:
+                    status = "settled"
+                    movement = {"amount": transfer.amount,
+                                "direction": "in" if transfer.target_id == fund.pk else "out"}
+    report["settlement"] = {"status": status, "movement": movement}
+    return report
 
 
 def settlement_report(raw, fund_id):
@@ -429,43 +485,12 @@ def settlement_report(raw, fund_id):
     Do not expose raw FundVersion JSON, actor, reason or a hidden fund ID.
     A closed flag alone is not proof of a completed settlement.
     """
-    from .unit_settlement import financial_closure_ready
     actor = None
     try:
         with resolved_session(raw) as (principal, session, _, _):
             actor = principal.account_id
             fund = _authorized_report_fund(principal, fund_id)
-            if fund.kind not in (Fund.Kind.SEASON, Fund.Kind.UNIT) or not fund.start_date:
-                raise ValidationError("Quỹ chưa có kỳ quyết toán phù hợp.")
-            today = timezone.localdate()
-            end = fund.close_date or max(today, fund.start_date)
-            report = _fund_report(fund, fund.start_date, end)
-            latest = FundVersion.objects.filter(tenant_id=principal.tenant_id, fund=fund).order_by("-sequence").first()
-            status = "open"
-            movement = None
-            if latest and latest.action in ("reprocess", "unit_reprocess"):
-                status = "reprocessing"
-            elif fund.state == Fund.State.CLOSED:
-                status = "unverified"
-                if fund.kind == Fund.Kind.UNIT:
-                    if financial_closure_ready(fund):
-                        status = "settled"
-                elif (latest and latest.action == "settle"
-                      and latest.after.get("close_date") == fund.close_date.isoformat()
-                      and report["totals"]["closing"] == 0):
-                    transfer_id = latest.after.get("transfer_id")
-                    if transfer_id is None and "transfer_id" in latest.after:
-                        status = "settled"
-                        movement = {"amount": 0, "direction": "none"}
-                    elif type(transfer_id) is int:
-                        transfer = FundTransfer.objects.filter(tenant_id=fund.tenant_id,
-                            pk=transfer_id, status="effective", event_date=fund.close_date).filter(
-                                Q(source=fund) | Q(target=fund)).first()
-                        if transfer:
-                            status = "settled"
-                            movement = {"amount": transfer.amount,
-                                        "direction": "in" if transfer.target_id == fund.pk else "out"}
-            report["settlement"] = {"status": status, "movement": movement}
+            report = _settlement_report(principal, fund)
             session.last_seen = timezone.now()
             session.save(update_fields=["last_seen"])
             return report
