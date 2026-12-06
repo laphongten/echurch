@@ -172,3 +172,122 @@ def record_outcome(tenant_id, candidate_id, result, *, event_id=None, reason="")
         current.result,current.event_id,current.reason=result,event_id,reason
         current.save(update_fields=["result","event","reason","updated_at"])
     return current.pk
+
+def system_age_actor():
+    """Dedicated disabled audit identity; never use a human or grant session access."""
+    from django.contrib.auth import get_user_model
+    from django.contrib.auth.hashers import make_password
+    from django.core.exceptions import PermissionDenied
+    User=get_user_model()
+    actor,_=User.objects.get_or_create(username="!echurch:age-worker",defaults={
+        "password":make_password(None),"is_active":False,"account_state":"disabled",
+        "display_name":"Hệ thống Tiễn–Đón"})
+    if (actor.is_active or actor.account_state!="disabled" or actor.has_usable_password()
+            or actor.is_staff or actor.is_superuser or actor.email or actor.active_tenant_id):
+        raise PermissionDenied("Danh tính hệ thống Tiễn–Đón không hợp lệ.")
+    return actor.pk
+
+
+def execute_person(tenant_id, cycle_id, person_id):
+    """Internal worker entry, no HTTP or user-supplied actor.
+
+    Own the tenant transaction: membership, history, warnings and ledger
+    commit together, or roll back together. Tenant lock serializes with
+    resolved_session writers. A retry never appends another history event.
+    """
+    from .context import tenant_transaction
+    from .models import (AuditEvent, BnMembership, SubgroupMembership,
+        UnitOfficeAssignment, UnitOfficeWarning, Person)
+    from .people import close_period, next_position
+    from .unit_offices import record_unit_warnings
+    from django.core.exceptions import PermissionDenied
+    with tenant_transaction(tenant_id):
+        lock_age_configuration(tenant_id)
+        if not Tenant.objects.filter(pk=tenant_id,state=Tenant.State.ACTIVE).exists():
+            raise PermissionDenied("Hội Thánh không hoạt động.")
+        cycle=AgeCycle.objects.select_for_update().filter(tenant_id=tenant_id,pk=cycle_id).first()
+        if cycle is None or cycle.state!="running" or timezone.localdate()<=cycle.cutoff_date:
+            raise ValidationError("Kỳ chưa sẵn sàng thực thi Tiễn–Đón.")
+        existing=list(AgeCandidate.objects.select_for_update().filter(
+            tenant_id=tenant_id,cycle=cycle,person_id=person_id))
+        outcomes={m.candidate_id:m for m in AgeMove.objects.filter(
+            tenant_id=tenant_id,candidate__in=existing)}
+        terminal={key:m for key,m in outcomes.items() if m.result!="error"}
+        if terminal:
+            if len(terminal)!=len(existing):
+                raise ValidationError("Kết quả người trong kỳ không đồng nhất; cần rà soát.")
+            return {row.kind:terminal[row.pk].pk for row in existing}
+        check=recheck_person(tenant_id,cycle_id,person_id)
+        if check["status"]!="ready":
+            if not existing:
+                # A person outside the projected roster may have appeared after cutoff.
+                existing=[AgeCandidate.objects.create(tenant_id=tenant_id,cycle=cycle,
+                    person_id=person_id,kind="primary",warning=check["reason"])]
+            return {row.kind:record_outcome(tenant_id,row.pk,"exception",reason=check["reason"])
+                for row in existing}
+        fields=("source_department_id","target_department_id","source_subgroup_id","target_subgroup_id","warning")
+        results={}
+        changes=[]
+        for row in check["rows"]:
+            candidate,_=AgeCandidate.objects.update_or_create(tenant_id=tenant_id,cycle=cycle,
+                person_id=person_id,kind=row["relation_kind"],
+                defaults={key:row[key] for key in fields})
+            kind=candidate.kind
+            old,new=row["source_department_id"],row["target_department_id"]
+            og,ng=row["source_subgroup_id"],row["target_subgroup_id"]
+            if (old,og)==(new,ng):
+                results[kind]=record_outcome(tenant_id,candidate.pk,
+                    "exception" if row["warning"] else "unchanged",reason=row["warning"])
+            else:
+                changes.append((candidate,row))
+        kinds={row["relation_kind"] for row in check["rows"]}
+        for candidate in existing:
+            if candidate.kind not in kinds:
+                results[candidate.kind]=record_outcome(tenant_id,candidate.pk,"exception",
+                    reason="Quan hệ dự kiến không còn đủ điều kiện.")
+        if not changes:
+            return results
+        actor_id=system_age_actor()
+        person=Person.objects.get(tenant_id=tenant_id,pk=person_id)
+        effective=cycle.cutoff_date+timedelta(days=1)
+        seq,_=next_position(person,effective)
+        common={"tenant_id":tenant_id,"person":person,"actor_id":actor_id,
+            "valid_from":effective,"from_sequence":seq}
+        before,after={},{}
+        for candidate,row in changes:
+            old,new=row["source_department_id"],row["target_department_id"]
+            og,ng=row["source_subgroup_id"],row["target_subgroup_id"]
+            if og and (old,og)!=(new,ng):
+                group=SubgroupMembership.objects.get(tenant_id=tenant_id,person=person,
+                    department_id=old,subgroup_id=og,valid_to__isnull=True)
+                close_period(group,effective,seq)
+            if candidate.kind=="primary" and old!=new:
+                if old:
+                    membership=BnMembership.objects.get(tenant_id=tenant_id,person=person,
+                        kind="primary",department_id=old,valid_to__isnull=True)
+                    close_period(membership,effective,seq)
+                if new:
+                    BnMembership.objects.create(**common,kind="primary",department_id=new)
+            if ng and (old,og)!=(new,ng):
+                SubgroupMembership.objects.create(**common,department_id=new,subgroup_id=ng)
+            key="ban_con" if candidate.kind=="primary" else "phu_nu"
+            before[key]={"department_id":old,"subgroup_id":og}
+            after[key]={"department_id":new,"subgroup_id":ng}
+        event=PersonVersion.objects.create(tenant_id=tenant_id,person=person,actor_id=actor_id,
+            action="age.move",effective_on=effective,sequence=seq,before=before,after=after)
+        for candidate,row in changes:
+            old,new=row["source_department_id"],row["target_department_id"]
+            og,ng=row["source_subgroup_id"],row["target_subgroup_id"]
+            if old and old!=new:
+                record_unit_warnings(event,lost_bn=old)
+            if og and og!=ng:
+                for office in UnitOfficeAssignment.objects.filter(tenant_id=tenant_id,person=person,
+                        unit_id=old,role__subgroup_id=og,valid_to__isnull=True,valid_from__lte=effective):
+                    UnitOfficeWarning.objects.get_or_create(tenant_id=tenant_id,assignment=office,
+                        cause_event=event,kind="bn_move")
+            results[candidate.kind]=record_outcome(tenant_id,candidate.pk,"success",
+                event_id=event.pk,reason=row["warning"])
+        AuditEvent.objects.create(tenant_id=tenant_id,actor_id=actor_id,action="age.move",
+            object_kind="person",object_id=str(person_id),result="success",
+            before=before,after={**after,"cycle_id":cycle.pk,"effective_on":effective.isoformat()})
+        return results
