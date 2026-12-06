@@ -147,6 +147,59 @@ def update_unit(raw, unit_id, data):
         return unit.pk
 
 
+def closure_blockers(principal, unit, subgroup=None):
+    """Read-only lifecycle preflight; no permission to modify dependencies.
+
+    Until DEV-04 supplies verified settlement/lock evidence, an independent
+    fund must remain a blocker even if its bootstrap opening amount is zero.
+    """
+    from django.db.models import Q
+    from .models import (AccessGrant, AgeRule, BaseAttendance, BnMembership,
+        CpMembership, Subgroup, SubgroupMembership, UnitOfficeAssignment)
+    if not can(principal,"org.view") or not can(principal,"org.update"):
+        raise PermissionDenied()
+    if unit.tenant_id!=principal.tenant_id or not unit.active:
+        raise PermissionDenied()
+    common={"tenant_id":principal.tenant_id,"valid_to__isnull":True}
+    blocks=[]
+    if subgroup is not None:
+        if subgroup.tenant_id!=principal.tenant_id or subgroup.department_id!=unit.pk or not subgroup.active or unit.kind!="bn":
+            raise PermissionDenied()
+        if SubgroupMembership.objects.filter(subgroup=subgroup,**common).exists():
+            blocks.append("Còn quan hệ thành viên Ban con cần xử lý.")
+        if UnitOfficeAssignment.objects.filter(unit=unit,role__subgroup=subgroup,**common).exists():
+            blocks.append("Còn người phụ trách Ban con đang đảm nhiệm.")
+        if AgeRule.objects.filter(tenant_id=principal.tenant_id,subgroup=subgroup,version__state__in=("current","draft")).exists():
+            blocks.append("Cần xử lý cấu hình tuổi Ban con và phân bổ theo kỳ.")
+        return blocks
+    if unit.kind=="cp" and CpMembership.objects.filter(branch=unit,**common).exists():
+        blocks.append("Còn Tín Hữu thuộc Chi Phái, kể cả người ngưng sinh hoạt hoặc qua đời.")
+    if unit.kind in ("hn","dn") and BaseAttendance.objects.filter(unit=unit,**common).exists():
+        blocks.append("Còn quan hệ sinh hoạt tại cơ sở cần xử lý.")
+    if unit.kind=="bn":
+        if BnMembership.objects.filter(department=unit,**common).exists():
+            blocks.append("Còn quan hệ Ban viên cần xử lý theo quy tắc của Ban.")
+        if SubgroupMembership.objects.filter(department=unit,**common).exists():
+            blocks.append("Còn quan hệ thành viên Ban con cần xử lý.")
+        if Subgroup.objects.filter(tenant_id=principal.tenant_id,department=unit,active=True).exists():
+            blocks.append("Còn Ban con đang hoạt động cần rà soát.")
+        if AgeRule.objects.filter(tenant_id=principal.tenant_id,department=unit,version__state__in=("current","draft")).exists():
+            blocks.append("Cần kiểm tra cấu hình tuổi, Ban tiếp nhận và kỳ Tiễn–Đón.")
+    if UnitOfficeAssignment.objects.filter(unit=unit,**common).exists():
+        blocks.append("Còn chức vụ hoặc người phụ trách đang đảm nhiệm.")
+    now=timezone.now()
+    # Include future grants not expired/revoked: they must not activate
+    # unexpectedly after closure. No identity or permission details exposed.
+    if AccessGrant.objects.filter(tenant_id=principal.tenant_id,revoked_at__isnull=True).filter(
+        Q(expires_at__isnull=True)|Q(expires_at__gt=now)).filter(
+        Q(scope_type="unit",scope_unit=unit)|Q(scope_type="fund",scope_fund__unit=unit)).exists():
+        blocks.append("Còn quyền theo đơn vị hoặc quỹ cần xử lý.")
+    if not Fund.objects.filter(tenant_id=principal.tenant_id,unit=unit,kind=Fund.Kind.UNIT).exists():
+        blocks.append("Chưa xác định được quỹ độc lập của đơn vị.")
+    blocks.append("Chưa xác minh quyết toán, tồn quỹ bằng 0 và khóa sổ (DEV-04).")
+    return blocks
+
+
 def unit_detail(raw, unit_id):
     with authorized(raw, ["org.view"], unit_id=unit_id) as (principal, unit):
         from .base_attendance import attendance_scope
@@ -154,7 +207,8 @@ def unit_detail(raw, unit_id):
         return {"can_leadership":unit.kind in ("cp","bn","hn","dn") and field_allowed(principal,unit,"person.view","identity"),
                 "id": unit.pk, "kind": unit.kind, "kind_label": unit.get_kind_display(),
                 "fields": values(unit, BASE_FIELDS), "can_edit": can(principal, "org.update", unit),
-                "can_attendance": attendance_scope(principal,unit) is not None}
+                "can_attendance": attendance_scope(principal,unit) is not None,
+                "closure_blockers": closure_blockers(principal,unit) if can(principal,"org.view") and can(principal,"org.update") else None}
 
 
 def visible_units(principal):
