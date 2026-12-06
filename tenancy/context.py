@@ -10,7 +10,7 @@ from django.db import connection, transaction
 
 TENANT_TABLES = (
     "tenancy_tenant", "tenancy_tenantaccount", "tenancy_permissiongroup",
-    "tenancy_grouppermission", "tenancy_accessgrant", "finance_fund", "tenancy_auditevent",
+    "tenancy_grouppermission", "tenancy_accessgrant", "finance_fund", "finance_fundversion", "finance_fincategory", "tenancy_auditevent",
     "tenancy_invitation", "tenancy_groupchangepreview",
     "tenancy_organizationunit", "tenancy_churchstructure",
     "tenancy_subgroup", "tenancy_ageruleversion", "tenancy_agerule", "tenancy_agecycle", "tenancy_agecandidate", "tenancy_agemove",
