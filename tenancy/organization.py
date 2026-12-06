@@ -208,10 +208,14 @@ def closure_blockers(principal, unit, subgroup=None):
         Q(expires_at__isnull=True)|Q(expires_at__gt=now)).filter(
         Q(scope_type="unit",scope_unit=unit)|Q(scope_type="fund",scope_fund__unit=unit))
     read_only={"finance.view","finance.detail","finance.monitor","report.export","file.download","audit.view"}
-    # Explicit history-only fund grants may survive closure. Do not change grants.
-    if grants.filter(scope_type="unit").exists() or GroupPermission.objects.filter(
-            tenant_id=principal.tenant_id,group_id__in=grants.filter(scope_type="fund").values("group_id")
-            ).exclude(action_code__in=read_only).exists():
+    # Only explicitly read-only fund grants may survive closure. Empty or
+    # unclassified permission groups fail closed, including future grants.
+    fund_grants=grants.filter(scope_type="fund")
+    fund_permissions=GroupPermission.objects.filter(
+        tenant_id=principal.tenant_id,group_id__in=fund_grants.values("group_id"))
+    if (grants.filter(scope_type="unit").exists()
+            or fund_grants.exclude(group_id__in=fund_permissions.values("group_id")).exists()
+            or fund_permissions.exclude(action_code__in=read_only).exists()):
         blocks.append("Còn quyền theo đơn vị hoặc quỹ cần xử lý.")
     if Invitation.objects.filter(tenant_id=principal.tenant_id,revoked_at__isnull=True,consumed_at__isnull=True,expires_at__gt=now).filter(
             Q(scope_type="unit",scope_unit=unit)|Q(scope_type="fund",scope_fund__unit=unit)).exists():
