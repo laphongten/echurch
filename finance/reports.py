@@ -4,7 +4,7 @@ Summary projections omit donor, free text, receipt, actor and raw audit data.
 Detail projections additionally require exact finance.detail and donor permissions.
 """
 from calendar import monthrange
-from datetime import date
+from datetime import date, timedelta
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Q, Sum, Count
@@ -13,7 +13,7 @@ from django.utils import timezone
 from accounts.models import SecurityEvent
 from tenancy.access import resolved_session
 from tenancy.scope_policy import Scope, permission_tuple_exists, scoped_access
-from .models import FinCategory, FinEntry, Fund, FundAdjustment, FundPeriod, FundTransfer
+from .models import FinCategory, FinEntry, Fund, FundAdjustment, FundPeriod, FundTransfer, FundVersion
 from .ledger import entry_state
 from .privacy import donor_read, project_entry
 from .services import require_known_ledger
@@ -303,3 +303,158 @@ def entry_report(raw, fund_id, start=None, end=None, *, category_id=None,
                 "page": page, "pages": pager.num_pages, "count": pager.count,
                 "rows": [dict(project_entry(entry_state(row), allow_donor=allowed),
                               category_name=row.category.name) for row in current]}
+
+
+def _authorized_report_fund(principal, fund_id):
+    if type(fund_id) is not int or fund_id <= 0:
+        raise PermissionDenied()
+    fund = Fund.objects.filter(tenant_id=principal.tenant_id, pk=fund_id).first()
+    if fund is None or not can_report(principal, fund):
+        raise PermissionDenied()
+    return fund
+
+
+def fund_alerts(raw, fund_id, *, closure_check=False):
+    """Current, read-only warnings, never a command or a scheduled notification.
+
+    No closure intent is persisted in the MVP: the caller may request a
+    closure preflight for an exact unit fund, not infer intent from its balance.
+    """
+    actor = None
+    try:
+        with resolved_session(raw) as (principal, session, _, _):
+            actor = principal.account_id
+            fund = _authorized_report_fund(principal, fund_id)
+            if type(closure_check) is not bool or (closure_check and fund.kind != Fund.Kind.UNIT):
+                raise ValidationError("Phạm vi kiểm tra ngừng đơn vị không hợp lệ.")
+            today = timezone.localdate()
+            warnings = []
+            if fund.start_date and fund.start_date <= today:
+                report = _fund_report(fund, fund.start_date, today)
+                balance = report["totals"]["closing"]
+                if fund.kind == Fund.Kind.SEASON and fund.state == Fund.State.ACTIVE:
+                    if balance < 0:
+                        warnings.append({"code": "season_deficit", "balance": balance})
+                    if fund.expected_end and today > fund.expected_end:
+                        warnings.append({"code": "season_overdue", "expected_end": fund.expected_end.isoformat()})
+                if today.replace(day=1) > date.min:
+                    previous = today.replace(day=1) - timedelta(days=1)
+                    month = previous.replace(day=1)
+                    if fund.start_date <= previous and (not fund.close_date or fund.close_date >= month):
+                        if not FundPeriod.objects.filter(tenant_id=fund.tenant_id, fund=fund,
+                                                         month=month, locked=True).exists():
+                            warnings.append({"code": "previous_month_unlocked", "month": month.isoformat()})
+                duplicates = FinEntry.objects.filter(tenant_id=fund.tenant_id, fund=fund,
+                    status="effective", event_date__range=(fund.start_date, today)).values(
+                        "event_date", "kind", "amount", "category_id", "method"
+                    ).annotate(n=Count("pk")).filter(n__gt=1).count()
+                if duplicates:
+                    warnings.append({"code": "possible_duplicates", "group_count": duplicates})
+                reopened = list(FundPeriod.objects.filter(tenant_id=fund.tenant_id, fund=fund,
+                    locked=False, version__gt=1, month__lte=today.replace(day=1),
+                    month__gte=fund.start_date.replace(day=1)).order_by("month").values_list("month", flat=True))
+                if reopened:
+                    warnings.append({"code": "period_reopened", "months": [m.isoformat() for m in reopened]})
+                if closure_check and balance != 0:
+                    warnings.append({"code": "unit_closure_balance", "balance": balance})
+            elif closure_check:
+                warnings.append({"code": "unit_closure_no_data"})
+            session.last_seen = timezone.now()
+            session.save(update_fields=["last_seen"])
+            return {"fund_id": fund.pk, "as_of": today.isoformat(), "warnings": warnings}
+    except PermissionDenied:
+        SecurityEvent.objects.create(account_id=actor, action="access.denied", result="denied")
+        raise
+
+
+def movement_report(raw, fund_id, start=None, end=None, *, movement, page=1):
+    """Separate detail ledgers; no counterpart identity without both scopes."""
+    scope = Scope("fund", fund_id)
+    with scoped_access(raw, scope, "finance.detail",
+                       business_guard=lambda fund: True) as (principal, fund):
+        if not can_report(principal, fund):
+            raise PermissionDenied()
+        if movement not in ("adjustment", "transfer") or type(page) is not int or page < 1:
+            raise ValidationError("Loại biến động hoặc trang không hợp lệ.")
+        start, end = dates(start, end)
+        base = _fund_report(fund, start, end)
+        common = {"tenant_id": principal.tenant_id, "event_date__range": (start, end)}
+        if movement == "adjustment":
+            rows = FundAdjustment.objects.filter(**common, fund=fund)
+        else:
+            rows = FundTransfer.objects.filter(**common, status="effective").filter(
+                Q(source=fund) | Q(target=fund)).select_related("source", "target")
+        pager = Paginator(rows.order_by("event_date", "pk"), 50)
+        if page > pager.num_pages:
+            raise ValidationError("Trang không tồn tại.")
+        output = []
+        for row in pager.page(page):
+            item = {"id": row.pk, "event_date": row.event_date.isoformat(), "amount": row.amount}
+            if movement == "transfer":
+                incoming = row.target_id == fund.pk
+                other = row.source if incoming else row.target
+                item["direction"] = "in" if incoming else "out"
+                # A transfer amount is already visible in the current fund.
+                # Counterparty ID/name and any free text are not.
+                if can_report(principal, other) and permission_tuple_exists(
+                        principal, Scope("fund", other.pk), "finance.detail"):
+                    item["counterpart"] = {"fund_id": other.pk, "name": other.name}
+            output.append(item)
+        keys = ("adjustment",) if movement == "adjustment" else ("transfer_in", "transfer_out")
+        return {"fund_id": fund.pk, "fund_name": fund.name, "unit_id": fund.unit_id,
+                "start": start.isoformat(), "end": end.isoformat(), "currency": "VND",
+                "data_status": base["data_status"], "period": base["period"],
+                "movement": movement, "page": page, "pages": pager.num_pages, "count": pager.count,
+                "totals": {key: base["totals"][key] for key in keys} if base["totals"] is not None else None,
+                "rows": output}
+
+
+def settlement_report(raw, fund_id):
+    """Lifecycle summary from the ledger and latest settlement evidence.
+
+    Do not expose raw FundVersion JSON, actor, reason or a hidden fund ID.
+    A closed flag alone is not proof of a completed settlement.
+    """
+    from .unit_settlement import financial_closure_ready
+    actor = None
+    try:
+        with resolved_session(raw) as (principal, session, _, _):
+            actor = principal.account_id
+            fund = _authorized_report_fund(principal, fund_id)
+            if fund.kind not in (Fund.Kind.SEASON, Fund.Kind.UNIT) or not fund.start_date:
+                raise ValidationError("Quỹ chưa có kỳ quyết toán phù hợp.")
+            today = timezone.localdate()
+            end = fund.close_date or max(today, fund.start_date)
+            report = _fund_report(fund, fund.start_date, end)
+            latest = FundVersion.objects.filter(tenant_id=principal.tenant_id, fund=fund).order_by("-sequence").first()
+            status = "open"
+            movement = None
+            if latest and latest.action in ("reprocess", "unit_reprocess"):
+                status = "reprocessing"
+            elif fund.state == Fund.State.CLOSED:
+                status = "unverified"
+                if fund.kind == Fund.Kind.UNIT:
+                    if financial_closure_ready(fund):
+                        status = "settled"
+                elif (latest and latest.action == "settle"
+                      and latest.after.get("close_date") == fund.close_date.isoformat()
+                      and report["totals"]["closing"] == 0):
+                    transfer_id = latest.after.get("transfer_id")
+                    if transfer_id is None and "transfer_id" in latest.after:
+                        status = "settled"
+                        movement = {"amount": 0, "direction": "none"}
+                    elif type(transfer_id) is int:
+                        transfer = FundTransfer.objects.filter(tenant_id=fund.tenant_id,
+                            pk=transfer_id, status="effective", event_date=fund.close_date).filter(
+                                Q(source=fund) | Q(target=fund)).first()
+                        if transfer:
+                            status = "settled"
+                            movement = {"amount": transfer.amount,
+                                        "direction": "in" if transfer.target_id == fund.pk else "out"}
+            report["settlement"] = {"status": status, "movement": movement}
+            session.last_seen = timezone.now()
+            session.save(update_fields=["last_seen"])
+            return report
+    except PermissionDenied:
+        SecurityEvent.objects.create(account_id=actor, action="access.denied", result="denied")
+        raise
