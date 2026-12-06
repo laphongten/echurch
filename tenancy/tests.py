@@ -106,7 +106,7 @@ class TenantRLSTests(TransactionTestCase):
         from .context import TENANT_TABLES, require_runtime_role
         later=("tenancy_baseattendance","tenancy_family","tenancy_familymember",
                "tenancy_familyrepresentative","tenancy_familyversion","tenancy_privatefile",
-               "tenancy_personmerge","tenancy_ministryassignment","tenancy_accountpersonlink","tenancy_ministrywarning","tenancy_leadershipterm","tenancy_deaconmembership","tenancy_btsassignment","tenancy_btsrole","tenancy_deaconwarning","tenancy_unitofficerole","tenancy_unitofficeassignment")
+               "tenancy_personmerge","tenancy_ministryassignment","tenancy_accountpersonlink","tenancy_ministrywarning","tenancy_leadershipterm","tenancy_deaconmembership","tenancy_btsassignment","tenancy_btsrole","tenancy_deaconwarning","tenancy_unitofficerole","tenancy_unitofficeassignment","tenancy_unitofficewarning")
         self.assertTrue(set(later).issubset(TENANT_TABLES))
         with self.runtime():
             require_runtime_role()
@@ -143,7 +143,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink, tenancy_ministrywarning, tenancy_leadershipterm, tenancy_deaconmembership, tenancy_btsassignment, tenancy_btsrole, tenancy_deaconwarning, tenancy_unitofficerole, tenancy_unitofficeassignment TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink, tenancy_ministrywarning, tenancy_leadershipterm, tenancy_deaconmembership, tenancy_btsassignment, tenancy_btsrole, tenancy_deaconwarning, tenancy_unitofficerole, tenancy_unitofficeassignment, tenancy_unitofficewarning TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -967,6 +967,103 @@ class RegistrationTests(TransactionTestCase):
                 confirm(raw,bn.pk,"end",extra,end,token)
             with tenant_transaction(tid):
                 self.assertIsNone(UnitOfficeAssignment.objects.get(pk=extra).valid_to)
+
+    def test_unit_office_warnings_source_events_and_review(self):
+        from accounts.models import AuthSession,TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from .models import OrganizationUnit,Person,PersonCapacity,MemberState,CpMembership,BnMembership,UnitOfficeRole,UnitOfficeAssignment,UnitOfficeWarning,PersonVersion
+        from .unit_offices import record_unit_warnings,warning_rows,preview_warning,confirm_warning,preview,confirm
+        from .organization import authorized
+        from .chi_phai import persist_move
+        from .people import preview_edit,confirm_edit,close_period
+        owner, outsider=[self.pending("unit-warning-"+key) for key in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Office warning fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(outsider.pk,"Other warning fixture","Fixture").request_id,outsider.pk).tenant_id
+            owner.refresh_from_db()
+            day=timezone.localdate()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Office warning fixture rights")
+                for action,field in (("org.view",""),("leadership.assign",""),("leadership.end",""),("leadership.review",""),
+                    ("person.view","identity"),("person.view","state"),("person.view","state_reason"),
+                    ("person.edit_state","state"),("person.edit_state","state_reason")):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,starts_at=now)
+                cp=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="CP warning fixture")
+                cp2=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="CP destination fixture")
+                bn=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",name="BN warning fixture")
+                person=Person.objects.create(tenant_id=tid,full_name="Warning source",normalized_name="warning source",
+                    member_code="TH-UNIT-WARN",gender="female",address="Fixture")
+                PersonCapacity.objects.create(tenant_id=tid,person=person,kind="official",valid_from=day,actor=owner)
+                MemberState.objects.create(tenant_id=tid,person=person,state="active",valid_from=day,actor=owner)
+                PersonVersion.objects.create(tenant_id=tid,person=person,action="intake",effective_on=day,sequence=1,actor=owner)
+                current=CpMembership.objects.create(tenant_id=tid,person=person,branch=cp,valid_from=day,actor=owner)
+                membership=BnMembership.objects.create(tenant_id=tid,person=person,department=bn,kind="primary",valid_from=day,actor=owner)
+                cpr=UnitOfficeRole.objects.create(tenant_id=tid,unit=cp,kind="head",name="Trưởng Chi Phái",normalized_name="truong chi phai",actor=owner)
+                bnr=UnitOfficeRole.objects.create(tenant_id=tid,unit=bn,kind="head",name="Trưởng Ban",normalized_name="truong ban",actor=owner)
+                ca=UnitOfficeAssignment.objects.create(tenant_id=tid,unit=cp,role=cpr,kind="head",person=person,valid_from=day,actor=owner)
+                ba=UnitOfficeAssignment.objects.create(tenant_id=tid,unit=bn,role=bnr,kind="head",person=person,valid_from=day,actor=owner)
+                grants=list(AccessGrant.objects.order_by("pk").values())
+            with authorized(raw,["org.view"]) as (principal,_):
+                persist_move(principal,person,current,cp2.pk,day,2,"cp.transfer",
+                    {"old":cp.pk,"new":cp2.pk,"old_name":cp.name,"new_name":cp2.name})
+                event=PersonVersion.objects.get(person=person,sequence=2)
+                record_unit_warnings(event,lost_cp=cp.pk)
+            with tenant_transaction(tid):
+                cw=UnitOfficeWarning.objects.get(assignment=ca,kind="cp_move")
+                self.assertEqual(UnitOfficeWarning.objects.count(),1)
+                self.assertIsNone(UnitOfficeAssignment.objects.get(pk=ca.pk).valid_to)
+                close_period(membership,day,3)
+                event=PersonVersion.objects.create(tenant_id=tid,person=person,actor=owner,
+                    action="person.identity",effective_on=day,sequence=3,after={"allocation":{"old":bn.pk,"new":None}})
+                record_unit_warnings(event,lost_bn=bn.pk)
+                bw=UnitOfficeWarning.objects.get(assignment=ba,kind="bn_move")
+            self.assertEqual(warning_rows(raw,cp.pk)["count"],1)
+            self.assertEqual(warning_rows(raw,cp2.pk)["count"],0)
+            with self.assertRaises(PermissionDenied):
+                preview_warning(raw,cp.pk,bw.pk,{"resolution":"Denied"})
+            with self.assertRaises(PermissionDenied):
+                warning_rows(raw,bn.pk,history=True)
+            decision={"resolution":"Xác nhận ngoại lệ fixture"}
+            with self.assertRaises(ValidationError):
+                preview_warning(raw,cp.pk,cw.pk,decision)
+            token=preview_warning(raw,bn.pk,bw.pk,decision)["token"]
+            confirm_warning(raw,bn.pk,bw.pk,decision,token)
+            with self.assertRaises(PermissionDenied):
+                confirm_warning(raw,bn.pk,bw.pk,decision,token)
+            with tenant_transaction(tid):
+                self.assertIsNone(UnitOfficeAssignment.objects.get(pk=ba.pk).valid_to)
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="audit.view",field_group="history")
+            self.assertEqual(warning_rows(raw,bn.pk,history=True)["rows"][0]["resolution"],decision["resolution"])
+            self.assertEqual(warning_rows(raw,bn.pk)["count"],0)
+            def edit(state,reason=""):
+                data={"effective_on":day.isoformat(),"state":state,"reason":reason}
+                confirm_edit(raw,person.pk,"state",data,preview_edit(raw,person.pk,"state",data)["token"])
+            edit("inactive","Fixture")
+            edit("deceased")
+            with tenant_transaction(tid):
+                dead=UnitOfficeWarning.objects.get(assignment=ba,kind="deceased")
+                self.assertEqual(UnitOfficeWarning.objects.filter(kind="inactive").count(),2)
+                self.assertEqual(UnitOfficeWarning.objects.filter(kind="deceased").count(),2)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
+            with tenant_transaction(other):
+                self.assertFalse(UnitOfficeWarning.objects.exists())
+            with self.assertRaises(ValidationError):
+                preview_warning(raw,bn.pk,dead.pk,decision)
+            end={"effective_on":day}
+            confirm(raw,bn.pk,"end",ba.pk,end,preview(raw,bn.pk,"end",ba.pk,end)["token"])
+            confirm_warning(raw,bn.pk,dead.pk,decision,preview_warning(raw,bn.pk,dead.pk,decision)["token"])
+            with tenant_transaction(tid):
+                self.assertIsNotNone(UnitOfficeAssignment.objects.get(pk=ba.pk).valid_to)
+                self.assertIsNotNone(UnitOfficeWarning.objects.get(pk=dead.pk).resolved_at)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
 
     def test_unit_office_foundation_tenant_scope_and_fixed_pair(self):
         from .models import OrganizationUnit, Person, UnitOfficeRole, UnitOfficeAssignment
