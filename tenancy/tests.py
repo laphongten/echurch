@@ -8629,6 +8629,8 @@ class RegistrationTests(TransactionTestCase):
             confirm_disable_unit(raw,unit.pk,disable,token)
             self.assertFalse(unit_detail(raw,unit.pk)["active"])
             self.assertFalse(unit_detail(raw,unit.pk)["can_edit"])
+            from finance.reports import settlement_report
+            self.assertEqual(settlement_report(raw,fund.pk)["settlement"]["status"],"settled")
             with self.assertRaises(PermissionDenied):
                 confirm_disable_unit(raw,unit.pk,disable,token)
             with tenant_transaction(tid):
@@ -8662,6 +8664,7 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(AuditEvent.objects.filter(action="org.disable").count(),1)
             with self.assertRaises(PermissionDenied):
                 preview_period(raw,fund.pk,"reopen",period,_unit_correction=True)
+            self.assertEqual(settlement_report(raw,fund.pk)["settlement"]["status"],"settled")
 
     def test_finance_period_reports_and_scoped_overview(self):
         from datetime import date
@@ -8669,7 +8672,8 @@ class RegistrationTests(TransactionTestCase):
         from accounts.security import new_token
         from django.core.exceptions import ValidationError
         from finance.models import FinCategory, FinEntry, FundAdjustment, FundTransfer, FundPeriod
-        from finance.reports import fund_report, finance_overview, entry_report
+        from finance.reports import fund_report, finance_overview, entry_report, fund_alerts, movement_report, settlement_report
+        from unittest.mock import patch
         from finance.privacy import entry_detail
         from .models import OrganizationUnit
 
@@ -8780,6 +8784,18 @@ class RegistrationTests(TransactionTestCase):
                 donor.delete()
             with self.assertRaises(PermissionDenied):
                 entry_report(raw,main.pk,start,end,keyword="Private")
+            transfer=movement_report(raw,main.pk,start,end,movement="transfer")
+            self.assertEqual(transfer["totals"],{"transfer_in":10,"transfer_out":0})
+            self.assertEqual(transfer["rows"][0]["direction"],"in")
+            self.assertNotIn("counterpart",transfer["rows"][0])
+            self.assertNotIn("reason",transfer["rows"][0])
+            adjustment=movement_report(raw,main.pk,start,end,movement="adjustment")
+            self.assertEqual(adjustment["totals"],{"adjustment":-5})
+            self.assertEqual(adjustment["rows"][0]["amount"],-5)
+            with self.assertRaises(PermissionDenied):
+                fund_alerts(raw,foreign)
+            with self.assertRaises(PermissionDenied):
+                movement_report(raw,build.pk,start,end,movement="transfer")
             partial=finance_overview(raw,start,end)
             self.assertFalse(partial["church"]["complete"])
             self.assertEqual(partial["church"]["totals"]["transfer_in"],10)
@@ -8794,6 +8810,11 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(full["church"]["totals"]["transfer_in"],0)
             self.assertEqual(full["church"]["totals"]["transfer_out"],0)
             self.assertEqual(full["church"]["totals"]["closing"],180)
+            visible=movement_report(raw,main.pk,start,end,movement="transfer")
+            self.assertEqual(visible["rows"][0]["counterpart"]["fund_id"],build.pk)
+            self.assertEqual(settlement_report(raw,season.pk)["settlement"]["status"],"unverified")
+            with self.assertRaises(ValidationError):
+                settlement_report(raw,main.pk)
             self.assertEqual(fund_report(raw,season.pk,start,end)["totals"]["income"],15)
             program=fund_report(raw,season.pk,period="program")
             self.assertEqual((program["start"],program["end"]),("2026-01-10","2026-01-20"))
@@ -8803,6 +8824,32 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(after_close["totals"]["closing"],0)
             with tenant_transaction(tid):
                 self.assertFalse(FundPeriod.objects.exists())
+                deficit=Fund.objects.create(tenant_id=tid,kind="season",name="Deficit alert fixture",
+                    start_date=first,expected_end=date(2026,2,1))
+                entry(deficit,"expense",feb,10)
+                grant(deficit)
+                FinEntry.objects.create(tenant_id=tid,fund=unit_fund,category_id=unit_entry.category_id,
+                    kind="income",code=str(uuid.uuid4()),event_date=feb,amount=5,
+                    method="cash",content="Private duplicate fixture",creator=owner)
+                FundPeriod.objects.create(tenant_id=tid,fund=unit_fund,month=feb,locked=False,version=2)
+                counts=(FinEntry.objects.count(),FundTransfer.objects.count(),FundPeriod.objects.count(),
+                    list(Fund.objects.order_by("pk").values_list("pk","state","close_date")))
+            with patch("finance.reports.timezone.localdate",return_value=end):
+                negative=fund_alerts(raw,deficit.pk)
+                self.assertEqual({w["code"] for w in negative["warnings"]},
+                    {"season_deficit","season_overdue","previous_month_unlocked"})
+                self.assertEqual(next(w["balance"] for w in negative["warnings"] if w["code"]=="season_deficit"),-10)
+                ordinary=fund_alerts(raw,unit_fund.pk)
+                self.assertEqual({w["code"] for w in ordinary["warnings"]},
+                    {"previous_month_unlocked","possible_duplicates","period_reopened"})
+                closure=fund_alerts(raw,unit_fund.pk,closure_check=True)
+                self.assertEqual(next(w["balance"] for w in closure["warnings"] if w["code"]=="unit_closure_balance"),40)
+                self.assertNotIn("Private duplicate fixture",str(closure))
+                with self.assertRaises(ValidationError):
+                    fund_alerts(raw,main.pk,closure_check=True)
+            with tenant_transaction(tid):
+                self.assertEqual((FinEntry.objects.count(),FundTransfer.objects.count(),FundPeriod.objects.count(),
+                    list(Fund.objects.order_by("pk").values_list("pk","state","close_date"))),counts)
                 first_grant.revoked_at=timezone.now()
                 first_grant.save(update_fields=["revoked_at"])
             with self.assertRaises(PermissionDenied):
