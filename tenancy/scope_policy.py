@@ -53,7 +53,7 @@ def permission_tuple_exists(principal, scope, action, field_group="", *, now=Non
 
 
 FINANCE_WRITE_ACTIONS = frozenset({
-    "finance.create", "finance.edit", "finance.cancel", "finance.category",
+    "finance.fund_create", "finance.create", "finance.edit", "finance.cancel", "finance.category",
     "finance.opening_adjust", "finance.lock", "finance.reopen",
     "finance.transfer", "finance.settle",
 })
@@ -67,14 +67,19 @@ def require_finance_identity(principal, fund, action):
     rights and independent unit funds still use their normal permission
     checks. Does not by itself authorize any ledger action.
     """
-    from .models import AccountPersonLink, MinistryAssignment
-    from .account_person_link import canonical_id, links_for_person
     if action not in FINANCE_WRITE_ACTIONS:
         return
     if fund.tenant_id != principal.tenant_id:
         raise PermissionDenied()
     if fund.kind == Fund.Kind.UNIT:
         return
+    require_church_finance_writer(principal)
+
+
+def require_church_finance_writer(principal):
+    """D-078 applies also before a new church fund has an ID."""
+    from .models import AccountPersonLink, MinistryAssignment
+    from .account_person_link import canonical_id, links_for_person
     pastor = MinistryAssignment.objects.filter(tenant_id=principal.tenant_id,
         kind="pastor", valid_to__isnull=True).values_list("person_id",flat=True).first()
     if pastor is None:
@@ -93,6 +98,10 @@ def require_scoped_permission(principal, scope, action, field_group="", *, busin
     target = resolve_scope(principal, scope)
     if scope.kind == "fund":
         require_finance_identity(principal,target,action)
+    if action == "finance.fund_create":
+        if scope.kind != "church":
+            raise PermissionDenied()
+        require_church_finance_writer(principal)
     if not permission_tuple_exists(principal, scope, action, field_group) or not business_guard(target):
         raise PermissionDenied()
     return target
