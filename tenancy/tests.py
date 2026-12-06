@@ -1200,7 +1200,7 @@ class RegistrationTests(TransactionTestCase):
         from accounts.models import AuthSession,TotpDevice
         from accounts.security import new_token
         from django.core.exceptions import ValidationError
-        from .models import OrganizationUnit,Person,PersonCapacity,MemberState,CpMembership,BnMembership,UnitOfficeRole,UnitOfficeAssignment,UnitOfficeWarning,PersonVersion
+        from .models import OrganizationUnit,Person,PersonCapacity,MemberState,CpMembership,BnMembership,UnitOfficeRole,UnitOfficeAssignment,UnitOfficeWarning,PersonVersion,Subgroup
         from .unit_offices import record_unit_warnings,warning_rows,preview_warning,confirm_warning,preview,confirm
         from .organization import authorized
         from .chi_phai import persist_move,preview_move,confirm_move,preview_bulk
@@ -1238,6 +1238,10 @@ class RegistrationTests(TransactionTestCase):
                 bnr=UnitOfficeRole.objects.create(tenant_id=tid,unit=bn,kind="head",name="Trưởng Ban",normalized_name="truong ban",actor=owner)
                 ca=UnitOfficeAssignment.objects.create(tenant_id=tid,unit=cp,role=cpr,kind="head",person=person,valid_from=day,actor=owner)
                 ba=UnitOfficeAssignment.objects.create(tenant_id=tid,unit=bn,role=bnr,kind="head",person=person,valid_from=day,actor=owner)
+                child=Subgroup.objects.create(tenant_id=tid,department=bn,name="Warning subgroup fixture",mode="manual")
+                child_role=UnitOfficeRole.objects.create(tenant_id=tid,unit=bn,subgroup=child,kind="additional",
+                    name="Người phụ trách",normalized_name="nguoi phu trach",actor=owner)
+                child_office=UnitOfficeAssignment.objects.create(tenant_id=tid,unit=bn,role=child_role,kind="additional",person=person,valid_from=day,actor=owner)
                 grants=list(AccessGrant.objects.order_by("pk").values())
             move={"branch":str(cp2.pk),"effective_on":day.isoformat()}
             proof=preview_move(raw,person.pk,move)
@@ -1265,12 +1269,15 @@ class RegistrationTests(TransactionTestCase):
                     action="person.identity",effective_on=day,sequence=3,after={"allocation":{"old":bn.pk,"new":None}})
                 record_unit_warnings(event,lost_bn=bn.pk)
                 bw=UnitOfficeWarning.objects.get(assignment=ba,kind="bn_move")
+                child_warning=UnitOfficeWarning.objects.get(assignment=child_office,kind="bn_move")
             self.assertEqual(warning_rows(raw,cp.pk)["count"],1)
             from django.test import Client
             client=Client()
             client.cookies["echurch_auth"]=raw
             wpath=f"/units/{bn.pk}/leadership/"
             self.assertContains(client.get(wpath,secure=True),"Cảnh báo cần rà soát")
+            self.assertContains(client.get(wpath,secure=True),"Người phụ trách — Warning subgroup fixture")
+            self.assertEqual(warning_rows(raw,bn.pk)["count"],2)
             self.assertEqual(warning_rows(raw,cp2.pk)["count"],0)
             with self.assertRaises(PermissionDenied):
                 preview_warning(raw,cp.pk,bw.pk,{"resolution":"Denied"})
@@ -1288,6 +1295,9 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 self.assertIsNone(UnitOfficeAssignment.objects.get(pk=ba.pk).valid_to)
                 GroupPermission.objects.create(tenant_id=tid,group=group,action_code="audit.view",field_group="history")
+            child_proof=preview_warning(raw,bn.pk,child_warning.pk,decision)
+            self.assertEqual(child_proof["role"],"Người phụ trách — Warning subgroup fixture")
+            confirm_warning(raw,bn.pk,child_warning.pk,decision,child_proof["token"])
             self.assertEqual(warning_rows(raw,bn.pk,history=True)["rows"][0]["resolution"],decision["resolution"])
             self.assertEqual(warning_rows(raw,bn.pk)["count"],0)
             def edit(state,reason=""):
@@ -1297,14 +1307,20 @@ class RegistrationTests(TransactionTestCase):
             edit("deceased")
             with tenant_transaction(tid):
                 dead=UnitOfficeWarning.objects.get(assignment=ba,kind="deceased")
-                self.assertEqual(UnitOfficeWarning.objects.filter(kind="inactive").count(),2)
-                self.assertEqual(UnitOfficeWarning.objects.filter(kind="deceased").count(),2)
+                child_dead=UnitOfficeWarning.objects.get(assignment=child_office,kind="deceased")
+                self.assertEqual(UnitOfficeWarning.objects.filter(kind="inactive").count(),3)
+                self.assertEqual(UnitOfficeWarning.objects.filter(kind="deceased").count(),3)
+                self.assertIsNone(UnitOfficeAssignment.objects.get(pk=child_office.pk).valid_to)
                 self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
             with tenant_transaction(other):
                 self.assertFalse(UnitOfficeWarning.objects.exists())
             with self.assertRaises(ValidationError):
                 preview_warning(raw,bn.pk,dead.pk,decision)
+            with self.assertRaises(ValidationError):
+                preview_warning(raw,bn.pk,child_dead.pk,decision)
             end={"effective_on":day}
+            confirm(raw,bn.pk,"end",child_office.pk,end,preview(raw,bn.pk,"end",child_office.pk,end)["token"])
+            confirm_warning(raw,bn.pk,child_dead.pk,decision,preview_warning(raw,bn.pk,child_dead.pk,decision)["token"])
             confirm(raw,bn.pk,"end",ba.pk,end,preview(raw,bn.pk,"end",ba.pk,end)["token"])
             confirm_warning(raw,bn.pk,dead.pk,decision,preview_warning(raw,bn.pk,dead.pk,decision)["token"])
             with tenant_transaction(tid):
@@ -6669,6 +6685,13 @@ class RegistrationTests(TransactionTestCase):
                 head_role=UnitOfficeRole.objects.create(tenant_id=tid,unit=unit,kind="head",name="Trưởng Ban",normalized_name="trưởng ban",actor=operator)
                 fund_role=UnitOfficeRole.objects.create(tenant_id=tid,unit=unit,kind="treasurer",name="Thủ quỹ",normalized_name="thủ quỹ",actor=operator)
                 source_office=UnitOfficeAssignment.objects.create(tenant_id=tid,unit=unit,role=head_role,kind="head",person_id=office_dup,valid_from=today,actor=operator)
+                from .models import Subgroup,SubgroupMembership
+                merge_child=Subgroup.objects.create(tenant_id=tid,department=unit,name="Merge subgroup fixture",mode="manual")
+                child_role=UnitOfficeRole.objects.create(tenant_id=tid,unit=unit,subgroup=merge_child,kind="additional",
+                    name="Người phụ trách",normalized_name="nguoi phu trach",actor=operator)
+                child_office=UnitOfficeAssignment.objects.create(tenant_id=tid,unit=unit,role=child_role,kind="additional",
+                    person_id=office_dup,valid_from=today,actor=operator)
+                subgroup_before=list(SubgroupMembership.objects.order_by("pk").values())
                 conflict_office=UnitOfficeAssignment.objects.create(tenant_id=tid,unit=unit,role=fund_role,kind="treasurer",person_id=office_conflict,valid_from=today,actor=operator)
                 hn=OrganizationUnit.objects.create(tenant_id=tid,kind="hn",name="Merge HN fixture")
                 dn=OrganizationUnit.objects.create(tenant_id=tid,kind="dn",name="Merge DN fixture")
@@ -6683,6 +6706,7 @@ class RegistrationTests(TransactionTestCase):
                 preview(op_raw,office_conflict,office_dup,bcs_data)
             plan=preview(op_raw,office_main,office_dup,bcs_data)
             self.assertTrue(any("Merge office fixture" in row for row in plan["summary"]))
+            self.assertTrue(any("Merge subgroup fixture" in row for row in plan["summary"]))
             for base in (hn,dn):
                 self.assertTrue(any(base.name in row for row in plan["summary"]))
             self.assertEqual(confirm(op_raw,office_main,office_dup,bcs_data,plan["token"]),office_main)
@@ -6692,6 +6716,10 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual((old.valid_to,old.to_sequence),(new.valid_from,new.from_sequence))
                 self.assertFalse(UnitOfficeAssignment.objects.filter(person_id=office_dup,valid_to__isnull=True).exists())
                 self.assertIsNone(UnitOfficeAssignment.objects.get(pk=conflict_office.pk).valid_to)
+                closed_child=UnitOfficeAssignment.objects.get(pk=child_office.pk)
+                new_child=UnitOfficeAssignment.objects.get(role=child_role,person_id=office_main,valid_to__isnull=True)
+                self.assertEqual((closed_child.valid_to,closed_child.to_sequence),(new_child.valid_from,new_child.from_sequence))
+                self.assertEqual(list(SubgroupMembership.objects.order_by("pk").values()),subgroup_before)
                 for base_source in base_sources:
                     closed=UnitOfficeAssignment.objects.get(pk=base_source.pk)
                     current_office=UnitOfficeAssignment.objects.get(unit_id=closed.unit_id,person_id=office_main,kind="head",valid_to__isnull=True)
