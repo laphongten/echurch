@@ -1,6 +1,6 @@
 """Ordinary receipts/payments, under exact fund grants and tenant/fund locks.
 
-No HTTP endpoint, transfers, donor or receipt data yet. Future
+No HTTP endpoint or transfers yet. Future
 ledger sources must be integrated before enabling mutations with those models.
 """
 import hashlib
@@ -15,7 +15,8 @@ from django.utils import timezone
 from tenancy.external_people import check_token
 from tenancy.models import AuditEvent
 from tenancy.organization import clean_fields
-from tenancy.scope_policy import Scope, scoped_access
+from tenancy.scope_policy import Scope, permission_tuple_exists, scoped_access
+from tenancy.people import allowed, official_query, current_cp_id, current_bn_ids, base_scope_ids
 
 from .models import FinCategory, FinEntry, FinEntryRevision, Fund, FundAdjustment, FundPeriod
 from .services import MAX_VND, fund_state, require_known_ledger, writable
@@ -23,7 +24,51 @@ from .services import MAX_VND, fund_state, require_known_ledger, writable
 SALT = "finance-entry-create"
 
 
-class EntryForm(forms.Form):
+DONOR_FIELDS=("donor_kind","donor_person_id","donor_name")
+
+
+class DonorForm(forms.Form):
+    donor_kind=forms.ChoiceField(choices=[("", "Không khai báo"),("person","Tín Hữu"),("external","Người ngoài"),("anonymous","Ẩn danh"),("collective","Dâng chung")],required=False)
+    donor_person_id=forms.IntegerField(min_value=1,max_value=MAX_VND,required=False)
+    donor_name=forms.CharField(max_length=250,required=False)
+
+
+def validate_donor(principal,fund,action,data,cleaned):
+    # Omitted donor fields preserve the existing identity during ordinary edits.
+    if not any(key in data for key in DONOR_FIELDS):
+        for key in DONOR_FIELDS:
+            cleaned.pop(key,None)
+        return
+    scope=Scope("fund",fund.pk)
+    if not permission_tuple_exists(principal,scope,action,"donor"):
+        raise PermissionDenied()
+    kind,person_id,name=(cleaned[k] for k in DONOR_FIELDS)
+    if kind=="person":
+        if not person_id or name:
+            raise ValidationError("Chọn hồ sơ Tín Hữu, không nhập tên thay thế.")
+        person=official_query(principal).filter(pk=person_id).first()
+        if person is None:
+            raise PermissionDenied()
+        church=all(allowed(principal,"person.view",field) for field in ("identity","state"))
+        unit=fund.unit_id
+        local=False
+        if unit:
+            unit_scope=Scope("unit",unit)
+            local=(unit==current_cp_id(person) or unit in current_bn_ids(person)) and all(
+                permission_tuple_exists(principal,unit_scope,a,f)
+                for a,f in (("org.view",""),("person.view","identity"),("person.view","state")))
+            local=local or unit in base_scope_ids(principal,person,[])
+        if not (church or local):
+            raise PermissionDenied()
+        cleaned["donor_name"]=person.full_name
+    elif kind=="external":
+        if person_id or not name:
+            raise ValidationError("Nhập tên người ngoài, không chọn hồ sơ.")
+    elif person_id or name:
+        raise ValidationError("Không nhập danh tính cho lựa chọn này.")
+
+
+class EntryForm(DonorForm):
     request_id = forms.UUIDField()
     event_date = forms.DateField(required=False)
     kind = forms.ChoiceField(choices=FinCategory.Kind.choices)
@@ -121,6 +166,7 @@ def preview_entry(raw, fund_id, data):
                        business_guard=writable) as (principal,fund):
         fund = locked_fund(principal,fund)
         request_id, cleaned = normalized(data)
+        validate_donor(principal,fund,"finance.create",data,cleaned)
         proof = entry_proof(principal,fund,request_id,cleaned)
         return {"token":signing.dumps(proof,salt=SALT), "duplicate_warning":proof["duplicate"]}
 
@@ -130,6 +176,7 @@ def confirm_entry(raw, fund_id, data, token):
                        business_guard=writable) as (principal,fund):
         fund = locked_fund(principal,fund)
         request_id, cleaned = normalized(data)
+        validate_donor(principal,fund,"finance.create",data,cleaned)
         expected = {"tenant":principal.tenant_id,"actor":principal.account_id,
             "fund":fund.pk,"request_id":request_id,"digest":digest(payload(cleaned))}
         try:
@@ -174,7 +221,7 @@ class ChangeForm(forms.Form):
     reason = forms.CharField(max_length=10000)
 
 
-class EditForm(ChangeForm):
+class EditForm(ChangeForm,DonorForm):
     event_date = forms.DateField()
     category_id = forms.IntegerField(min_value=1,max_value=MAX_VND)
     amount = forms.IntegerField(min_value=1,max_value=MAX_VND)
@@ -187,6 +234,7 @@ def entry_state(entry):
     return {"id":entry.pk,"fund_id":entry.fund_id,"category_id":entry.category_id,
             "code":entry.code,"kind":entry.kind,"event_date":entry.event_date.isoformat(),
             "amount":entry.amount,"method":entry.method,"content":entry.content,"note":entry.note,
+            "donor_kind":entry.donor_kind,"donor_person_id":entry.donor_person_id,"donor_name":entry.donor_name,
             "status":entry.status,"creator_id":entry.creator_id,
             "created_at":entry.created_at.isoformat(),"version":entry.version}
 
@@ -229,6 +277,7 @@ def prepare_change(principal,fund,entry_id,operation,data):
     before = entry_state(entry)
     after = dict(before,version=entry.version+1)
     if operation=="edit":
+        validate_donor(principal,fund,"finance.edit",data,cleaned)
         if cleaned["event_date"]<fund.start_date:
             raise ValidationError("Ngày phát sinh phải từ ngày bắt đầu quản lý quỹ.")
         category = FinCategory.objects.filter(tenant_id=principal.tenant_id,fund=fund,
