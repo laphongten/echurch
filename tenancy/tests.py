@@ -8566,7 +8566,7 @@ class RegistrationTests(TransactionTestCase):
             preview_unit_reprocess, confirm_unit_reprocess, preview_unit_resettle,
             confirm_unit_resettle, financial_closure_ready)
         from .models import OrganizationUnit, AuditEvent
-        from .organization import preview_disable_unit, confirm_disable_unit
+        from .organization import preview_disable_unit, confirm_disable_unit, unit_detail
 
         owner=self.pending("unit-close-owner")
         with self.runtime():
@@ -8623,6 +8623,8 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(ValidationError):
                 confirm_disable_unit(raw,unit.pk,dict(disable,reason="Tampered"),token)
             confirm_disable_unit(raw,unit.pk,disable,token)
+            self.assertFalse(unit_detail(raw,unit.pk)["active"])
+            self.assertFalse(unit_detail(raw,unit.pk)["can_edit"])
             with self.assertRaises(PermissionDenied):
                 confirm_disable_unit(raw,unit.pk,disable,token)
             with tenant_transaction(tid):
