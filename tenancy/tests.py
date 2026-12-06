@@ -6585,11 +6585,21 @@ class RegistrationTests(TransactionTestCase):
                 fund_role=UnitOfficeRole.objects.create(tenant_id=tid,unit=unit,kind="treasurer",name="Thủ quỹ",normalized_name="thủ quỹ",actor=operator)
                 source_office=UnitOfficeAssignment.objects.create(tenant_id=tid,unit=unit,role=head_role,kind="head",person_id=office_dup,valid_from=today,actor=operator)
                 conflict_office=UnitOfficeAssignment.objects.create(tenant_id=tid,unit=unit,role=fund_role,kind="treasurer",person_id=office_conflict,valid_from=today,actor=operator)
+                hn=OrganizationUnit.objects.create(tenant_id=tid,kind="hn",name="Merge HN fixture")
+                dn=OrganizationUnit.objects.create(tenant_id=tid,kind="dn",name="Merge DN fixture")
+                base_sources=[]
+                for base in (hn,dn):
+                    role=UnitOfficeRole.objects.create(tenant_id=tid,unit=base,kind="head",name="Người phụ trách",normalized_name="người phụ trách",actor=operator)
+                    base_sources.append(UnitOfficeAssignment.objects.create(tenant_id=tid,unit=base,role=role,kind="head",person_id=office_dup,valid_from=today,actor=operator))
+                from .models import BaseAttendance
+                attendance_before=list(BaseAttendance.objects.order_by("pk").values())
                 snapshot_grants=list(AccessGrant.objects.order_by("pk").values())
             with self.assertRaisesMessage(ValidationError,"Xung đột cặp chức danh"):
                 preview(op_raw,office_conflict,office_dup,bcs_data)
             plan=preview(op_raw,office_main,office_dup,bcs_data)
             self.assertTrue(any("Merge office fixture" in row for row in plan["summary"]))
+            for base in (hn,dn):
+                self.assertTrue(any(base.name in row for row in plan["summary"]))
             self.assertEqual(confirm(op_raw,office_main,office_dup,bcs_data,plan["token"]),office_main)
             with tenant_transaction(tid):
                 old=UnitOfficeAssignment.objects.get(pk=source_office.pk)
@@ -6597,6 +6607,11 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual((old.valid_to,old.to_sequence),(new.valid_from,new.from_sequence))
                 self.assertFalse(UnitOfficeAssignment.objects.filter(person_id=office_dup,valid_to__isnull=True).exists())
                 self.assertIsNone(UnitOfficeAssignment.objects.get(pk=conflict_office.pk).valid_to)
+                for base_source in base_sources:
+                    closed=UnitOfficeAssignment.objects.get(pk=base_source.pk)
+                    current_office=UnitOfficeAssignment.objects.get(unit_id=closed.unit_id,person_id=office_main,kind="head",valid_to__isnull=True)
+                    self.assertEqual((closed.valid_to,closed.to_sequence),(current_office.valid_from,current_office.from_sequence))
+                self.assertEqual(list(BaseAttendance.objects.order_by("pk").values()),attendance_before)
                 self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),snapshot_grants)
             revoke_grant(raw,role_grant,"End ministry merge test")
             photo_source=intake("Duplicate fixture","Source address")

@@ -275,7 +275,7 @@ def plan_church_leadership(p,main,dup,day,seq,dseq,official,left_state):
 def plan_unit_offices(p,main,dup,day,seq,dseq,official,left_state):
     """Keep historical intervals and warnings on their original source."""
     from .models import UnitOfficeAssignment,UnitOfficeWarning
-    from .unit_offices import snapshot as office_snapshot,FIXED
+    from .unit_offices import snapshot as office_snapshot,FIXED,BASE_KINDS,base_eligibility
     rows=list(UnitOfficeAssignment.objects.filter(tenant_id=p.tenant_id,
         person_id__in=[main.pk,dup.pk]).select_related("unit","role").order_by("pk"))
     pending=list(UnitOfficeWarning.objects.filter(tenant_id=p.tenant_id,
@@ -292,8 +292,17 @@ def plan_unit_offices(p,main,dup,day,seq,dseq,official,left_state):
     require(p,"leadership.end")
     capacity=single(PersonCapacity,dup)
     state=single(MemberState,dup)
-    if not official or not left_state or left_state.state!="active" or not capacity or capacity.kind!="official" or not state or state.state!="active":
-        raise ValidationError("Chức vụ đơn vị cần nguồn Tín Hữu chính thức Đang sinh hoạt; xử lý trước hợp nhất.")
+    active_official=bool(official and left_state and left_state.state=="active" and capacity and capacity.kind=="official" and state and state.state=="active")
+    # Ministry and BCS plans are validated earlier and applied before unit offices.
+    # Preserve the source criteria; a transferred ministry relation can qualify
+    # the canonical profile without changing its capacity or state.
+    base_source=base_eligibility(p.tenant_id,dup,day) if any(row.unit.kind in BASE_KINDS for row in source) else None
+    base_target=base_eligibility(p.tenant_id,main,day) if base_source else None
+    base_projected=bool(base_target or (base_source and base_source["ministry"] and
+        ((official and left_state and left_state.state in ("active","inactive")) or
+         (not official and left_state is None))))
+    signature["base_source"]=base_source
+    signature["base_target"]=base_target
     branches=set(CpMembership.objects.filter(tenant_id=p.tenant_id,person_id__in=[main.pk,dup.pk],
         valid_to__isnull=True).values_list("branch_id",flat=True))
     existing={(row.unit_id,row.role_id) for row in target}
@@ -301,8 +310,13 @@ def plan_unit_offices(p,main,dup,day,seq,dseq,official,left_state):
     moves=[]
     summary=[]
     for row in source:
-        if not row.unit.active or row.unit.kind not in ("cp","bn"):
+        if not row.unit.active or row.unit.kind not in ("cp","bn",*BASE_KINDS):
             raise ValidationError("Chức vụ tại đơn vị chưa đủ điều kiện hợp nhất; xử lý tại nguồn trước.")
+        if row.unit.kind in BASE_KINDS:
+            if not base_source or not base_projected:
+                raise ValidationError("Nhân sự Hội Nhánh/Điểm Nhóm chưa đủ điều kiện nguồn sau hợp nhất; xử lý tại nguồn trước.")
+        elif not active_official:
+            raise ValidationError("Chức vụ đơn vị cần nguồn Tín Hữu chính thức Đang sinh hoạt; xử lý trước hợp nhất.")
         if row.unit.kind=="cp" and (branches!={row.unit_id} or not CpMembership.objects.filter(
                 tenant_id=p.tenant_id,person=dup,branch_id=row.unit_id,valid_to__isnull=True).exists()):
             raise ValidationError("Chức vụ Chi Phái không còn đủ điều kiện nguồn; xử lý trước hợp nhất.")
@@ -329,8 +343,10 @@ def plan_unit_offices(p,main,dup,day,seq,dseq,official,left_state):
 
 def apply_unit_offices(p,moves,main,day,seq):
     from .models import UnitOfficeAssignment
-    from .unit_offices import snapshot as office_snapshot
+    from .unit_offices import snapshot as office_snapshot,BASE_KINDS,base_eligibility
     for row,add in moves:
+        if row.unit.kind in BASE_KINDS and not base_eligibility(p.tenant_id,main,day):
+            raise ValidationError("Hồ sơ chính không còn đủ điều kiện phụ trách cơ sở; không thực hiện hợp nhất.")
         before=office_snapshot(row)
         close_period(row,day,seq)
         new=UnitOfficeAssignment.objects.create(tenant_id=p.tenant_id,unit_id=row.unit_id,
