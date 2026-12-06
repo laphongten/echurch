@@ -170,6 +170,8 @@ def fund_view(request,fund_id):
         from .period_views import period_allowed
         context["can_lock_period"] = period_allowed(principal,fund,"lock")
         context["can_reopen_period"] = period_allowed(principal,fund,"reopen")
+        from .adjustment_views import adjustment_allowed
+        context["can_adjust_balance"] = adjustment_allowed(principal,fund)
         context.update(report=report,mode=mode,can_export=can_export,show_donor=options["donor"],
                        previous=page-1 if page>1 else None,
                        next_page=page+1 if page<report.get("pages",1) else None)
