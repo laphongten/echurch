@@ -172,6 +172,9 @@ def fund_view(request,fund_id):
         context["can_reopen_period"] = period_allowed(principal,fund,"reopen")
         from .adjustment_views import adjustment_allowed
         context["can_adjust_balance"] = adjustment_allowed(principal,fund)
+        from .transfer_views import transfer_allowed, settlement_allowed, counterpart_choices
+        context["can_transfer"] = transfer_allowed(principal,fund) and bool(counterpart_choices(principal,fund,"transfer"))
+        context["can_settle"] = settlement_allowed(principal,fund)
         context.update(report=report,mode=mode,can_export=can_export,show_donor=options["donor"],
                        previous=page-1 if page>1 else None,
                        next_page=page+1 if page<report.get("pages",1) else None)
