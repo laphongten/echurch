@@ -8702,7 +8702,7 @@ class RegistrationTests(TransactionTestCase):
                 unit_fund=Fund.objects.create(tenant_id=tid,kind="unit",unit=unit,name="Unit report fixture",
                     start_date=first,opening_amount=30)
                 season=Fund.objects.create(tenant_id=tid,kind="season",name="Closed report fixture",
-                    start_date=first,state="closed",close_date=date(2026,1,31))
+                    start_date=first,state="closed",close_date=date(2026,1,20))
                 def entry(fund,kind,day,amount,status="effective"):
                     cat=FinCategory.objects.create(tenant_id=tid,fund=fund,kind=kind,name=kind)
                     return FinEntry.objects.create(tenant_id=tid,fund=fund,category=cat,kind=kind,
@@ -8759,6 +8759,9 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(full["church"]["totals"]["transfer_out"],0)
             self.assertEqual(full["church"]["totals"]["closing"],180)
             self.assertEqual(fund_report(raw,season.pk,start,end)["totals"]["income"],15)
+            after_close=fund_report(raw,season.pk,date(2026,1,21),date(2026,1,31))
+            self.assertEqual(after_close["period"]["status"],"not_applicable")
+            self.assertEqual(after_close["totals"]["closing"],0)
             with tenant_transaction(tid):
                 self.assertFalse(FundPeriod.objects.exists())
                 first_grant.revoked_at=timezone.now()
