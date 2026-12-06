@@ -305,6 +305,9 @@ def prepare_reprocess(p,fund,data):
         if not transfer or fund.pk not in (transfer.source_id,transfer.target_id):
             raise ValidationError("Không xác định được chuyển quỹ quyết toán.")
         ids.update((transfer.source_id,transfer.target_id))
+        for fid in sorted(ids):
+            require_scoped_permission(p,Scope("fund",fid),"finance.transfer",
+                business_guard=lambda f:f.pk==fund.pk or writable(f))
     # Keep the previous settlement movement intact. Reopening only permits
     # subsequent explicit correction, followed by a fresh settlement.
     for fid in sorted(ids):
@@ -312,10 +315,9 @@ def prepare_reprocess(p,fund,data):
             business_guard=lambda f:f.pk==fund.pk or writable(f))
     rows={f.pk:f for f in Fund.objects.select_for_update().filter(tenant_id=p.tenant_id,pk__in=ids).order_by("pk")}
     season=rows[fund.pk]
-    for f in rows.values():
-        if FundPeriod.objects.filter(tenant_id=p.tenant_id,fund=f,locked=True,
-                month__gte=season.close_date.replace(day=1)).exists():
-            raise ValidationError("Cần mở lại kỳ liên quan đúng quyền trước xử lý quyết toán.")
+    # Reprocessing changes lifecycle only, never money or period locks.
+    # Reopen any affected month explicitly after this transition, using
+    # finance.reopen before a correction that changes locked figures.
     before=fund_state(season)
     after=dict(before,state=Fund.State.ACTIVE,close_date=None)
     marker=AuditEvent.objects.filter(tenant_id=p.tenant_id).aggregate(last=Max("pk"))["last"]
