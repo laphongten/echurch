@@ -10,7 +10,7 @@ from tenancy.organization import clean_fields
 from tenancy.scope_policy import Scope, scoped_access
 
 from .ledger import check_balance, check_date_and_period, digest, locked_fund, payload
-from .models import FinEntry, FundAdjustment, FundPeriod
+from .models import FinEntry, FundAdjustment, FundPeriod, FundTransfer
 from .services import MAX_VND, fund_state, writable
 
 SALT="finance-opening-adjustment"
@@ -34,7 +34,9 @@ def prepare(principal,fund,request_id,cleaned):
     day=cleaned["event_date"]
     if not (FinEntry.objects.filter(tenant_id=fund.tenant_id,fund=fund).exists()
             or FundAdjustment.objects.filter(tenant_id=fund.tenant_id,fund=fund).exists()
-            or FundPeriod.objects.filter(tenant_id=fund.tenant_id,fund=fund).exists()):
+            or FundPeriod.objects.filter(tenant_id=fund.tenant_id,fund=fund).exists()
+            or FundTransfer.objects.filter(tenant_id=fund.tenant_id,source=fund).exists()
+            or FundTransfer.objects.filter(tenant_id=fund.tenant_id,target=fund).exists()):
         raise ValidationError("Quỹ chưa phát sinh; sử dụng khai báo số dư khởi tạo.")
     check_date_and_period(fund,day)
     check_balance(fund,day,"income",0,adjustment=cleaned["amount"])
