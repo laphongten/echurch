@@ -2,7 +2,7 @@
 from django.conf import settings
 from django.db import models
 
-from tenancy.models import OrganizationUnit, Tenant
+from tenancy.models import OrganizationUnit, Person, Tenant
 
 
 class Fund(models.Model):
@@ -89,6 +89,9 @@ class FinEntry(models.Model):
     method = models.CharField(max_length=8, choices=[("cash","Tiền mặt"),("bank","Chuyển khoản")])
     content = models.TextField()
     note = models.TextField(blank=True, default="")
+    donor_kind = models.CharField(max_length=12, choices=[("", "Không khai báo"), ("person","Tín Hữu"), ("external","Người ngoài"), ("anonymous","Ẩn danh"), ("collective","Dâng chung")], blank=True, default="")
+    donor_person = models.ForeignKey(Person, on_delete=models.PROTECT, null=True, blank=True)
+    donor_name = models.CharField(max_length=250, blank=True, default="")
     status = models.CharField(max_length=9, choices=[("effective","Có hiệu lực"),("cancelled","Đã hủy")], default="effective")
     creator = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -98,6 +101,7 @@ class FinEntry(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["tenant","fund","id"], name="fin_entry_scope_id"),
             models.UniqueConstraint(fields=["tenant","fund","code"], name="fin_entry_code_unique"),
+            models.CheckConstraint(condition=(models.Q(donor_kind__in=["","anonymous","collective"],donor_person__isnull=True,donor_name="") | (models.Q(donor_kind="external",donor_person__isnull=True) & ~models.Q(donor_name="")) | (models.Q(donor_kind="person",donor_person__isnull=False) & ~models.Q(donor_name=""))),name="fin_entry_donor_valid"),
             models.CheckConstraint(condition=models.Q(amount__gt=0, kind__in=["income","expense"],
                 method__in=["cash","bank"], status__in=["effective","cancelled"], version__gt=0)
                 & ~models.Q(code="") & ~models.Q(content=""), name="fin_entry_valid"),
@@ -160,3 +164,44 @@ class FundAdjustment(models.Model):
             models.CheckConstraint(condition=~models.Q(amount=0) & ~models.Q(reason=""),name="fund_adjustment_valid"),
         ]
         indexes = [models.Index(fields=["tenant","fund","event_date"],name="fund_adjustment_day_idx")]
+
+
+class EntryReceipt(models.Model):
+    """Private immutable attachment metadata; never a public URL."""
+    tenant = models.ForeignKey(Tenant,on_delete=models.PROTECT)
+    fund = models.ForeignKey(Fund,on_delete=models.PROTECT)
+    entry = models.ForeignKey(FinEntry,on_delete=models.PROTECT)
+    storage_key = models.UUIDField(unique=True,editable=False)
+    media_type = models.CharField(max_length=30)
+    size = models.PositiveIntegerField()
+    digest = models.CharField(max_length=64)
+    uploader = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(size__gt=0,size__lte=10485760,media_type="image/png"),name="entry_receipt_valid"),
+        ]
+
+class FundTransfer(models.Model):
+    """One atomic source row represents two equal and opposite fund movements."""
+    tenant = models.ForeignKey(Tenant,on_delete=models.PROTECT)
+    source = models.ForeignKey(Fund,on_delete=models.PROTECT,related_name="outgoing_transfers")
+    target = models.ForeignKey(Fund,on_delete=models.PROTECT,related_name="incoming_transfers")
+    event_date = models.DateField()
+    amount = models.PositiveBigIntegerField()
+    reason = models.TextField()
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    request_id = models.UUIDField()
+    request_digest = models.CharField(max_length=64)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["tenant","actor","request_id"],name="fund_transfer_request_unique"),
+            models.CheckConstraint(condition=models.Q(amount__gt=0) & ~models.Q(source=models.F("target")) & ~models.Q(reason=""),name="fund_transfer_valid"),
+        ]
+        indexes = [
+            models.Index(fields=["tenant","source","event_date"],name="fund_transfer_out_idx"),
+            models.Index(fields=["tenant","target","event_date"],name="fund_transfer_in_idx"),
+        ]

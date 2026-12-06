@@ -54,15 +54,15 @@ def private_dir():
         os.close(fd)
 
 
-def canonical_image(upload):
+def canonical_image(upload, *, max_bytes=MAX_BYTES):
     expected={".png":"PNG",".jpg":"JPEG",".jpeg":"JPEG"}.get(Path(upload.name).suffix.lower())
     types={"PNG":"image/png","JPEG":"image/jpeg"}
-    if not expected or not 0<upload.size<=MAX_BYTES or upload.content_type not in (types[expected],"application/octet-stream"):
-        raise ValidationError("Chỉ nhận ảnh PNG/JPEG tối đa 5 MiB.")
+    if not expected or not 0<upload.size<=max_bytes or upload.content_type not in (types[expected],"application/octet-stream"):
+        raise ValidationError(f"Chỉ nhận ảnh PNG/JPEG tối đa {max_bytes//1048576} MiB.")
     source=io.BytesIO()
     for chunk in upload.chunks():
-        if source.tell()+len(chunk)>MAX_BYTES:
-            raise ValidationError("Ảnh vượt 5 MiB.")
+        if source.tell()+len(chunk)>max_bytes:
+            raise ValidationError("Ảnh vượt giới hạn dung lượng.")
         source.write(chunk)
     source.seek(0)
     try:
@@ -83,8 +83,8 @@ def canonical_image(upload):
                 clean.save(output,format="PNG")
     except (OSError,ValueError,SyntaxError,UnidentifiedImageError,Image.DecompressionBombError,Image.DecompressionBombWarning) as exc:
         raise ValidationError("Không đọc được ảnh an toàn.") from exc
-    if not 0<output.tell()<=MAX_BYTES:
-        raise ValidationError("Ảnh sau chuẩn hóa vượt 5 MiB.")
+    if not 0<output.tell()<=max_bytes:
+        raise ValidationError("Ảnh sau chuẩn hóa vượt giới hạn dung lượng.")
     return output.getvalue()
 
 
@@ -143,6 +143,8 @@ def image_meta(p,kind,person_id=None):
 def quota(p):
     # Retired versions still occupy space and count until authorized retention.
     used=PrivateFile.objects.filter(tenant_id=p.tenant_id).aggregate(total=Sum("size"))["total"] or 0
+    from finance.models import EntryReceipt
+    used+=EntryReceipt.objects.filter(tenant_id=p.tenant_id).aggregate(total=Sum("size"))["total"] or 0
     percent=used*100//QUOTA_BYTES
     return {"used":used,"limit":QUOTA_BYTES,"percent":percent,
             "warning":90 if percent>=90 else 80 if percent>=80 else None}
@@ -237,6 +239,8 @@ def storage_inventory(*, now=None):
     """
     from .context import require_runtime_role,tenant_transaction
     from .models import Registration,Tenant
+    from finance.models import EntryReceipt
+    from finance.receipts import receipt_filename
     require_runtime_role()
     if not getattr(settings,"ECHURCH_PRIVATE_ROOT",""):
         return None
@@ -246,31 +250,33 @@ def storage_inventory(*, now=None):
     with private_dir() as directory:
         candidates=set()
         for name in os.listdir(directory):
-            if len(name)!=36 or not name.endswith(".png"):
+            if not name.endswith(".png"):
                 continue
             try:
-                key=uuid.UUID(hex=name[:-4])
-                if filename(key)!=name:
+                key=uuid.UUID(hex=name[8:-4] if name.startswith("receipt-") else name[:-4])
+                if name not in (filename(key),receipt_filename(key)):
                     continue
                 info=os.stat(name,dir_fd=directory,follow_symlinks=False)
             except (ValueError,FileNotFoundError):
                 continue
             if stat.S_ISREG(info.st_mode) and info.st_uid==os.geteuid() and not stat.S_IMODE(info.st_mode)&0o077 and info.st_mtime<=cutoff:
-                candidates.add(key)
+                candidates.add(name)
         tenant_ids=list(Registration.objects.filter(state=Registration.State.ACTIVATED)
                         .order_by().values_list("activated_tenant_id",flat=True).distinct())
         for tid in tenant_ids:
             with tenant_transaction(tid):
                 if not Tenant.objects.select_for_update().filter(pk=tid).exists():
                     raise PermissionDenied("Private-file inventory registry mismatch.")
-                for key,size in PrivateFile.objects.filter(tenant_id=tid).values_list("storage_key","size").iterator(chunk_size=1000):
-                    candidates.discard(key)
-                    try:
-                        info=os.stat(filename(key),dir_fd=directory,follow_symlinks=False)
-                    except FileNotFoundError:
-                        result["missing_linked_review"]+=1
-                        continue
-                    if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid() or stat.S_IMODE(info.st_mode)&0o077 or info.st_size!=size:
-                        result["unsafe_linked_review"]+=1
+                for model,namer in ((PrivateFile,filename),(EntryReceipt,receipt_filename)):
+                    for key,size in model.objects.filter(tenant_id=tid).values_list("storage_key","size").iterator(chunk_size=1000):
+                        name=namer(key)
+                        candidates.discard(name)
+                        try:
+                            info=os.stat(name,dir_fd=directory,follow_symlinks=False)
+                        except FileNotFoundError:
+                            result["missing_linked_review"]+=1
+                            continue
+                        if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid() or stat.S_IMODE(info.st_mode)&0o077 or info.st_size!=size:
+                            result["unsafe_linked_review"]+=1
         result["old_unlinked_review"]=len(candidates)
     return result

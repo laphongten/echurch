@@ -14,7 +14,7 @@ from .models import FinEntry, FinEntryRevision
 
 BASIC_FIELDS=frozenset({"id","fund_id","category_id","code","kind","event_date",
                         "amount","method","status","creator_id","created_at","version"})
-TEXT_FIELDS=frozenset({"content","note"})
+TEXT_FIELDS=frozenset({"content","note","donor_kind","donor_person_id","donor_name"})
 
 
 def project_entry(values, *, allow_donor):

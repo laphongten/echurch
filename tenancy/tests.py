@@ -143,7 +143,7 @@ class RegistrationTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, finance_fundversion, finance_fincategory, finance_finentry, finance_finentryrevision, finance_fundperiod, finance_fundadjustment, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink, tenancy_ministrywarning, tenancy_leadershipterm, tenancy_deaconmembership, tenancy_btsassignment, tenancy_btsrole, tenancy_deaconwarning, tenancy_unitofficerole, tenancy_unitofficeassignment, tenancy_unitofficewarning, tenancy_agecycle, tenancy_agecandidate, tenancy_agemove TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, finance_fundversion, finance_fincategory, finance_finentry, finance_finentryrevision, finance_fundperiod, finance_fundadjustment, finance_entryreceipt, finance_fundtransfer, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink, tenancy_ministrywarning, tenancy_leadershipterm, tenancy_deaconmembership, tenancy_btsassignment, tenancy_btsrole, tenancy_deaconwarning, tenancy_unitofficerole, tenancy_unitofficeassignment, tenancy_unitofficewarning, tenancy_agecycle, tenancy_agecandidate, tenancy_agemove TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -8202,3 +8202,204 @@ class RegistrationTests(TransactionTestCase):
             self.assertFalse(receipt_allowed())
             self.assertNotIn("content",entry_detail(raw,fund.pk,entry.pk))
             self.assertNotIn("content",entry_history(raw,fund.pk,entry.pk)[0]["after"])
+
+    def test_finance_donor_capture_and_private_receipt_images(self):
+        from datetime import date
+        from io import BytesIO
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.core.exceptions import ValidationError
+        from django.test import override_settings
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from finance.models import EntryReceipt, FinCategory, FinEntry, FundPeriod
+        from finance.ledger import preview_entry, confirm_entry, preview_change, confirm_change
+        from finance.privacy import entry_detail, entry_history
+        from finance.receipts import preview_attach, confirm_attach, list_receipts, download_receipt
+        from .models import Person
+
+        owner, stranger=[self.pending("finance-receipt-"+k) for k in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Receipt fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(stranger.pk,"Receipt foreign","Fixture").request_id,stranger.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(other):
+                foreign=Fund.objects.get(kind="self_support")
+                foreign_person=Person.objects.create(tenant_id=other,full_name="Foreign fixture",normalized_name="foreign fixture")
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                fund=Fund.objects.get(kind="self_support")
+                fund.start_date=date(2026,1,1)
+                fund.save(update_fields=["start_date"])
+                cat=FinCategory.objects.create(tenant_id=tid,fund=fund,kind="income",name="Income")
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Receipt fixture",scope_types=["fund"])
+                for action in ("finance.create","finance.edit","finance.detail"):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group="")
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                    starts_at=now,scope_type="fund",scope_fund=fund)
+                initial_people=Person.objects.count()
+            def grant(action,field):
+                with tenant_transaction(tid):
+                    return GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
+            data={"request_id":str(uuid.uuid4()),"event_date":"2026-02-10","kind":"income","category_id":cat.pk,
+                "amount":100,"method":"cash","content":"Receipt fixture","donor_kind":"external","donor_name":"External fixture"}
+            with self.assertRaises(PermissionDenied):
+                preview_entry(raw,fund.pk,data)
+            grant("finance.create","donor")
+            with self.assertRaises(PermissionDenied):
+                preview_entry(raw,fund.pk,dict(data,donor_kind="person",donor_name="",donor_person_id=foreign_person.pk))
+            eid=confirm_entry(raw,fund.pk,data,preview_entry(raw,fund.pk,data)["token"])
+            self.assertNotIn("donor_name",entry_detail(raw,fund.pk,eid))
+            with tenant_transaction(tid):
+                self.assertEqual(Person.objects.count(),initial_people)
+                self.assertEqual(FinEntry.objects.get(pk=eid).donor_name,"External fixture")
+            edit={"expected_version":1,"reason":"Correction","event_date":"2026-02-10","category_id":cat.pk,
+                "amount":110,"method":"cash","content":"Corrected"}
+            with self.assertRaises(PermissionDenied):
+                preview_change(raw,fund.pk,eid,"edit",dict(edit,donor_kind="anonymous"))
+            confirm_change(raw,fund.pk,eid,"edit",edit,preview_change(raw,fund.pk,eid,"edit",edit)["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(FinEntry.objects.get(pk=eid).donor_name,"External fixture")
+            grant("finance.edit","donor")
+            edit=dict(edit,expected_version=2,donor_kind="anonymous")
+            confirm_change(raw,fund.pk,eid,"edit",edit,preview_change(raw,fund.pk,eid,"edit",edit)["token"])
+            donor_grant=grant("finance.detail","donor")
+            self.assertEqual(entry_detail(raw,fund.pk,eid)["donor_kind"],"anonymous")
+            self.assertEqual(entry_detail(raw,fund.pk,eid)["donor_name"],"")
+            grant("audit.view","history")
+            self.assertNotIn("donor_name",entry_history(raw,fund.pk,eid)[0]["after"])
+            grant("audit.view","donor")
+            self.assertEqual(entry_history(raw,fund.pk,eid)[0]["after"]["donor_name"],"External fixture")
+            def image_upload():
+                stream=BytesIO()
+                Image.new("RGB",(4,4),"blue").save(stream,format="PNG")
+                return SimpleUploadedFile("fixture.png",stream.getvalue(),content_type="image/png")
+            attach={"expected_version":3,"reason":"Attach fixture"}
+            with TemporaryDirectory() as root,override_settings(ECHURCH_PRIVATE_ROOT=root):
+                with self.assertRaises(PermissionDenied):
+                    preview_attach(raw,fund.pk,eid,attach,[image_upload()])
+                grant("finance.edit","receipt")
+                with self.assertRaises(ValidationError):
+                    preview_attach(raw,fund.pk,eid,attach,[image_upload() for _ in range(6)])
+                with self.assertRaises(ValidationError):
+                    preview_attach(raw,fund.pk,eid,attach,[SimpleUploadedFile("fixture.pdf",b"%PDF-1.7",content_type="application/pdf")])
+                token=preview_attach(raw,fund.pk,eid,attach,[image_upload(),image_upload()])["token"]
+                self.assertEqual(list(Path(root).iterdir()),[])
+                ids=confirm_attach(raw,fund.pk,eid,attach,[image_upload(),image_upload()],token)
+                self.assertEqual(len(ids),2)
+                with self.assertRaises(ValidationError):
+                    confirm_attach(raw,fund.pk,eid,attach,[image_upload(),image_upload()],token)
+                with self.assertRaises(PermissionDenied):
+                    list_receipts(raw,fund.pk,eid)
+                grant("finance.detail","receipt")
+                grant("file.download","receipt")
+                self.assertEqual(len(list_receipts(raw,fund.pk,eid)),2)
+                self.assertTrue(download_receipt(raw,fund.pk,eid,ids[0])["content"].startswith(bytes([137])+b"PNG"))
+                with self.assertRaises(PermissionDenied):
+                    download_receipt(raw,foreign.pk,eid,ids[0])
+                with tenant_transaction(tid):
+                    donor_grant.delete()
+                    self.assertEqual(EntryReceipt.objects.count(),2)
+                    FundPeriod.objects.create(tenant_id=tid,fund=fund,month=date(2026,2,1),locked=True)
+                with self.assertRaises(PermissionDenied):
+                    download_receipt(raw,fund.pk,eid,ids[0])
+                with self.assertRaises(ValidationError):
+                    preview_attach(raw,fund.pk,eid,dict(attach,expected_version=4),[image_upload()])
+            with tenant_transaction(other):
+                self.assertFalse(EntryReceipt.objects.exists())
+
+    def test_finance_internal_transfer_and_season_settlement(self):
+        from datetime import date
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from finance.models import FinEntry, FundTransfer, FundPeriod, FundVersion
+        from finance.transfers import preview_transfer, confirm_transfer, preview_settlement, confirm_settlement
+        from finance.periods import month_snapshot
+
+        owner,stranger=[self.pending("finance-transfer-"+k) for k in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Transfer fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(stranger.pk,"Transfer foreign","Fixture").request_id,stranger.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            day=date(2026,1,10)
+            with tenant_transaction(other):
+                foreign=Fund.objects.get(kind="self_support")
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                source=Fund.objects.get(kind="self_support")
+                target=Fund.objects.get(kind="construction")
+                for fund,amount in ((source,300),(target,0)):
+                    fund.start_date=day
+                    fund.opening_amount=amount
+                    fund.save(update_fields=["start_date","opening_amount"])
+                season=Fund.objects.create(tenant_id=tid,kind="season",name="Season",start_date=day,opening_amount=40)
+                zero=Fund.objects.create(tenant_id=tid,kind="season",name="Zero",start_date=day)
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Transfer fixture",scope_types=["fund"])
+                for action in ("finance.transfer","finance.settle"):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group="")
+                def grant(fund):
+                    AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                        starts_at=now,scope_type="fund",scope_fund=fund)
+                for fund in (source,season,zero):
+                    grant(fund)
+            data={"request_id":str(uuid.uuid4()),"target_id":target.pk,"event_date":day.isoformat(),
+                "amount":100,"reason":"Fixture transfer"}
+            with self.assertRaises(PermissionDenied):
+                preview_transfer(raw,source.pk,data)
+            with self.assertRaises(PermissionDenied):
+                preview_transfer(raw,source.pk,dict(data,target_id=foreign.pk))
+            with tenant_transaction(tid):
+                grant(target)
+                self.assertFalse(FundTransfer.objects.exists())
+            with self.assertRaises(ValidationError):
+                preview_transfer(raw,source.pk,dict(data,amount=301))
+            token=preview_transfer(raw,source.pk,data)["token"]
+            with self.assertRaises(ValidationError):
+                confirm_transfer(raw,source.pk,dict(data,amount=101),token)
+            transfer=confirm_transfer(raw,source.pk,data,token)
+            self.assertEqual(confirm_transfer(raw,source.pk,data,token),transfer)
+            with tenant_transaction(tid):
+                a=month_snapshot(source,day.replace(day=1))
+                b=month_snapshot(target,day.replace(day=1))
+                self.assertEqual((a["closing"],b["closing"],a["transfer_out"],b["transfer_in"]),(200,100,100,100))
+                self.assertEqual(a["expense"]+b["income"],0)
+                self.assertFalse(FinEntry.objects.exists())
+                FundPeriod.objects.create(tenant_id=tid,fund=target,month=date(2026,2,1),locked=True)
+            with self.assertRaises(ValidationError):
+                preview_transfer(raw,source.pk,dict(data,request_id=str(uuid.uuid4())))
+            settle={"request_id":str(uuid.uuid4()),"fixed_id":source.pk,"event_date":day.isoformat(),"reason":"Close season"}
+            proof=preview_settlement(raw,season.pk,settle)
+            self.assertEqual(proof["amount"],40)
+            confirm_settlement(raw,season.pk,settle,proof["token"])
+            with self.assertRaises(PermissionDenied):
+                preview_transfer(raw,season.pk,data)
+            z=dict(settle,request_id=str(uuid.uuid4()))
+            z.pop("fixed_id")
+            proof=preview_settlement(raw,zero.pk,z)
+            self.assertEqual(proof["amount"],0)
+            confirm_settlement(raw,zero.pk,z,proof["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(FundTransfer.objects.count(),2)
+                self.assertEqual(Fund.objects.get(pk=season.pk).state,"closed")
+                self.assertEqual(Fund.objects.get(pk=zero.pk).state,"closed")
+                self.assertEqual(FundVersion.objects.filter(action="settle").count(),2)
+                self.assertEqual(month_snapshot(season,day.replace(day=1))["closing"],0)
+                self.assertEqual(month_snapshot(source,day.replace(day=1))["closing"],240)
+                self.assertEqual(month_snapshot(target,day.replace(day=1))["closing"],100)
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                FundTransfer.objects.filter(pk=transfer).update(amount=1)
+            with tenant_transaction(other):
+                self.assertFalse(FundTransfer.objects.exists())

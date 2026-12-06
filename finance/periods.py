@@ -16,7 +16,7 @@ from tenancy.organization import clean_fields
 from tenancy.scope_policy import Scope, scoped_access
 
 from .ledger import digest, locked_fund
-from .models import FinEntry, FundAdjustment, FundPeriod
+from .models import FinEntry, FundAdjustment, FundPeriod, FundTransfer
 from .services import fund_state, writable
 
 SALT="finance-period-change"
@@ -43,12 +43,21 @@ def month_snapshot(fund,month):
         raise ValidationError("Cần đối chiếu điều chỉnh trước ngày quản lý.")
     prior_adjust=adjustments.filter(event_date__lt=month).aggregate(total=Sum("amount"))["total"] or 0
     current_adjust=adjustments.filter(event_date__gte=month,event_date__lte=end).aggregate(total=Sum("amount"))["total"] or 0
-    carry=prior_adjust+(fund.opening_amount if fund.start_date<month else 0)+total(prior,"income")-total(prior,"expense")
+    outgoing=FundTransfer.objects.filter(tenant_id=fund.tenant_id,source=fund)
+    incoming=FundTransfer.objects.filter(tenant_id=fund.tenant_id,target=fund)
+    if outgoing.filter(event_date__lt=fund.start_date).exists() or incoming.filter(event_date__lt=fund.start_date).exists():
+        raise ValidationError("Chuyển quỹ trước ngày quản lý.")
+    def transfer_total(rows):
+        return rows.aggregate(total=Sum("amount"))["total"] or 0
+    prior_transfer=transfer_total(incoming.filter(event_date__lt=month))-transfer_total(outgoing.filter(event_date__lt=month))
+    transfer_in=transfer_total(incoming.filter(event_date__range=(month,end)))
+    transfer_out=transfer_total(outgoing.filter(event_date__range=(month,end)))
+    carry=prior_transfer+prior_adjust+(fund.opening_amount if fund.start_date<month else 0)+total(prior,"income")-total(prior,"expense")
     opening=fund.opening_amount if month<=fund.start_date<=end else 0
     income=total(current,"income")
     expense=total(current,"expense")
     return {"month":month.isoformat(),"carry_forward":carry,"opening_in_period":opening,
-            "income":income,"expense":expense,"adjustment":current_adjust,"closing":carry+opening+income-expense+current_adjust,
+            "income":income,"expense":expense,"adjustment":current_adjust,"transfer_in":transfer_in,"transfer_out":transfer_out,"closing":carry+opening+income-expense+current_adjust+transfer_in-transfer_out,
             "entry_count":current.count()}
 
 

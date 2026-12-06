@@ -15,7 +15,7 @@ from tenancy.models import AuditEvent, OrganizationUnit
 from tenancy.organization import clean_fields
 from tenancy.scope_policy import Scope, scoped_access
 
-from .models import FinCategory, FinEntry, FinEntryRevision, Fund, FundAdjustment, FundPeriod, FundVersion
+from .models import EntryReceipt, FinCategory, FinEntry, FinEntryRevision, Fund, FundAdjustment, FundPeriod, FundTransfer, FundVersion
 
 SALT = "finance-fund-setup"
 MAX_VND = 2**63 - 1
@@ -63,7 +63,7 @@ def writable(fund):
 def require_known_ledger():
     # Fail closed when further ledger models are introduced, until all
     # references and period effects are wired here.
-    if set(apps.get_app_config("finance").get_models()) != {Fund, FundVersion, FinCategory, FinEntry, FinEntryRevision, FundPeriod, FundAdjustment}:
+    if set(apps.get_app_config("finance").get_models()) != {Fund, FundVersion, FinCategory, FinEntry, FinEntryRevision, FundPeriod, FundAdjustment, EntryReceipt, FundTransfer}:
         raise ValidationError("Cần kiểm tra giao dịch và kỳ sổ trước khi thực hiện.")
 
 
@@ -83,7 +83,7 @@ def prepare(principal, fund, operation, data, category_id):
     category = None
     if operation == "opening":
         require_known_ledger()
-        if FinEntry.objects.filter(tenant_id=principal.tenant_id, fund=fund).exists() or FundAdjustment.objects.filter(tenant_id=principal.tenant_id, fund=fund).exists() or FundPeriod.objects.filter(tenant_id=principal.tenant_id, fund=fund, locked=True).exists():
+        if FinEntry.objects.filter(tenant_id=principal.tenant_id, fund=fund).exists() or FundAdjustment.objects.filter(tenant_id=principal.tenant_id, fund=fund).exists() or FundTransfer.objects.filter(tenant_id=principal.tenant_id,source=fund).exists() or FundTransfer.objects.filter(tenant_id=principal.tenant_id,target=fund).exists() or FundPeriod.objects.filter(tenant_id=principal.tenant_id, fund=fund, locked=True).exists():
             raise ValidationError("Quỹ đã có giao dịch hoặc kỳ khóa; cần điều chỉnh theo quy trình sổ.")
         if category_id is not None:
             raise ValidationError("Không chọn danh mục khi khai báo tồn.")
