@@ -165,6 +165,8 @@ def fund_view(request,fund_id):
         can_export=permission_tuple_exists(principal,scope,"report.export")
         if data.get("keyword"):
             can_export=can_export and permission_tuple_exists(principal,scope,"report.export","donor")
+        from .entry_views import create_allowed
+        context["can_create_entry"] = create_allowed(principal, fund)
         context.update(report=report,mode=mode,can_export=can_export,show_donor=options["donor"],
                        previous=page-1 if page>1 else None,
                        next_page=page+1 if page<report.get("pages",1) else None)
