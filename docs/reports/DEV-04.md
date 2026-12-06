@@ -13,3 +13,9 @@ IN_PROGRESS ngày 06/12/2026 theo D-108, sau [DEV-03](DEV-03.md) COMPLETED cấp
 ## Hiện trạng và thứ tự thực thi
 
 Fund tại finance/models.py và migration 0001–0002 đã có bootstrap, start_date nullable, opening_amount 0 mặc định, FK tenant/unit, RLS. Chưa có ledger hoặc dịch vụ tài chính ghi sổ. Giữ dữ liệu legacy, không suy diễn start_date hoặc biến opening thành thu. Tiếp tục nền Fund/FundVersion/FinCategory và RLS, test migration; sau đó service quỹ/danh mục/khai báo tồn với scope và guard Quản nhiệm; ledger/revision/period, chứng từ, transfer/settle, lifecycle, báo cáo, kiểm định. Chưa mở ghi sổ.
+
+## Checkpoint đầu tiên — PR #114
+
+- [PR #114](https://github.com/laphongten/echurch/pull/114), nhánh `dev/dev-04-fund-foundation`, base `a1c30cd6a5a8cd357d14175da8b58b2291d4aa2b`, head `07a5627ba5cfae567012aaaeca80dc4d9988a098`, 4 file (+193/-3). FR-FIN-01/04/05, D-064/065: bổ sung Fund state, expected_end, close_date, opening_note; FundVersion lịch sử append-only và FinCategory một cấp đúng quỹ, không có số dư. Migration finance 0003 tương thích bootstrap, không tạo giao dịch hoặc ghi lại lịch sử cũ. Quỹ phát sinh có ngày bắt đầu, fixed không đóng; kỳ dự kiến không tự đóng. Điều kiện đóng zero/khóa/quyền thuộc service tiếp theo; chưa mở ghi sổ.
+- Forced RLS, composite FK tenant/fund, runtime guard; test 2 HT, dữ liệu bootstrap/đợt quỹ độc lập, ngày không hợp lệ, âm tồn, danh mục sai loại, deny FK khác HT, không sửa/xóa lịch sử. [CI 47636572381](https://github.com/laphongten/echurch/actions/runs/47636572381) in_progress; chưa merge/chưa PASS. Cần xác minh migrations/legacy fixture và full tests; nếu đạt merge/kiểm blob/CI main, triển khai service đúng grant/guard Quản nhiệm và signed preview-confirm quỹ/danh mục/tồn; chưa có ledger, khóa sổ, chuyển tiền.
+- DEV-04 IN_PROGRESS. Thay đổi schema bổ sung trong development/test được duyệt, không migration production, không dependency/chi phí.
