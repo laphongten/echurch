@@ -59,13 +59,80 @@ def role_data(unit,kind,name):
     return name,norm
 
 
+def role_catalog(p,unit):
+    rows=list(UnitOfficeRole.objects.filter(tenant_id=p.tenant_id,unit=unit).order_by("kind","normalized_name"))
+    result=[{"id":row.pk,"kind":row.kind,"name":row.name} for row in rows]
+    if unit.kind=="cp":
+        result.extend({"id":None,"kind":k,"name":fixed_name(unit,k)} for k in FIXED if not any(row.kind==k for row in rows))
+    return result
+
+
 def catalog(raw,unit_id):
     with authorized(raw,["org.view"],unit_id=unit_id) as (p,unit):
         unit_guard(unit)
-        rows=list(UnitOfficeRole.objects.filter(tenant_id=p.tenant_id,unit=unit).order_by("kind","normalized_name"))
-        result=[{"id":row.pk,"kind":row.kind,"name":row.name} for row in rows]
+        return role_catalog(p,unit)
+
+
+def roster(raw,unit_id,*,history=False,page=None):
+    """Office-specific identity only; never grant access to a source profile."""
+    from django.core.paginator import Paginator
+    with authorized(raw,["org.view"],unit_id=unit_id) as (p,unit):
+        unit_guard(unit)
+        if not field_allowed(p,unit,"person.view","identity"):
+            raise PermissionDenied()
+        can_history=field_allowed(p,unit,"audit.view","history")
+        if history and not can_history:
+            raise PermissionDenied()
+        rows=UnitOfficeAssignment.objects.filter(tenant_id=p.tenant_id,unit=unit)
+        current=rows.filter(valid_to__isnull=True)
+        roles=role_catalog(p,unit)
+        for role in roles:
+            role["occupied"]=bool(role["id"] and current.filter(role_id=role["id"]).exists())
+        pg=Paginator(rows.filter(valid_to__isnull=not history).select_related("person","role").order_by(
+            "kind","role__normalized_name","person__normalized_name","-valid_from","-from_sequence","-pk"),25).get_page(page)
+        # The assignment is the scoped relation here, including after a
+        # member leaves. No contact, DOB, reason or source history is exposed.
+        office_rows=[dict(snapshot(row),name=row.person.full_name,label=row.role.name,
+            role_kind=row.role.kind) for row in pg]
+        return {"unit_id":unit.pk,"unit_name":unit.name,"unit_kind":unit.kind,
+            "history":history,"can_history":can_history,
+            "can_assign":can(p,"leadership.assign",unit),
+            "can_choose":can(p,"leadership.assign",unit) and all(field_allowed(p,unit,a,f) for a,f in (
+                ("person.search","identity"),("person.view","state"))),
+            "can_end":can(p,"leadership.end",unit),
+            "can_configure":can(p,"leadership.assign",unit) if unit.kind=="bn" else can(p,"leadership.assign"),
+            "roles":roles,"rows":office_rows,"count":pg.paginator.count,
+            "current_people":current.values("person_id").distinct().count(),
+            "nav":{"number":pg.number,"previous":pg.previous_page_number() if pg.has_previous() else None,
+                "next":pg.next_page_number() if pg.has_next() else None},
+            "today":timezone.localdate().isoformat()}
+
+
+def pick_sources(raw,unit_id,query):
+    """Exact name/code search; constrain source rows before limiting results."""
+    with authorized(raw,["org.view","leadership.assign"],unit_id=unit_id) as (p,unit):
+        unit_guard(unit)
+        requirements=(("person.search","identity"),("person.view","identity"),("person.view","state"))
+        if not all(field_allowed(p,unit,a,f) for a,f in requirements):
+            raise PermissionDenied()
+        queries=[q.strip() for q in query.splitlines() if q.strip()]
+        if not queries or len(queries)>50 or any(len(q)>250 for q in queries):
+            raise ValidationError("Nhập tối đa 50 họ tên đầy đủ hoặc mã Tín Hữu, mỗi dòng một giá trị.")
+        match=Q()
+        for q in queries:
+            match |= Q(normalized_name=normalize_identity(q)) | Q(member_code__iexact=q)
+        common={"tenant_id":p.tenant_id,"valid_to__isnull":True,"valid_from__lte":timezone.localdate()}
+        rows=Person.objects.filter(tenant_id=p.tenant_id,pk__in=PersonCapacity.objects.filter(
+            kind="official",**common).values("person_id")).filter(pk__in=MemberState.objects.filter(
+            state="active",**common).values("person_id")).exclude(pk__in=PersonMerge.objects.filter(
+            tenant_id=p.tenant_id).values("duplicate_id")).filter(match)
         if unit.kind=="cp":
-            result.extend({"id":None,"kind":k,"name":fixed_name(unit,k)} for k in FIXED if not any(row.kind==k for row in rows))
+            rows=rows.filter(pk__in=CpMembership.objects.filter(branch=unit,**common).values("person_id"))
+        elif not all(allowed(p,a,f) for a,f in requirements):
+            rows=rows.filter(pk__in=BnMembership.objects.filter(department=unit,**common).values("person_id"))
+        result=list(rows.order_by("normalized_name","pk").values("pk","full_name","member_code")[:51])
+        if len(result)>50:
+            raise ValidationError("Dùng mã Tín Hữu để xác định hồ sơ.")
         return result
 
 
