@@ -601,7 +601,7 @@ def family_summary(raw, day=None, *, scope="church", state=None, gender="", age_
 
 
 def _family_summary(p, day=None, *, scope="church", state=None, gender="", age_min=None,
-                   age_max=None, new_believer=""):
+                   age_max=None, new_believer="", _detail_source=None):
     """As-of family aggregates. No names, codes, relatives or detail grants.
 
     Sensitive declaration totals are restricted to HT/BN and family.stats.
@@ -639,6 +639,8 @@ def _family_summary(p, day=None, *, scope="church", state=None, gender="", age_m
     base = bool(unit and unit.kind in ("hn", "dn"))
     sensitive = scope == "church" or bool(unit and unit.kind == "bn")
     can_stats = sensitive and scope_has(p, authority, [("family.stats", "family")])
+    if _detail_source is not None and not scope_has(p, authority, [("report.detail", ""), ("report.detail", "family")]):
+        raise PermissionDenied()
     state = state or ("base" if base else "active")
     if state not in (("base",) if base else ("active", "inactive", "deceased", "all")):
         raise ValidationError("Trạng thái thống kê gia đình không hợp lệ.")
@@ -697,6 +699,8 @@ def _family_summary(p, day=None, *, scope="church", state=None, gender="", age_m
     conflicts = len(by_person)-len(linked)
     families = Family.objects.filter(tenant_id=tid, pk__in=set(linked.values()))
     total = families.count()
+    if _detail_source is not None:
+        _detail_source.update(families=families, linked=linked)
     stats = None
     missing_history = 0
     if can_stats:
@@ -752,3 +756,60 @@ def _family_summary(p, day=None, *, scope="church", state=None, gender="", age_m
         "complete":not warnings,"warnings":warnings,
         "filters":{"gender":gender,"age_min":age_min,"age_max":age_max,"new_believer":new_believer}}
 
+
+
+def family_report_detail_allowed(p, day, scope):
+    """Same source authority; never combine church and unit grants."""
+    church = Scope("church", p.tenant_id)
+    rights = [*LIST_RIGHTS, ("report.view", "")]
+    if scope != "church":
+        rights.append(("org.view", ""))
+    if day < timezone.localdate():
+        rights.append(("audit.view", "history"))
+    authority = church
+    if type(scope) is int and 0 < scope <= 9223372036854775807:
+        unit = OrganizationUnit.objects.filter(tenant_id=p.tenant_id, pk=scope, kind__in=("cp","bn","hn","dn")).first()
+        if unit is None or (not unit.active and day == timezone.localdate()):
+            return False
+        if not scope_has(p, church, rights):
+            if not unit.active:
+                return False
+            authority = Scope("unit", scope)
+    elif scope not in ("church", "outside"):
+        return False
+    return scope_has(p, authority, rights + [("report.detail", ""), ("report.detail", "family")])
+
+
+def family_report_detail(p, day, *, scope, state=None, gender="", age_min=None, age_max=None, new_believer="", page=None):
+    """One row per counted household; only people selected by the report are shown."""
+    from datetime import date
+    from .models import Person
+    from .statistics import _field_values
+    if type(day) is not date or day > timezone.localdate():
+        raise ValidationError("Ngày thống kê không hợp lệ.")
+    if not family_report_detail_allowed(p, day, scope):
+        raise PermissionDenied()
+    source = {}
+    summary = _family_summary(p, day, scope=scope, state=state, gender=gender, age_min=age_min,
+        age_max=age_max, new_believer=new_believer, _detail_source=source)
+    if summary["total"] is None or "families" not in source:
+        raise PermissionDenied()
+    pager = Paginator(source["families"].order_by("pk"), 50)
+    if pager.count != summary["total"]:
+        raise ValidationError("Nguồn chi tiết chưa khớp tổng.")
+    result = pager.get_page(page)
+    rows = list(result.object_list)
+    family_ids = {family.pk for family in rows}
+    linked = {person: family for person, family in source["linked"].items() if family in family_ids}
+    people = Person.objects.filter(tenant_id=p.tenant_id, pk__in=linked)
+    names = _field_values(p, people, day, "full_name")
+    by_family = {family.pk: [] for family in rows}
+    for person, family in sorted(linked.items()):
+        by_family[family].append(names.get(person) or "Không đủ dữ liệu")
+    # No address, declaration, representative name or unrelated roster is exposed.
+    result.object_list = [{"code": family.code, "members": by_family[family.pk]} for family in rows]
+    label = {"church": "Hội Thánh", "outside": "Ngoài Chi Phái"}.get(scope)
+    if label is None:
+        label = OrganizationUnit.objects.get(tenant_id=p.tenant_id, pk=scope).name
+    return {"page":result,"label":label,"scope":scope,"as_of":summary["as_of"],"state":summary["state"],
+        "filters":summary["filters"],"complete":summary["complete"]}

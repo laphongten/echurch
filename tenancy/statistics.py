@@ -1114,7 +1114,7 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
     Never invoke the public session wrappers inside this transaction.
     Every section uses its own source permission and omits unauthorized data.
     """
-    from .families import _family_summary
+    from .families import _family_summary, family_report_detail_allowed
     from .models import AgeCycle
     from finance.reports import _finance_dashboard
     if type(day) is not date or day > timezone.localdate():
@@ -1294,6 +1294,11 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
         if d["stats"] is not None:
             rows+=metrics(d["stats"],[("yes","Có người chưa tin Chúa"),("no","Không"),("unknown","Chưa khai báo"),("missing","Có nhưng chưa rõ số"),("declared","Số người đã khai báo"),("rate","Tỷ lệ có (%)")])
         add("Gia đình",d,rows)
+        if d["total"] is not None and family_report_detail_allowed(p,day,d["scope"]):
+            from urllib.parse import urlencode
+            from django.urls import reverse
+            query = {"scope":d["scope"],"day":day.isoformat(),"state":d["state"],**filters}
+            sections[-1]["family_link"] = reverse("reports_family_detail")+"?"+urlencode({k:v for k,v in query.items() if v is not None and v!=""})
     d=permitted(lambda:_finance_dashboard(p,day.replace(day=1),day,unit_id=uid)) if group in ("all","Tài chính") else None
     if d is not None:
         rows=[]
