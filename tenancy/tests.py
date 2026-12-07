@@ -9430,6 +9430,23 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(feb_report["totals"]["carry_forward"],150)
             self.assertEqual(feb_report["totals"]["opening_in_period"],0)
             self.assertEqual(feb_report["totals"]["closing"],125)
+            from django.test import Client
+            client=Client()
+            client.cookies["echurch_auth"]=raw
+            with patch("finance.reports.timezone.localdate",return_value=end):
+                params={"group":"Tài chính","day":end.isoformat()}
+                for period,expected_start in (("month","2026-03-01"),("quarter","2026-01-01"),("year","2026-01-01")):
+                    response=client.get("/reports/",dict(params,finance_period=period),secure=True)
+                    self.assertContains(response,"Kỳ "+expected_start+" đến 2026-03-31")
+                    self.assertContains(response,"Trạng thái kỳ")
+                    self.assertNotContains(response,"Closed report fixture")
+                custom=client.get("/reports/",dict(params,finance_period="range",finance_start=feb.isoformat(),finance_end=end.isoformat()),secure=True)
+                self.assertContains(custom,"Kỳ 2026-02-01 đến 2026-03-31")
+                self.assertEqual(client.get("/reports/",dict(params,finance_period="range",finance_start=end.isoformat(),finance_end=feb.isoformat()),secure=True).status_code,400)
+                self.assertEqual(client.get("/reports/",dict(params,finance_period="range",finance_start=feb.isoformat()),secure=True).status_code,400)
+                self.assertEqual(client.get("/reports/",dict(params,group="Tín Hữu",finance_period="quarter"),secure=True).status_code,400)
+                self.assertEqual(client.post("/reports/export/",dict(params,finance_period="quarter"),secure=True).status_code,403)
+
             with self.assertRaises(ValidationError):
                 fund_report(raw,main.pk,end,start)
             with self.assertRaises(PermissionDenied):

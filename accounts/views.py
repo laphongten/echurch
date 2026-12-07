@@ -2543,6 +2543,9 @@ def _reports_form(data, choices):
         age_max = forms.IntegerField(label="Tuổi đến",required=False,min_value=0,max_value=9999)
         new_believer = forms.ChoiceField(label="Mới tin Chúa",required=False,choices=[("","Tất cả"),("yes","Có"),("no","Không")])
         capacity = forms.ChoiceField(label="Tư cách tại cơ sở",required=False,choices=[("","Tất cả"),("official","Chính thức"),("external","Bên ngoài")])
+        finance_period = forms.ChoiceField(label="Kỳ tài chính",required=False,choices=[("","Mặc định tháng đến ngày thống kê"),("month","Tháng đến ngày thống kê"),("quarter","Quý đến ngày thống kê"),("year","Năm đến ngày thống kê"),("range","Khoảng tùy chỉnh")])
+        finance_start = forms.DateField(label="Tài chính từ ngày (tùy chỉnh)",required=False,widget=forms.DateInput(attrs={"type":"date"}))
+        finance_end = forms.DateField(label="Tài chính đến ngày (tùy chỉnh)",required=False,widget=forms.DateInput(attrs={"type":"date"}))
         prayer_start = forms.DateField(label="Cầu nguyện từ ngày",required=False,widget=forms.DateInput(attrs={"type":"date"}))
         prayer_end = forms.DateField(label="Cầu nguyện đến ngày",required=False,widget=forms.DateInput(attrs={"type":"date"}))
     if any(key not in ReportFilter.base_fields and key!="csrfmiddlewaretoken" or len(data.getlist(key))!=1 for key in data):

@@ -1108,7 +1108,8 @@ def dashboard_choices(p):
 
 
 def report_dashboard(p, day, *, selection="all", group="all", state="active", gender="",
-                     age_min=None, age_max=None, new_believer="", prayer_start=None, prayer_end=None, capacity=""):
+                     age_min=None, age_max=None, new_believer="", prayer_start=None, prayer_end=None, capacity="",
+                     finance_period="", finance_start=None, finance_end=None):
     """U10 projections under the caller's authenticated tenant transaction.
 
     Never invoke the public session wrappers inside this transaction.
@@ -1116,7 +1117,7 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
     """
     from .families import _family_summary, family_report_detail_allowed
     from .models import AgeCycle
-    from finance.reports import _finance_dashboard
+    from finance.reports import _finance_dashboard as finance_projection
     if type(day) is not date or day > timezone.localdate():
         raise ValidationError("Ngày báo cáo không hợp lệ.")
     groups = {"all","Tín Hữu","Nhân khẩu và mới tin Chúa","Chi Phái","Ban Ngành và Ban con",
@@ -1132,6 +1133,17 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
         raise ValidationError("Khoảng cầu nguyện chỉ dùng cho báo cáo nhân khẩu.")
     if capacity not in ("","official","external") or (capacity and group!="Hội Nhánh và Điểm Nhóm"):
         raise ValidationError("Tư cách chỉ lọc cho thống kê cơ sở.")
+    if finance_period not in ("","month","quarter","year","range") or ((finance_period or finance_start is not None or finance_end is not None) and group!="Tài chính"):
+        raise ValidationError("Kỳ tài chính chỉ dùng cho báo cáo tài chính.")
+    if finance_period=="range":
+        if type(finance_start) is not date or type(finance_end) is not date or not finance_start<=finance_end<=day:
+            raise ValidationError("Khoảng ngày tài chính phải hợp lệ và không sau ngày thống kê.")
+        period_start,period_end=finance_start,finance_end
+    else:
+        if finance_start is not None or finance_end is not None:
+            raise ValidationError("Chọn khoảng tùy chỉnh khi nhập ngày bắt đầu và kết thúc.")
+        first_month=1 if finance_period=="year" else ((day.month-1)//3)*3+1 if finance_period=="quarter" else day.month
+        period_start,period_end=day.replace(month=first_month,day=1),day
     filters=dict(gender=gender,age_min=age_min,age_max=age_max,new_believer=new_believer)
     choices = dict(dashboard_choices(p))
     if selection not in choices:
@@ -1166,6 +1178,8 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
         params={"kind":kind,"scope":selection,"day":day.isoformat(),**extra}
         return {"title":title,"value":value,"url":reverse("reports_membership_detail")+"?"+
             urlencode({k:v for k,v in params.items() if v is not None and v!=""})}
+    def _finance_dashboard(principal, start, end, *, unit_id=None):
+        return finance_projection(principal,period_start,period_end,unit_id=unit_id)
     def permitted(fn):
         try:
             return fn()
@@ -1308,13 +1322,15 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
             rows += [metric(prefix+" — "+label+" (VNĐ)",d["church"]["totals"].get(key)) for key,label in money]
         for row in (d["church"]["funds"] if d["church"] else [])+d["units"]:
             rows += [metric(row["fund_name"]+" — "+label+" (VNĐ)",(row["totals"] or {}).get(key)) for key,label in money]
+            rows.append(metric(row["fund_name"]+" — Trạng thái kỳ",{"locked":"Đã khóa","mixed":"Khóa một phần","open":"Đang mở","not_applicable":"Không áp dụng"}[row["period"]["status"]]))
             rows.append(metric(row["fund_name"]+" — Cảnh báo hiện tại",len(row["alerts"])))
         add("Tài chính",{"partial_scope":not d["church"] or not d["church"]["complete"]},rows,
             note="Kỳ "+d["start"]+" đến "+d["end"]+"; cảnh báo ngày "+d["alerts_as_of"]+". Không cộng tiền các đơn vị.")
     if not sections:
         raise PermissionDenied()
     return {"as_of":day.isoformat(),"selection":selection,"scope_label":choices[selection],"sections":sections,
-            "group":group,"filters":{**filters,"state":state,"prayer_start":prayer_start,"prayer_end":prayer_end,"capacity":capacity}}
+            "group":group,"filters":{**filters,"state":state,"prayer_start":prayer_start,"prayer_end":prayer_end,"capacity":capacity,
+                "finance_period":finance_period,"finance_start":finance_start,"finance_end":finance_end}}
 
 
 def dashboard_export_allowed(p, dashboard):
