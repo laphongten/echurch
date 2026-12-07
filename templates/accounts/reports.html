@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Tổng quan và báo cáo — eChurch.space{% endblock %}
+{% block content %}
+<section class="panel">
+<h1>Tổng quan và báo cáo</h1>
+<p><a href="{% url 'home' %}">Tổng quan Hội Thánh</a></p>
+<form method="get">{{ form.as_p }}<button type="submit">Xem báo cáo</button></form>
+{% if dashboard %}<p>Phạm vi: {{ dashboard.scope_label }} · Ngày thống kê: {{ dashboard.as_of }}.</p>
+<p>Chỉ hiển thị số liệu được phép xem. Số 0 khác dữ liệu chưa đủ.</p>{% endif %}
+</section>
+{% if dashboard %}
+{% for section in dashboard.sections %}
+<section class="panel">
+<h2>{{ section.title }}</h2>
+{% if section.partial %}<p>Phạm vi một phần; không phải tổng đầy đủ Hội Thánh.</p>{% endif %}
+{% if section.incomplete %}<p role="status">Có dữ liệu chưa đủ để đối chiếu.</p>{% endif %}
+{% if section.note %}<p>{{ section.note }}</p>{% endif %}
+{% if section.rows %}<dl>{% for row in section.rows %}<dt>{{ row.label }}</dt><dd>{{ row.value }}</dd>{% endfor %}</dl>{% else %}<p>Không có dòng dữ liệu trong phạm vi.</p>{% endif %}
+</section>
+{% endfor %}
+{% endif %}
+{% endblock %}
