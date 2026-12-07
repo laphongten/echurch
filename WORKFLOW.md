@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — D-115 VPS website HTTPS smoke PASS, daedc09; isolated real-VPS short-load script for #219 367f21e prepared, owner execution pending; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — D-115 real VPS short pilot service PASS, mixed HTTPS FAIL (14.18 req/s, CPU 99.24%, p95 23–26s); targeted authorization/query diagnosis, no 30min run; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo D-113/D-115; D-114 short-first trên VPS thử nghiệm cô lập; Auto-Approval, synthetic development/test, không public |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -661,3 +661,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: owner terminal confirms TA-01 WEBSITE READY, HTTPS login-page/HSTS/proxy/loopback smoke PASS on daedc09. Prepared bash-checked 60s real-VPS diagnostic using pinned #219 candidate in separate worktree and isolated PostgreSQL cluster, dedicated loopback ports, same workload/gates, no existing DB/service changes. Owner execution pending; no new CI load, no production. [TA-01](docs/reports/TA-01.md), commit `e5be0d3a05a25eb88176bb6d4ff244ceaec77bdb`.
+
+
+- 08/12/2026 04:39 ICT: real VPS #219 short pilot seed/service PASS; HTTP FAIL 1200/1200 successful, 14.18 req/s, scheduled p95 23–26s, CPU 99.24%, zero 5xx/deadlocks, 120 writes reconciled, tenant isolation PASS. Next targeted auth/query overhead diagnosis preserving locks/security; D-114 blocks 30min, no new CI load/paid upgrade/production. [TA-01](docs/reports/TA-01.md), commit `2d4253a92dc6f8478a2d0bf9f7181505c7a8f38f`.
