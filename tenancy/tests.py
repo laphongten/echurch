@@ -4016,6 +4016,95 @@ class RegistrationTests(TransactionTestCase):
                 self.assertTrue(AuditEvent.objects.filter(action="org.disable",object_kind="subgroup",object_id=str(empty_child)).exists())
             self.assertEqual(client.get(close_url,secure=True).status_code,403)
             self.assertNotIn(empty_child,[g["id"] for g in department_detail(op_raw,bn)["groups"]])
+            # Closed BN is visible to church org.view but history needs
+            # all three church-scoped tuples; mutations remain denied.
+            with tenant_transaction(tid):
+                closed_bn=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="manual",
+                    name="Closed history fixture",active=False)
+            closed_url=reverse("department_detail",args=[closed_bn.pk])
+            history_url=reverse("department_history_list",args=[closed_bn.pk])
+            self.assertContains(client.get(closed_url,secure=True),"Đã ngừng hoạt động")
+            self.assertEqual(client.get(history_url,secure=True).status_code,403)
+            self.assertEqual(client.get(reverse("department_members",args=[closed_bn.pk]),secure=True).status_code,403)
+            hist_gid=create_business_group(raw,"Closed history fixture","church",[
+                ("org.view",""),("person.view","identity"),("audit.view","history")])
+            hist_grant=create_grant(raw,member.pk,hist_gid)
+            self.assertContains(client.get(closed_url,secure=True),"Lịch sử thành viên")
+            self.assertContains(client.get(history_url,secure=True),"Chưa có lịch sử.")
+            with tenant_transaction(tid):
+                closed_cp=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="Closed CP fixture",active=False)
+                closed_hn=OrganizationUnit.objects.create(tenant_id=tid,kind="hn",name="Closed HN fixture",active=False)
+                closed_dn=OrganizationUnit.objects.create(tenant_id=tid,kind="dn",name="Closed DN fixture",active=False)
+            cp_history_url=reverse("cp_history_list",args=[closed_cp.pk])
+            self.assertContains(client.get(cp_history_url,secure=True),"Closed CP fixture")
+            self.assertContains(client.get(reverse("organization_unit_detail",args=[closed_cp.pk]),secure=True),"Lịch sử thành viên Chi Phái")
+            for base in (closed_hn,closed_dn):
+                history_list_url=reverse("base_closed_history_list",args=[base.pk])
+                self.assertEqual(client.get(history_list_url,secure=True).status_code,403)
+                self.assertEqual(client.get(reverse("base_members",args=[base.pk]),secure=True).status_code,403)
+            state_gid=create_business_group(raw,"Closed base state fixture","church",[("person.view","state")])
+            state_grant=create_grant(raw,member.pk,state_gid)
+            for base in (closed_hn,closed_dn):
+                history_list_url=reverse("base_closed_history_list",args=[base.pk])
+                self.assertContains(client.get(history_list_url,secure=True),"Chưa có lịch sử.")
+                self.assertContains(client.get(reverse("organization_unit_detail",args=[base.pk]),secure=True),"Lịch sử người sinh hoạt")
+                self.assertEqual(client.get(reverse("base_history",args=[base.pk,pid]),secure=True).status_code,403)
+            revoke_grant(raw,state_grant,"Closed base state fixture complete")
+            revoke_grant(raw,hist_grant,"Closed history fixture complete")
+            self.assertEqual(client.get(cp_history_url,secure=True).status_code,403)
+            self.assertEqual(client.get(reverse("base_closed_history_list",args=[closed_hn.pk]),secure=True).status_code,403)
+            self.assertEqual(client.get(history_url,secure=True).status_code,403)
+            # Only unused CP/BN can be deleted; no cascade through dependencies.
+            from .organization import preview_delete_unused_unit
+            deletion={"reason":"Created by mistake fixture"}
+            fresh_cp=create_unit(op_raw,"cp",{"name":"Unused CP fixture"})
+            fresh_bn=create_department(op_raw,{"name":"Unused BN fixture","mode":"manual"})
+            with self.assertRaises(PermissionDenied):
+                preview_delete_unused_unit(op_raw,fresh_cp,deletion)
+            delete_gid=create_business_group(raw,"Unused unit delete fixture","church",[("org.delete","")])
+            delete_grant=create_grant(raw,member.pk,delete_gid)
+            for unit_id in (hn,dn):
+                with self.assertRaises(PermissionDenied):
+                    preview_delete_unused_unit(op_raw,unit_id,deletion)
+            for unit_id in (cp,bn):
+                result=preview_delete_unused_unit(op_raw,unit_id,deletion)
+                self.assertIsNone(result["token"])
+                self.assertTrue(result["blockers"])
+            for unit_id in (fresh_cp,fresh_bn):
+                delete_url=reverse("organization_delete_unused",args=[unit_id])
+                review=client.post(delete_url,deletion,secure=True)
+                self.assertEqual(review.status_code,200)
+                signed=review.context["preview"]["token"]
+                self.assertTrue(signed,review.context["preview"]["blockers"])
+                with tenant_transaction(tid):
+                    fund_id=Fund.objects.get(unit_id=unit_id).pk
+                    self.assertTrue(OrganizationUnit.objects.filter(pk=unit_id).exists())
+                self.assertEqual(client.post(delete_url,dict(reason="Different fixture",preview=signed),secure=True).status_code,400)
+                self.assertEqual(client.post(delete_url,dict(deletion,preview=signed),secure=True).status_code,302)
+                with tenant_transaction(tid):
+                    self.assertFalse(OrganizationUnit.objects.filter(pk=unit_id).exists())
+                    self.assertFalse(Fund.objects.filter(pk=fund_id).exists())
+                    self.assertTrue(AuditEvent.objects.filter(action="org.delete",object_id=str(unit_id)).exists())
+                self.assertEqual(client.get(delete_url,secure=True).status_code,403)
+            # A financial dependency added after preview must block confirmation.
+            from finance.models import FinCategory
+            funded_cp=create_unit(op_raw,"cp",{"name":"Category dependency fixture"})
+            delete_url=reverse("organization_delete_unused",args=[funded_cp])
+            review=client.post(delete_url,deletion,secure=True)
+            signed=review.context["preview"]["token"]
+            self.assertTrue(signed)
+            with tenant_transaction(tid):
+                funded=Fund.objects.get(unit_id=funded_cp)
+                category=FinCategory.objects.create(tenant_id=tid,fund=funded,kind="income",name="Fixture category")
+            self.assertEqual(client.post(delete_url,dict(deletion,preview=signed),secure=True).status_code,400)
+            with tenant_transaction(tid):
+                self.assertTrue(OrganizationUnit.objects.filter(pk=funded_cp).exists())
+                self.assertTrue(Fund.objects.filter(pk=funded.pk).exists())
+                self.assertTrue(FinCategory.objects.filter(pk=category.pk).exists())
+            self.assertIsNone(preview_delete_unused_unit(op_raw,funded_cp,deletion)["token"])
+            with self.assertRaises(PermissionDenied):
+                preview_delete_unused_unit(op_raw,foreign.pk,deletion)
+            revoke_grant(raw,delete_grant,"Unused unit delete fixture complete")
             revoke_grant(raw,close_grant,"Closure fixture complete")
             revoke_grant(raw,extra_grant,"Organization person fixture complete")
             # Replace the church-scoped source with an exact CP-only grant.
@@ -4170,8 +4259,80 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 self.assertEqual(list(BnMembership.objects.order_by("pk").values()),before_members)
                 self.assertEqual(list(PersonVersion.objects.order_by("pk").values()),before_history)
+            # Retirement only edits a draft and must not break coverage or
+            # change current allocation before the normal cycle.
+            from .departments import preview_retire_age_rule,confirm_retire_age_rule,coverage
+            from django.urls import reverse
+            retire_data={"reason":"Retirement fixture"}
+            with self.assertRaises(PermissionDenied):
+                preview_retire_age_rule(op_raw,b,None,retire_data)
+            retire_gid=create_business_group(raw,"Age retirement fixture","church",[("org.disable","")])
+            retire_grant=create_grant(raw,member.pk,retire_gid)
+            with tenant_transaction(tid):
+                current=AgeRuleVersion.objects.get(state="current")
+                current_before=list(AgeRule.objects.filter(version=current).order_by("pk").values())
+                self.assertFalse(AgeRuleVersion.objects.filter(state="draft").exists())
+            retire_url=reverse("department_age_retire",args=[b])
+            review=client.post(retire_url,retire_data,secure=True)
+            self.assertEqual(review.status_code,200)
+            proof=review.context["preview"]["token"]
+            with tenant_transaction(tid):
+                self.assertFalse(AgeRuleVersion.objects.filter(state="draft").exists())
+            self.assertEqual(client.post(retire_url,dict(reason="Changed fixture",preview=proof),secure=True).status_code,400)
+            self.assertEqual(client.post(retire_url,dict(retire_data,preview=proof),secure=True).status_code,302)
+            self.assertFalse(overview(op_raw)["valid"])
+            configure_age(op_raw,a,{"min_age":0})
+            self.assertTrue(overview(op_raw)["valid"])
+            with tenant_transaction(tid):
+                draft=AgeRuleVersion.objects.get(state="draft")
+                self.assertEqual(draft.retiring_department_ids,[b])
+                self.assertFalse(AgeRule.objects.filter(version=draft,department_id=b).exists())
+                self.assertEqual(list(AgeRule.objects.filter(version=current).order_by("pk").values()),current_before)
+                self.assertEqual(select_department(tid,12),b)
+                self.assertEqual(select_subgroup(tid,a,4),first_group)
+            token=preview_retire_age_rule(op_raw,a,first_group,retire_data)["token"]
+            confirm_retire_age_rule(op_raw,a,first_group,retire_data,token)
+            with tenant_transaction(tid):
+                self.assertFalse(AgeRule.objects.filter(version=draft,subgroup_id=first_group).exists())
+                self.assertEqual(select_subgroup(tid,a,4),first_group)
+            # Restore the proposed rules for the existing cycle fixture.
+            configure_age(op_raw,a,{"min_age":0,"max_age":5},first_group)
+            revoke_grant(raw,retire_grant,"Age retirement fixture complete")
             configure_age(op_raw, a, {"min_age": 0, "max_age": 12})
             configure_age(op_raw, b, {"min_age": 13})
+            with tenant_transaction(tid):
+                draft.refresh_from_db()
+                self.assertEqual(draft.retiring_department_ids,[])
+                self.assertTrue(coverage(tid,draft))
+            # Deleting a newly created overlapping draft band must preserve
+            # the valid receiving bands and immutable current rules.
+            from .organization import preview_delete_unused_unit,confirm_delete_unused_unit
+            delete_gid=create_business_group(raw,"Age delete fixture","church",[("org.delete","")])
+            delete_grant=create_grant(raw,member.pk,delete_gid)
+            deletion={"reason":"Age band created by mistake"}
+            self.assertIsNone(preview_delete_unused_unit(op_raw,b,deletion)["token"])
+            redundant=create_department(op_raw,{"name":"Redundant draft fixture","mode":"age","min_age":5,"max_age":6})
+            self.assertFalse(overview(op_raw)["valid"])
+            # Removing the redundant draft band restores full coverage.
+            preview=preview_delete_unused_unit(op_raw,redundant,deletion)
+            self.assertTrue(preview["token"],preview["blockers"])
+            confirm_delete_unused_unit(op_raw,redundant,deletion,preview["token"])
+            self.assertTrue(overview(op_raw)["valid"])
+            with tenant_transaction(tid):
+                self.assertFalse(OrganizationUnit.objects.filter(pk=redundant).exists())
+                self.assertFalse(AgeRule.objects.filter(department_id=redundant).exists())
+                self.assertEqual(list(AgeRule.objects.filter(version=current).order_by("pk").values()),current_before)
+            # A draft-only band filling a required gap is not deletable.
+            configure_age(op_raw,b,{"min_age":14})
+            required=create_department(op_raw,{"name":"Required draft fixture","mode":"age","min_age":13,"max_age":13})
+            self.assertTrue(overview(op_raw)["valid"])
+            self.assertIsNone(preview_delete_unused_unit(op_raw,required,deletion)["token"])
+            configure_age(op_raw,b,{"min_age":13})
+            preview=preview_delete_unused_unit(op_raw,required,deletion)
+            self.assertTrue(preview["token"],preview["blockers"])
+            confirm_delete_unused_unit(op_raw,required,deletion,preview["token"])
+            self.assertTrue(overview(op_raw)["valid"])
+            revoke_grant(raw,delete_grant,"Age delete fixture complete")
             revoke_grant(raw,person_grant,"Age fixture restrict preview")
             future = overview(op_raw)
             self.assertTrue(future["valid"])
@@ -7323,6 +7484,73 @@ class RegistrationTests(TransactionTestCase):
             self.assertNotContains(client.get(f"/people/{edited}/history/",secure=True),"After edit fixture")
             self.assertEqual(client.get(f"/people/{foreign.pk}/history/",secure=True).status_code,403)
             revoke_grant(raw,limited_grant,"Duplicate fixture complete")
+
+    def test_retiring_age_department_cycle_preserves_history_and_exceptions(self):
+        from datetime import date,timedelta
+        from unittest.mock import patch
+        from .models import (AgeCycle,AgeRule,AgeRuleVersion,OrganizationUnit,Person,
+            PersonCapacity,MemberState,BnMembership,AgeCandidate,AgeMove,PersonVersion)
+        from .departments import coverage,select_department,draft_for
+        from .age_cycles import run_tenant_age_day
+        from django.core.exceptions import ValidationError
+
+        owner=self.pending("retire-age-cycle-owner")
+        today=timezone.localdate()
+        cutoff=today+timedelta(days=1)
+        effective=cutoff+timedelta(days=1)
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Retirement cycle fixture","Fixture").request_id,owner.pk).tenant_id
+            with tenant_transaction(tid):
+                source=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="age",name="Old band fixture")
+                target=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="age",name="Receiving band fixture")
+                current=AgeRuleVersion.objects.create(tenant_id=tid,number=1,state="current",effective_on=today)
+                AgeRule.objects.create(tenant_id=tid,version=current,department=source,min_age=0,max_age=40)
+                AgeRule.objects.create(tenant_id=tid,version=current,department=target,min_age=41)
+                draft=AgeRuleVersion.objects.create(tenant_id=tid,number=2,state="draft",
+                    retiring_department_ids=[source.pk])
+                AgeRule.objects.create(tenant_id=tid,version=draft,department=target,min_age=0)
+                cycle=AgeCycle.objects.create(tenant_id=tid,notice_date=today,cutoff_date=cutoff,actor=owner)
+                def member(code,birth,state):
+                    person=Person.objects.create(tenant_id=tid,member_code=code,full_name=code,
+                        normalized_name=code,gender="female",address="Fixture",birth_date=birth)
+                    common={"tenant_id":tid,"person":person,"valid_from":today,"actor":owner}
+                    PersonCapacity.objects.create(**common,kind="official")
+                    MemberState.objects.create(**common,state=state,reason="Fixture inactive" if state=="inactive" else "")
+                    BnMembership.objects.create(**common,department=source,kind="primary")
+                    return person.pk
+                ready=member("RET-READY",date(2000,1,1),"active")
+                missing=member("RET-MISSING",None,"active")
+                inactive=member("RET-INACTIVE",date(2000,1,1),"inactive")
+                self.assertTrue(coverage(tid,draft))
+                self.assertEqual(select_department(tid,20),source.pk)
+                original=list(AgeRule.objects.filter(version=current).order_by("pk").values())
+                original_members=list(BnMembership.objects.order_by("pk").values())
+                original_funds=list(Fund.objects.order_by("pk").values())
+            with patch("django.utils.timezone.localdate",return_value=today):
+                self.assertEqual(run_tenant_age_day(tid)["status"],"preview")
+            with tenant_transaction(tid):
+                self.assertEqual(list(BnMembership.objects.order_by("pk").values()),original_members)
+                self.assertEqual(AgeCandidate.objects.get(person_id=ready).target_department_id,target.pk)
+            with patch("django.utils.timezone.localdate",return_value=effective):
+                self.assertEqual(run_tenant_age_day(tid)["status"],"completed")
+                with tenant_transaction(tid):
+                    self.assertEqual(AgeRuleVersion.objects.get(pk=current.pk).state,"retired")
+                    self.assertEqual(list(AgeRule.objects.filter(version=current).order_by("pk").values()),original)
+                    self.assertEqual(AgeRuleVersion.objects.get(state="current").retiring_department_ids,[source.pk])
+                    self.assertEqual(select_department(tid,20),target.pk)
+                    self.assertEqual(BnMembership.objects.get(person_id=ready,valid_to__isnull=True).department_id,target.pk)
+                    self.assertEqual(BnMembership.objects.get(person_id=ready,department=source).valid_to,effective)
+                    self.assertEqual(AgeMove.objects.get(candidate__person_id=ready).result,"success")
+                    self.assertEqual(AgeMove.objects.get(candidate__person_id=missing).result,"exception")
+                    for pid in (missing,inactive):
+                        self.assertEqual(BnMembership.objects.get(person_id=pid,valid_to__isnull=True).department_id,source.pk)
+                        self.assertFalse(PersonVersion.objects.filter(person_id=pid,action="age.move").exists())
+                    self.assertTrue(OrganizationUnit.objects.get(pk=source.pk).active)
+                    self.assertEqual(list(Fund.objects.order_by("pk").values()),original_funds)
+                    following=draft_for(tid)
+                    self.assertEqual(following.retiring_department_ids,[source.pk])
+                    self.assertTrue(coverage(tid,following))
+                    self.assertFalse(AgeRule.objects.filter(version=following,department=source).exists())
 
     def test_daily_age_job_discovers_cutoff_people_and_retries_failures(self):
         from datetime import date,timedelta

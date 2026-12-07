@@ -2330,3 +2330,70 @@ def organization_disable(request,unit_id,subgroup_id=None):
     return render(request,"organization/disable.html",{"form":form,"name":name,"is_subgroup":subgroup_id is not None,
         "blockers":blockers,"preview":preview,"unit_id":unit_id,"kind":kind},
         status=400 if request.method=="POST" and form.errors else 200)
+
+
+@never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+def department_age_retire(request,department_id,subgroup_id=None):
+    from tenancy.departments import (department_detail,RetireAgeRuleForm,
+        preview_retire_age_rule,confirm_retire_age_rule)
+    raw=raw_session(request)
+    detail=department_detail(raw,department_id)
+    if not detail["can_retire_rule"]:
+        raise PermissionDenied()
+    target=detail if subgroup_id is None else next((g for g in detail["groups"] if g["id"]==subgroup_id),None)
+    if not target or target["mode"]!="age":
+        raise PermissionDenied()
+    form=RetireAgeRuleForm(request.POST if request.method=="POST" else None)
+    preview=None
+    if request.method=="POST":
+        if set(request.POST)-set(form.fields)-{"csrfmiddlewaretoken","preview"}:
+            raise PermissionDenied()
+        if form.is_valid():
+            try:
+                if request.POST.get("preview"):
+                    confirm_retire_age_rule(raw,department_id,subgroup_id,form.cleaned_data,request.POST["preview"])
+                    return redirect("department_detail",department_id=department_id)
+                preview=preview_retire_age_rule(raw,department_id,subgroup_id,form.cleaned_data)
+            except ValidationError as exc:
+                form.add_error(None,exc)
+    return render(request,"organization/age_retire.html",{"form":form,"preview":preview,
+        "name":target["name"],"is_subgroup":subgroup_id is not None,"department_id":department_id},
+        status=400 if request.method=="POST" and form.errors else 200)
+
+
+@never_cache
+@require_http_methods(["GET"])
+def base_closed_history_list(request,unit_id):
+    from tenancy.base_attendance import closed_attendance_list
+    return render(request,"organization/base_closed_history.html",
+                  closed_attendance_list(raw_session(request),unit_id,request.GET.get("page")))
+
+
+@never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+def organization_delete_unused(request,unit_id):
+    from tenancy.organization import (authorized,can,DeleteUnusedUnitForm,
+        preview_delete_unused_unit,confirm_delete_unused_unit)
+    raw=raw_session(request)
+    with authorized(raw,["org.view","org.delete"],unit_id=unit_id) as (principal,unit):
+        if unit.kind not in ("cp","bn") or not all(can(principal,a) for a in ("org.view","org.delete")):
+            raise PermissionDenied()
+        name=unit.name
+    form=DeleteUnusedUnitForm(request.POST if request.method=="POST" else None)
+    preview=None
+    if request.method=="POST":
+        if set(request.POST)-set(form.fields)-{"csrfmiddlewaretoken","preview"}:
+            raise PermissionDenied()
+        if form.is_valid():
+            try:
+                if request.POST.get("preview"):
+                    confirm_delete_unused_unit(raw,unit_id,form.cleaned_data,request.POST["preview"])
+                    return redirect("organization_units")
+                preview=preview_delete_unused_unit(raw,unit_id,form.cleaned_data)
+            except ValidationError as exc:
+                form.add_error(None,exc)
+    return render(request,"organization/delete_unused.html",{"form":form,"preview":preview,"name":name,"unit_id":unit_id},
+        status=400 if request.method=="POST" and form.errors else 200)

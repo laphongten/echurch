@@ -18,14 +18,17 @@ MOVE_SALT="base-attendance-move"
 
 
 def attendance_scope(principal,unit,*,manage=False,history=False):
-    if unit.kind not in ("hn","dn") or not unit.active:
+    if unit.kind not in ("hn","dn") or (not unit.active and (not history or manage)):
         return None
     required=[("org.view",""),("person.view","identity"),("person.view","state")]
     if manage:
         required.extend([("person.search","identity"),("base.attendance","")])
     if history:
         required.append(("audit.view","history"))
-    for scope in (Scope("church",principal.tenant_id),Scope("unit",unit.pk)):
+    scopes=[Scope("church",principal.tenant_id)]
+    if unit.active:
+        scopes.append(Scope("unit",unit.pk))
+    for scope in scopes:
         if all(permission_tuple_exists(principal,scope,a,f) for a,f in required):
             return scope
     return None
@@ -269,7 +272,7 @@ def end_on_death(principal,person,effective,seq):
 
 
 def attendance_history(raw,unit_id,person_id,page):
-    with authorized(raw,[],unit_id=unit_id) as (principal,unit):
+    with authorized(raw,["org.view"],unit_id=unit_id,include_inactive=True) as (principal,unit):
         scope=require_scope(principal,unit,history=True)
         notes=permission_tuple_exists(principal,scope,"person.view","state_reason")
         rows=BaseAttendance.objects.filter(tenant_id=principal.tenant_id,unit=unit,person_id=person_id)
@@ -298,7 +301,7 @@ def attendance_history(raw,unit_id,person_id,page):
         history.object_list=[{"effective":v.effective_on,"recorded":v.recorded_at,"sequence":v.sequence,
             "fields":[(LABELS[k],v.before.get(k),v.after.get(k)) for k in sorted(keys) if k in v.before or k in v.after]}
             for v in history.object_list]
-        return {"page":result,"history":history,"unit_id":unit.pk,"name":unit.name,"show_notes":notes}
+        return {"page":result,"history":history,"unit_id":unit.pk,"name":unit.name,"show_notes":notes,"active":unit.active}
 
 
 def external_detail(raw,unit_id,person_id):
@@ -315,3 +318,15 @@ def external_detail(raw,unit_id,person_id):
         return {"fields":fields,"unit_id":unit.pk,"person_id":p.pk,"name":unit.name,
                 "can_edit":external_scope(principal,unit) is not None,"can_history":attendance_scope(principal,unit,history=True) is not None}
 
+
+
+def closed_attendance_list(raw,unit_id,page):
+    with authorized(raw,["org.view"],unit_id=unit_id,include_inactive=True) as (principal,unit):
+        if unit.active or attendance_scope(principal,unit,history=True) is None:
+            raise PermissionDenied()
+        rows=BaseAttendance.objects.filter(tenant_id=principal.tenant_id,unit=unit,
+            valid_to__isnull=False).order_by("-valid_to","-to_sequence","-pk").values(
+            "person_id","end_name","end_code","end_capacity","valid_from","valid_to")
+        result=Paginator(rows,50).get_page(page)
+        result.object_list=list(result.object_list)
+        return {"page":result,"unit_id":unit.pk,"name":unit.name}

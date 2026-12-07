@@ -52,7 +52,10 @@ def export_scope(principal,unit):
 
 def history_scope(principal,unit):
     required=[("org.view",""),("person.view","identity"),("audit.view","history")]
-    for scope in (Scope("church",principal.tenant_id),Scope("unit",unit.pk)):
+    scopes=[Scope("church",principal.tenant_id)]
+    if unit.active:
+        scopes.append(Scope("unit",unit.pk))
+    for scope in scopes:
         if all(permission_tuple_exists(principal,scope,a,f) for a,f in required):
             return scope
     return None
@@ -304,7 +307,7 @@ def confirm_group(raw,department_id,person_id,data,token):
 
 
 def membership_history(raw,department_id,page):
-    with authorized(raw,[],unit_id=department_id) as (principal,unit):
+    with authorized(raw,["org.view"],unit_id=department_id,include_inactive=True) as (principal,unit):
         require_department(unit)
         if history_scope(principal,unit) is None:
             raise PermissionDenied()
@@ -312,12 +315,12 @@ def membership_history(raw,department_id,page):
             "-valid_from","-from_sequence","-pk").values("person_id","person__member_code","valid_from","from_sequence","valid_to","to_sequence","kind")
         result=Paginator(rows,50).get_page(page)
         result.object_list=list(result.object_list)
-        return {"page":result,"name":unit.name,"department_id":unit.pk}
+        return {"page":result,"name":unit.name,"department_id":unit.pk,"active":unit.active}
 
 
 def member_history(raw,department_id,person_id,page):
     from .people import history_keys, history_key_filter, LABELS
-    with authorized(raw,[],unit_id=department_id) as (principal,unit):
+    with authorized(raw,["org.view"],unit_id=department_id,include_inactive=True) as (principal,unit):
         require_department(unit)
         scope=history_scope(principal,unit)
         if scope is None:
@@ -343,7 +346,7 @@ def member_history(raw,department_id,person_id,page):
         subgroups=list(SubgroupMembership.objects.filter(tenant_id=principal.tenant_id,department=unit,
             person_id=person_id).order_by("-valid_from","-from_sequence").values(
             "subgroup__name","valid_from","from_sequence","valid_to","to_sequence"))
-        result.can_current=bool(official_query(principal).filter(pk=person_id).exists() and
+        result.can_current=bool(unit.active and official_query(principal).filter(pk=person_id).exists() and
                                any(r.valid_to is None for r in periods))
         return {"page":result,"name":unit.name,"department_id":unit.pk,"person_id":person_id,
-                "periods":periods,"subgroups":subgroups}
+                "periods":periods,"subgroups":subgroups,"active":unit.active}

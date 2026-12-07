@@ -88,6 +88,8 @@ class Subgroup(models.Model):
 
 class AgeRuleVersion(models.Model):
     tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    # Explicit exclusions from this age configuration, not a unit state change.
+    retiring_department_ids = models.JSONField(default=list, blank=True)
     number = models.PositiveIntegerField()
     state = models.CharField(max_length=8, choices=[("draft", "Dự kiến"), ("current", "Hiện hành"), ("retired", "Lịch sử")])
     effective_on = models.DateField(null=True, blank=True)

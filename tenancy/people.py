@@ -928,8 +928,13 @@ def history_branch_options(principal):
     ids = (cp_scope_ids(principal, "audit.view", "history")
            & cp_scope_ids(principal, "person.view", "identity")
            & cp_scope_ids(principal, "org.view"))
-    return list(OrganizationUnit.objects.filter(tenant_id=principal.tenant_id, kind="cp",
-        active=True, pk__in=ids).order_by("name", "pk").values_list("pk", "name"))
+    query=OrganizationUnit.objects.filter(tenant_id=principal.tenant_id,kind="cp")
+    # Closed CPs are readable only with exact church-level history rights.
+    if all(allowed(principal,a,f) for a,f in (("org.view",""),("person.view","identity"),("audit.view","history"))):
+        query=query.filter(Q(active=True,pk__in=ids)|Q(active=False))
+    else:
+        query=query.filter(active=True,pk__in=ids)
+    return list(query.order_by("name","pk").values_list("pk","name"))
 
 
 def cp_history_list(raw, branch_id, page):

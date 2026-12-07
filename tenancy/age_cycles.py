@@ -25,9 +25,9 @@ def guard_age_edit(tenant_id):
 
 
 def version_proof(tenant_id, cycle, version):
-    from .departments import version_snapshot
+    from .departments import version_proof_payload
     return hashlib.sha256(json.dumps([cycle.pk,cycle.notice_date.isoformat(),
-        cycle.cutoff_date.isoformat(),version.pk,version_snapshot(tenant_id,version)],
+        cycle.cutoff_date.isoformat(),version.pk,version_proof_payload(tenant_id,version)],
         sort_keys=True).encode()).hexdigest()
 
 

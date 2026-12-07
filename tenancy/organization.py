@@ -232,7 +232,12 @@ def closure_blockers(principal, unit, subgroup=None):
 def unit_detail(raw, unit_id):
     with authorized(raw, ["org.view"], unit_id=unit_id,include_inactive=True) as (principal, unit):
         if not unit.active:
-            return {"id":unit.pk,"kind":unit.kind,"kind_label":unit.get_kind_display(),
+            from .base_attendance import attendance_scope
+            from .people import allowed
+            return {"can_cp_history":unit.kind=="cp" and all(allowed(principal,a,f) for a,f in
+                        (("org.view",""),("person.view","identity"),("audit.view","history"))),
+                    "can_base_history":attendance_scope(principal,unit,history=True) is not None,
+                    "id":unit.pk,"kind":unit.kind,"kind_label":unit.get_kind_display(),
                     "active":False,"fields":values(unit,BASE_FIELDS),"can_edit":False,
                     "can_leadership":False,"can_attendance":False,"closure_blockers":None}
         from .base_attendance import attendance_scope
@@ -242,6 +247,7 @@ def unit_detail(raw, unit_id):
                 "fields": values(unit, BASE_FIELDS), "can_edit": can(principal, "org.update", unit),
                 "can_attendance": attendance_scope(principal,unit) is not None,
                 "can_disable":all(can(principal,a) for a in ("org.view","org.update","org.disable")),
+                "can_delete":unit.kind in ("cp","bn") and can(principal,"org.view") and can(principal,"org.delete"),
                 "closure_blockers": closure_blockers(principal,unit) if can(principal,"org.view") and can(principal,"org.update") else None}
 
 
@@ -387,3 +393,108 @@ def confirm_disable_subgroup(raw,unit_id,subgroup_id,data,token):
             result="success",reason=cleaned["reason"],before={"active":True},
             after={"active":False,"department_id":unit.pk,"effective_on":proof["effective_on"]})
         return subgroup.pk
+
+
+class DeleteUnusedUnitForm(forms.Form):
+    reason=forms.CharField(label="Lý do tạo nhầm",max_length=10000,widget=forms.Textarea)
+
+
+def has_dependent_rows(obj, *, excluding=()):
+    """Inspect all direct reverse FKs (including hidden related names).
+
+    The approved empty fund and draft-only age rules are handled explicitly.
+    Any other reference, including expired grants and closed intervals, blocks.
+    """
+    for rel in obj._meta.get_fields(include_hidden=True):
+        if not rel.auto_created or rel.concrete or not (rel.one_to_many or rel.one_to_one):
+            continue
+        if rel.related_model in excluding:
+            continue
+        if rel.related_model._base_manager.filter(**{rel.field.attname:obj.pk}).exists():
+            return True
+    return False
+
+
+def prepare_delete_unused(principal,unit,data):
+    from django.db.models import Max
+    from finance.ledger import digest
+    from .models import AgeRule,AgeRuleVersion,AgeCycle
+    from .departments import coverage,version_for
+    from .age_cycles import guard_age_edit
+    if unit.kind not in ("cp","bn") or not all(can(principal,a) for a in ("org.view","org.delete")):
+        raise PermissionDenied()
+    reason=clean_fields(DeleteUnusedUnitForm(data),data)["reason"]
+    unit=OrganizationUnit.objects.select_for_update().get(pk=unit.pk,tenant_id=principal.tenant_id,active=True)
+    blocks=[]
+    if has_dependent_rows(unit,excluding=(Fund,AgeRule)):
+        blocks.append("Đã có dữ liệu hoặc quan hệ phụ thuộc; không thể xóa.")
+    if AuditEvent.objects.filter(tenant_id=principal.tenant_id,object_kind="organization_unit",
+            object_id=str(unit.pk)).exclude(action="org.create").exists():
+        blocks.append("Đã có lịch sử thay đổi đơn vị; cần bảo toàn lịch sử.")
+    fund=Fund.objects.select_for_update().filter(tenant_id=principal.tenant_id,unit=unit,kind=Fund.Kind.UNIT).first()
+    if (not fund or fund.start_date is not None or fund.opening_amount!=0 or fund.state!=Fund.State.ACTIVE
+            or fund.opening_note or fund.close_date or fund.expected_end or has_dependent_rows(fund)):
+        blocks.append("Quỹ không còn ở trạng thái trống khi tạo hoặc có dữ liệu phụ thuộc.")
+    elif AuditEvent.objects.filter(tenant_id=principal.tenant_id,object_kind="fund",object_id=str(fund.pk)).exists():
+        blocks.append("Đã có lịch sử nghiệp vụ quỹ.")
+    rules=AgeRule.objects.filter(tenant_id=principal.tenant_id,department=unit)
+    draft=version_for(principal.tenant_id,"draft")
+    current=version_for(principal.tenant_id,"current")
+    if rules.exclude(version__state="draft").exists() or AgeRuleVersion.objects.filter(
+            tenant_id=principal.tenant_id,retiring_department_ids__contains=[unit.pk]).exists():
+        blocks.append("Đã có cấu hình tuổi hiện hành hoặc lịch sử; không thể xóa.")
+    if rules.exists() or (unit.kind=="bn" and unit.department_mode=="age"):
+        if not can(principal,"age.configure"):
+            raise PermissionDenied()
+        guard_age_edit(principal.tenant_id)
+        if AgeCycle.objects.filter(tenant_id=principal.tenant_id,state="running").exists():
+            blocks.append("Cần hoàn thành kỳ Tiễn–Đón đang chạy.")
+        if (current and not coverage(principal.tenant_id,current)) or (
+                draft and not coverage(principal.tenant_id,draft,removing_department=unit.pk)) or not (draft or current):
+            blocks.append("Xóa sẽ làm cấu hình tuổi không hợp lệ.")
+    if blocks:
+        return unit,fund,rules,reason,blocks,None
+    proof={"tenant":principal.tenant_id,"actor":principal.account_id,"unit":unit.pk,"fund":fund.pk,
+           "unit_digest":digest(values(unit,BASE_FIELDS)),
+           "reason_digest":digest(reason),"draft":draft.pk if draft else None,
+           "draft_rules":list(rules.order_by("pk").values("pk","version_id","min_age","max_age","subgroup_id")),
+           "audit_marker":AuditEvent.objects.filter(tenant_id=principal.tenant_id).aggregate(last=Max("pk"))["last"]}
+    return unit,fund,rules,reason,[],proof
+
+
+def preview_delete_unused_unit(raw,unit_id,data):
+    from django.core import signing
+    with authorized(raw,["org.view","org.delete"],unit_id=unit_id) as (principal,unit):
+        *_,blocks,proof=prepare_delete_unused(principal,unit,data)
+        return {"blockers":blocks,"token":signing.dumps(proof,salt="org-delete-unused") if proof else None}
+
+
+def confirm_delete_unused_unit(raw,unit_id,data,token):
+    from django.db import transaction,IntegrityError
+    from .external_people import check_token
+    from .departments import coverage,version_for
+    with authorized(raw,["org.view","org.delete"],unit_id=unit_id) as (principal,unit):
+        unit,fund,rules,reason,blocks,proof=prepare_delete_unused(principal,unit,data)
+        if blocks:
+            raise ValidationError("Đơn vị có dữ liệu/phụ thuộc hoặc không đủ điều kiện xóa.")
+        check_token(token,"org-delete-unused",proof)
+        ident=unit.pk
+        before={"kind":unit.kind,"mode":unit.department_mode,"name":unit.name,"fund_id":fund.pk,
+                "draft_rules":proof["draft_rules"]}
+        try:
+            with transaction.atomic():
+                # No cascade into history. DB constraints remain the final barrier.
+                rules.delete()
+                fund.delete()
+                unit.delete()
+                if before["mode"]=="age":
+                    for state in ("current","draft"):
+                        version=version_for(principal.tenant_id,state)
+                        if version and not coverage(principal.tenant_id,version):
+                            raise ValidationError("Cấu hình tuổi không còn hợp lệ.")
+                AuditEvent.objects.create(tenant_id=principal.tenant_id,actor_id=principal.account_id,
+                    action="org.delete",object_kind="organization_unit",object_id=str(ident),
+                    result="success",reason=reason,before=before,after={"deleted":True})
+        except IntegrityError as exc:
+            raise ValidationError("Không thể xóa vì còn dữ liệu phụ thuộc.") from exc
+        return ident
