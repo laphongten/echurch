@@ -506,6 +506,7 @@ jobs:
           (cd "$work" && apt-get download caddy && dpkg-deb -x caddy_*.deb extracted)
           caddy="$work/extracted/usr/bin/caddy"
           "$caddy" version
+          python manage.py collectstatic --noinput
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
             -addext subjectAltName=DNS:localhost -keyout "$work/tls.key" -out "$work/tls.crt" >/dev/null 2>&1
           cat > "$work/Caddyfile" <<EOF
@@ -520,7 +521,13 @@ jobs:
           https://localhost:18443 {
             bind 127.0.0.1
             tls $work/tls.crt $work/tls.key
-            reverse_proxy 127.0.0.1:18081
+            handle_path /static/* {
+              root * $DJANGO_STATIC_ROOT
+              file_server
+            }
+            handle {
+              reverse_proxy 127.0.0.1:18081
+            }
           }
           EOF
           "$caddy" validate --config "$work/Caddyfile" --adapter caddyfile
@@ -576,6 +583,108 @@ jobs:
           else:
               raise AssertionError("Untrusted Caddy certificate accepted")
           print("Caddy/Gunicorn loopback: TLS trust, HTTP redirect, forwarded protocol, HSTS, secure CSRF cookie and foreign-origin denial PASS")
+          for path in ("/static/accounts/site.css","/static/accounts/login.js"):
+              status,_,body=request("GET",path)
+              assert status==200 and body, "Static resource unavailable"
+          PY
+          # Pin only this ephemeral fixture certificate's public key in Chrome.
+          # The preceding HTTP client verifies trust and rejects untrusted certificates independently.
+          pin=$(openssl x509 -in "$work/tls.crt" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)
+          CI_TLS_PIN="$pin" python <<'PY'
+          import json
+          import os
+          import shutil
+          import socket
+          import subprocess
+          import time
+          from pathlib import Path
+          from urllib.request import build_opener, ProxyHandler, Request
+          from urllib.error import URLError
+
+          driver=shutil.which("chromedriver")
+          if not driver and os.environ.get("CHROMEWEBDRIVER"):
+              driver=str(Path(os.environ["CHROMEWEBDRIVER"])/"chromedriver")
+          browser=shutil.which("google-chrome") or shutil.which("chromium")
+          assert driver and Path(driver).is_file() and browser
+          with socket.socket() as sock:
+              sock.bind(("127.0.0.1",0))
+              port=sock.getsockname()[1]
+          opener=build_opener(ProxyHandler({}))
+          def wd(path,payload=None,method=None):
+              data=None if payload is None else json.dumps(payload).encode()
+              with opener.open(Request(f"http://127.0.0.1:{port}"+path,data=data,method=method,
+                      headers={"Content-Type":"application/json"}),timeout=30) as response:
+                  return json.load(response)["value"]
+          with subprocess.Popen([driver,f"--port={port}"],stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL) as process:
+              session=None
+              try:
+                  for _ in range(100):
+                      assert process.poll() is None
+                      try:
+                          if wd("/status").get("ready"):
+                              break
+                      except (URLError,OSError):
+                          pass
+                      time.sleep(.1)
+                  else:
+                      raise AssertionError("ChromeDriver did not become ready")
+                  session=wd("/session",{"capabilities":{"alwaysMatch":{
+                      "browserName":"chrome","goog:chromeOptions":{"binary":browser,"args":[
+                          "--headless=new","--no-first-run","--disable-background-networking",
+                          "--disable-dev-shm-usage","--no-sandbox",
+                          "--ignore-certificate-errors-spki-list="+os.environ["CI_TLS_PIN"]]}}}})["sessionId"]
+                  route="/session/"+session
+                  def script(js):
+                      return wd(route+"/execute/sync",{"script":js,"args":[]})
+                  for width,height in ((1440,900),(390,844)):
+                      wd(route+"/goog/cdp/execute",{"cmd":"Emulation.setDeviceMetricsOverride",
+                          "params":{"width":width,"height":height,"deviceScaleFactor":1,"mobile":width<600}})
+                      wd(route+"/url",{"url":"http://localhost:18080/auth/login/"})
+                      assert wd(route+"/url")=="https://localhost:18443/auth/login/"
+                      data=script("""
+                          const field=document.querySelector('#id_password'), toggle=document.querySelector('#password-visibility');
+                          return {width:innerWidth, overflow:document.documentElement.scrollWidth>innerWidth,
+                            heading:document.querySelector('h1').textContent, background:getComputedStyle(document.body).backgroundColor,
+                            header:getComputedStyle(document.querySelector('header')).backgroundColor,
+                            type:field.type, hidden:toggle.hidden, pressed:toggle.getAttribute('aria-pressed'),
+                            csrf:!!document.querySelector('input[name=csrfmiddlewaretoken]').value,
+                            resources:performance.getEntriesByType('resource').map(e=>new URL(e.name).pathname)};
+                      """)
+                      assert data["width"]==width and not data["overflow"]
+                      assert data["heading"]=="Đăng nhập" and data["background"]=="rgb(255, 255, 255)"
+                      assert data["header"]=="rgb(2, 82, 69)" and data["csrf"]
+                      assert data["type"]=="password" and not data["hidden"] and data["pressed"]=="false"
+                      assert {"/static/accounts/site.css","/static/accounts/login.js"}.issubset(data["resources"])
+                      wd(route+"/actions",{"actions":[{"type":"key","id":"keyboard","actions":[
+                          {"type":"keyDown","value":"\ue004"},{"type":"keyUp","value":"\ue004"}]}]})
+                      assert script("return document.activeElement.matches(':focus-visible');")
+                      assert script("""
+                          const f=document.querySelector('#id_password'), b=document.querySelector('#password-visibility');
+                          b.click(); const shown=f.type==='text' && b.getAttribute('aria-pressed')==='true';
+                          b.click(); return shown && f.type==='password' && b.getAttribute('aria-pressed')==='false';
+                      """)
+                      # Invalid email exercises a real CSRF-protected POST without using credentials
+                      # or attempting a login against the fixture's administrative database role.
+                      script("""
+                          const form=document.querySelector('main form');
+                          form.noValidate=true;
+                          document.querySelector('#id_email').value='invalid-fixture-email';
+                          document.querySelector('#id_password').value='synthetic fixture only';
+                          form.querySelector('button[type=submit]').click();
+                          return true;
+                      """)
+                      for _ in range(50):
+                          if script("return !!document.querySelector('.errorlist') && document.querySelector('#id_password').value==='';"):
+                              break
+                          time.sleep(.1)
+                      else:
+                          raise AssertionError("Live form validation did not render")
+                      assert wd(route+"/url")=="https://localhost:18443/auth/login/"
+                      print("Live HTTPS Chrome login UI verified at",width,"px: CSS/JS, keyboard, password toggle, CSRF POST and validation",flush=True)
+              finally:
+                  if session:
+                      wd("/session/"+session,method="DELETE")
           PY
 
       - name: Run tests
