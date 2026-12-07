@@ -2378,6 +2378,10 @@ class RegistrationTests(TransactionTestCase):
                 accept_invitation(old, name="Fixture", password="J8!vX5pmL3qW")
             self.assertFalse(User.objects.filter(email_normalized=target).exists())
             token = issue_invitation(raw, target, group.pk, "fixture-source")
+            from accounts.sessions import login_password
+            self.assertIsNone(login_password(target, "J8!vX5pmL3qW", "fixture-unaccepted-invite"))
+            self.assertFalse(User.objects.filter(email_normalized=target).exists())
+            self.assertFalse(AuthSession.objects.filter(account__email_normalized=target).exists())
             self.assertEqual(Invitation.objects.count(), 0)
             with tenant_transaction(fid):
                 self.assertEqual(Invitation.objects.count(), 0)
@@ -2731,6 +2735,10 @@ class RegistrationTests(TransactionTestCase):
         from .models import AuditEvent
         admin = self.pending("life-admin")
         user = self.pending("life-user")
+        from accounts.sessions import login_password
+        fixture_password = "Fixture-only-A7!k39x"
+        user.set_password(fixture_password)
+        user.save(update_fields=["password"])
         with self.runtime():
             tid = activate_registration(begin_registration(admin.pk, "Life HT", "Fixture").request_id, admin.pk).tenant_id
             admin.refresh_from_db()
@@ -2755,6 +2763,7 @@ class RegistrationTests(TransactionTestCase):
                 created_at=now, last_seen=now)
             with tenant_access(user_raw, "access.view"):
                 pass
+            self.assertIsNotNone(login_password(user.email, fixture_password, "fixture-life-login"))
             with self.assertRaises(PermissionDenied):
                 edit_grant_expiry(raw, original.pk, expires_at=expiry, reason="Self")
             from django.test import Client
@@ -2782,6 +2791,8 @@ class RegistrationTests(TransactionTestCase):
             user.refresh_from_db()
             self.assertEqual(user.account_state, User.State.DISABLED)
             self.assertFalse(user.can_use_account)
+            self.assertIsNone(login_password(user.email, fixture_password, "fixture-life-login"))
+            self.assertFalse(AuthSession.objects.filter(account=user, revoked_at__isnull=True).exists())
             with self.assertRaises(PermissionDenied):
                 with tenant_access(user_raw, "access.view"):
                     pass
@@ -9488,8 +9499,12 @@ class RegistrationTests(TransactionTestCase):
                 def grant(fund):
                     AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
                         starts_at=now,scope_type="fund",scope_fund=fund)
-                for fund in (source,season,zero):
+                for fund in (source,season):
                     grant(fund)
+                settle_only = PermissionGroup.objects.create(tenant_id=tid, name="Zero settlement only", scope_types=["fund"])
+                GroupPermission.objects.create(tenant_id=tid, group=settle_only, action_code="finance.settle", field_group="")
+                AccessGrant.objects.create(tenant_id=tid, member=member, group=settle_only, issuer=owner,
+                    starts_at=now, scope_type="fund", scope_fund=zero)
             data={"request_id":str(uuid.uuid4()),"target_id":target.pk,"event_date":day.isoformat(),
                 "amount":100,"reason":"Fixture transfer"}
             with self.assertRaises(PermissionDenied):
