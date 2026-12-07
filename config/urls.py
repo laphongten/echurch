@@ -93,6 +93,7 @@ urlpatterns = [
     path("settings/age/", views.age_overview, name="age_overview"),
     path("age/history/", views.church_age_history, name="church_age_history"),
     path("reports/", views.reports_view, name="reports"),
+    path("reports/base/", views.reports_base_detail_view, name="reports_base_detail"),
     path("reports/export/", views.reports_export_view, name="reports_export"),
     path("reports/population/", views.reports_population_detail_view, name="reports_population_detail"),
     path("", views.home, name="home"),
