@@ -202,10 +202,29 @@ class FundTransfer(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["tenant","actor","request_id"],name="fund_transfer_request_unique"),
+            models.UniqueConstraint(fields=["tenant","id"],name="fund_transfer_tenant_id"),
             models.CheckConstraint(condition=models.Q(status__in=["effective","cancelled"],version__gt=0),name="fund_transfer_state_valid"),
             models.CheckConstraint(condition=models.Q(amount__gt=0) & ~models.Q(source=models.F("target")) & ~models.Q(reason=""),name="fund_transfer_valid"),
         ]
         indexes = [
             models.Index(fields=["tenant","source","event_date"],name="fund_transfer_out_idx"),
             models.Index(fields=["tenant","target","event_date"],name="fund_transfer_in_idx"),
+        ]
+
+
+class TransferReceipt(models.Model):
+    """Private evidence linked to exactly one atomic internal transfer."""
+    tenant = models.ForeignKey(Tenant,on_delete=models.PROTECT)
+    transfer = models.ForeignKey(FundTransfer,on_delete=models.PROTECT)
+    storage_key = models.UUIDField(unique=True,editable=False)
+    media_type = models.CharField(max_length=30)
+    size = models.PositiveIntegerField()
+    digest = models.CharField(max_length=64)
+    uploader = models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.PROTECT)
+    created_at = models.DateTimeField(auto_now_add=True)
+    retired_at = models.DateTimeField(null=True,blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=models.Q(size__gt=0,size__lte=999999,media_type="image/png"),name="transfer_receipt_valid"),
         ]

@@ -95,13 +95,15 @@ def record_transfer(principal,source,target,cleaned,proof):
         actor_id=principal.account_id,request_id=cleaned["request_id"],request_digest=digest(proof))
 
 
-def preview_transfer(raw,source_id,data):
+def preview_transfer(raw,source_id,data,*,uploads=()):
     with scoped_access(raw,Scope("fund",source_id),"finance.transfer",business_guard=writable) as (p,fund):
-        _,_,_,proof=prepare_transfer(p,fund,data)
-        return {"amount":proof["amount"],"token":signing.dumps(proof,salt=SALT)}
+        from .transfer_receipts import prepare_initial, receipt_metadata
+        source,target,_,proof=prepare_transfer(p,fund,data)
+        proof["files"]=receipt_metadata(prepare_initial(p,source,target,uploads))
+        return {"amount":proof["amount"],"receipt_count":len(proof["files"]),"token":signing.dumps(proof,salt=SALT)}
 
 
-def confirm_transfer(raw,source_id,data,token):
+def confirm_transfer(raw,source_id,data,token,*,uploads=()):
     with scoped_access(raw,Scope("fund",source_id),"finance.transfer",business_guard=writable) as (p,fund):
         cleaned=clean_fields(TransferForm(data),data)
         source,target=pair(p,fund.pk,cleaned["target_id"])
@@ -114,17 +116,23 @@ def confirm_transfer(raw,source_id,data,token):
             "amount":cleaned["amount"],"reason_digest":digest(cleaned["reason"])}
         if not isinstance(signed,dict) or any(signed.get(k)!=v for k,v in expected.items()):
             raise ValidationError("Yêu cầu thay đổi.")
+        from .transfer_receipts import prepare_initial, receipt_metadata, store
+        blobs=prepare_initial(p,source,target,uploads)
+        if signed.get("files",[])!=receipt_metadata(blobs):
+            raise ValidationError("Chứng từ đã thay đổi; cần xem trước lại.")
         previous=FundTransfer.objects.filter(tenant_id=p.tenant_id,actor_id=p.account_id,request_id=cleaned["request_id"]).first()
         if previous:
             if previous.request_digest!=digest(signed):
                 raise ValidationError("Mã yêu cầu đã sử dụng.")
             return previous.pk
         source,target,cleaned,proof=prepare_transfer(p,fund,data)
+        proof["files"]=receipt_metadata(blobs)
         check_token(token,SALT,proof)
         row=record_transfer(p,source,target,cleaned,proof)
+        ids=store(p,row,blobs)
         AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,action="finance.transfer",
             object_kind="fund_transfer",object_id=str(row.pk),result="success",
-            after={"source_id":source.pk,"target_id":target.pk,"amount":row.amount,"event_date":row.event_date.isoformat()})
+            after={"source_id":source.pk,"target_id":target.pk,"amount":row.amount,"event_date":row.event_date.isoformat(),"receipt_ids":ids})
         return row.pk
 
 
@@ -161,25 +169,31 @@ def prepare_settlement(p,fund,data):
     return season,source,target,cleaned,proof
 
 
-def preview_settlement(raw,season_id,data):
+def preview_settlement(raw,season_id,data,*,uploads=()):
     with scoped_access(raw,Scope("fund",season_id),"finance.settle",business_guard=writable) as (p,fund):
-        _,_,_,_,proof=prepare_settlement(p,fund,data)
-        return {"amount":proof["amount"],"source_id":proof["source"],"target_id":proof["target"],
+        from .transfer_receipts import prepare_initial, receipt_metadata
+        _,source,target,_,proof=prepare_settlement(p,fund,data)
+        proof["files"]=receipt_metadata(prepare_initial(p,source,target,uploads))
+        return {"amount":proof["amount"],"source_id":proof["source"],"target_id":proof["target"],"receipt_count":len(proof["files"]),
                 "token":signing.dumps(proof,salt=SALT)}
 
 
-def confirm_settlement(raw,season_id,data,token):
+def confirm_settlement(raw,season_id,data,token,*,uploads=()):
     with scoped_access(raw,Scope("fund",season_id),"finance.settle",business_guard=writable) as (p,fund):
+        from .transfer_receipts import prepare_initial, receipt_metadata, store
         season,source,target,cleaned,proof=prepare_settlement(p,fund,data)
+        blobs=prepare_initial(p,source,target,uploads)
+        proof["files"]=receipt_metadata(blobs)
         check_token(token,SALT,proof)
         row=record_transfer(p,source,target,cleaned,proof) if proof["amount"] else None
+        ids=store(p,row,blobs) if row else []
         if balance_at(season,cleaned["event_date"])!=0:
             raise ValidationError("Quỹ chưa về 0.")
         before=fund_state(season)
         season.state=Fund.State.CLOSED
         season.close_date=cleaned["event_date"]
         season.save(update_fields=["state","close_date"])
-        after=dict(fund_state(season),transfer_id=row.pk if row else None)
+        after=dict(fund_state(season),transfer_id=row.pk if row else None,receipt_ids=ids)
         seq=(FundVersion.objects.filter(tenant_id=p.tenant_id,fund=season).aggregate(last=Max("sequence"))["last"] or 0)+1
         FundVersion.objects.create(tenant_id=p.tenant_id,fund=season,sequence=seq,action="settle",
             before=before,after=after,reason=cleaned["reason"],actor_id=p.account_id)
