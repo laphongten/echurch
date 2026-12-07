@@ -2401,31 +2401,85 @@ def organization_delete_unused(request,unit_id):
         status=400 if request.method=="POST" and form.errors else 200)
 
 
+def _reports_form(data, choices):
+    from django import forms
+    class ReportFilter(forms.Form):
+        scope = forms.ChoiceField(label="Phạm vi", choices=choices)
+        day = forms.DateField(label="Ngày thống kê",widget=forms.DateInput(attrs={"type":"date"}))
+        group = forms.ChoiceField(label="Nhóm báo cáo",required=False,choices=[
+            ("all","Tổng quan"),*[(v,v) for v in ("Tín Hữu","Nhân khẩu và mới tin Chúa","Chi Phái",
+                "Ban Ngành và Ban con","Tiễn–Đón","Hội Nhánh và Điểm Nhóm","Nhân sự điều hành","Gia đình","Tài chính")]])
+        state = forms.ChoiceField(label="Trạng thái",required=False,choices=[
+            ("active","Đang sinh hoạt"),("inactive","Ngưng sinh hoạt"),("deceased","Qua đời"),("all","Mọi trạng thái")])
+        gender = forms.ChoiceField(label="Giới tính",required=False,choices=[("","Tất cả"),("male","Nam"),("female","Nữ")])
+        age_min = forms.IntegerField(label="Tuổi từ",required=False,min_value=0,max_value=9999)
+        age_max = forms.IntegerField(label="Tuổi đến",required=False,min_value=0,max_value=9999)
+        new_believer = forms.ChoiceField(label="Mới tin Chúa",required=False,choices=[("","Tất cả"),("yes","Có"),("no","Không")])
+        prayer_start = forms.DateField(label="Cầu nguyện từ ngày",required=False,widget=forms.DateInput(attrs={"type":"date"}))
+        prayer_end = forms.DateField(label="Cầu nguyện đến ngày",required=False,widget=forms.DateInput(attrs={"type":"date"}))
+    if any(key not in ReportFilter.base_fields and key!="csrfmiddlewaretoken" or len(data.getlist(key))!=1 for key in data):
+        raise PermissionDenied()
+    values=data.copy()
+    values.setdefault("scope","all")
+    values.setdefault("day",timezone.localdate().isoformat())
+    values.setdefault("group","all")
+    values.setdefault("state","active")
+    if values["scope"] not in dict(choices):
+        raise PermissionDenied()
+    return ReportFilter(values)
+
+
+def _dashboard_from_form(principal, form):
+    from tenancy.statistics import report_dashboard
+    data=dict(form.cleaned_data)
+    day=data.pop("day")
+    selection=data.pop("scope")
+    data["group"]=data["group"] or "all"
+    data["state"]=data["state"] or "active"
+    return report_dashboard(principal,day,selection=selection,**data)
+
+
 @never_cache
 @require_http_methods(["GET"])
 def reports_view(request):
-    from django import forms
-    from tenancy.statistics import dashboard_choices, report_dashboard
+    from tenancy.statistics import dashboard_choices, dashboard_export_allowed
     with account_access(raw_session(request)) as principal:
-        choices = dashboard_choices(principal)
+        choices=dashboard_choices(principal)
         if not choices:
             raise PermissionDenied()
-        if any(key not in ("scope","day") or len(request.GET.getlist(key)) != 1 for key in request.GET):
-            raise PermissionDenied()
-        selection = request.GET.get("scope","all")
-        if selection not in dict(choices):
-            raise PermissionDenied()
-        class ReportFilter(forms.Form):
-            scope = forms.ChoiceField(label="Phạm vi", choices=choices)
-            day = forms.DateField(label="Ngày thống kê",widget=forms.DateInput(attrs={"type":"date"}))
-        data={"scope":selection,"day":request.GET.get("day",timezone.localdate().isoformat())}
-        form=ReportFilter(data)
+        form=_reports_form(request.GET,choices)
         context={"church":Tenant.objects.get(pk=principal.tenant_id).name,"form":form}
         if not form.is_valid():
             return render(request,"accounts/reports.html",context,status=400)
         try:
-            context["dashboard"]=report_dashboard(principal,form.cleaned_data["day"],selection=selection)
+            dashboard=_dashboard_from_form(principal,form)
+            context.update(dashboard=dashboard,can_export=dashboard_export_allowed(principal,dashboard))
+            context["export_fields"]=[(key,form[key].value()) for key in form.fields]
         except ValidationError as exc:
             form.add_error(None,exc)
             return render(request,"accounts/reports.html",context,status=400)
     return render(request,"accounts/reports.html",context)
+
+
+@never_cache
+@require_POST
+@sensitive_post_parameters()
+def reports_export_view(request):
+    from tenancy.statistics import dashboard_choices, export_dashboard
+    with account_access(raw_session(request)) as principal:
+        choices=dashboard_choices(principal)
+        if not choices:
+            raise PermissionDenied()
+        form=_reports_form(request.POST,choices)
+        if not form.is_valid():
+            return HttpResponse("Bộ lọc không hợp lệ.",status=400)
+        try:
+            dashboard=_dashboard_from_form(principal,form)
+            payload=export_dashboard(principal,dashboard)
+        except ValidationError:
+            return HttpResponse("Bộ lọc hoặc dữ liệu báo cáo không hợp lệ.",status=400)
+    response=HttpResponse(payload,content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    response["Content-Disposition"]='attachment; filename="bao-cao-tong-hop.xlsx"'
+    response["X-Content-Type-Options"]="nosniff"
+    response["Referrer-Policy"]="no-referrer"
+    return response
