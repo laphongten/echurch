@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — #219 `fe6e16b` staged 47860681488/ordinary 47860681385/Excel 47860681393 pending; #227 `0dbf030` restore/HTTPS steps PASS, final regression 47860556790 pending; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — #219 `ed79118` permission query optimization + test fix + #227 integration, staged 47862038672/ordinary 47862038652/Excel 47862038777 pending; #227 merged, main CI 47861655607 pending; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo D-113; D-114 short-first load verification; Auto-Approval, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -631,3 +631,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: #227 `0dbf030` CI 47860556790 restore drill step PASS and HTTPS/redirect/proxy steps PASS, final regression running. Main since base has documentation changes only; merge after successful final CI and mergeability recheck. #219 `fe6e16b` staged 47860681488, ordinary 47860681385, Excel 47860681393 last observed running. Reviewed candidate reduction of repeated exact finance permission queries within unchanged locked scope, no cache/guard bypass; implement only after active evidence if needed. No new code or duplicate CI. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED; no production/schema/dependency/cost change. [TA-01](docs/reports/TA-01.md), commit `cea9b57971d44a2315c6e2d38d67bc9cdef93486`.
+
+
+- 07/12/2026: #227 CI 47860556790 PASS 131 tests/165.465s and restored private boundary; squash merged `cd609e67939db2431672695609f8a7b8054d0211`, exact ci.yml blob verified, main CI 47861655607 running. #219 `fe6e16b` Excel PASS 47860681393; short 47860681488 FAIL latency/full skipped, 1200/1200 success, 15.01/s, p95 list/report/dashboard 18.7714/19.0059/20.6715s, zero 5xx, 120 writes reconciled, isolation PASS. Ordinary 47860681385 FAIL one test due local connection import shadowing; corrected. Integrated main with #227 and combined exact live finance.view/finance.monitor alternative query plus regression assertions in #219 `ed79118e77d32832335cb526c9337321b4c31279`, verified fast-forward and disjoint diff. Staged 47862038672/ordinary 47862038652/Excel 47862038777 running; next verify all and main CI, full only after short PASS. No workload/gate/lock/authorization policy/production/schema/dependency/cost change. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. [TA-01](docs/reports/TA-01.md), commit `17b49118e94abcecd42fe1addf2c047fbb0e2fc2`.
