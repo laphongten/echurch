@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — #219 Caddy short FAIL; bounded WSGI connection reuse `1a3dfd9` CI 47855793696/47855793707/47855793676 running; #225 47855004499 pending; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — #225 merged; main CI 47856443422 pending; #219 `1a3dfd9` Excel PASS, staged 47855793696 and ordinary 47855793707 pending; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo D-113; D-114 short-first load verification; Auto-Approval, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -607,3 +607,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: #219 `2709a7e` Caddy short 47854337366 FAIL, service 19.99/s PASS; HTTP 931/1200 successful, 10.22/s, 79 writes reconciled, 260 queue deadlines + 9 dependent confirmations, zero 5xx/OOM; ordinary/Excel PASS. Updated head `1a3dfd9f964f9123db364ff76a81f6c03183282e`: bounded opt-in database connection age 0–60s/default 0 and health checks, 60s only in WSGI pilot, measure DB sessions and verify cross-tenant denial and own-tenant access before/after load. Same RLS, authorization, locks, workload and gates. CI staged 47855793696, ordinary 47855793707, Excel 47855793676 running. #225 47855004499 last observed running. Next verify actual reuse/session counters, isolation and short load, check #225 merge eligibility; full only after short PASS. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED; no production/schema/dependency/cost change. [TA-01](docs/reports/TA-01.md), commit `6e6959db84027e1861b902934e9458900b122db2`.
+
+
+- 07/12/2026: #225 47855004499 PASS 131 tests/234.663s, restored anonymous app smoke PASS, synthetic restore plus verification/smoke 4s, snapshot age 1s. Main workflow matched base; mergeable=true; squash merged `b854acae430ba5415f12ae34e11dbb31597db42c`, verified exact ci.yml blob, main CI 47856443422 queued. #219 `1a3dfd9` Excel 47855793676 PASS p95 export/preview/confirm 2.856/49.772/69.446s; staged 47855793696 and ordinary 47855793707 last observed running. Next inspect reuse/isolation/load metrics and ordinary/main CI; integrate #225 into #219 safely when pending runs finish, full only after short PASS. SEC-01r remains PARTIAL; TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. No duplicate load, production/schema/dependency/cost change. [TA-01](docs/reports/TA-01.md), commit `916f7f5b12a2108a8fd695cd8242808ca3d30682`.
