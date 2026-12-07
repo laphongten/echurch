@@ -5480,6 +5480,21 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(BnMembership.objects.get(person_id=pk).department_id,department)
                 self.assertFalse(BnMembership.objects.filter(person_id=third).exists())
                 self.assertEqual(PersonVersion.objects.get(person_id=third).after["allocation_warning"],"missing_birth")
+                from .models import AuditEvent
+                events=list(AuditEvent.objects.filter(action="person.create").order_by("pk"))
+                self.assertEqual([event.object_id for event in events],[str(pk),str(second),str(third)])
+                for event in events:
+                    person=Person.objects.get(pk=int(event.object_id))
+                    self.assertEqual((event.tenant_id,event.actor_id,event.object_kind,event.result),
+                                     (tid,operator.pk,"person","success"))
+                    self.assertLessEqual(now,event.created_at)
+                    self.assertLessEqual(event.created_at,timezone.now())
+                    self.assertEqual(event.before,{})
+                    self.assertEqual(event.after,{"member_code":person.member_code,
+                        "allocation_warning":PersonVersion.objects.get(person=person,sequence=1).after["allocation_warning"],
+                        "different_person_confirmed":person.pk==second})
+                    for secret in (raw,digest,op_raw,op_digest,preview["token"],data["phone"],data["address"]):
+                        self.assertNotIn(secret,str(event.after))
                 with self.assertRaises(DatabaseError),transaction.atomic():
                     PersonVersion.objects.filter(person_id=pk).update(action="changed")
                 with self.assertRaises(DatabaseError),transaction.atomic():
@@ -5587,6 +5602,13 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 event=AuditEvent.objects.filter(action="report.export",object_kind="person_list").latest("pk")
                 self.assertEqual(event.after["rows"],2)
+                self.assertEqual((event.tenant_id,event.actor_id,event.object_id,event.result),
+                                 (tid,operator.pk,str(tid),"success"))
+                self.assertLessEqual(now,event.created_at)
+                self.assertEqual(set(event.after),{"format","scope","cp_ids","filters","has_query","rows","fields"})
+                self.assertEqual(event.after["format"],"xlsx")
+                for secret in (raw,digest,op_raw,op_digest,data["phone"],data["address"]):
+                    self.assertNotIn(secret,str(event.after))
                 self.assertNotIn("address",event.after["fields"])
                 self.assertNotIn("phone",event.after["fields"])
             view_group = create_business_group(raw,"Contact view for export fixture","church",[("person.view","contact")])
@@ -5728,7 +5750,25 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(BnMembership.objects.get(person=one).department_id,department)
                 self.assertFalse(BnMembership.objects.filter(person=outside).exists())
                 self.assertEqual(Person.objects.count(),6)
-                self.assertTrue(AuditEvent.objects.filter(action="person.import").exists())
+                from hashlib import sha256
+                from django.core import signing
+                marker=sha256(signing.loads(preview["token"],salt="person-import")["nonce"].encode("ascii")).hexdigest()
+                event=AuditEvent.objects.get(action="person.import",after__confirmation_digest=marker)
+                self.assertEqual((event.tenant_id,event.actor_id,event.object_kind,event.object_id,event.result),
+                                 (tid,operator.pk,"person_list",sha256(blob).hexdigest(),"success"))
+                self.assertLessEqual(now,event.created_at)
+                self.assertLessEqual(event.created_at,timezone.now())
+                self.assertEqual(event.before,{})
+                self.assertEqual(event.after,{"rows":len(rows),"saved":2,"skipped":len(rows)-2,"confirmation_digest":marker})
+                for secret in (raw,digest,op_raw,op_digest,preview["token"],data["phone"],data["address"],"Excel one fixture"):
+                    self.assertNotIn(secret,str(event.after))
+                created=list(AuditEvent.objects.filter(action="person.create",object_id__in=[str(one.pk),str(outside.pk)]))
+                self.assertEqual(len(created),2)
+                for record in created:
+                    self.assertEqual((record.tenant_id,record.actor_id,record.object_kind,record.result),
+                                     (tid,operator.pk,"person","success"))
+                    self.assertEqual(record.after["member_code"],Person.objects.get(pk=int(record.object_id)).member_code)
+                self.assertEqual(AuditEvent.objects.filter(action="person.import").count(),imports_before+1)
             with self.assertRaises(ValidationError):
                 confirm_import(op_raw,blob,preview["token"],["2","3"],[])
             with self.assertRaises(ValidationError):
