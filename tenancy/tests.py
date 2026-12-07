@@ -1473,6 +1473,32 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(PermissionDenied):
                 warning_rows(raw,dn.pk)
             self.assertEqual(client.get(f"/units/{hn.pk}/leadership/",secure=True).status_code,403)
+            # TC-USR-05d: a base-only operator must not create church CP/BN/ministry
+            # through direct services or HTTP, even with local leadership rights.
+            from .organization import create_unit
+            from .departments import create_department
+            from .models import BnMembership, CpMembership
+            with tenant_transaction(tid):
+                before={model:list(model.objects.order_by("pk").values())
+                        for model in (OrganizationUnit,Fund,MinistryAssignment,BnMembership,CpMembership)}
+            for base_unit in (dn,hn):
+                with tenant_transaction(tid):
+                    AccessGrant.objects.filter(member=member,group=scoped).update(scope_unit=base_unit)
+                self.assertEqual(client.get(f"/units/{base_unit.pk}/leadership/",secure=True).status_code,200)
+                self.assertEqual(client.get("/ministry/",secure=True).status_code,403)
+                ministry_data={"person_id":ministry.pk,"kind":"assistant","effective_on":day.isoformat()}
+                self.assertEqual(client.post("/ministry/",dict(ministry_data,stage="preview",operation="assign"),secure=True).status_code,403)
+                with self.assertRaises(PermissionDenied):
+                    ministry_preview(raw,"assign",None,ministry_data)
+                with self.assertRaises(PermissionDenied):
+                    create_unit(raw,"cp",{"name":"Forbidden CP fixture"})
+                with self.assertRaises(PermissionDenied):
+                    create_department(raw,{"name":"Forbidden BN fixture","mode":"manual"})
+                with tenant_transaction(tid):
+                    for model,rows in before.items():
+                        self.assertEqual(list(model.objects.order_by("pk").values()),rows)
+            with tenant_transaction(tid):
+                AccessGrant.objects.filter(member=member,group=scoped).update(scope_unit=dn)
             self.assertEqual(client.post(f"/units/{dn.pk}/leadership/",{"stage":"preview","operation":"end",
                 "target_id":second,"effective_on":day.isoformat()},secure=True).status_code,403)
 
