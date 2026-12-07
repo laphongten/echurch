@@ -6504,6 +6504,22 @@ class RegistrationTests(TransactionTestCase):
             self.assertContains(result,"Fixture child")
             self.assertEqual(result.context["detail"]["page"].paginator.count,1)
             self.assertContains(client.get("/reports/",{"group":"Gia đình"},secure=True),report_url)
+            self.assertContains(client.get("/reports/",{"group":"Gia đình"},secure=True),"metric=yes")
+            for metric,count in (("yes",1),("no",0),("unknown",0),("missing",0),("declared",1)):
+                result=client.get(report_url,dict(params,metric=metric),secure=True)
+                self.assertEqual(result.status_code,200)
+                self.assertEqual(result.context["detail"]["page"].paginator.count,count)
+            result=client.get(report_url,dict(params,metric="declared"),secure=True)
+            self.assertEqual(result.context["detail"]["declared_total"],1)
+            self.assertEqual(result.context["detail"]["page"].object_list[0]["declared"],1)
+            self.assertNotContains(result,"Fixture family address")
+            for selected in (cp.pk,hn.pk,dn.pk,"outside"):
+                self.assertEqual(client.get(report_url,dict(params,scope=selected,metric="yes"),secure=True).status_code,403)
+            result=client.get(report_url,dict(params,scope=bn.pk,gender="male",metric="yes"),secure=True)
+            self.assertContains(result,"Fixture child")
+            self.assertNotContains(result,"Fixture mother")
+            self.assertEqual(result.context["detail"]["page"].paginator.count,1)
+
             for selected in (cp.pk,hn.pk,"outside"):
                 result=client.get(report_url,dict(params,scope=selected),secure=True)
                 self.assertEqual(result.context["detail"]["page"].paginator.count,1)
