@@ -494,7 +494,6 @@ jobs:
 
                       # 8 GET and 2 POST per block; preview and confirm
                       # share a session and request id. Preflight requests are excluded.
-                      pending = {}
                       def request_identity(i):
                           phase = i % 10
                           block = i // 10
@@ -505,15 +504,6 @@ jobs:
                                   ("dashboard" if block%2==0 else "home")
                                   if phase == 7 else "preview" if phase == 8 else "confirm")
                           return phase, block, slot, kind
-
-                      # Verify offered mix, full session coverage and write pairing before load.
-                      schedule = [request_identity(i) for i in range(http_count)]
-                      assert {row[2] for row in schedule} == set(range(len(sessions)))
-                      assert Counter(row[3] for row in schedule) == {
-                          "list":4*expected_writes,"report":3*expected_writes,
-                          "home":expected_writes//2,"dashboard":expected_writes//2,
-                          "preview":expected_writes,"confirm":expected_writes}
-                      assert all(schedule[i][2] == schedule[i+1][2] for i in range(8,http_count,10))
 
                       def http_request(i,scheduled,previous=None):
                           phase, block, slot, kind = request_identity(i)
@@ -569,82 +559,119 @@ jobs:
                               error = type(exc).__name__
                           return kind,time.monotonic()-scheduled,status,slot,error,proof,scheduled,began
 
-                      host_before, db_before = pressure_snapshot(), db_snapshot()
-                      sampler = start_wait_sampler()
-                      resource_samples = []
-                      with ThreadPoolExecutor(max_workers=20) as pool:
-                          started = time.monotonic()
-                          futures = []
-                          for i in range(http_count):
-                              scheduled = started+i/http_rate
-                              time.sleep(max(0,scheduled-time.monotonic()))
-                              if i % (60 * http_rate) == 0:
-                                  resource_samples.append((i, pressure_snapshot(), shutil.disk_usage(".").free))
-                                  finished = [f.result() for f in futures if f.done()]
-                                  print("HTTP scheduled",i,"of",http_count,"finished",len(finished),
-                                      "outstanding",len(futures)-len(finished),
-                                      "errors",sum(bool(row[4]) for row in finished),flush=True)
-                              future = pool.submit(http_request,i,scheduled,pending.pop(i//10) if i%10==9 else None)
-                              if i%10==8:
-                                  pending[i//10] = future
-                              futures.append(future)
-                          # Keep the offered rate and duration unchanged. Bound
-                          # post-schedule drain so overload produces a report rather
-                          # than losing all evidence to the outer job timeout.
-                          _, unfinished = wait(futures, timeout=120)
-                          cancelled = sum(f.cancel() for f in unfinished)
-                          print("HTTP drain unfinished/cancelled",len(unfinished),cancelled,flush=True)
-                          mixed = []
-                          for i, future in enumerate(futures):
-                              if future.cancelled():
-                                  _, _, slot, kind = request_identity(i)
+                      def write_counts():
+                          return (FinEntry.objects.count(),
+                              FinEntryRevision.objects.filter(action="create").count(),
+                              AuditEvent.objects.filter(action="finance.entry_create",result="success").count())
+
+                      def mixed_phase(label, seconds, http_rate, *, strict_latency):
+                          http_count = seconds * http_rate
+                          expected_writes = http_count // 10
+                          pending = {}
+                          before_writes = write_counts()
+                          tls_before = transport_counts["tls"]
+                          print(label,"offered seconds/rate/requests",seconds,http_rate,http_count,flush=True)
+                          # Verify offered mix, full session coverage and write pairing before load.
+                          schedule = [request_identity(i) for i in range(http_count)]
+                          assert {row[2] for row in schedule} == set(range(len(sessions)))
+                          assert Counter(row[3] for row in schedule) == {
+                              "list":4*expected_writes,"report":3*expected_writes,
+                              "home":expected_writes//2,"dashboard":expected_writes//2,
+                              "preview":expected_writes,"confirm":expected_writes}
+                          assert all(schedule[i][2] == schedule[i+1][2] for i in range(8,http_count,10))
+
+                          host_before, db_before = pressure_snapshot(), db_snapshot()
+                          sampler = start_wait_sampler()
+                          resource_samples = []
+                          with ThreadPoolExecutor(max_workers=20) as pool:
+                              started = time.monotonic()
+                              futures = []
+                              for i in range(http_count):
                                   scheduled = started+i/http_rate
-                                  mixed.append((kind,time.monotonic()-scheduled,0,slot,"drain_deadline",None,scheduled,None))
-                              else:
-                                  mixed.append(future.result())
-                      duration = time.monotonic()-started
-                      print("HTTP timed transport: persistent HTTPS, worker clients",len(timed_clients),
-                          "successful TLS connections",transport_counts["tls"],flush=True)
-                      failures = Counter((row[0],row[2],row[4]) for row in mixed if row[4])
-                      kinds = ("list","report","home","dashboard","preview","confirm")
-                      for kind in kinds:
-                          rows = [row for row in mixed if row[0]==kind]
-                          latency = p95([row[1] for row in rows])
-                          started_rows = [row for row in rows if row[7] is not None]
-                          queue_p95 = round(p95([row[7]-row[6] for row in started_rows]),4) if started_rows else None
-                          work_p95 = round(p95([max(0,row[1]-(row[7]-row[6])) for row in started_rows]),4) if started_rows else None
-                          print("HTTP",kind,"count",len(rows),"scheduled_p95_s",round(latency,4),
-                              "worker_queue_p95_s",queue_p95,"worker_elapsed_p95_s",work_p95,
-                              "failures",sum(bool(row[4]) for row in rows),flush=True)
-                      print("HTTP accounted",len(mixed),"attempted",sum(row[4] not in ("queue_deadline","drain_deadline") for row in mixed),
-                          "successful",sum(not row[4] for row in mixed),"elapsed_s",round(duration,2),
-                          "successful_throughput",round(sum(not row[4] for row in mixed)/duration,2),
-                          "sessions",len({row[3] for row in mixed}),"5xx",sum(500<=row[2]<600 for row in mixed),"errors",dict(failures),flush=True)
-                      finish_wait_sampler("HTTP",sampler)
-                      measured_window("HTTP",host_before,db_before)
-                      resource_samples.append((http_count,pressure_snapshot(),shutil.disk_usage(".").free))
-                      print("HTTP sampled minimum available RAM KiB/disk free bytes",
-                          min(x[1][1] for x in resource_samples),min(x[2] for x in resource_samples),flush=True)
-                      cpu_windows = []
-                      for a,b in zip(resource_samples,resource_samples[1:]):
-                          delta = [y-x for x,y in zip(a[1][0],b[1][0])]
-                          total = max(1,sum(delta[:8]))
-                          cpu_windows.append(100*(total-delta[3]-delta[4])/total)
-                      print("HTTP peak sampled interval CPU busy pct",round(max(cpu_windows),2),flush=True)
-                      if http_seconds == 1800:
-                          for offset in range(0,http_count,300*http_rate):
-                              window = mixed[offset:offset+300*http_rate]
-                              print("HTTP five-minute window",offset//(300*http_rate)+1,
-                                  "p95", {k:round(p95([row[1] for row in window if row[0]==k]),4) for k in kinds},
-                                  "errors",sum(bool(row[4]) for row in window),flush=True)
-                      actual = (FinEntry.objects.count()-500000,
-                          FinEntryRevision.objects.filter(action="create").count(),
-                          AuditEvent.objects.filter(action="finance.entry_create",result="success").count())
-                      successful_confirms = sum(row[0]=="confirm" and row[2]==302 and not row[4] for row in mixed)
-                      print("HTTP reconciliation actual/confirmed",actual,successful_confirms,flush=True)
-                      assert actual == (successful_confirms,)*3, "Partial write reconciliation mismatch"
-                      check_cross_tenant()
-                      print("HTTP tenant isolation before and after timed workload PASS",flush=True)
+                                  time.sleep(max(0,scheduled-time.monotonic()))
+                                  if i % (60 * http_rate) == 0:
+                                      resource_samples.append((i, pressure_snapshot(), shutil.disk_usage(".").free))
+                                      finished = [f.result() for f in futures if f.done()]
+                                      print(label+" scheduled",i,"of",http_count,"finished",len(finished),
+                                          "outstanding",len(futures)-len(finished),
+                                          "errors",sum(bool(row[4]) for row in finished),flush=True)
+                                  future = pool.submit(http_request,i,scheduled,pending.pop(i//10) if i%10==9 else None)
+                                  if i%10==8:
+                                      pending[i//10] = future
+                                  futures.append(future)
+                              # Keep the offered rate and duration unchanged. Bound
+                              # post-schedule drain so overload produces a report rather
+                              # than losing all evidence to the outer job timeout.
+                              _, unfinished = wait(futures, timeout=120)
+                              cancelled = sum(f.cancel() for f in unfinished)
+                              print(label+" drain unfinished/cancelled",len(unfinished),cancelled,flush=True)
+                              mixed = []
+                              for i, future in enumerate(futures):
+                                  if future.cancelled():
+                                      _, _, slot, kind = request_identity(i)
+                                      scheduled = started+i/http_rate
+                                      mixed.append((kind,time.monotonic()-scheduled,0,slot,"drain_deadline",None,scheduled,None))
+                                  else:
+                                      mixed.append(future.result())
+                          duration = time.monotonic()-started
+                          print(label+" timed transport: persistent HTTPS, worker clients",len(timed_clients),
+                              "successful TLS connections",transport_counts["tls"]-tls_before,flush=True)
+                          failures = Counter((row[0],row[2],row[4]) for row in mixed if row[4])
+                          kinds = ("list","report","home","dashboard","preview","confirm")
+                          for kind in kinds:
+                              rows = [row for row in mixed if row[0]==kind]
+                              latency = p95([row[1] for row in rows])
+                              started_rows = [row for row in rows if row[7] is not None]
+                              queue_p95 = round(p95([row[7]-row[6] for row in started_rows]),4) if started_rows else None
+                              work_p95 = round(p95([max(0,row[1]-(row[7]-row[6])) for row in started_rows]),4) if started_rows else None
+                              print("HTTP",kind,"count",len(rows),"scheduled_p95_s",round(latency,4),
+                                  "worker_queue_p95_s",queue_p95,"worker_elapsed_p95_s",work_p95,
+                                  "failures",sum(bool(row[4]) for row in rows),flush=True)
+                          print(label+" accounted",len(mixed),"attempted",sum(row[4] not in ("queue_deadline","drain_deadline") for row in mixed),
+                              "successful",sum(not row[4] for row in mixed),"elapsed_s",round(duration,2),
+                              "successful_throughput",round(sum(not row[4] for row in mixed)/duration,2),
+                              "sessions",len({row[3] for row in mixed}),"5xx",sum(500<=row[2]<600 for row in mixed),"errors",dict(failures),flush=True)
+                          finish_wait_sampler(label,sampler)
+                          measured_window(label,host_before,db_before)
+                          resource_samples.append((http_count,pressure_snapshot(),shutil.disk_usage(".").free))
+                          print(label+" sampled minimum available RAM KiB/disk free bytes",
+                              min(x[1][1] for x in resource_samples),min(x[2] for x in resource_samples),flush=True)
+                          cpu_windows = []
+                          for a,b in zip(resource_samples,resource_samples[1:]):
+                              delta = [y-x for x,y in zip(a[1][0],b[1][0])]
+                              total = max(1,sum(delta[:8]))
+                              cpu_windows.append(100*(total-delta[3]-delta[4])/total)
+                          print(label+" peak sampled interval CPU busy pct",round(max(cpu_windows),2),flush=True)
+                          if seconds == 1800:
+                              for offset in range(0,http_count,300*http_rate):
+                                  window = mixed[offset:offset+300*http_rate]
+                                  print(label+" five-minute window",offset//(300*http_rate)+1,
+                                      "p95", {k:round(p95([row[1] for row in window if row[0]==k]),4) for k in kinds},
+                                      "errors",sum(bool(row[4]) for row in window),flush=True)
+                          actual = tuple(after-before for before,after in zip(before_writes,write_counts()))
+                          successful_confirms = sum(row[0]=="confirm" and row[2]==302 and not row[4] for row in mixed)
+                          print(label+" reconciliation actual/confirmed",actual,successful_confirms,flush=True)
+                          assert actual == (successful_confirms,)*3, "Partial write reconciliation mismatch"
+                          check_cross_tenant()
+                          print(label+" tenant isolation before and after timed workload PASS",flush=True)
+                          assert len(mixed)==http_count and len({row[3] for row in mixed})==50
+                          assert sum(row[0] in ("preview","confirm") for row in mixed)==2*expected_writes
+                          limits = {"list":1,"report":1,"home":3,"dashboard":3,"preview":2,"confirm":2}
+                          latency_ok = all(p95([row[1] for row in mixed if row[0]==kind])<=limits[kind] for kind in kinds)
+                          errors_ok = not failures and sum(500<=row[2]<600 for row in mixed)/http_count < 0.005
+                          complete = actual == (expected_writes,)*3
+                          print(label,"gate", "PASS" if errors_ok and complete and latency_ok else "FAIL",
+                              "errors_ok",errors_ok,"writes_complete",complete,"MVP_latency_ok",latency_ok,flush=True)
+                          # Close completed phase clients, not the application/proxy.
+                          for client in timed_clients:
+                              client.close()
+                          timed_clients.clear()
+                          if strict_latency:
+                              assert errors_ok and complete, label+" request/write failure"
+                              assert latency_ok, label+" p95 exceeds target"
+                          return errors_ok and complete
+
+                      mixed_phase("HTTP MVP",http_seconds,http_rate,strict_latency=True)
                       if http_seconds == 60:
                           # Read-only query-plan comparison after the timed window,
                           # under the same restricted RLS role and tenant context.
@@ -694,15 +721,15 @@ jobs:
                           finally:
                               with connection.cursor() as cursor:
                                   cursor.execute("RESET ROLE")
-                      assert not failures, "Mixed HTTP pilot request failure"
-                      assert len(mixed)==http_count and len({row[3] for row in mixed})==50
-                      assert sum(row[0] in ("preview","confirm") for row in mixed)==2*expected_writes
-                      assert sum(500<=row[2]<600 for row in mixed)/http_count < 0.005
-                      limits = {"list":1,"report":1,"home":3,"dashboard":3,"preview":2,"confirm":2}
-                      for kind in kinds:
-                          assert p95([row[1] for row in mixed if row[0]==kind])<=limits[kind], f"HTTP {kind} p95 exceeds target"
-                      assert actual == (expected_writes,)*3
-                      print("HTTP write reconciliation:",expected_writes,"entries, revisions and audit events",flush=True)
+                      if http_seconds == 60 and service_pass:
+                          # Same live workers/DB/proxy, fresh request IDs; no restart.
+                          # Burst latency is diagnostic, not the sustained MVP gate.
+                          # Always attempt recovery after a burst request failure if
+                          # isolation and committed-write reconciliation remained safe.
+                          burst_ok = mixed_phase("HTTP BURST",60,20,strict_latency=False)
+                          mixed_phase("HTTP RECOVERY",60,5,strict_latency=True)
+                          assert burst_ok, "Burst request/write failures require review"
+                          print("HTTP burst and recovery evidence complete",flush=True)
                   finally:
                       for client in timed_clients:
                           client.close()
