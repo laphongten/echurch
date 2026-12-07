@@ -70,6 +70,12 @@ jobs:
         run: |
           python -m pip install -r requirements.txt
           python manage.py migrate --noinput
+          # Use the same packaged Caddy as the existing HTTPS boundary CI.
+          # Extract only; do not install a host service.
+          sudo apt-get update -qq
+          mkdir -p "$RUNNER_TEMP/echurch-load-caddy"
+          (cd "$RUNNER_TEMP/echurch-load-caddy" && apt-get download caddy && dpkg-deb -x caddy_*.deb extracted)
+          echo "CADDY_BIN=$RUNNER_TEMP/echurch-load-caddy/extracted/usr/bin/caddy" >> "$GITHUB_ENV"
       - name: Seed target-scale synthetic data and measure service and HTTP pilots
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
@@ -77,6 +83,8 @@ jobs:
           set -euo pipefail
           test "$DJANGO_DB_NAME" = echurch_load_ci
           test "$DJANGO_DB_HOST" = 127.0.0.1
+          test -x "$CADDY_BIN"
+          "$CADDY_BIN" version
           launch=(python)
           if [ "$LOAD_PROFILE" = vps-cap ]; then
             # Enforce a single shared CPU/RAM budget for DB, app and load generator.
@@ -97,7 +105,7 @@ jobs:
               "DJANGO_DB_USER=$DJANGO_DB_USER" "DJANGO_DB_PASSWORD=$DJANGO_DB_PASSWORD"
               "DJANGO_DB_HOST=$DJANGO_DB_HOST" "DJANGO_DB_PORT=$DJANGO_DB_PORT"
               "DJANGO_STATIC_ROOT=$DJANGO_STATIC_ROOT" "DJANGO_SETTINGS_MODULE=$DJANGO_SETTINGS_MODULE"
-              "HTTP_LOAD_SECONDS=$HTTP_LOAD_SECONDS" "LOAD_PROFILE=$LOAD_PROFILE" "$(command -v python)")
+              "HTTP_LOAD_SECONDS=$HTTP_LOAD_SECONDS" "LOAD_PROFILE=$LOAD_PROFILE" "CADDY_BIN=$CADDY_BIN" "$(command -v python)")
           else
             test "$LOAD_PROFILE" = standard
           fi
@@ -348,7 +356,6 @@ jobs:
           # Mixed HTTP pilot: real Gunicorn, loopback TLS proxy, CSRF and two-step finance writes.
           import http.client
           import http.cookies
-          import http.server
           import os
           import re
           import ssl
@@ -362,50 +369,33 @@ jobs:
           from tenancy.models import AuditEvent
           from html import unescape
 
-          class Proxy(http.server.BaseHTTPRequestHandler):
-              def log_message(self, *args):
-                  pass
-              def forward(self):
-                  backend = http.client.HTTPConnection("127.0.0.1", 18761, timeout=30)
-                  try:
-                      body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-                      headers = {k:v for k,v in self.headers.items() if k.lower() not in
-                          {"host","connection","transfer-encoding","x-forwarded-proto","x-forwarded-for","x-forwarded-host"}}
-                      headers.update({"Host":self.headers["Host"],"X-Forwarded-Proto":"https"})
-                      backend.request(self.command, self.path, body=body, headers=headers)
-                      response = backend.getresponse()
-                      content = response.read()
-                      self.send_response(response.status)
-                      for key,value in response.getheaders():
-                          if key.lower() not in {"connection","transfer-encoding","content-length","server","date"}:
-                              self.send_header(key,value)
-                      self.send_header("Content-Length", str(len(content)))
-                      self.end_headers()
-                      self.wfile.write(content)
-                  finally:
-                      backend.close()
-              do_GET = forward
-              do_POST = forward
-
           with tempfile.TemporaryDirectory(prefix="echurch-load-tls-") as directory:
               key, cert = Path(directory)/"tls.key", Path(directory)/"tls.crt"
               subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=localhost",
                   "-addext","subjectAltName=DNS:localhost","-keyout",str(key),"-out",str(cert)],
                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-              server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-              server_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-              server_ctx.load_cert_chain(cert,key)
               client_ctx = ssl.create_default_context(cafile=str(cert))
+              caddyfile = Path(directory)/"Caddyfile"
+              caddyfile.write_text(
+                  "{\n  admin off\n  auto_https disable_redirects\n}\n"
+                  "https://localhost:18443 {\n  bind 127.0.0.1\n"
+                  f"  tls {cert} {key}\n"
+                  "  reverse_proxy 127.0.0.1:18761\n}\n")
+              caddy = os.environ["CADDY_BIN"]
+              subprocess.run([caddy,"validate","--config",str(caddyfile),"--adapter","caddyfile"],check=True)
               env = dict(os.environ, DJANGO_TRUST_PROXY="1", PGOPTIONS="-c role=echurch_load_runtime")
               with subprocess.Popen(["gunicorn","config.wsgi:application","--bind","127.0.0.1:18761",
-                  "--workers","4","--threads","4","--timeout","30"],env=env) as gunicorn:
-                  proxy = http.server.ThreadingHTTPServer(("127.0.0.1",0), Proxy)
-                  proxy.socket = server_ctx.wrap_socket(proxy.socket,server_side=True)
-                  worker = threading.Thread(target=proxy.serve_forever,daemon=True)
-                  worker.start()
-                  origin = f"https://localhost:{proxy.server_port}"
+                  "--workers","4","--threads","4","--timeout","30",
+                  "--forwarded-allow-ips","127.0.0.1"],env=env) as gunicorn, subprocess.Popen(
+                      [caddy,"run","--config",str(caddyfile),"--adapter","caddyfile"],
+                      stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL) as proxy:
+                  origin = "https://localhost:18443"
+                  if os.environ["LOAD_PROFILE"] == "vps-cap":
+                      assert "/echurchload.slice/" in Path(f"/proc/{proxy.pid}/cgroup").read_text()
+                      assert "/echurchload.slice/" in Path(f"/proc/{gunicorn.pid}/cgroup").read_text()
+                  print("HTTP proxy: Caddy, same shared resource profile",flush=True)
                   def call(method,path,raw="",csrf="",data=None):
-                      client = http.client.HTTPSConnection("localhost",proxy.server_port,context=client_ctx,timeout=30)
+                      client = http.client.HTTPSConnection("localhost",18443,context=client_ctx,timeout=30)
                       headers = {"Cookie":f"echurch_auth={raw}; csrftoken={csrf}","Origin":origin}
                       body = None
                       if data is not None:
@@ -636,9 +626,7 @@ jobs:
                       assert actual == (expected_writes,)*3
                       print("HTTP write reconciliation:",expected_writes,"entries, revisions and audit events",flush=True)
                   finally:
-                      proxy.shutdown()
-                      proxy.server_close()
-                      worker.join(timeout=5)
+                      proxy.terminate()
                       gunicorn.terminate()
           assert service_pass, "Pilot service gate failed (see independent diagnostics above)"
 
