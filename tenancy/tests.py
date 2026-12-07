@@ -1526,6 +1526,10 @@ class RegistrationTests(TransactionTestCase):
                 record_unit_warnings(event,lost_bn=bn.pk)
                 bw=UnitOfficeWarning.objects.get(assignment=ba,kind="bn_move")
                 child_warning=UnitOfficeWarning.objects.get(assignment=child_office,kind="bn_move")
+                # TC-BCS-01f: BN movement preserves elected offices and permissions as CP movement does.
+                self.assertEqual((DeaconMembership.objects.filter(pk=deacon.pk).values().get(),
+                    BtsAssignment.objects.filter(pk=bts.pk).values().get()),leadership_before)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
             self.assertEqual(warning_rows(raw,cp.pk)["count"],1)
             from django.test import Client
             client=Client()
@@ -10342,6 +10346,10 @@ class RegistrationTests(TransactionTestCase):
             from django.test import Client
             client=Client()
             client.cookies["echurch_auth"]=raw
+            # TC-STAT-07a: use a mid-month date to distinguish today from month-end.
+            midmonth=date(2026,2,15)
+            with patch("finance.reports.timezone.localdate",return_value=midmonth):
+                self.assertEqual(finance_overview(raw),finance_overview(raw,feb,midmonth))
             with patch("finance.reports.timezone.localdate",return_value=end):
                 params={"group":"Tài chính","day":end.isoformat()}
                 for period,expected_start in (("month","2026-03-01"),("quarter","2026-01-01"),("year","2026-01-01")):
@@ -10472,6 +10480,15 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(partial["church"]["totals"]["closing"],125)
             self.assertEqual([r["fund_id"] for r in partial["units"]],[unit_fund.pk])
             self.assertEqual(partial["units"][0]["totals"]["closing"],35)
+            # TC-STAT-07j: exact authorized workbook rows and balances, not substring matches.
+            sheet=ET.fromstring(workbook_xml(export_overview(raw,start,end))[0])
+            rows=[["".join(cell.itertext()) for cell in row.findall("s:c",sheet_ns)]
+                  for row in sheet.findall(".//s:row",sheet_ns)]
+            self.assertEqual(rows[0][-1],"Tồn cuối kỳ (VNĐ)")
+            self.assertEqual([(row[1],row[-1]) for row in rows[1:]],
+                [("Hội Thánh — phạm vi một phần",str(partial["church"]["totals"]["closing"])),
+                 (main.name,str(partial["church"]["funds"][0]["totals"]["closing"])),
+                 (unit_fund.name,str(partial["units"][0]["totals"]["closing"]))])
             with tenant_transaction(tid):
                 grant(build)
                 grant(season)
@@ -10485,6 +10502,13 @@ class RegistrationTests(TransactionTestCase):
             self.assertIn("Closed report fixture",complete_export)
             self.assertIn("180",complete_export)
             self.assertNotIn("phạm vi một phần",complete_export)
+            sheet=ET.fromstring(workbook_xml(export_overview(raw,start,end))[0])
+            rows=[["".join(cell.itertext()) for cell in row.findall("s:c",sheet_ns)]
+                  for row in sheet.findall(".//s:row",sheet_ns)]
+            expected=[("Tổng Hội Thánh",str(full["church"]["totals"]["closing"]))]
+            expected += [(item["fund_name"],str(item["totals"]["closing"]))
+                         for item in full["church"]["funds"]+full["units"]]
+            self.assertEqual([(row[1],row[-1]) for row in rows[1:]],expected)
             settled_export=export_special_report(raw,season.pk,report_type="settlement",format="print").decode()
             self.assertIn("Chưa đủ bằng chứng quyết toán",settled_export)
             with self.assertRaises(ValidationError):
