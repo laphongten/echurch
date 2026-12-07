@@ -321,7 +321,7 @@ def cp_overview(raw, day=None):
         return output
 
 
-def bn_overview(raw, day=None, *, state="active"):
+def bn_overview(raw, day=None, *, state="active", gender="", age_min=None, age_max=None, new_believer=""):
     """Membership aggregates, never office holders or inferred age allocation.
 
     Historical units/groups need existence evidence; absence of a historical
@@ -334,6 +334,10 @@ def bn_overview(raw, day=None, *, state="active"):
         raise ValidationError("Ngày thống kê không hợp lệ.")
     if state not in ("active", "inactive", "deceased", "all"):
         raise ValidationError("Trạng thái thống kê không hợp lệ.")
+    if gender not in ("", "male", "female") or new_believer not in ("", "yes", "no") or (
+            any(v is not None and (type(v) is not int or not 0 <= v <= 9999) for v in (age_min, age_max))) or (
+            age_min is not None and age_max is not None and age_min > age_max):
+        raise ValidationError("Bộ lọc thống kê Ban Ngành không hợp lệ.")
     historical = day < timezone.localdate()
     with authorized(raw, []) as (p, _):
         church = Scope("church", p.tenant_id)
@@ -381,6 +385,14 @@ def bn_overview(raw, day=None, *, state="active"):
             person_id__in=conflicts(states, "person_id").values("person_id"))
         selected = valid_states if state == "all" else valid_states.filter(state=state)
         selected_ids = set(selected.values_list("person_id", flat=True))
+        filter_unknown = 0
+        def filtered(ids, authority):
+            people = Person.objects.filter(tenant_id=p.tenant_id, pk__in=ids)
+            matched, missing = _apply_demographic_filters(p, people, day, authority,
+                gender=gender, age_min=age_min, age_max=age_max, new_believer=new_believer)
+            return set(matched.values_list("pk", flat=True)), missing
+        if full:
+            selected_ids, filter_unknown = filtered(selected_ids, church)
         # Restrict membership counts to permitted rows. Global conflict checks
         # are only reported as unknown, never reveal the other unit.
         valid = memberships.filter(department_id__in=known, person_id__in=selected_ids)
@@ -406,6 +418,11 @@ def bn_overview(raw, day=None, *, state="active"):
                     invalid = True
                     continue
                 (primary if kind == "primary" else supplement).add(person)
+            local_unknown = 0
+            if not full:
+                matches, local_unknown = filtered(primary | supplement, Scope("unit", unit.pk))
+                primary &= matches
+                supplement &= matches
             people = primary | supplement
             counted_primary |= primary
             counted_supplement |= supplement
@@ -431,16 +448,19 @@ def bn_overview(raw, day=None, *, state="active"):
             missing_state = memberships.filter(department_id=unit.pk,
                 person_id__in=official.values("person_id")).exclude(
                 person_id__in=valid_states.values("person_id")).exists()
-            complete = not (invalid or uncertain or group_unknown or missing_state)
+            complete = not (invalid or uncertain or group_unknown or missing_state or local_unknown or (full and filter_unknown))
             incomplete |= not complete
             rows.append({"id": unit.pk, "current_name": unit.name, "members": len(people),
                 "primary": len(primary), "supplement": len(supplement),
                 "groups": [{"id": g.pk, "current_name": g.name,
                             "members": counts.get(g.pk) if g.pk in group_known else None}
                            for g in groups if g.pk in group_known or g.pk in group_unknown],
-                "unassigned": unassigned, "unknown_group": uncertain, "complete": complete})
+                "unassigned": unassigned, "unknown_group": uncertain,
+                "filter_unknown": local_unknown if not full else None, "complete": complete})
         output = {"as_of": day.isoformat(), "state": state, "partial_scope": not full,
-                  "departments": rows, "church_total": None, "primary_total": None,
+                  "departments": rows, "filters": {"gender": gender, "age_min": age_min, "age_max": age_max,
+                    "new_believer": new_believer}, "filter_unknown": filter_unknown if full else None,
+                  "church_total": None, "primary_total": None,
                   "supplement_total": None, "unclassified": None, "complete": None}
         if full:
             # Only age-based primary departments participate in the HT partition.
@@ -454,7 +474,7 @@ def bn_overview(raw, day=None, *, state="active"):
                 conflicts(capacities, "person_id").values("person_id")).exists()
             # Historical unmatched cannot be asserted as an actual unassigned
             # classification without explicit historical proof.
-            complete = not (incomplete or missing or capacity_conflict or ambiguous or
+            complete = not (incomplete or missing or capacity_conflict or ambiguous or filter_unknown or
                             (historical and unmatched))
             output.update(church_total=len(selected_ids), primary_total=len(age_primary),
                 supplement_total=len(counted_supplement),
@@ -743,3 +763,134 @@ def base_overview(raw, day=None, *, unit_id=None, state="active", capacity="", g
                 "visible_unique": len(visible_official | visible_external),
                 "visible_official": len(visible_official), "visible_external": len(visible_external),
                 "complete": bool(complete)}
+
+
+def leadership_summary(raw, day=None, *, unit_id=None, service_form=None, role_kind=None):
+    """Effective assignments; BCS membership is not an extra concurrent office.
+
+    Aggregate permissions do not grant person-level detail. Pending warnings
+    have separate review/state permission; their existence never ends an office.
+    """
+    from .models import (MinistryAssignment, MinistryWarning, DeaconMembership, DeaconWarning,
+        BtsAssignment, BtsRole, UnitOfficeAssignment, UnitOfficeRole, UnitOfficeWarning)
+    day = timezone.localdate() if day is None else day
+    if type(day) is not date or day > timezone.localdate() or (
+            unit_id is not None and (type(unit_id) is not int or unit_id <= 0)):
+        raise ValidationError("Ngày hoặc phạm vi điều hành không hợp lệ.")
+    if service_form not in (None, "", "full_time", "part_time", "volunteer") or role_kind not in (
+            None, "pastor", "assistant", "staff", "secretary", "treasurer", "head", "additional"):
+        raise ValidationError("Bộ lọc điều hành không hợp lệ.")
+    historical = day < timezone.localdate()
+    with authorized(raw, []) as (p, _):
+        tid = p.tenant_id
+        church = Scope("church", tid)
+        required = [("report.view", ""), ("org.view", ""), ("person.view", "identity")]
+        if historical:
+            required.append(("audit.view", "history"))
+        def allowed(scope, rights):
+            return all(permission_tuple_exists(p, scope, action, field) for action, field in rights)
+        full = allowed(church, required)
+        units = OrganizationUnit.objects.filter(tenant_id=tid)
+        if unit_id is not None:
+            units = units.filter(pk=unit_id)
+        if not historical or not full:
+            units = units.filter(active=True)
+        include_church = full and unit_id is None
+        permitted = [(u, church if full else Scope("unit", u.pk)) for u in units.order_by("kind","name","pk")
+            if full or allowed(Scope("unit", u.pk), required)]
+        if not permitted and not include_church:
+            raise PermissionDenied()
+        if service_form is not None and not include_church:
+            raise PermissionDenied()
+        # Service form applies only to ministry assignments, not other roles.
+        if service_form is not None:
+            permitted = []
+        warnings_rights = [("leadership.review", ""), ("person.view", "state")]
+        unique, assignments = set(), {}
+        def collect(people):
+            for person in people:
+                unique.add(person)
+                assignments[person] = assignments.get(person, 0) + 1
+        def pending(model, **filters):
+            rows = model.objects.filter(tenant_id=tid, cause_event__effective_on__lte=day, **filters)
+            return rows.filter(Q(resolved_at__isnull=True) | Q(resolved_at__date__gt=day))
+        def warning_counts(rows, person_field):
+            ids = list(rows.values_list(person_field, flat=True))
+            return {"cases": len(ids), "people": len(set(ids))}
+        church_result = None
+        if include_church:
+            ministry = effective_rows(MinistryAssignment, tid, day)
+            if service_form is not None:
+                ministry = ministry.filter(service_form=service_form)
+            if role_kind is not None:
+                ministry = ministry.filter(kind=role_kind)
+            ministry_people = list(ministry.values_list("person_id", flat=True))
+            collect(ministry_people)
+            bcs = effective_rows(DeaconMembership, tid, day)
+            bts = effective_rows(BtsAssignment, tid, day).filter(deacon_id__in=bcs.values("pk"))
+            if role_kind is not None:
+                bts = bts.filter(kind=role_kind)
+            if service_form is not None:
+                bts = bts.none()
+            bcs_people = set(bcs.values_list("person_id", flat=True)) if role_kind is None and service_form is None else set()
+            bts_people = list(bts.values_list("deacon__person_id", flat=True))
+            collect(bts_people)
+            # A deacon with no BTS office remains a person in BCS, but a
+            # membership alone is not an additional concurrent assignment.
+            unique.update(bcs_people)
+            vacant = None
+            if role_kind is None and service_form is None:
+                vacant = []
+                if not ministry.filter(kind="pastor").exists():
+                    vacant.append("pastor")
+                for kind in ("secretary","treasurer"):
+                    if not bts.filter(kind=kind).exists():
+                        vacant.append(kind)
+                titles = BtsRole.objects.filter(tenant_id=tid)
+                if historical:
+                    titles = titles.filter(recorded_at__date__lte=day)
+                occupied = set(bts.filter(kind="additional").values_list("title",flat=True))
+                vacant.extend("additional:"+name for name in titles.values_list("name",flat=True) if name not in occupied)
+            church_result = {"ministry_people":len(set(ministry_people)), "ministry_assignments":len(ministry_people),
+                "bcs_people":len(bcs_people) if role_kind is None and service_form is None else None,
+                "bts_people":len(set(bts_people)), "bts_assignments":len(bts_people),
+                "ministry_by_form":dict(ministry.values("service_form").annotate(n=Count("pk")).values_list("service_form","n")),
+                "vacant_roles":vacant, "warnings":None}
+            if allowed(church, warnings_rights) and role_kind is None and service_form is None:
+                mw = pending(MinistryWarning)
+                dw = pending(DeaconWarning)
+                overdue = bcs.filter(term__expected_end__isnull=False).filter(
+                    Q(term__expected_end__lte=day)|Q(term__notice_on__lte=day))
+                ids = list(mw.values_list("assignment__person_id",flat=True)) + list(dw.values_list("deacon__person_id",flat=True))
+                due_ids = list(overdue.values_list("person_id",flat=True))
+                church_result["warnings"] = {"cases":len(ids), "people":len(set(ids)),
+                    "term_due_people":len(set(due_ids))}
+        unit_rows = []
+        for unit, scope in permitted:
+            offices = effective_rows(UnitOfficeAssignment, tid, day).filter(unit=unit)
+            roles = UnitOfficeRole.objects.filter(tenant_id=tid, unit=unit)
+            if historical:
+                roles = roles.filter(recorded_at__date__lte=day)
+                if not offices.exists() and not roles.exists():
+                    # No evidence of the unit's role catalog at this date.
+                    unit_rows.append({"id":unit.pk,"kind":unit.kind,"current_name":unit.name,
+                        "people":None,"assignments":None,"vacant_roles":None,"warnings":None})
+                    continue
+            if role_kind is not None:
+                offices = offices.filter(kind=role_kind)
+            ids = list(offices.values_list("person_id",flat=True))
+            collect(ids)
+            occupied = set(offices.values_list("role_id",flat=True))
+            vacancies = [v for v in roles.values_list("pk",flat=True) if v not in occupied] if role_kind is None else None
+            row = {"id":unit.pk,"kind":unit.kind,"current_name":unit.name,"people":len(set(ids)),
+                "assignments":len(ids),"subgroup_assignments":offices.filter(role__subgroup__isnull=False).count(),
+                "vacant_roles":vacancies,"warnings":None}
+            if allowed(scope,warnings_rights) and role_kind is None:
+                row["warnings"] = warning_counts(pending(UnitOfficeWarning,assignment__unit=unit),
+                    "assignment__person_id")
+            unit_rows.append(row)
+        return {"as_of":day.isoformat(),"partial_scope":not include_church,"service_form":service_form,
+            "role_kind":role_kind,"church":church_result,"units":unit_rows,
+            "visible_people":len(unique),"visible_assignments":sum(assignments.values()),
+            "visible_multi_assignment_people":sum(n>=2 for n in assignments.values()),
+            "complete":not any(row["people"] is None for row in unit_rows)}

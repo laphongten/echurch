@@ -9761,6 +9761,17 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual({g["id"]: g["members"] for g in rows[bn.pk]["groups"]}, {group.pk:1, empty.pk:0})
             self.assertEqual(rows[women.pk]["members"], 1)
             self.assertEqual(rows[women.pk]["supplement"], 1)
+            with self.assertRaises(PermissionDenied):
+                bn_overview(raw, gender="female")
+            with tenant_transaction(tid):
+                GroupPermission.objects.create(tenant_id=tid, group=all_group, action_code="person.view", field_group="identity")
+                Person.objects.filter(pk=people[1].pk).update(gender="male")
+            filtered = bn_overview(raw, gender="female")
+            self.assertEqual(filtered["church_total"], 2)
+            self.assertEqual(filtered["primary_total"], 1)
+            self.assertEqual(filtered["supplement_total"], 1)
+            with self.assertRaises(PermissionDenied):
+                bn_overview(raw, new_believer="yes")
             inactive = bn_overview(raw, state="inactive")
             self.assertEqual(inactive["church_total"], 1)
             self.assertEqual(inactive["primary_total"], 1)
@@ -9781,6 +9792,13 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual([row["id"] for row in partial["departments"]], [bn.pk])
             for key in ("church_total", "primary_total", "supplement_total", "unclassified", "complete"):
                 self.assertIsNone(partial[key])
+            with self.assertRaises(PermissionDenied):
+                bn_overview(raw, gender="female")
+            with tenant_transaction(tid):
+                GroupPermission.objects.create(tenant_id=tid, group=unit_group, action_code="person.view", field_group="identity")
+            filtered = bn_overview(raw, gender="female")
+            self.assertEqual(filtered["departments"][0]["members"],1)
+            self.assertIsNone(filtered["church_total"])
             with self.assertRaises(PermissionDenied):
                 bn_overview(raw, day)
             with tenant_transaction(tid):
@@ -9990,3 +10008,99 @@ class RegistrationTests(TransactionTestCase):
                         valid_to__isnull=True).subgroup_id,high.pk)
                     self.assertEqual(SubgroupMembership.objects.get(person=group_mover,department=women,
                         valid_to__isnull=True).subgroup_id,whigh.pk)
+
+
+    def test_leadership_statistics_distinct_assignments_and_scope(self):
+        from datetime import timedelta
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .models import (Person, PersonCapacity, MemberState, PersonVersion,
+            OrganizationUnit, MinistryAssignment, DeaconMembership, BtsAssignment,
+            UnitOfficeRole, UnitOfficeAssignment, UnitOfficeWarning)
+        from .statistics import leadership_summary, population_summary
+
+        owner, other_owner = [self.pending("lead-stats-" + k) for k in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Leadership stats fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(other_owner.pk,"Foreign leadership fixture","Fixture").request_id,other_owner.pk).tenant_id
+            today=timezone.localdate()
+            day=today-timedelta(days=2)
+            now=timezone.now()
+            owner.refresh_from_db()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(other):
+                foreign=OrganizationUnit.objects.create(tenant_id=other,kind="cp",name="Foreign fixture")
+            with tenant_transaction(tid):
+                unit=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="CP fixture")
+                second=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="manual",name="BN fixture")
+                people=[]
+                for n,kind in enumerate(("official","official","external")):
+                    person=Person.objects.create(tenant_id=tid,full_name=f"Fixture {n}",normalized_name=f"fixture {n}",
+                        gender="female",address="Fixture",member_code=f"L-{n}" if kind=="official" else None)
+                    PersonCapacity.objects.create(tenant_id=tid,person=person,kind=kind,valid_from=day,actor=owner)
+                    if kind=="official":
+                        MemberState.objects.create(tenant_id=tid,person=person,state="active",valid_from=day,actor=owner)
+                    people.append(person)
+                first,alone,external=people
+                old=DeaconMembership.objects.create(tenant_id=tid,person=first,valid_from=day,valid_to=today,to_sequence=1,actor=owner)
+                BtsAssignment.objects.create(tenant_id=tid,deacon=old,kind="secretary",valid_from=day,valid_to=today,to_sequence=1,actor=owner)
+                active=DeaconMembership.objects.create(tenant_id=tid,person=first,valid_from=today,actor=owner)
+                DeaconMembership.objects.create(tenant_id=tid,person=alone,valid_from=day,actor=owner)
+                BtsAssignment.objects.create(tenant_id=tid,deacon=active,kind="secretary",valid_from=today,actor=owner)
+                MinistryAssignment.objects.create(tenant_id=tid,person=external,kind="assistant",
+                    service_form="full_time",valid_from=day,actor=owner)
+                head=UnitOfficeRole.objects.create(tenant_id=tid,unit=unit,kind="head",name="Head fixture",
+                    normalized_name="head fixture",actor=owner)
+                office=UnitOfficeAssignment.objects.create(tenant_id=tid,unit=unit,role=head,person=first,
+                    kind="head",valid_from=day,actor=owner)
+                event=PersonVersion.objects.create(tenant_id=tid,person=first,actor=owner,
+                    action="person.edit_state",effective_on=today,sequence=1)
+                UnitOfficeWarning.objects.create(tenant_id=tid,assignment=office,cause_event=event,kind="inactive")
+                member=TenantAccount.objects.get(account=owner)
+                report=PermissionGroup.objects.create(tenant_id=tid,name="Leadership stats all",scope_types=["church"])
+                scoped=PermissionGroup.objects.create(tenant_id=tid,name="Leadership stats unit",scope_types=["unit"])
+                for group in (report,scoped):
+                    for action,field in (("org.view",""),("report.view",""),("person.view","identity"),("audit.view","history")):
+                        GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
+            with self.assertRaises(PermissionDenied):
+                leadership_summary(raw)
+            with tenant_transaction(tid):
+                grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=report,issuer=owner,starts_at=now)
+            data=leadership_summary(raw)
+            self.assertEqual(data["church"]["bcs_people"],2)
+            self.assertEqual(data["church"]["bts_people"],1)
+            self.assertEqual(data["visible_people"],3)
+            self.assertEqual(data["visible_assignments"],3)
+            self.assertEqual(data["visible_multi_assignment_people"],1)
+            self.assertEqual(population_summary(raw)["total"],2)
+            self.assertEqual(leadership_summary(raw,day)["church"]["bts_assignments"],1)
+            self.assertEqual(leadership_summary(raw,service_form="full_time")["visible_people"],1)
+            cp=next(row for row in data["units"] if row["id"]==unit.pk)
+            self.assertEqual(cp["vacant_roles"],[])
+            self.assertIsNone(cp["warnings"])
+            with tenant_transaction(tid):
+                for action,field in (("leadership.review",""),("person.view","state")):
+                    GroupPermission.objects.create(tenant_id=tid,group=report,action_code=action,field_group=field)
+            cp=next(row for row in leadership_summary(raw)["units"] if row["id"]==unit.pk)
+            self.assertEqual(cp["warnings"],{"cases":1,"people":1})
+            self.assertEqual(cp["assignments"],1)
+            with tenant_transaction(tid):
+                grant.revoked_at=timezone.now()
+                grant.save(update_fields=["revoked_at"])
+                unit_grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=scoped,
+                    issuer=owner,starts_at=timezone.now(),scope_type="unit",scope_unit=unit)
+            partial=leadership_summary(raw)
+            self.assertTrue(partial["partial_scope"])
+            self.assertIsNone(partial["church"])
+            self.assertEqual(partial["visible_people"],1)
+            for denied in (second.pk,foreign.pk):
+                with self.assertRaises(PermissionDenied):
+                    leadership_summary(raw,unit_id=denied)
+            with tenant_transaction(tid):
+                unit_grant.revoked_at=timezone.now()
+                unit_grant.save(update_fields=["revoked_at"])
+            with self.assertRaises(PermissionDenied):
+                leadership_summary(raw)
