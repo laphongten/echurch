@@ -10402,12 +10402,23 @@ class RegistrationTests(TransactionTestCase):
             cp=next(row for row in data["units"] if row["id"]==unit.pk)
             self.assertEqual(cp["vacant_roles"],[])
             self.assertIsNone(cp["warnings"])
+            report_params={"group":"Nhân sự điều hành","day":today.isoformat()}
+            self.assertEqual(client.get("/reports/",dict(report_params,leadership_warning="pending"),secure=True).status_code,403)
             with tenant_transaction(tid):
                 for action,field in (("leadership.review",""),("person.view","state")):
                     GroupPermission.objects.create(tenant_id=tid,group=report,action_code=action,field_group=field)
             cp=next(row for row in leadership_summary(raw)["units"] if row["id"]==unit.pk)
             self.assertEqual(cp["warnings"],{"cases":1,"people":1})
             self.assertEqual(cp["assignments"],1)
+            pending_response=client.get("/reports/",dict(report_params,leadership_warning="pending"),secure=True)
+            self.assertContains(pending_response,"CP fixture — Cảnh báo chưa xử lý")
+            pending_rows={r["label"]:r["value"] for r in pending_response.context["dashboard"]["sections"][0]["rows"]}
+            self.assertEqual(pending_rows["CP fixture — Cảnh báo chưa xử lý"],1)
+            self.assertEqual(pending_rows["CP fixture — Chức vụ"],1)
+            resolved_response=client.get("/reports/",dict(report_params,leadership_warning="resolved"),secure=True)
+            self.assertContains(resolved_response,"CP fixture — Cảnh báo đã xử lý")
+            self.assertEqual({r["label"]:r["value"] for r in resolved_response.context["dashboard"]["sections"][0]["rows"]}["CP fixture — Cảnh báo đã xử lý"],0)
+            self.assertEqual(client.get("/reports/",dict(report_params,leadership_warning="pending",leadership_role="head"),secure=True).status_code,400)
             with tenant_transaction(tid):
                 for g in (report,scoped):
                     for action,field in (("report.detail",""),("report.detail","identity")):
@@ -10420,6 +10431,14 @@ class RegistrationTests(TransactionTestCase):
             detail=client.get(url,dict(params,kind="ministry"),secure=True)
             self.assertContains(detail,"Fixture 2")
             self.assertEqual(detail.context["detail"]["page"].paginator.count,1)
+            filtered=client.get("/reports/",dict(report_params,leadership_form="full_time"),secure=True)
+            self.assertContains(filtered,"leadership_form=full_time")
+            self.assertEqual({r["label"]:r["value"] for r in filtered.context["dashboard"]["sections"][0]["rows"]}["Người duy nhất"],1)
+            self.assertEqual(client.get(url,dict(params,kind="ministry",leadership_form="full_time"),secure=True).context["detail"]["page"].paginator.count,1)
+            self.assertEqual(client.get(url,dict(params,kind="ministry",leadership_form="unknown"),secure=True).context["detail"]["page"].paginator.count,0)
+            self.assertEqual(client.get(url,dict(params,kind="bcs",leadership_form="full_time"),secure=True).status_code,403)
+            self.assertEqual(client.get(url,dict(params,kind="bts",leadership_role="secretary"),secure=True).context["detail"]["page"].paginator.count,1)
+            self.assertEqual(client.get(url,dict(params,kind="unit",unit_id=unit.pk,leadership_role="head"),secure=True).context["detail"]["page"].paginator.count,1)
             detail=client.get(url,dict(params,kind="bts",day=day.isoformat()),secure=True)
             self.assertEqual(detail.status_code,200)
             self.assertEqual(detail.context["detail"]["page"].paginator.count,1)
@@ -10435,6 +10454,7 @@ class RegistrationTests(TransactionTestCase):
             self.assertTrue(partial["partial_scope"])
             self.assertIsNone(partial["church"])
             self.assertEqual(partial["visible_people"],1)
+            self.assertEqual(client.get("/reports/",dict(report_params,leadership_warning="pending"),secure=True).status_code,403)
             self.assertEqual(client.get(url,params,secure=True).status_code,403)
             self.assertContains(client.get(url,dict(params,kind="unit",unit_id=unit.pk),secure=True),"Fixture 0")
             self.assertEqual(client.get(url,dict(params,kind="unit",unit_id=second.pk),secure=True).status_code,403)
