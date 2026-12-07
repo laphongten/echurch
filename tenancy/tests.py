@@ -5518,12 +5518,54 @@ class RegistrationTests(TransactionTestCase):
             from .models import AuditEvent
             from .member_xlsx import member_workbook
             export_path = "/people/export/"
+            from concurrent.futures import ThreadPoolExecutor
+            from threading import Event
+            from django.db import connections
+            from contextlib import contextmanager
+
+            @contextmanager
+            def saturated_excel():
+                # Separate PostgreSQL connection holds both real transaction slots.
+                # The service under test never bypasses its authorization boundary.
+                ready, release = Event(), Event()
+                def hold():
+                    try:
+                        with self.runtime(), tenant_transaction(other):
+                            with connection.cursor() as cursor:
+                                for slot in (1, 2):
+                                    cursor.execute("SELECT pg_try_advisory_xact_lock(%s,%s)", [1162037320,slot])
+                                    self.assertTrue(cursor.fetchone()[0])
+                            ready.set()
+                            if not release.wait(20):
+                                raise AssertionError("Excel fixture release timeout")
+                    finally:
+                        connections.close_all()
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    future=pool.submit(hold)
+                    try:
+                        self.assertTrue(ready.wait(10), "Excel fixture failed to occupy slots")
+                        yield
+                    finally:
+                        release.set()
+                        future.result(timeout=10)
+
+            with saturated_excel():
+                self.assertEqual(client.post(export_path, {}, secure=True).status_code,403)
             self.assertEqual(client.post(export_path, {}, secure=True).status_code,403)
             self.assertEqual(client.get(export_path, secure=True).status_code,405)
             export_group = create_business_group(raw,"People export fixture","church",[
                 ("report.export",""),("report.export","identity"),("report.export","state"),
                 ("report.export","contact")])
             export_grant = create_grant(raw,member.pk,export_group)
+            with tenant_transaction(tid):
+                exports_before=AuditEvent.objects.filter(action="report.export").count()
+            with saturated_excel():
+                busy=client.post(export_path,{},secure=True)
+                self.assertContains(busy,"Vui lòng thử lại sau",status_code=400)
+                self.assertNotIn("Content-Disposition",busy)
+                self.assertContains(client.get("/people/",secure=True),"Fixture believer")
+            with tenant_transaction(tid):
+                self.assertEqual(AuditEvent.objects.filter(action="report.export").count(),exports_before)
             response=client.post(export_path,{"gender":"female","age_min":"0","age_max":"150"},secure=True)
             self.assertEqual(response.status_code,200)
             self.assertIn("attachment",response["Content-Disposition"])
@@ -5645,6 +5687,10 @@ class RegistrationTests(TransactionTestCase):
             importer=create_business_group(raw,"Import fixture rights","church",[("person.import","")])
             import_grant=create_grant(raw,member.pk,importer)
             self.assertEqual(client.get(import_path+"template/",secure=True).status_code,200)
+            with saturated_excel():
+                busy=client.post(import_path,{"file":upload(blob)},secure=True)
+                self.assertContains(busy,"Vui lòng thử lại sau",status_code=400)
+                self.assertIsNone(busy.context.get("preview"))
             page=client.post(import_path,{"file":upload(blob)},secure=True)
             self.assertContains(page,"Xem trước")
             preview=page.context["preview"]
@@ -5663,6 +5709,15 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(PermissionDenied):
                 confirm_import(op_raw,blob,preview["token"],["2"],[])
             import_grant=create_grant(raw,member.pk,importer)
+            with tenant_transaction(tid):
+                imports_before=AuditEvent.objects.filter(action="person.import").count()
+            with saturated_excel():
+                busy=client.post(import_path,{"file":upload(blob),"preview":preview["token"],"selected":["2","3"]},secure=True)
+                self.assertContains(busy,"Vui lòng thử lại sau",status_code=400)
+                self.assertIsNone(busy.context.get("result"))
+            with tenant_transaction(tid):
+                self.assertEqual(Person.objects.count(),4)
+                self.assertEqual(AuditEvent.objects.filter(action="person.import").count(),imports_before)
             result=client.post(import_path,{"file":upload(blob),"preview":preview["token"],"selected":["2","3"]},secure=True)
             self.assertContains(result,"Đã nhập 2 dòng")
             with tenant_transaction(tid):
