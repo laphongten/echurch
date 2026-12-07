@@ -241,7 +241,7 @@ def storage_inventory(*, now=None):
     """
     from .context import require_runtime_role,tenant_transaction
     from .models import Registration,Tenant
-    from finance.models import EntryReceipt
+    from finance.models import EntryReceipt, TransferReceipt
     from finance.receipts import receipt_filename
     require_runtime_role()
     if not getattr(settings,"ECHURCH_PRIVATE_ROOT",""):
