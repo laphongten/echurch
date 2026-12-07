@@ -1,10 +1,8 @@
 name: TA-01 staged service and HTTP mixed pilot
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - '.github/workflows/ta-load-pilot.yml'
+  # D-115: acceptance runs on the isolated real VPS, not automatically in CI.
+  # Manual synthetic diagnostics are not VPS acceptance evidence.
   workflow_dispatch:
     inputs:
       http_seconds:
@@ -139,7 +137,9 @@ jobs:
           print("Resource profile:",os.environ["LOAD_PROFILE"],flush=True)
           http_seconds = int(os.environ["HTTP_LOAD_SECONDS"])
           assert http_seconds in (60,1800)
-          http_count = http_seconds * 20
+          # D-116 MVP continuous-load profile (burst is a separate diagnostic).
+          http_rate = 5
+          http_count = http_seconds * http_rate
           expected_writes = http_count // 10
           print("HTTP workload seconds/requests/writes:",http_seconds,http_count,expected_writes,flush=True)
           start = time.monotonic()
@@ -165,7 +165,7 @@ jobs:
                   fund = Fund.objects.create(tenant=tenant, kind="self_support", name="Synthetic fund", start_date=day, opening_amount=100)
                   Fund.objects.create(tenant=tenant, kind="construction", name="Synthetic construction")
                   category = FinCategory.objects.create(tenant=tenant, fund=fund, kind="income", name="Synthetic income")
-                  for slot in range(2):
+                  for slot in range(1):
                       email = f"load-fixture-{index}-{slot}@example.com"
                       user = User.objects.create(username=f"load-fixture-{index}-{slot}", email=email, verified_email=email,
                           verified_at=now, account_state="active", is_active=True, active_tenant=tenant)
@@ -195,7 +195,7 @@ jobs:
                       ], batch_size=1000)
           assert Tenant.objects.count() == 50 and Person.objects.count() == 100000
           assert PersonCapacity.objects.count() == MemberState.objects.count() == 100000
-          assert FinEntry.objects.count() == 500000 and AuthSession.objects.count() == 100
+          assert FinEntry.objects.count() == 500000 and AuthSession.objects.count() == 50
           with connection.cursor() as cursor:
               cursor.execute("ANALYZE")
               cursor.execute("CREATE ROLE echurch_load_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS")
@@ -207,7 +207,7 @@ jobs:
               cursor.execute("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO echurch_load_runtime")
               cursor.execute("SELECT pg_database_size(current_database())")
               db_bytes = cursor.fetchone()[0]
-          print("Seed verified: 50 tenants / 100000 people / 500000 entries / 100 sessions", flush=True)
+          print("Seed verified: 50 tenants / 100000 people / 500000 entries / 50 sessions", flush=True)
           print("Seed seconds:", round(time.monotonic()-start, 2), "database bytes:", db_bytes, flush=True)
 
           # Record host pressure and database counters while work is running, not just after it stops.
@@ -304,7 +304,7 @@ jobs:
               if path.exists():
                   print("cgroup",name,path.read_text().strip().replace("\n",";"),flush=True)
 
-          # Read-only service pilot: 60 seconds at 20 scheduled requests/s.
+          # Read-only service pilot: 60 seconds at the MVP scheduled rate.
           # Not HTTP, dashboard, business writes or the D-102 30-minute acceptance test.
           def request(index, scheduled):
               raw, tenant_id, fund_id, _ = sessions[index % len(sessions)]
@@ -346,8 +346,8 @@ jobs:
           with ThreadPoolExecutor(max_workers=20) as pool:
               started = time.monotonic()
               futures = []
-              for i in range(1200):
-                  scheduled = started + i / 20
+              for i in range(60 * http_rate):
+                  scheduled = started + i / http_rate
                   time.sleep(max(0, scheduled-time.monotonic()))
                   futures.append(pool.submit(request, i, scheduled))
               results = [f.result() for f in futures]
@@ -498,13 +498,22 @@ jobs:
                       def request_identity(i):
                           phase = i % 10
                           block = i // 10
-                          # Round-robin tenants, then alternate their two users. Avoid consecutive
-                          # writes to one tenant in the ordinary distributed workload.
-                          slot = (2*(block % 50)+(block//50)%2) if phase >= 8 else i % 100
+                          # One session per tenant; distribute all reads and keep each
+                          # preview/confirm pair on the same round-robin tenant.
+                          slot = block % len(sessions) if phase >= 8 else (block*8+phase) % len(sessions)
                           kind = ("list" if phase < 4 else "report" if phase < 7 else
                                   ("dashboard" if block%2==0 else "home")
                                   if phase == 7 else "preview" if phase == 8 else "confirm")
                           return phase, block, slot, kind
+
+                      # Verify offered mix, full session coverage and write pairing before load.
+                      schedule = [request_identity(i) for i in range(http_count)]
+                      assert {row[2] for row in schedule} == set(range(len(sessions)))
+                      assert Counter(row[3] for row in schedule) == {
+                          "list":4*expected_writes,"report":3*expected_writes,
+                          "home":expected_writes//2,"dashboard":expected_writes//2,
+                          "preview":expected_writes,"confirm":expected_writes}
+                      assert all(schedule[i][2] == schedule[i+1][2] for i in range(8,http_count,10))
 
                       def http_request(i,scheduled,previous=None):
                           phase, block, slot, kind = request_identity(i)
@@ -526,9 +535,9 @@ jobs:
                                   status,headers,body = call("GET",path,raw,csrf,reuse=True)
                                   assert status == 200 and dict(headers).get("Strict-Transport-Security") == "max-age=3600"
                                   if kind=="list":
-                                      assert f"Synthetic {slot//2:02d} 0000" in body
+                                      assert f"Synthetic {slot:02d} 0000" in body
                                   if kind=="home":
-                                      assert f"Load fixture {slot//2:02d}" in body
+                                      assert f"Load fixture {slot:02d}" in body
                                   if kind=="dashboard":
                                       assert "Tổng quan và báo cáo" in body and "Chỉ hiển thị số liệu được phép xem" in body
                                       assert "Tín Hữu chính thức" in body and "Tài chính" in body
@@ -567,9 +576,9 @@ jobs:
                           started = time.monotonic()
                           futures = []
                           for i in range(http_count):
-                              scheduled = started+i/20
+                              scheduled = started+i/http_rate
                               time.sleep(max(0,scheduled-time.monotonic()))
-                              if i % 1200 == 0:
+                              if i % (60 * http_rate) == 0:
                                   resource_samples.append((i, pressure_snapshot(), shutil.disk_usage(".").free))
                                   finished = [f.result() for f in futures if f.done()]
                                   print("HTTP scheduled",i,"of",http_count,"finished",len(finished),
@@ -589,7 +598,7 @@ jobs:
                           for i, future in enumerate(futures):
                               if future.cancelled():
                                   _, _, slot, kind = request_identity(i)
-                                  scheduled = started+i/20
+                                  scheduled = started+i/http_rate
                                   mixed.append((kind,time.monotonic()-scheduled,0,slot,"drain_deadline",None,scheduled,None))
                               else:
                                   mixed.append(future.result())
@@ -623,9 +632,9 @@ jobs:
                           cpu_windows.append(100*(total-delta[3]-delta[4])/total)
                       print("HTTP peak sampled interval CPU busy pct",round(max(cpu_windows),2),flush=True)
                       if http_seconds == 1800:
-                          for offset in range(0,http_count,6000):
-                              window = mixed[offset:offset+6000]
-                              print("HTTP five-minute window",offset//6000+1,
+                          for offset in range(0,http_count,300*http_rate):
+                              window = mixed[offset:offset+300*http_rate]
+                              print("HTTP five-minute window",offset//(300*http_rate)+1,
                                   "p95", {k:round(p95([row[1] for row in window if row[0]==k]),4) for k in kinds},
                                   "errors",sum(bool(row[4]) for row in window),flush=True)
                       actual = (FinEntry.objects.count()-500000,
@@ -686,7 +695,7 @@ jobs:
                               with connection.cursor() as cursor:
                                   cursor.execute("RESET ROLE")
                       assert not failures, "Mixed HTTP pilot request failure"
-                      assert len(mixed)==http_count and len({row[3] for row in mixed})==100
+                      assert len(mixed)==http_count and len({row[3] for row in mixed})==50
                       assert sum(row[0] in ("preview","confirm") for row in mixed)==2*expected_writes
                       assert sum(500<=row[2]<600 for row in mixed)/http_count < 0.005
                       limits = {"list":1,"report":1,"home":3,"dashboard":3,"preview":2,"confirm":2}
@@ -718,7 +727,7 @@ jobs:
   full-acceptance:
     name: 30-minute acceptance (after diagnostic PASS)
     needs: short-pilot
-    if: ${{ github.event_name == 'pull_request' || inputs.http_seconds == '1800' }}
+    if: ${{ inputs.http_seconds == '1800' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     services: *pilot_services
