@@ -9074,8 +9074,40 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(FinEntry.objects.filter(fund=unit_fund).count(),1)
                 self.assertEqual(month_snapshot(unit_fund,date(2026,3,1))["closing"],50)
                 self.assertEqual(FinEntryRevision.objects.filter(action="create").count(),4)
+            # TC-FIN-01b / NFR-ISO-01: a BN receipt does not change any
+            # HT/CP ledger or the independent tenant's existing financial data.
             with tenant_transaction(other):
-                self.assertFalse(FinEntry.objects.exists())
+                foreign.start_date=date(2026,1,1)
+                foreign.opening_amount=200
+                foreign.save(update_fields=["start_date","opening_amount"])
+                FinEntry.objects.create(tenant_id=other,fund=foreign,category=foreign_category,
+                    code="Foreign independent fixture",event_date=date(2026,3,10),kind="income",
+                    amount=30,method="cash",content="Fixture",creator=stranger)
+                models=(Fund,FinCategory,FinEntry,FinEntryRevision,FundPeriod)
+                foreign_before=[list(model.objects.order_by("pk").values()) for model in models]
+                self.assertEqual(month_snapshot(foreign,date(2026,3,1))["closing"],230)
+            with tenant_transaction(tid):
+                bn=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="manual",name="BN ledger fixture")
+                bn_fund=Fund.objects.create(tenant_id=tid,kind="unit",unit=bn,name=bn.name,start_date=date(2026,1,1))
+                bn_income=FinCategory.objects.create(tenant_id=tid,fund=bn_fund,kind="income",name="Income")
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                    starts_at=now,scope_type="fund",scope_fund=bn_fund)
+                other_ledgers=list(FinEntry.objects.exclude(fund=bn_fund).order_by("pk").values())
+                other_revisions=list(FinEntryRevision.objects.exclude(fund=bn_fund).order_by("pk").values())
+                other_funds=list(Fund.objects.exclude(pk=bn_fund.pk).order_by("pk").values())
+                balances={fund.pk:month_snapshot(fund,date(2026,3,1))["closing"] for fund in (fixed,unit_fund)}
+            post(bn_fund,dict(data,request_id=str(uuid.uuid4()),category_id=bn_income.pk,amount=70))
+            with tenant_transaction(tid):
+                self.assertEqual(month_snapshot(bn_fund,date(2026,3,1))["closing"],70)
+                self.assertEqual(list(FinEntry.objects.exclude(fund=bn_fund).order_by("pk").values()),other_ledgers)
+                self.assertEqual(list(FinEntryRevision.objects.exclude(fund=bn_fund).order_by("pk").values()),other_revisions)
+                self.assertEqual(list(Fund.objects.exclude(pk=bn_fund.pk).order_by("pk").values()),other_funds)
+                self.assertEqual({fund.pk:month_snapshot(fund,date(2026,3,1))["closing"] for fund in (fixed,unit_fund)},balances)
+            with self.assertRaises(PermissionDenied):
+                preview_entry(raw,foreign.pk,dict(data,request_id=str(uuid.uuid4()),category_id=foreign_category.pk))
+            with tenant_transaction(other):
+                self.assertEqual([list(model.objects.order_by("pk").values()) for model in models],foreign_before)
+                self.assertEqual(month_snapshot(foreign,date(2026,3,1))["closing"],230)
 
     def test_finance_entry_revision_and_period_reconciliation(self):
         from datetime import date
