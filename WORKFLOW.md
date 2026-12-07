@@ -11,8 +11,8 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — #219 `367f21e` persistent HTTPS diagnostic, staged 47863434992/ordinary 47863434806/Excel 47863434869 pending; #228 merged/main CI 47863873207 pending; 474 PASS/5 PARTIAL |
-| Phạm vi được giao | TA-01 theo D-113; D-114 short-first load verification; Auto-Approval, development/test |
+| Resume Task | TA-01 — D-115 isolated VPS acceptance; synthetic loop stopped, #219 `367f21e` short FAIL/ordinary+Excel PASS; #228 main PASS; next authenticated VPS read-only preflight (access blocker); 474 PASS/5 PARTIAL |
+| Phạm vi được giao | TA-01 theo D-113/D-115; D-114 short-first trên VPS thử nghiệm cô lập; Auto-Approval, synthetic development/test, không public |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
 | Mốc kiểm định | Theo [ROADMAP Development Planning](docs/ROADMAP.md#kế-hoạch-development-planning-và-implementation-mvp-d-107), [DP-01](docs/reports/DP-01.md) và AGENTS.md |
@@ -643,3 +643,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: #228 `469c8d8` CI 47862747744 PASS 131 tests/190.616s, Git scan 2965 blobs/2231 commits/0 tags, eight pattern counts and restricted path indicators zero. Squash merged `daedc09b0971999214db9b08fdce3766987b1355`, exact ci.yml blob verified; main CI 47863873207 running. #219 `367f21e` staged 47863434992/ordinary 47863434806/Excel 47863434869 remain running; comparison with main shows six existing PR files, no ci.yml overlap. Next verify measurements and CI, integrate #228 into #219 with next necessary change after active CI; no duplicate load, full only after short PASS. No new runtime/schema/dependency/production/cost change. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. [TA-01](docs/reports/TA-01.md), commit `ded15ed8ffa711eec71c40073bb8b14696e86055`.
+
+
+- 07/12/2026: D-115 APPROVED, chuyển kiểm định hiệu năng sang VPS thử nghiệm cô lập hiện có, dừng tối ưu tải CI giả lập. #219 `367f21e` short 47863434992 FAIL p95 (1200/1200 success, 15.74/s, 20 TLS connections, zero 5xx), full skipped; ordinary 47863434806 PASS 131 tests, Excel 47863434869 PASS. #228 main 47863873207 PASS. Giữ PR #219 và bằng chứng, không bypass CI. Bước kế tiếp: preflight xác thực echurch-vps, xác minh dev checkout, tài nguyên, cách ly, backup/rollback; dùng main CI-green làm baseline, triển khai chỉ môi trường thử nghiệm riêng, 60s PASS mới chạy 30 phút. BLOCKER phần VPS: phiên chat không có SSH client/key/agent/known-hosts hoặc connector xác thực đúng máy; cần chủ dự án dùng SSH Mac hiện có hoặc cấp kết nối thực thi riêng eChurch, không chia sẻ private key. Chưa deploy, không public/production/DNS/chi phí. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. [D-115](docs/DECISIONS.md), [TA-01](docs/reports/TA-01.md), commit `aabbd9136110a936221947e7d8d26be98ce135aa`.
