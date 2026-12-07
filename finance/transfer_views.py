@@ -97,12 +97,16 @@ def transfer_change(request,fund_id,operation):
         fund=require_scoped_permission(principal,Scope("fund",fund_id),"finance."+operation,
                                         business_guard=lambda f:guard(principal,f))
         choices=counterpart_choices(principal,fund,operation)
+        from .transfer_receipts import initial_allowed
+        can_upload=initial_allowed(principal,fund) and any(
+            initial_allowed(principal,other) for other in Fund.objects.filter(
+                tenant_id=principal.tenant_id,pk__in=[fid for fid,_ in choices]))
         context={"church":Tenant.objects.get(pk=principal.tenant_id).name,"fund_id":fund.pk,
-                 "fund_name":fund.name,"operation":operation,"can_report":can_report(principal,fund),
+                 "fund_name":fund.name,"operation":operation,"can_report":can_report(principal,fund),"can_upload":can_upload,
                  "title":"Chuyển quỹ nội bộ" if operation=="transfer" else "Quyết toán quỹ phát sinh"}
     form=input_form(operation,choices,request.POST if request.method=="POST" else None,
                     initial={"request_id":uuid.uuid4(),"event_date":timezone.localdate()})
-    if request.method=="POST" and (request.FILES or set(request.POST)-set(form.fields)-{"csrfmiddlewaretoken","preview"}
+    if request.method=="POST" and (set(request.FILES)-({"receipts"} if can_upload else set()) or set(request.POST)-set(form.fields)-{"csrfmiddlewaretoken","preview"}
              or any(len(request.POST.getlist(k))!=1 for k in request.POST)):
         raise PermissionDenied()
     if request.method=="POST" and form.is_valid():
@@ -110,9 +114,9 @@ def transfer_change(request,fund_id,operation):
         preview_fn,confirm_fn=(preview_transfer,confirm_transfer) if operation=="transfer" else (preview_settlement,confirm_settlement)
         try:
             if request.POST.get("preview"):
-                confirm_fn(raw,fund_id,data,request.POST["preview"])
+                confirm_fn(raw,fund_id,data,request.POST["preview"],uploads=request.FILES.getlist("receipts"))
                 return redirect("finance_transfer_funds") if operation=="transfer" else redirect("finance_settlement_saved",fund_id=fund_id)
-            preview=preview_fn(raw,fund_id,data)
+            preview=preview_fn(raw,fund_id,data,uploads=request.FILES.getlist("receipts"))
             names=dict(choices)
             names[fund_id]=context["fund_name"]
             context["preview"]=preview
@@ -155,7 +159,11 @@ def transfer_actions(principal,fund,rows):
         item=visible[row.pk]
         for operation in ("edit","cancel"):
             item["can_"+operation]=transfer_mutation_allowed(principal,row,operation)
-        if item["can_edit"] or item["can_cancel"]:
+        from .transfer_receipts import can_read
+        from .transfer_receipt_views import can_attach
+        item["can_read_receipts"]=can_read(principal,row)
+        item["can_attach_receipts"]=can_attach(principal,row)
+        if any(item[key] for key in ("can_edit","can_cancel","can_read_receipts","can_attach_receipts")):
             item["source_id"]=row.source_id
 
 

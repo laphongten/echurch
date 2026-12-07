@@ -10,9 +10,12 @@ from finance import period_views
 
 from finance import adjustment_views
 
-from finance import transfer_views
+from finance import transfer_views, transfer_receipt_views
 
 urlpatterns = [
+    path("finance/funds/<int:fund_id>/transfer/<int:transfer_id>/receipts/", transfer_receipt_views.list_view, name="finance_transfer_receipts"),
+    path("finance/funds/<int:fund_id>/transfer/<int:transfer_id>/receipts/change/", transfer_receipt_views.change_view, name="finance_transfer_receipt_change"),
+    path("finance/funds/<int:fund_id>/transfer/<int:transfer_id>/receipts/<int:receipt_id>/", transfer_receipt_views.file_view, name="finance_transfer_receipt_file"),
     path("finance/funds/<int:fund_id>/transfer/<int:transfer_id>/<str:operation>/", transfer_views.transfer_correct, name="finance_transfer_correct"),
     path("finance/funds/<int:fund_id>/settlement/reprocess/", transfer_views.season_reprocess, name="finance_season_reprocess"),
     path("finance/funds/<int:fund_id>/unit-settlement/<str:operation>/", transfer_views.unit_settlement_change, name="finance_unit_settlement"),
