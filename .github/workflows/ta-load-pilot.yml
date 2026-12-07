@@ -137,7 +137,7 @@ jobs:
           print("Resource profile:",os.environ["LOAD_PROFILE"],flush=True)
           http_seconds = int(os.environ["HTTP_LOAD_SECONDS"])
           assert http_seconds in (60,1800)
-          # D-116 MVP continuous-load profile (burst is a separate diagnostic).
+          # D-116 sustained load; D-117 heterogeneous MVP data (burst is separate).
           http_rate = 5
           http_count = http_seconds * http_rate
           expected_writes = http_count // 10
@@ -146,9 +146,14 @@ jobs:
           day = date(2026, 1, 1)
           now = timezone.now()
           sessions = []
-          for index in range(50):
+          tenant_sizes = [150]*20 + [350]*15 + [650]*12 + [1200]*2 + [2000]
+          assert len(tenant_sizes) == 50 and sum(tenant_sizes) == 20450
+          seed_sizes = {}
+          for index, people_count in enumerate(tenant_sizes):
+              entry_count = 5 * people_count
               with transaction.atomic():
                   tenant = Tenant.objects.create(name=f"Load fixture {index:02d}", address="Synthetic", state="active")
+                  seed_sizes[tenant.pk] = people_count
                   church = PermissionGroup.objects.create(tenant=tenant, name="Fixture person reader", scope_types=["church"])
                   fund_group = PermissionGroup.objects.create(tenant=tenant, name="Fixture fund reader", scope_types=["fund"])
                   GroupPermission.objects.bulk_create([
@@ -181,21 +186,29 @@ jobs:
                   people = Person.objects.bulk_create([
                       Person(tenant=tenant, member_code=f"L{n:04d}", full_name=f"Synthetic {index:02d} {n:04d}",
                           normalized_name=f"synthetic {index:02d} {n:04d}", gender="male" if n % 2 else "female", address="Synthetic")
-                      for n in range(2000)
+                      for n in range(people_count)
                   ], batch_size=1000)
                   PersonCapacity.objects.bulk_create([PersonCapacity(tenant=tenant, person=person, kind="official", valid_from=day, actor=user)
                       for person in people], batch_size=1000)
                   MemberState.objects.bulk_create([MemberState(tenant=tenant, person=person, state="active", valid_from=day, actor=user)
                       for person in people], batch_size=1000)
-                  for offset in range(0, 10000, 1000):
+                  for offset in range(0, entry_count, 1000):
                       FinEntry.objects.bulk_create([
                           FinEntry(tenant=tenant, fund=fund, category=category, code=f"L{n:05d}", event_date=day+timedelta(days=n%365),
                               kind="income", amount=10, method="cash", content="Synthetic", creator=user)
-                          for n in range(offset, offset+1000)
+                          for n in range(offset, min(offset+1000, entry_count))
                       ], batch_size=1000)
-          assert Tenant.objects.count() == 50 and Person.objects.count() == 100000
-          assert PersonCapacity.objects.count() == MemberState.objects.count() == 100000
-          assert FinEntry.objects.count() == 500000 and AuthSession.objects.count() == 50
+          from django.db.models import Count
+          assert Tenant.objects.count() == 50 and Person.objects.count() == 20450
+          assert PersonCapacity.objects.count() == MemberState.objects.count() == 20450
+          assert FinEntry.objects.count() == 102250 and AuthSession.objects.count() == 50
+          assert len(sessions) == 50 and {s[1] for s in sessions} == set(seed_sizes)
+          def per_tenant_counts(model):
+              return dict(model.objects.values('tenant_id').annotate(n=Count('pk')).values_list('tenant_id','n'))
+          for model in (Person, PersonCapacity, MemberState):
+              assert per_tenant_counts(model) == seed_sizes
+          assert per_tenant_counts(FinEntry) == {tid: 5*n for tid,n in seed_sizes.items()}
+          print('Seed tenant size histogram:',sorted(Counter(seed_sizes.values()).items()),flush=True)
           with connection.cursor() as cursor:
               cursor.execute("ANALYZE")
               cursor.execute("CREATE ROLE echurch_load_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS")
@@ -207,7 +220,7 @@ jobs:
               cursor.execute("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO echurch_load_runtime")
               cursor.execute("SELECT pg_database_size(current_database())")
               db_bytes = cursor.fetchone()[0]
-          print("Seed verified: 50 tenants / 100000 people / 500000 entries / 50 sessions", flush=True)
+          print("Seed verified: 50 tenants / 20450 people / 102250 entries / 50 sessions", flush=True)
           print("Seed seconds:", round(time.monotonic()-start, 2), "database bytes:", db_bytes, flush=True)
 
           # Record host pressure and database counters while work is running, not just after it stops.
@@ -327,11 +340,11 @@ jobs:
                   with connection.execute_wrapper(count):
                       if kind == "list":
                           result = list_people(raw, "", "active", 1)
-                          assert result["page"].paginator.count == 2000
+                          assert result["page"].paginator.count == seed_sizes[tenant_id]
                           assert len(result["page"].object_list) == 50
                       else:
                           result = fund_report(raw, fund_id, day, day+timedelta(days=364))
-                          assert result["totals"]["closing"] == 100100 and result["fund_id"] == fund_id
+                          assert result["totals"]["closing"] == 100 + 50*seed_sizes[tenant_id] and result["fund_id"] == fund_id
               except Exception as exc:
                   error = type(exc).__name__
               finally:
@@ -526,6 +539,8 @@ jobs:
                                   assert status == 200 and dict(headers).get("Strict-Transport-Security") == "max-age=3600"
                                   if kind=="list":
                                       assert f"Synthetic {slot:02d} 0000" in body
+                                      assert f"Synthetic {slot:02d} 0049" in body
+                                      assert f"Synthetic {slot:02d} 0050" not in body
                                   if kind=="home":
                                       assert f"Load fixture {slot:02d}" in body
                                   if kind=="dashboard":
@@ -701,8 +716,8 @@ jobs:
                           with connection.cursor() as cursor:
                               cursor.execute("SET ROLE echurch_load_runtime")
                           try:
-                              with tenant_transaction(sessions[0][1]):
-                                  tid = sessions[0][1]
+                              with tenant_transaction(sessions[-1][1]):
+                                  tid = sessions[-1][1]
                                   principal = Principal(0,tid,0,False)
                                   original = Person.objects.filter(tenant_id=tid,
                                       pk__in=PersonCapacity.objects.filter(tenant_id=tid,kind="official",
@@ -711,7 +726,7 @@ jobs:
                                           valid_to__isnull=True).values("person_id"))
                                   updated = current_official_query(principal,"active")
                                   fields = ("pk","member_code","full_name","gender","birth_date","address","phone")
-                                  assert original.count()==updated.count()==2000
+                                  assert original.count()==updated.count()==seed_sizes[tid]
                                   def page(q):
                                       return q.order_by("normalized_name","pk").values(*fields)[:50]
                                   assert list(page(original))==list(page(updated))
