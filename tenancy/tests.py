@@ -4366,6 +4366,7 @@ class RegistrationTests(TransactionTestCase):
                 self.assertTrue(OrganizationUnit.objects.get(pk=age_bn.pk).active)
             # TC-BN-10a: rename a populated BN, keeping membership, subgroup and financial sources.
             with tenant_transaction(tid):
+                Fund.objects.create(tenant_id=tid,unit=age_bn,kind="unit",name=age_bn.name,start_date=today,opening_amount=50)
                 members_before=list(BnMembership.objects.order_by("pk").values())
                 funds_before=list(Fund.objects.order_by("pk").values())
             self.assertEqual(update_unit(op_raw,age_bn.pk,{"name":"Renamed age closure fixture"}),age_bn.pk)
