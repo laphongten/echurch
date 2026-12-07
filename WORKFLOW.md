@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — #219 `d504bb8` Excel PASS, staged 47859157991/ordinary 47859158045 pending; #226 main PASS; #227 restored private boundary CI 47859890812 pending; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — #219 `fe6e16b` totals-only finance optimization, staged 47860681488/ordinary 47860681385/Excel 47860681393 pending; #227 `0dbf030` corrected smoke-role CI 47860556790 pending; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo D-113; D-114 short-first load verification; Auto-Approval, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -625,3 +625,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: #226 main CI 47858443390 PASS 131 tests/169.877s. #219 `d504bb8` Excel 47859157984 PASS p95 export/preview/confirm 2.450/51.168/71.354s, 40k/10k rows reconciled; staged 47859157991 and ordinary 47859158045 last observed running. Independent SEC-01q/r PR #227 head `33b4543194b2bdb4f877171c25d7e25f89dc905e`, ci.yml +19 tests restored anonymous existing image/receipt 403 and static aliases 404; CI 47859890812 running. Next inspect #219 blocker categories and CI, optimize measured costs, verify #227 and merge if eligible. Full only after short PASS. No duplicate load, runtime/schema/dependency/production/cost change. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. [TA-01](docs/reports/TA-01.md), commit `6d51bd37e343fd7cf8606f7341c95f745982966b`.
+
+
+- 07/12/2026: #219 `d504bb8` ordinary 47859158045 PASS 131 tests; short 47859157991 FAIL latency/full skipped, HTTP 1200/1200 success, 14.70/s, p95 list/report/dashboard 20.4974/20.6181/22.2755s, zero 5xx, 120 writes reconciled, isolation PASS. Blocker samples indicate idle in transaction and active people/finance queries. Updated #219 `fe6e16bbff0b226dfe2941040be9b7aba7c0365f` finance/reports.py and tenancy/tests.py: omit unused category aggregation for totals-only consumers, assert equality and one fewer query. CI staged 47860681488/ordinary 47860681385/Excel 47860681393 pending. #227 initial CI 47859890812 FAIL anonymous boundary assertion, suspected missing SecurityEvent write permission in isolated reader; corrected head `0dbf03073000bb53235cc4b783d6bb726f1d4b3f` separate smoke role with limited synthetic audit write and unchanged 403/404 checks, CI 47860556790 running. Next inspect both CI/metrics, verify #227 and merge if eligible, full only after short PASS. No production/authorization policy/lock/workload/gate/schema/dependency/cost change. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. [TA-01](docs/reports/TA-01.md), commit `ef293b9acb05bb15995915eee388c690c418e539`.
