@@ -242,11 +242,18 @@ jobs:
                   try:
                       while not stop.is_set():
                           with connection.cursor() as cursor:
-                              cursor.execute("""SELECT coalesce(wait_event_type,'CPU'), coalesce(wait_event,'running'), count(*)
+                              cursor.execute("""SELECT coalesce(wait_event_type,'CPU'), coalesce(wait_event,'running'),
+                                  CASE WHEN query ~* 'FOR (NO KEY )?UPDATE' AND query LIKE '%"tenancy_tenant"%' THEN 'tenant_lock'
+                                       WHEN query ~* 'FOR (NO KEY )?UPDATE' THEN 'other_row_lock'
+                                       WHEN query LIKE '%"finance_finentry"%' THEN 'finance_entries'
+                                       WHEN query LIKE '%"tenancy_grouppermission"%' THEN 'permission_tuple'
+                                       WHEN query LIKE '%"tenancy_person"%' OR query LIKE '%"tenancy_memberstate"%' THEN 'people_state'
+                                       WHEN query LIKE '%pg_class%' OR query LIKE '%pg_roles%' THEN 'runtime_role_check'
+                                       ELSE 'other' END, count(*)
                                   FROM pg_stat_activity WHERE datname=current_database()
-                                  AND pid<>pg_backend_pid() AND state='active' GROUP BY 1,2""")
-                              for typ,event,count in cursor.fetchall():
-                                  counts[(typ,event)] += count
+                                  AND pid<>pg_backend_pid() AND state='active' GROUP BY 1,2,3""")
+                              for typ,event,group,count in cursor.fetchall():
+                                  counts[(typ,event,group)] += count
                           stop.wait(1)
                   except Exception as exc:
                       counts[("sampler_error",type(exc).__name__)] += 1
@@ -261,7 +268,7 @@ jobs:
               stop.set()
               worker.join(timeout=5)
               assert not worker.is_alive(), "DB wait sampler did not stop"
-              print(label,"active DB wait samples",counts.most_common(20),flush=True)
+              print(label,"active DB wait samples by fixed query category",counts.most_common(30),flush=True)
 
           print("CPU model:", next((line.split(":",1)[1].strip() for line in
               Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")), "unknown"),flush=True)

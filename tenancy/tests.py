@@ -2903,7 +2903,15 @@ class RegistrationTests(TransactionTestCase):
                     permission_tuple_exists(principal, Scope("unit", foreign.pk), "report.view", "contact")
                 with self.assertRaises(PermissionDenied):
                     require_scoped_permission(principal, Scope("fund", f1.pk), "finance.view", business_guard=lambda _: False)
-                self.assertEqual(require_scoped_permission(principal, Scope("fund", f1.pk), "finance.view", business_guard=lambda _: True), f1)
+                from unittest.mock import patch
+                from .scope_policy import resolve_scope
+                with patch("tenancy.scope_policy.resolve_scope", wraps=resolve_scope) as resolved:
+                    self.assertEqual(require_scoped_permission(principal, Scope("fund", f1.pk), "finance.view", business_guard=lambda _: True), f1)
+                    resolved.assert_called_once_with(principal, Scope("fund", f1.pk))
+                with self.assertRaises(PermissionDenied):
+                    require_scoped_permission(principal, Scope("fund", foreign_fund.pk), "finance.view", business_guard=lambda _: True)
+                with self.assertRaises(PermissionDenied):
+                    require_scoped_permission(principal, Scope("fund", f2.pk), "finance.view", business_guard=lambda _: True)
                 for kwargs in ({"scope_type": "unit", "scope_unit": foreign}, {"scope_type": "fund", "scope_fund": foreign_fund},
                                {"scope_type": "church", "scope_unit": u1}):
                     with self.assertRaises(IntegrityError), transaction.atomic():

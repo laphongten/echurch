@@ -41,6 +41,11 @@ def resolve_scope(principal, scope):
 def permission_tuple_exists(principal, scope, action, field_group="", *, now=None):
     """A tuple match is necessary but not sufficient for business access."""
     resolve_scope(principal, scope)
+    return _resolved_tuple_exists(principal, scope, action, field_group, now=now)
+
+
+def _resolved_tuple_exists(principal, scope, action, field_group="", *, now=None):
+    """Internal only: target already resolved in the same locked transaction."""
     grants = effective_grants(principal.tenant_id, principal.member_id, now or timezone.now()).filter(
         scope_type=scope.kind, group__scope_types__contains=[scope.kind],
     )
@@ -102,7 +107,9 @@ def require_scoped_permission(principal, scope, action, field_group="", *, busin
         if scope.kind != "church":
             raise PermissionDenied()
         require_church_finance_writer(principal)
-    if not permission_tuple_exists(principal, scope, action, field_group) or not business_guard(target):
+    # The target was resolved above under the same tenant lock. Do not
+    # fetch it twice; the effective grant and business guard remain mandatory.
+    if not _resolved_tuple_exists(principal, scope, action, field_group) or not business_guard(target):
         raise PermissionDenied()
     return target
 
