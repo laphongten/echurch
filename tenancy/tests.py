@@ -10676,9 +10676,40 @@ class RegistrationTests(TransactionTestCase):
             self.assertIn("125",printable)
             self.assertIn("Tồn cuối kỳ",printable)
             self.assertNotIn("Private donor fixture",printable)
+            # TC-FIN-10f: parse actual PDF bytes; match the same authorized fund, dates and totals.
+            from pypdf import PdfReader
+            from finance.exports import LABELS
+            def pdf_text(data):
+                self.assertTrue(data.startswith(b"%PDF-"))
+                reader=PdfReader(BytesIO(data))
+                self.assertGreater(len(reader.pages),0)
+                return " ".join(" ".join(page.extract_text() or "" for page in reader.pages).split())
+            pdf=pdf_text(export_finance(raw,main.pk,start,end,format="pdf"))
+            self.assertIn("Quỹ: "+main.name,pdf)
+            self.assertIn("Từ ngày: "+start.isoformat(),pdf)
+            self.assertIn("Đến ngày: "+end.isoformat(),pdf)
+            sheet=ET.fromstring(summary[0])
+            xlsx_rows=[["".join(cell.itertext()) for cell in item.findall("s:c",sheet_ns)]
+                       for item in sheet.findall(".//s:row",sheet_ns)]
+            for key,value in report["totals"].items():
+                display=str(value) if value is not None else "—"
+                label=LABELS[key]
+                self.assertIn(["Tổng hợp",label,display],xlsx_rows)
+                self.assertIn(f"<td>{label}</td><td>{display}</td>",printable)
+                self.assertIn(f"Chỉ tiêu: {label} | Số tiền (VNĐ): {display}",pdf)
+            self.assertNotIn("Private donor fixture",pdf)
+            self.assertNotIn("Unit report fixture",pdf)
+            for denied_fund in (foreign,build.pk):
+                for fmt in ("xlsx","pdf","print"):
+                    with self.assertRaises(PermissionDenied):
+                        export_finance(raw,denied_fund,start,end,format=fmt)
             detail=workbook_xml(export_finance(raw,main.pk,start,end,detail=True,category_id=row.category_id))
             self.assertIn(row.code,detail[0].decode())
             self.assertNotIn("Private donor fixture",str(detail))
+            pdf_detail=pdf_text(export_finance(raw,main.pk,start,end,format="pdf",detail=True,category_id=row.category_id))
+            self.assertIn(row.code,pdf_detail)
+            self.assertIn("Số tiền (VNĐ): 40",pdf_detail)
+            self.assertNotIn("Private donor fixture",pdf_detail)
             with tenant_transaction(tid):
                 donor=GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.detail",field_group="donor")
             with self.assertRaises(PermissionDenied):
@@ -10793,8 +10824,9 @@ class RegistrationTests(TransactionTestCase):
                 first_grant.save(update_fields=["revoked_at"])
             with self.assertRaises(PermissionDenied):
                 fund_report(raw,main.pk,start,end)
-            with self.assertRaises(PermissionDenied):
-                export_finance(raw,main.pk,start,end)
+            for fmt in ("xlsx","pdf","print"):
+                with self.assertRaises(PermissionDenied):
+                    export_finance(raw,main.pk,start,end,format=fmt)
             with tenant_transaction(tid):
                 from .models import Subgroup
                 bn=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="manual",name="Report department fixture")
