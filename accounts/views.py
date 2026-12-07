@@ -2490,6 +2490,44 @@ def reports_membership_detail_view(request):
     return render(request,"accounts/report_membership_detail.html",{"detail":detail})
 
 
+@never_cache
+@require_http_methods(["GET"])
+def reports_family_detail_view(request):
+    from django import forms
+    from urllib.parse import urlencode
+    from tenancy.families import family_report_detail
+    class DetailFilter(forms.Form):
+        scope=forms.CharField(max_length=20)
+        day=forms.DateField()
+        state=forms.ChoiceField(required=False,choices=[(v,v) for v in ("active","inactive","deceased","all","base")])
+        gender=forms.ChoiceField(required=False,choices=[("",""),("male","Nam"),("female","Nữ")])
+        age_min=forms.IntegerField(required=False,min_value=0,max_value=9999)
+        age_max=forms.IntegerField(required=False,min_value=0,max_value=9999)
+        new_believer=forms.ChoiceField(required=False,choices=[("",""),("yes","Có"),("no","Không")])
+        page=forms.IntegerField(required=False,min_value=1)
+    if any(key not in DetailFilter.base_fields or len(request.GET.getlist(key))!=1 for key in request.GET):
+        raise PermissionDenied()
+    form=DetailFilter(request.GET)
+    if not form.is_valid():
+        return HttpResponse("Bộ lọc chi tiết không hợp lệ.",status=400)
+    values=dict(form.cleaned_data)
+    scope=values["scope"]
+    if scope not in ("church","outside"):
+        if not scope.isascii() or not scope.isdigit() or not 0<int(scope)<=9223372036854775807:
+            raise PermissionDenied()
+        values["scope"]=int(scope)
+    with account_access(raw_session(request)) as principal:
+        try:
+            detail=family_report_detail(principal,**values)
+        except ValidationError:
+            return HttpResponse("Bộ lọc hoặc dữ liệu chi tiết không hợp lệ.",status=400)
+    detail["query"]=urlencode([(k,v) for k,v in request.GET.items() if k!="page"])
+    back={"scope":detail["scope"] if type(detail["scope"]) is int else "all","group":"Gia đình",
+          "day":detail["as_of"],"state":"active" if detail["state"]=="base" else detail["state"],**detail["filters"]}
+    detail["back_query"]=urlencode({k:v for k,v in back.items() if v is not None and v!=""})
+    return render(request,"accounts/report_family_detail.html",{"detail":detail})
+
+
 def _reports_form(data, choices):
     from django import forms
     class ReportFilter(forms.Form):
