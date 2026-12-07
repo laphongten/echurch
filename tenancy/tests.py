@@ -2320,6 +2320,17 @@ class RegistrationTests(TransactionTestCase):
             unknown = client.post("/auth/reset/", {"email": "unknown@example.com", "csrfmiddlewaretoken": csrf}, secure=True)
             self.assertContains(unknown, "Nếu email đủ điều kiện")
             self.assertEqual(len(mail.outbox), 3)
+            # TC-SEC-01j: real reset success and denial events carry time,
+            # result and authenticated account, never request credentials.
+            from accounts.models import SecurityEvent
+            events=SecurityEvent.objects.filter(action="auth.reset",created_at__gte=now)
+            self.assertEqual(events.filter(result="success",account=user).count(),1)
+            self.assertEqual(events.filter(result="denied",account__isnull=True).count(),2)
+            self.assertEqual(events.count(),3)
+            self.assertTrue(all(event.created_at>=now for event in events))
+            logs=repr(list(SecurityEvent.objects.values()))
+            for credential in (old,raw,csrf,data["password"],user.password,"Q7!xN3vyL5mA"):
+                self.assertNotIn(credential,logs)
 
     def test_profile_and_logout_all_require_factor(self):
         from django.test import Client
