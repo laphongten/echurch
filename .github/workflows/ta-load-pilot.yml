@@ -41,7 +41,7 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-          --cgroup-parent=echurch-load.slice
+          --cgroup-parent=echurchload.slice
     env:
       DJANGO_SECRET_KEY: ci-load-fixture-not-for-production
       DJANGO_DEBUG: "0"
@@ -57,7 +57,6 @@ jobs:
       # Manual dispatch remains selectable for bounded diagnostic runs.
       HTTP_LOAD_SECONDS: ${{ inputs.http_seconds || '1800' }}
       LOAD_PROFILE: ${{ inputs.resource_profile || 'vps-cap' }}
-      PG_CONTAINER: ${{ job.services.postgres.id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -71,6 +70,8 @@ jobs:
           python -m pip install -r requirements.txt
           python manage.py migrate --noinput
       - name: Seed target-scale synthetic data and measure service and HTTP pilots
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
           test "$DJANGO_DB_NAME" = echurch_load_ci
@@ -81,14 +82,14 @@ jobs:
             # Do not silently fall back to unrestricted runner resources.
             test "$(docker info --format '{{.CgroupDriver}}')" = systemd
             db_pid=$(docker inspect --format '{{.State.Pid}}' "$PG_CONTAINER")
-            grep -F '/echurch-load.slice/' "/proc/$db_pid/cgroup"
-            sudo systemctl set-property --runtime echurch-load.slice CPUQuota=200% MemoryMax=3891M MemorySwapMax=0
-            cg=/sys/fs/cgroup/echurch-load.slice
+            grep -F '/echurchload.slice/' "/proc/$db_pid/cgroup"
+            sudo systemctl set-property --runtime echurchload.slice CPUQuota=200% MemoryMax=3891M MemorySwapMax=0
+            cg=/sys/fs/cgroup/echurchload.slice
             test "$(awk '{print $1/$2}' "$cg/cpu.max")" = 2
             test "$(cat "$cg/memory.max")" = 4080009216
             test "$(cat "$cg/memory.swap.max")" = 0
             printf 'Shared diagnostic cgroup: '; cat "$cg/cpu.max" "$cg/memory.max" "$cg/memory.swap.max"
-            launch=(sudo systemd-run --scope --quiet --slice=echurch-load.slice --unit=echurch-load-work
+            launch=(sudo systemd-run --scope --quiet --slice=echurchload.slice --unit=echurch-load-work
               /usr/bin/sudo -u "$(id -un)" /usr/bin/env "PATH=$PATH"
               "DJANGO_SECRET_KEY=$DJANGO_SECRET_KEY" "DJANGO_DEBUG=$DJANGO_DEBUG"
               "DJANGO_ALLOWED_HOSTS=$DJANGO_ALLOWED_HOSTS" "DJANGO_DB_NAME=$DJANGO_DB_NAME"
@@ -124,8 +125,8 @@ jobs:
           assert connection.settings_dict["NAME"] == "echurch_load_ci"
           assert not Tenant.objects.exists(), "Expected fresh synthetic database"
           if os.environ["LOAD_PROFILE"] == "vps-cap":
-              assert "/echurch-load.slice/" in Path("/proc/self/cgroup").read_text()
-              assert Path("/sys/fs/cgroup/echurch-load.slice/memory.max").read_text().strip() == "4080009216"
+              assert "/echurchload.slice/" in Path("/proc/self/cgroup").read_text()
+              assert Path("/sys/fs/cgroup/echurchload.slice/memory.max").read_text().strip() == "4080009216"
           print("Resource profile:",os.environ["LOAD_PROFILE"],flush=True)
           http_seconds = int(os.environ["HTTP_LOAD_SECONDS"])
           assert http_seconds in (60,1800)
@@ -203,7 +204,7 @@ jobs:
           # Record host pressure and database counters while work is running, not just after it stops.
           def slice_stats(label):
               if os.environ["LOAD_PROFILE"] == "vps-cap":
-                  root=Path("/sys/fs/cgroup/echurch-load.slice")
+                  root=Path("/sys/fs/cgroup/echurchload.slice")
                   for name in ("cpu.stat","memory.current","memory.peak","memory.events","cpu.pressure","memory.pressure"):
                       print(label,"shared cgroup",name,(root/name).read_text().strip().replace("\n",";"),flush=True)
 
@@ -561,6 +562,6 @@ jobs:
           docker stats --no-stream --format '{{.CPUPerc}} {{.MemUsage}} {{.BlockIO}}'
           if [ "$LOAD_PROFILE" = vps-cap ]; then
             for name in cpu.max cpu.stat memory.max memory.peak memory.events memory.swap.max; do
-              echo "shared slice $name"; cat "/sys/fs/cgroup/echurch-load.slice/$name" || true
+              echo "shared slice $name"; cat "/sys/fs/cgroup/echurchload.slice/$name" || true
             done
           fi
