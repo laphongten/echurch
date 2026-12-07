@@ -1120,7 +1120,7 @@ def dashboard_choices(p):
 def report_dashboard(p, day, *, selection="all", group="all", state="active", gender="",
                      age_min=None, age_max=None, new_believer="", prayer_start=None, prayer_end=None, capacity="",
                      finance_period="", finance_start=None, finance_end=None,
-                     leadership_role="", leadership_form="", leadership_warning=""):
+                     leadership_role="", leadership_form="", leadership_warning="", leadership_start=None):
     """U10 projections under the caller's authenticated tenant transaction.
 
     Never invoke the public session wrappers inside this transaction.
@@ -1155,10 +1155,12 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
             raise ValidationError("Chọn khoảng tùy chỉnh khi nhập ngày bắt đầu và kết thúc.")
         first_month=1 if finance_period=="year" else ((day.month-1)//3)*3+1 if finance_period=="quarter" else day.month
         period_start,period_end=day.replace(month=first_month,day=1),day
-    if (leadership_role or leadership_form or leadership_warning) and group!="Nhân sự điều hành":
+    if (leadership_role or leadership_form or leadership_warning or leadership_start is not None) and group!="Nhân sự điều hành":
         raise ValidationError("Bộ lọc điều hành chỉ dùng cho báo cáo nhân sự điều hành.")
     if leadership_form not in ("","unknown","full_time","part_time","volunteer") or leadership_role not in ("","pastor","assistant","staff","secretary","treasurer","head","additional") or leadership_warning not in ("","pending","resolved"):
         raise ValidationError("Bộ lọc điều hành không hợp lệ.")
+    if leadership_start is not None and (type(leadership_start) is not date or leadership_start>=day):
+        raise ValidationError("Ngày đầu kỳ điều hành phải trước ngày thống kê.")
     service_form = "" if leadership_form=="unknown" else leadership_form or None
     role_kind = leadership_role or None
     warning_status = leadership_warning or None
@@ -1298,7 +1300,7 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
                         "url":reverse("reports_base_detail")+"?"+urlencode({k:v for k,v in params.items() if v not in ("",None)})})
             sections[-1]["base_links"]=links
     d=permitted(lambda:_leadership_summary(p,day,unit_id=uid,service_form=service_form,role_kind=role_kind,warning_status=warning_status)) if group in ("all","Nhân sự điều hành") else None
-    if d is not None:
+    def leadership_rows(d):
         rows=metrics(d,[("visible_people","Người duy nhất"),("visible_assignments","Lượt chức vụ"),("visible_multi_assignment_people","Người kiêm nhiệm")])
         if d["church"] is not None:
             rows+=metrics(d["church"],[(key,label) for key,label in (("ministry_people","Mục vụ"),("bcs_people","Ban Chấp Sự"),("bts_people","Ban Trị Sự")) if d["church"][key] is not None])
@@ -1309,7 +1311,19 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
             if row["warnings"] is not None:
                 rows.append(metric(row["current_name"]+" — "+("Cảnh báo đã xử lý" if warning_status=="resolved" else "Cảnh báo chưa xử lý"),row["warnings"]["cases"]))
                 rows.append(metric(row["current_name"]+" — Người có cảnh báo",row["warnings"]["people"]))
-        add("Nhân sự điều hành",d,rows,note="Lọc tình trạng cảnh báo chỉ áp dụng số cảnh báo, không thay đổi phân công hiệu lực." if warning_status else "")
+        return rows
+    if d is not None:
+        rows=leadership_rows(d)
+        note="Lọc tình trạng cảnh báo chỉ áp dụng số cảnh báo, không thay đổi phân công hiệu lực." if warning_status else ""
+        previous=None
+        if leadership_start is not None:
+            previous=_leadership_summary(p,leadership_start,unit_id=uid,service_form=service_form,role_kind=role_kind,warning_status=warning_status)
+            rows=[metric("Cuối kỳ "+day.isoformat()+" — "+row["label"],row["value"]) for row in rows]
+            rows += [metric("Đầu kỳ "+leadership_start.isoformat()+" — "+row["label"],row["value"]) for row in leadership_rows(previous)]
+            note += " Kỳ "+leadership_start.isoformat()+" đến "+day.isoformat()+"; hai ảnh chụp theo hiệu lực, không cộng thành số phát sinh."
+            if previous["partial_scope"] or d["partial_scope"]:
+                note += " Một hoặc cả hai mốc chỉ có phạm vi được phép."
+        add("Nhân sự điều hành",{**d,"partial_scope":d["partial_scope"] or bool(previous and previous["partial_scope"]), "complete":d["complete"] and (previous is None or previous["complete"])},rows,note=note.strip())
         from urllib.parse import urlencode
         from django.urls import reverse
         links = []
@@ -1320,6 +1334,18 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
         for row in d["units"]:
             if row["people"] is not None and not warning_status and leadership_detail_allowed(p,day,"unit",row["id"]):
                 links.append({"title":row["current_name"],"value":row["people"],"url":reverse("reports_leadership_detail")+"?"+urlencode({"day":day.isoformat(),"kind":"unit","unit_id":row["id"],"leadership_role":leadership_role,"leadership_form":leadership_form})})
+        if previous is not None:
+            # Detail links remain explicitly as-of; never represent a sum across the period.
+            for link in links:
+                link["title"]="Cuối kỳ "+day.isoformat()+" — "+link["title"]
+            if previous["church"] is not None:
+                for kind,label in (("ministry","Mục vụ"),("bcs","Ban Chấp Sự"),("bts","Ban Trị Sự")):
+                    value=previous["church"][kind+"_people"]
+                    if value is not None and not warning_status and leadership_detail_allowed(p,leadership_start,kind):
+                        links.append({"title":"Đầu kỳ "+leadership_start.isoformat()+" — "+label,"value":value,"url":reverse("reports_leadership_detail")+"?"+urlencode({"day":leadership_start.isoformat(),"kind":kind,"leadership_role":leadership_role,"leadership_form":leadership_form})})
+            for row in previous["units"]:
+                if row["people"] is not None and not warning_status and leadership_detail_allowed(p,leadership_start,"unit",row["id"]):
+                    links.append({"title":"Đầu kỳ "+leadership_start.isoformat()+" — "+row["current_name"],"value":row["people"],"url":reverse("reports_leadership_detail")+"?"+urlencode({"day":leadership_start.isoformat(),"kind":"unit","unit_id":row["id"],"leadership_role":leadership_role,"leadership_form":leadership_form})})
         sections[-1]["leadership_links"] = links
     d=permitted(lambda:_family_summary(p,day,scope=uid if unit else "church",state="base" if unit and unit.kind in ("hn","dn") else state,**filters)) if group in ("all","Gia đình") else None
     if d is not None:
@@ -1356,7 +1382,7 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
     return {"as_of":day.isoformat(),"selection":selection,"scope_label":choices[selection],"sections":sections,
             "group":group,"filters":{**filters,"state":state,"prayer_start":prayer_start,"prayer_end":prayer_end,"capacity":capacity,
                 "finance_period":finance_period,"finance_start":finance_start,"finance_end":finance_end,
-                "leadership_role":leadership_role,"leadership_form":leadership_form,"leadership_warning":leadership_warning}}
+                "leadership_role":leadership_role,"leadership_form":leadership_form,"leadership_warning":leadership_warning,"leadership_start":leadership_start}}
 
 
 def dashboard_export_allowed(p, dashboard):
@@ -1406,7 +1432,7 @@ def dashboard_export_allowed(p, dashboard):
         return all(permission_tuple_exists(p,authority,a,f) for a,f in rights)
     authority = church if scope.kind=="church" or allows(church,selector_rights) else scope
     view_rights = list(selector_rights)
-    if historical:
+    if historical or dashboard["filters"].get("leadership_start") is not None:
         view_rights.append(("audit.view","history"))
     filters=dashboard["filters"]
     if filters["gender"] or filters["age_min"] is not None or filters["age_max"] is not None:
