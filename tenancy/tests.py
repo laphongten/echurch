@@ -9609,7 +9609,49 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(rev.reason,"Correction")
                 self.assertEqual(FundPeriod.objects.get(pk=period).version,3)
                 self.assertTrue(FundPeriod.objects.get(pk=period).locked)
-                self.assertEqual(AuditEvent.objects.filter(action__startswith="finance.period_").count(),3)
+                # TC-SEC-01j: reconcile exact successful events; failed/replayed
+                # confirmations must not create extra success audit records.
+                entries = list(AuditEvent.objects.filter(action__startswith="finance.entry_").order_by("pk"))
+                self.assertEqual([(e.action,e.object_id) for e in entries],[
+                    ("finance.entry_create",str(receipt)),("finance.entry_create",str(payment)),
+                    ("finance.entry_edit",str(receipt)),("finance.entry_cancel",str(payment))])
+                for event in entries:
+                    self.assertEqual((event.tenant_id,event.actor_id,event.object_kind,event.result),
+                                     (tid,owner.pk,"fin_entry","success"))
+                    self.assertLessEqual(now,event.created_at)
+                    self.assertLessEqual(event.created_at,timezone.now())
+                    self.assertEqual(event.after["fund_id"],fid)
+                    revision = FinEntryRevision.objects.get(entry_id=int(event.object_id),sequence=event.after["version"])
+                    self.assertEqual(revision.actor_id,event.actor_id)
+                    if event.action=="finance.entry_create":
+                        self.assertEqual(event.before,{})
+                        self.assertEqual(set(event.after),{"fund_id","version","request_digest"})
+                        self.assertEqual(event.after["request_digest"],revision.after["request_digest"])
+                        self.assertRegex(event.after["request_digest"],r"^[0-9a-f]{64}$")
+                    else:
+                        self.assertEqual(event.before,{"fund_id":fid,"version":1})
+                        self.assertEqual(event.after,{"fund_id":fid,"version":2,
+                            "status":"effective" if event.action=="finance.entry_edit" else "cancelled"})
+                        self.assertEqual(event.reason,revision.reason)
+                self.assertEqual([e.reason for e in entries],["","","Correction","Duplicate"])
+                periods = list(AuditEvent.objects.filter(action__startswith="finance.period_").order_by("pk"))
+                self.assertEqual([e.action for e in periods],["finance.period_lock","finance.period_reopen","finance.period_lock"])
+                self.assertEqual([e.reason for e in periods],["","Reconcile again",""])
+                for index,event in enumerate(periods):
+                    self.assertEqual((event.tenant_id,event.actor_id,event.object_kind,event.object_id,event.result),
+                                     (tid,owner.pk,"fund_period",str(period),"success"))
+                    self.assertLessEqual(now,event.created_at)
+                    self.assertLessEqual(event.created_at,timezone.now())
+                    self.assertEqual(event.before,{"month":"2026-03-01","fund_id":fid,"version":index,"locked":index==1})
+                    self.assertEqual(set(event.after),{"month","fund_id","version","locked","snapshot"})
+                    self.assertEqual((event.after["fund_id"],event.after["month"],event.after["version"],event.after["locked"]),
+                                     (fid,"2026-03-01",index+1,index!=1))
+                self.assertEqual(periods[0].after["snapshot"]["closing"],30)
+                self.assertEqual(periods[2].after["snapshot"]["closing"],180)
+                for event in entries+periods:
+                    payload = str((event.before,event.after,event.reason))
+                    for secret in (raw,digest,p["token"],token,preview["token"]):
+                        self.assertNotIn(secret,payload)
             relocked=fund_report(raw,fid,date(2026,3,1),date(2026,3,31))
             self.assertEqual((relocked["period"]["status"],relocked["totals"]["closing"]),("locked",180))
             relocked_overview=finance_overview(raw,date(2026,3,1),date(2026,3,31))
@@ -9638,6 +9680,8 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(other):
                 self.assertFalse(FinEntry.objects.exists())
                 self.assertFalse(FundPeriod.objects.exists())
+                self.assertFalse(AuditEvent.objects.filter(action__startswith="finance.entry_").exists())
+                self.assertFalse(AuditEvent.objects.filter(action__startswith="finance.period_").exists())
 
     def test_finance_signed_opening_adjustment_and_carry_forward(self):
         from datetime import date
