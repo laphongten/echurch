@@ -237,20 +237,55 @@ jobs:
           assert len(list(root.iterdir())) == 3
           PY
           # No application writer runs during this fixture snapshot.
+          snapshot_epoch=$(date +%s)
+          mkdir -m 700 "$work/backup-copy"
+          # Only allowlisted metadata; no environment dump or credentials.
+          printf 'source_commit=%s\nsnapshot_epoch=%s\n' "$(git rev-parse HEAD)" "$snapshot_epoch" > "$work/metadata"
           tar -C "$work/source-files" -cf - . |
             openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass file:"$work/key" -out "$work/files.enc"
           test "$(stat -c %a "$work/files.enc")" = 600
           (cd "$work" && sha256sum files.enc > files.sha256 && sha256sum -c files.sha256)
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:"$work/key" -in "$work/files.enc" |
-            tar -C "$work/restored-files" -xf -
           docker exec "$PG_CONTAINER" pg_dump -U echurch_ci -d echurch_ci -Fc |
             openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass file:"$work/key" -out "$work/db.enc"
           test -s "$work/db.enc"
           test "$(stat -c %a "$work/db.enc")" = 600
           test "$(stat -c %a "$work/key")" = 600
           (cd "$work" && sha256sum db.enc > db.sha256 && sha256sum -c db.sha256)
+          openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass file:"$work/key" -in "$work/metadata" -out "$work/metadata.enc"
+          # A second local copy simulates retrieval, not real offsite storage.
+          cp "$work/db.enc" "$work/files.enc" "$work/metadata.enc" "$work/backup-copy/"
+          (cd "$work" && sha256sum db.enc files.enc metadata.enc > manifest.sha256)
+          cp "$work/manifest.sha256" "$work/backup-copy/"
+          for name in db.enc files.enc metadata.enc manifest.sha256; do
+            test "$(stat -c %a "$work/backup-copy/$name")" = 600
+            if sudo -u nobody test -r "$work/backup-copy/$name"; then
+              echo "Unexpected unauthorized backup read" >&2
+              exit 1
+            fi
+          done
+          if sudo -u nobody test -r "$work/key"; then
+            echo "Unexpected unauthorized key read" >&2
+            exit 1
+          fi
+          # Ensure checksum gate actually refuses a changed ciphertext before restore.
+          mkdir -m 700 "$work/tamper-fixture"
+          cp "$work/backup-copy/"* "$work/tamper-fixture/"
+          printf x >> "$work/tamper-fixture/db.enc"
+          if (cd "$work/tamper-fixture" && sha256sum -c manifest.sha256 >/dev/null 2>&1); then
+            echo "Tampered backup passed verification" >&2
+            exit 1
+          fi
+          echo "Backup fixture access denial and corrupted-copy checksum rejection verified"
+          # Simulated incident detection and retrieval start, source stays intact for comparison.
+          incident_epoch=$(date +%s)
+          restore_started=$SECONDS
+          (cd "$work/backup-copy" && sha256sum -c manifest.sha256)
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:"$work/key" -in "$work/backup-copy/metadata.enc" -out "$work/restored-metadata"
+          cmp "$work/metadata" "$work/restored-metadata"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:"$work/key" -in "$work/backup-copy/files.enc" |
+            tar -C "$work/restored-files" -xf -
           docker exec "$PG_CONTAINER" createdb -U echurch_ci echurch_ci_restore
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:"$work/key" -in "$work/db.enc" |
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:"$work/key" -in "$work/backup-copy/db.enc" |
             docker exec -i "$PG_CONTAINER" pg_restore -U echurch_ci -d echurch_ci_restore --exit-on-error
           python <<'PY'
           import os
@@ -357,6 +392,12 @@ jobs:
                   cursor.execute("DROP OWNED BY echurch_ci_restore_reader")
                   cursor.execute("DROP ROLE echurch_ci_restore_reader")
           PY
+          restore_elapsed=$((SECONDS - restore_started))
+          snapshot_age=$((incident_epoch - snapshot_epoch))
+          echo "Synthetic fixture only: snapshot age at incident (s)=$snapshot_age; restore plus verification (s)=$restore_elapsed"
+          test "$snapshot_age" -ge 0
+          test "$snapshot_age" -le 86400
+          test "$restore_elapsed" -le 28800
           docker exec "$PG_CONTAINER" dropdb -U echurch_ci echurch_ci_restore
 
       - name: Verify real loopback HTTPS and redirect (synthetic CI only)
