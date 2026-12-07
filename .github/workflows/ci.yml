@@ -103,19 +103,29 @@ jobs:
           ids = sorted({line.split(b" ", 1)[0] for line in git("rev-list", "--objects", "--all").splitlines()})
           metadata = subprocess.check_output(["git", "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"],
               input=b"\n".join(ids) + b"\n")
-          blobs = []
+          objects = []
+          # Commit and annotated tag messages may also contain credentials.
+          # Include all tag refs explicitly, even tags pointing to non-commit objects.
+          tag_ids = set(git("for-each-ref", "--format=%(objectname)", "refs/tags").splitlines())
+          extra_ids = sorted(tag_ids - set(ids))
+          if extra_ids:
+              metadata += subprocess.check_output(["git", "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"],
+                  input=b"\n".join(extra_ids) + b"\n")
+          counts = {kind: 0 for kind in (b"blob", b"commit", b"tag")}
           for line in metadata.splitlines():
               oid, kind, size = line.split()
-              if kind == b"blob":
-                  blobs.append((oid, int(size)))
+              if kind in counts:
+                  objects.append((oid, kind, int(size)))
+                  counts[kind] += 1
           hits = {key: 0 for key in checks}
-          # Read each unique blob, including deleted files. Never print matched bytes or paths.
+          # Read each unique relevant object, including deleted files and messages.
+          # Never print matched bytes, object IDs, messages or paths.
           with subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
-              for oid, size in blobs:
+              for oid, kind, size in objects:
                   proc.stdin.write(oid + b"\n")
                   proc.stdin.flush()
                   header = proc.stdout.readline().split()
-                  assert header == [oid, b"blob", str(size).encode()]
+                  assert header == [oid, kind, str(size).encode()]
                   data = proc.stdout.read(size)
                   assert len(data) == size and proc.stdout.read(1) == b"\n"
                   for key, regex in checks.items():
@@ -123,7 +133,8 @@ jobs:
                           hits[key] += 1
               proc.stdin.close()
               assert proc.wait() == 0
-          print("Reachable objects:", len(ids), "unique blobs:", len(blobs), "historical paths:", len(paths)-int(b"" in paths))
+          print("Reachable objects:", len(ids), "scanned blobs/commits/tags:", counts[b"blob"], counts[b"commit"], counts[b"tag"],
+                "historical paths:", len(paths)-int(b"" in paths))
           print("Restricted path indicators:", len(bad_paths), "credential indicator counts:", hits)
           if bad_paths or any(hits.values()):
               raise SystemExit("History review required; no matched values emitted.")
