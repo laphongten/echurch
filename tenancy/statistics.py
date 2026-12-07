@@ -319,3 +319,145 @@ def cp_overview(raw, day=None):
         if missing_state or capacity_conflict or unknown_outside:
             output["warnings"].append("population_history_missing")
         return output
+
+
+def bn_overview(raw, day=None, *, state="active"):
+    """Membership aggregates, never office holders or inferred age allocation.
+
+    Historical units/groups need existence evidence; absence of a historical
+    subgroup interval is exposed separately from known current nonassignment.
+    Partial scope cannot expose church totals or reconciliation residuals.
+    """
+    from .models import BnMembership, SubgroupMembership, Subgroup
+    day = timezone.localdate() if day is None else day
+    if type(day) is not date or day > timezone.localdate():
+        raise ValidationError("Ngày thống kê không hợp lệ.")
+    if state not in ("active", "inactive", "deceased", "all"):
+        raise ValidationError("Trạng thái thống kê không hợp lệ.")
+    historical = day < timezone.localdate()
+    with authorized(raw, []) as (p, _):
+        church = Scope("church", p.tenant_id)
+        full = all(permission_tuple_exists(p, church, a) for a in ("report.view", "org.view"))
+        units = OrganizationUnit.objects.filter(tenant_id=p.tenant_id, kind="bn")
+        if not historical or not full:
+            units = units.filter(active=True)
+        permitted = []
+        for unit in units.order_by("name", "pk"):
+            scope = Scope("unit", unit.pk)
+            if full or (all(permission_tuple_exists(p, scope, a) for a in ("report.view", "org.view"))
+                        and (not historical or permission_tuple_exists(p, scope, "audit.view", "history"))):
+                permitted.append(unit)
+        if not full and not permitted:
+            raise PermissionDenied()
+        def known_at(objects, kind, create_action, linked):
+            if not historical:
+                return {obj.pk for obj in objects}, set()
+            ids = {obj.pk for obj in objects}
+            events = AuditEvent.objects.filter(tenant_id=p.tenant_id, object_kind=kind,
+                object_id__in=[str(pk) for pk in ids], result="success")
+            created = set(events.filter(action=create_action, created_at__date__lte=day)
+                          .values_list("object_id", flat=True))
+            closed = set()
+            for ident, effective in events.filter(action="org.disable").values_list("object_id", "after__effective_on"):
+                effective = _date_value(effective)
+                if effective is not None and effective <= day:
+                    closed.add(ident)
+            known = {pk for pk in ids if str(pk) in created or pk in linked}
+            closed_ids = {pk for pk in ids if str(pk) in closed}
+            return known - closed_ids, ids - known - closed_ids
+
+        memberships = effective_rows(BnMembership, p.tenant_id, day)
+        submembers = effective_rows(SubgroupMembership, p.tenant_id, day)
+        permitted_ids = {u.pk for u in permitted}
+        known, unknown = known_at(permitted, "organization_unit", "org.create",
+            set(memberships.filter(department_id__in=permitted_ids).values_list("department_id", flat=True)))
+        capacities = effective_rows(PersonCapacity, p.tenant_id, day)
+        states = effective_rows(MemberState, p.tenant_id, day)
+        def conflicts(rows, *fields):
+            return rows.values(*fields).annotate(n=Count("pk")).filter(n__gt=1)
+        official = capacities.filter(kind="official").exclude(
+            person_id__in=conflicts(capacities, "person_id").values("person_id"))
+        valid_states = states.filter(person_id__in=official.values("person_id")).exclude(
+            person_id__in=conflicts(states, "person_id").values("person_id"))
+        selected = valid_states if state == "all" else valid_states.filter(state=state)
+        selected_ids = set(selected.values_list("person_id", flat=True))
+        # Restrict membership counts to permitted rows. Global conflict checks
+        # are only reported as unknown, never reveal the other unit.
+        valid = memberships.filter(department_id__in=known, person_id__in=selected_ids)
+        by_kind = {}
+        for person, kind in memberships.filter(person_id__in=selected_ids).values_list("person_id", "kind"):
+            key = (person, kind)
+            by_kind[key] = by_kind.get(key, 0) + 1
+        ambiguous = {key for key, n in by_kind.items() if n > 1}
+        rows = []
+        counted_primary, counted_supplement = set(), set()
+        incomplete = bool(unknown)
+        for unit in permitted:
+            if unit.pk not in known:
+                if unit.pk in unknown:
+                    rows.append({"id": unit.pk, "current_name": unit.name, "members": None,
+                        "primary": None, "supplement": None, "groups": [], "unassigned": None,
+                        "unknown_group": None, "complete": False})
+                continue
+            primary, supplement = set(), set()
+            invalid = False
+            for person, kind in valid.filter(department_id=unit.pk).values_list("person_id", "kind"):
+                if (person, kind) in ambiguous or (kind == "supplement" and not unit.women_supplement):
+                    invalid = True
+                    continue
+                (primary if kind == "primary" else supplement).add(person)
+            people = primary | supplement
+            counted_primary |= primary
+            counted_supplement |= supplement
+            groups = list(Subgroup.objects.filter(tenant_id=p.tenant_id, department=unit)
+                          .filter(**({} if historical else {"active": True})).order_by("name", "pk"))
+            grouped = submembers.filter(department=unit, person_id__in=people)
+            group_known, group_unknown = known_at(groups, "subgroup", "org.subgroup_create",
+                set(grouped.values_list("subgroup_id", flat=True)))
+            assignments = {}
+            for person, group in grouped.values_list("person_id", "subgroup_id"):
+                assignments.setdefault(person, []).append(group)
+            counts = {pk: 0 for pk in group_known}
+            unassigned = uncertain = 0
+            for person in people:
+                ids = assignments.get(person, [])
+                if len(ids) == 1 and ids[0] in group_known:
+                    counts[ids[0]] += 1
+                elif not ids and not historical:
+                    unassigned += 1
+                else:
+                    uncertain += 1
+            # Do not report complete if source membership or state is missing.
+            missing_state = memberships.filter(department_id=unit.pk,
+                person_id__in=official.values("person_id")).exclude(
+                person_id__in=valid_states.values("person_id")).exists()
+            complete = not (invalid or uncertain or group_unknown or missing_state)
+            incomplete |= not complete
+            rows.append({"id": unit.pk, "current_name": unit.name, "members": len(people),
+                "primary": len(primary), "supplement": len(supplement),
+                "groups": [{"id": g.pk, "current_name": g.name,
+                            "members": counts.get(g.pk) if g.pk in group_known else None}
+                           for g in groups if g.pk in group_known or g.pk in group_unknown],
+                "unassigned": unassigned, "unknown_group": uncertain, "complete": complete})
+        output = {"as_of": day.isoformat(), "state": state, "partial_scope": not full,
+                  "departments": rows, "church_total": None, "primary_total": None,
+                  "supplement_total": None, "unclassified": None, "complete": None}
+        if full:
+            # Only age-based primary departments participate in the HT partition.
+            age_ids = {u.pk for u in permitted if u.pk in known and u.department_mode == "age"}
+            age_primary = {person for person, dept in valid.filter(kind="primary",
+                department_id__in=age_ids).values_list("person_id", "department_id")
+                if (person, "primary") not in ambiguous}
+            unmatched = selected_ids - age_primary
+            missing = official.exclude(person_id__in=valid_states.values("person_id")).exists()
+            capacity_conflict = capacities.filter(kind="official", person_id__in=
+                conflicts(capacities, "person_id").values("person_id")).exists()
+            # Historical unmatched cannot be asserted as an actual unassigned
+            # classification without explicit historical proof.
+            complete = not (incomplete or missing or capacity_conflict or ambiguous or
+                            (historical and unmatched))
+            output.update(church_total=len(selected_ids), primary_total=len(age_primary),
+                supplement_total=len(counted_supplement),
+                unclassified=None if historical and unmatched else len(unmatched),
+                complete=bool(complete))
+        return output
