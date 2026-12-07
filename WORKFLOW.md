@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — #219 `4cff376` capped Gunicorn 2x4, staged 47857594377/ordinary 47857594254/Excel 47857594329 pending; #225 main PASS, #226 47857056200 pending; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — #226 merged, main CI 47858443390 pending; #219 `4cff376` Excel PASS, staged 47857594377/ordinary 47857594254 pending; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo D-113; D-114 short-first load verification; Auto-Approval, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -616,3 +616,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: #225 main CI 47856443422 PASS 131 tests/161.527s; #226 47857056200 running. Updated #219 `4cff37692b5c5346d4ca0f0b0da488ed930689ef` workflow only +6/-1, capped 2 CPU Gunicorn workers 4->2, four threads each; standard profile unchanged, no workload/lock/permission/gate change. Staged 47857594377, ordinary 47857594254, Excel 47857594329 running; no new performance claim. Next inspect short/ordinary/Excel, #226 CI and merge eligibility, integrate #225 and eligible #226 into #219 safely; full only after short PASS. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED; no production/runtime code/schema/dependency/cost change. [TA-01](docs/reports/TA-01.md), commit `9f6453957c792c9b7a84e02831770988d4807524`.
+
+
+- 07/12/2026: #226 CI 47857056200 PASS 131 tests/160.307s; main tests.py unchanged from base, mergeable=true, squash merged `bd3bfbbea4cca040d932e0fd40bb3340d11b4659`, main blob verified. Main CI 47858443390 running. #219 `4cff376` Excel 47857594329 PASS p95 export/preview/confirm 3.552/68.354/93.687s, 40k/10k rows reconciled; staged 47857594377 and ordinary 47857594254 last observed running. Next verify both and #226 main, integrate #225/#226 into #219 preserving disjoint tests after active runs finish; full only after short PASS. SEC-01j remains PARTIAL. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED; no duplicate load, runtime/schema/dependency/production/cost change. [TA-01](docs/reports/TA-01.md), commit `1e3a2f1e1a84c01c37f78c09f2d186fbdda7bb51`.
