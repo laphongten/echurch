@@ -144,8 +144,9 @@ def image_meta(p,kind,person_id=None):
 def quota(p):
     # Retired versions still occupy space and count until authorized retention.
     used=PrivateFile.objects.filter(tenant_id=p.tenant_id).aggregate(total=Sum("size"))["total"] or 0
-    from finance.models import EntryReceipt
+    from finance.models import EntryReceipt, TransferReceipt
     used+=EntryReceipt.objects.filter(tenant_id=p.tenant_id).aggregate(total=Sum("size"))["total"] or 0
+    used+=TransferReceipt.objects.filter(tenant_id=p.tenant_id).aggregate(total=Sum("size"))["total"] or 0
     percent=used*100//QUOTA_BYTES
     return {"used":used,"limit":QUOTA_BYTES,"percent":percent,
             "warning":90 if percent>=90 else 80 if percent>=80 else None}
@@ -268,7 +269,7 @@ def storage_inventory(*, now=None):
             with tenant_transaction(tid):
                 if not Tenant.objects.select_for_update().filter(pk=tid).exists():
                     raise PermissionDenied("Private-file inventory registry mismatch.")
-                for model,namer in ((PrivateFile,filename),(EntryReceipt,receipt_filename)):
+                for model,namer in ((PrivateFile,filename),(EntryReceipt,receipt_filename),(TransferReceipt,receipt_filename)):
                     for key,size in model.objects.filter(tenant_id=tid).values_list("storage_key","size").iterator(chunk_size=1000):
                         name=namer(key)
                         candidates.discard(name)

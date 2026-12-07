@@ -338,3 +338,93 @@ class FinanceTransferHTTPTests(TransactionTestCase):
                 self.assertEqual(FundVersion.objects.filter(fund=fund, action="unit_settle").count(), 2)
                 GroupPermission.objects.filter(group=group, action_code="finance.settle").delete()
             self.assertEqual(client.get(reprocess, secure=True).status_code, 403)
+
+
+    def test_transfer_receipt_requires_both_scopes_and_preserves_ledger(self):
+        import io
+        import tempfile
+        from datetime import date
+        from PIL import Image
+        from django.core.exceptions import PermissionDenied, ValidationError
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from django.test import override_settings
+        from tenancy.private_files import quota
+        from tenancy.access import account_access
+        from .models import TransferReceipt
+        from .transfer_receipts import preview_attach, confirm_attach, list_receipts, download_receipt
+        from .transfers import preview_transfer, confirm_transfer, balance_at
+
+        def upload(color="red"):
+            buffer = io.BytesIO()
+            Image.new("RGB", (10,10), color).save(buffer, format="PNG")
+            return SimpleUploadedFile("fixture.png", buffer.getvalue(), content_type="image/png")
+
+        owner = self.pending("transfer-receipt-owner")
+        day = date(2026,1,15)
+        with tempfile.TemporaryDirectory() as root, override_settings(ECHURCH_PRIVATE_ROOT=root), self.runtime():
+            tid = activate_registration(begin_registration(owner.pk,"Transfer receipt fixture","Fixture").request_id,owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw, hashed = new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=hashed,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(tid):
+                source = Fund.objects.get(kind="self_support")
+                target = Fund.objects.get(kind="construction")
+                for fund in (source,target):
+                    fund.start_date = day
+                    fund.opening_amount = 100
+                    fund.save(update_fields=["start_date","opening_amount"])
+                member = TenantAccount.objects.get(account=owner)
+                group = PermissionGroup.objects.create(tenant_id=tid,name="Transfer evidence fixture",scope_types=["fund"])
+                for action,field in (("finance.transfer",""),("finance.edit",""),("finance.edit","receipt"),
+                        ("finance.detail",""),("finance.detail","donor"),("finance.detail","receipt"),
+                        ("file.download","receipt"),("audit.view","history"),("audit.view","receipt"),("audit.view","donor")):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
+                for fund in (source,target):
+                    AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                        starts_at=now,scope_type="fund",scope_fund=fund)
+            data = {"request_id":str(uuid.uuid4()),"target_id":target.pk,"event_date":day.isoformat(),
+                    "amount":25,"reason":"Fixture transfer"}
+            transfer = confirm_transfer(raw,source.pk,data,preview_transfer(raw,source.pk,data)["token"])
+            attach = {"expected_version":1,"reason":"Fixture attachment"}
+            with tenant_transaction(tid):
+                grant = AccessGrant.objects.get(group=group,scope_fund=target)
+                grant.revoked_at = timezone.now()
+                grant.save(update_fields=["revoked_at"])
+            with self.assertRaises(PermissionDenied):
+                preview_attach(raw,source.pk,transfer,attach,[upload()])
+            with tenant_transaction(tid):
+                replacement = AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                    starts_at=timezone.now(),scope_type="fund",scope_fund=target)
+                FundPeriod.objects.create(tenant_id=tid,fund=target,month=day.replace(day=1),locked=True)
+            with self.assertRaises(ValidationError):
+                preview_attach(raw,source.pk,transfer,attach,[upload()])
+            with tenant_transaction(tid):
+                FundPeriod.objects.filter(fund=target).update(locked=False)
+            token = preview_attach(raw,source.pk,transfer,attach,[upload()])["token"]
+            with self.assertRaises(ValidationError):
+                confirm_attach(raw,source.pk,transfer,attach,[upload("blue")],token)
+            ids = confirm_attach(raw,source.pk,transfer,attach,[upload()],token)
+            self.assertEqual(len(ids),1)
+            self.assertEqual(list_receipts(raw,source.pk,transfer)[0]["id"],ids[0])
+            self.assertTrue(download_receipt(raw,source.pk,transfer,ids[0])["content"].startswith(b"\x89PNG"))
+            with account_access(raw) as p:
+                self.assertGreater(quota(p)["used"],0)
+            retire = {"expected_version":2,"reason":"Fixture retirement","remove_ids":[ids[0]]}
+            token = preview_attach(raw,source.pk,transfer,retire,[])["token"]
+            confirm_attach(raw,source.pk,transfer,retire,[],token)
+            self.assertEqual(list_receipts(raw,source.pk,transfer),[])
+            with self.assertRaises(PermissionDenied):
+                download_receipt(raw,source.pk,transfer,ids[0])
+            self.assertTrue(download_receipt(raw,source.pk,transfer,ids[0],history=True)["content"])
+            with tenant_transaction(tid):
+                self.assertEqual((balance_at(source,day),balance_at(target,day)),(75,125))
+                self.assertEqual(FundTransfer.objects.get(pk=transfer).version,3)
+                self.assertTrue(TransferReceipt.objects.get(pk=ids[0]).retired_at)
+                self.assertFalse(FinEntry.objects.exists())
+                replacement.revoked_at = timezone.now()
+                replacement.save(update_fields=["revoked_at"])
+            with self.assertRaises(PermissionDenied):
+                list_receipts(raw,source.pk,transfer,history=True)
