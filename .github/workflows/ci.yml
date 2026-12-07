@@ -43,6 +43,70 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Scan reachable Git history for secret and private data indicators
+        run: |
+          python3 <<'PY'
+          import re
+          import subprocess
+
+          def git(*args):
+              return subprocess.check_output(["git", *args])
+
+          assert git("rev-parse", "--is-shallow-repository").strip() == b"false"
+          # Scan names from every reachable commit, not just the checkout.
+          paths = set(git("log", "--all", "--format=", "--name-only", "-z").split(b"\0"))
+          paths.update(git("ls-files", "-z").split(b"\0"))
+          bad_paths = set()
+          for raw in paths:
+              path = raw.strip(b"\n").lower()
+              if not path:
+                  continue
+              parts = path.split(b"/")
+              name = parts[-1]
+              if (name == b".env" or (name.startswith(b".env.") and name != b".env.example")
+                  or name.endswith((b".pem", b".key", b".pgpass", b".sqlite3", b".dump", b".backup", b".sql.gz"))
+                  or name.startswith((b"id_ed25519", b"id_rsa"))
+                  or any(part in (b"secrets", b"backups", b"media", b"logs") for part in parts[:-1])):
+                  bad_paths.add(path)
+
+          patterns = {
+              "private_key": rb"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----",
+              "github_token": rb"(?<![A-Za-z0-9_])(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{50,255})(?![A-Za-z0-9_])",
+              "aws_access_key": rb"(?<![A-Z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Z0-9])",
+          }
+          checks = {key: re.compile(value) for key, value in patterns.items()}
+          ids = sorted({line.split(b" ", 1)[0] for line in git("rev-list", "--objects", "--all").splitlines()})
+          metadata = subprocess.check_output(["git", "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"],
+              input=b"\n".join(ids) + b"\n")
+          blobs = []
+          for line in metadata.splitlines():
+              oid, kind, size = line.split()
+              if kind == b"blob":
+                  blobs.append((oid, int(size)))
+          hits = {key: 0 for key in checks}
+          # Read each unique blob, including deleted files. Never print matched bytes or paths.
+          with subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+              for oid, size in blobs:
+                  proc.stdin.write(oid + b"\n")
+                  proc.stdin.flush()
+                  header = proc.stdout.readline().split()
+                  assert header == [oid, b"blob", str(size).encode()]
+                  data = proc.stdout.read(size)
+                  assert len(data) == size and proc.stdout.read(1) == b"\n"
+                  for key, regex in checks.items():
+                      if regex.search(data):
+                          hits[key] += 1
+              proc.stdin.close()
+              assert proc.wait() == 0
+          print("Reachable objects:", len(ids), "unique blobs:", len(blobs), "historical paths:", len(paths)-int(b"" in paths))
+          print("Restricted path indicators:", len(bad_paths), "credential indicator counts:", hits)
+          if bad_paths or any(hits.values()):
+              raise SystemExit("History review required; no matched values emitted.")
+          PY
 
       - name: Setup Python
         uses: actions/setup-python@v5
