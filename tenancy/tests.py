@@ -9077,6 +9077,7 @@ class RegistrationTests(TransactionTestCase):
             # TC-FIN-01b / NFR-ISO-01: a BN receipt does not change any
             # HT/CP ledger or the independent tenant's existing financial data.
             with tenant_transaction(other):
+                self.assertFalse(FinEntry.objects.exists())
                 foreign.start_date=date(2026,1,1)
                 foreign.opening_amount=200
                 foreign.save(update_fields=["start_date","opening_amount"])
