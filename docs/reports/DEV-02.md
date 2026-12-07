@@ -428,3 +428,7 @@ Các kiểm chứng xuyên nhóm DEV-01 về quyền, audit, retention, file và
 - BN-02c: #83/#96, chức vụ ngoài Ban/Ban con không tự sinh quan hệ thành viên.
 - BN-05f: #104/#105/#112/#113, hồi quy kỳ Tiễn–Đón giữ nguyên quan hệ Phụ Nữ bổ sung. Đối chiếu [DEV-03](DEV-03.md), CI tổng 88 tests success; 4 ca bàn giao trên có bằng chứng phát triển, không tính nghiệm thu E2E độc lập.
 - Cập nhật ma trận DEV-02: 119/121 có bằng chứng phát triển, 2 NOT_RUN (CP-03h DEV-04; TH-07c DEV-05); giữ COMPLETED cấp development, TA-01 chưa nghiệm thu.
+
+### Bàn giao DEV-04 đã xử lý — 07/12/2026
+
+- TC-CP-03h: PR #145 CI 47733728434 success, merge `9dea323`, blob test khớp. Preview ngừng CP còn quan hệ người ngưng sinh hoạt và chức vụ bị chặn, đơn vị và chức vụ giữ nguyên; kết hợp khóa/quyết toán ở DEV-04. 120/121 mã DEV-02 có bằng chứng phát triển, TH-07c còn DEV-05 (thiếu lịch sử khác Ngoài CP). Không phải nghiệm thu E2E; CI main sau #145 còn cần xác minh tại checkpoint DEV-04.
