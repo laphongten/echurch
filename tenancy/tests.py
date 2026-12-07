@@ -4086,6 +4086,24 @@ class RegistrationTests(TransactionTestCase):
                     self.assertFalse(Fund.objects.filter(pk=fund_id).exists())
                     self.assertTrue(AuditEvent.objects.filter(action="org.delete",object_id=str(unit_id)).exists())
                 self.assertEqual(client.get(delete_url,secure=True).status_code,403)
+            # A financial dependency added after preview must block confirmation.
+            from finance.models import FinCategory
+            funded_cp=create_unit(op_raw,"cp",{"name":"Category dependency fixture"})
+            delete_url=reverse("organization_delete_unused",args=[funded_cp])
+            review=client.post(delete_url,deletion,secure=True)
+            signed=review.context["preview"]["token"]
+            self.assertTrue(signed)
+            with tenant_transaction(tid):
+                funded=Fund.objects.get(unit_id=funded_cp)
+                category=FinCategory.objects.create(tenant_id=tid,fund=funded,kind="income",name="Fixture category")
+            self.assertEqual(client.post(delete_url,dict(deletion,preview=signed),secure=True).status_code,400)
+            with tenant_transaction(tid):
+                self.assertTrue(OrganizationUnit.objects.filter(pk=funded_cp).exists())
+                self.assertTrue(Fund.objects.filter(pk=funded.pk).exists())
+                self.assertTrue(FinCategory.objects.filter(pk=category.pk).exists())
+            self.assertIsNone(preview_delete_unused_unit(op_raw,funded_cp,deletion)["token"])
+            with self.assertRaises(PermissionDenied):
+                preview_delete_unused_unit(op_raw,foreign.pk,deletion)
             revoke_grant(raw,delete_grant,"Unused unit delete fixture complete")
             revoke_grant(raw,close_grant,"Closure fixture complete")
             revoke_grant(raw,extra_grant,"Organization person fixture complete")
@@ -4286,6 +4304,35 @@ class RegistrationTests(TransactionTestCase):
                 draft.refresh_from_db()
                 self.assertEqual(draft.retiring_department_ids,[])
                 self.assertTrue(coverage(tid,draft))
+            # Deleting a newly created overlapping draft band must preserve
+            # the valid receiving bands and immutable current rules.
+            from .organization import preview_delete_unused_unit,confirm_delete_unused_unit
+            delete_gid=create_business_group(raw,"Age delete fixture","church",[("org.delete","")])
+            delete_grant=create_grant(raw,member.pk,delete_gid)
+            deletion={"reason":"Age band created by mistake"}
+            self.assertIsNone(preview_delete_unused_unit(op_raw,b,deletion)["token"])
+            redundant=create_department(op_raw,{"name":"Redundant draft fixture","mode":"age","min_age":5,"max_age":6})
+            self.assertFalse(overview(op_raw)["valid"])
+            # Removing the redundant draft band restores full coverage.
+            preview=preview_delete_unused_unit(op_raw,redundant,deletion)
+            self.assertTrue(preview["token"],preview["blockers"])
+            confirm_delete_unused_unit(op_raw,redundant,deletion,preview["token"])
+            self.assertTrue(overview(op_raw)["valid"])
+            with tenant_transaction(tid):
+                self.assertFalse(OrganizationUnit.objects.filter(pk=redundant).exists())
+                self.assertFalse(AgeRule.objects.filter(department_id=redundant).exists())
+                self.assertEqual(list(AgeRule.objects.filter(version=current).order_by("pk").values()),current_before)
+            # A draft-only band filling a required gap is not deletable.
+            configure_age(op_raw,b,{"min_age":14})
+            required=create_department(op_raw,{"name":"Required draft fixture","mode":"age","min_age":13,"max_age":13})
+            self.assertTrue(overview(op_raw)["valid"])
+            self.assertIsNone(preview_delete_unused_unit(op_raw,required,deletion)["token"])
+            configure_age(op_raw,b,{"min_age":13})
+            preview=preview_delete_unused_unit(op_raw,required,deletion)
+            self.assertTrue(preview["token"],preview["blockers"])
+            confirm_delete_unused_unit(op_raw,required,deletion,preview["token"])
+            self.assertTrue(overview(op_raw)["valid"])
+            revoke_grant(raw,delete_grant,"Age delete fixture complete")
             revoke_grant(raw,person_grant,"Age fixture restrict preview")
             future = overview(op_raw)
             self.assertTrue(future["valid"])
