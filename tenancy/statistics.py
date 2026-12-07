@@ -1093,3 +1093,68 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
         raise PermissionDenied()
     return {"as_of":day.isoformat(),"selection":selection,"scope_label":choices[selection],"sections":sections,
             "group":group,"filters":{**filters,"state":state,"prayer_start":prayer_start,"prayer_end":prayer_end}}
+
+
+def dashboard_export_allowed(p, dashboard):
+    """One explicit non-finance group; exact authority, no mixed-scope export.
+
+    Require field export rights for all field-based metrics included in the
+    projection. Finance continues through its existing per-fund export.
+    """
+    group = dashboard["group"]
+    if group in ("all","Tài chính") or len(dashboard["sections"]) != 1:
+        return False
+    church = Scope("church",p.tenant_id)
+    selected = dashboard["selection"]
+    scope = church if selected=="all" else Scope("unit",int(selected))
+    if selected=="all" and (dashboard["sections"][0]["partial"] or
+            not permission_tuple_exists(p,church,"report.view")):
+        return False
+    required = [""]
+    if group in ("Tín Hữu","Nhân khẩu và mới tin Chúa","Chi Phái","Ban Ngành và Ban con",
+                 "Tiễn–Đón","Hội Nhánh và Điểm Nhóm","Nhân sự điều hành","Gia đình"):
+        required += ["identity","state"]
+    if group=="Nhân khẩu và mới tin Chúa" or dashboard["filters"]["new_believer"]:
+        required += ["spiritual"]
+    if group=="Gia đình":
+        required += ["family"]
+    # Explicit unit selection must use a grant on the very same scope, or
+    # a full church grant, never a mix of unrelated scopes.
+    candidates = [scope] if scope.kind=="church" else [scope,church]
+    return any(all(permission_tuple_exists(p,authority,"report.export",field)
+                   for field in required) and
+               permission_tuple_exists(p,authority,"report.view") and
+               (authority.kind=="unit" or scope.kind=="church" or
+                permission_tuple_exists(p,authority,"org.view"))
+               for authority in candidates)
+
+
+def export_dashboard(p, dashboard):
+    from .access import effective_grants
+    from .member_xlsx import member_workbook
+    from .models import Tenant
+    if not dashboard_export_allowed(p,dashboard):
+        raise PermissionDenied()
+    grants=set(effective_grants(p.tenant_id,p.member_id,timezone.now()).values_list("pk",flat=True))
+    section=dashboard["sections"][0]
+    rows=section["rows"]
+    if len(rows)>20000:
+        raise ValidationError("Báo cáo vượt 20.000 dòng.")
+    metadata=[("Hội Thánh",Tenant.objects.get(pk=p.tenant_id).name),
+        ("Phạm vi",dashboard["scope_label"]),("Nhóm",section["title"]),
+        ("Ngày thống kê",dashboard["as_of"]),("Thời điểm xuất",timezone.localtime().isoformat()),
+        ("Phạm vi một phần","Có" if section["partial"] else "Không"),
+        ("Thiếu dữ liệu","Có" if section["incomplete"] else "Không"),("Ghi chú",section["note"])]
+    metadata += [(key,value if value not in ("",None) else "Không chọn")
+                 for key,value in dashboard["filters"].items()]
+    payload=member_workbook([("label","Chỉ tiêu"),("value","Giá trị")],rows,metadata,sheet_name="Báo cáo")
+    if len(payload)>20*1024*1024:
+        raise ValidationError("File vượt 20 MiB.")
+    if not grants.issubset(set(effective_grants(p.tenant_id,p.member_id,timezone.now()).values_list("pk",flat=True))) or not dashboard_export_allowed(p,dashboard):
+        raise PermissionDenied()
+    AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,action="report.export",
+        object_kind="statistics_report",object_id=str(p.tenant_id),result="success",
+        after={"scope":dashboard["selection"],"group":dashboard["group"],"as_of":dashboard["as_of"],
+               "filters":{key:str(value) if value is not None else None for key,value in dashboard["filters"].items()},
+               "format":"xlsx","rows":len(rows)})
+    return payload
