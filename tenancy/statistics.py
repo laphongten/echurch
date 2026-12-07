@@ -1104,6 +1104,8 @@ def dashboard_choices(p):
         if unit.pk in fund_units or (church_report and church_org) or all(
                 permission_tuple_exists(p, scope, a) for a in ("report.view","org.view")):
             choices.append((str(unit.pk), unit.name))
+    if church_report and church_org:
+        choices.insert(0,("outside","Ngoài Chi Phái"))
     return ([("all","Toàn bộ phạm vi được phép")] + choices) if church_report or funds or choices else []
 
 
@@ -1148,7 +1150,10 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
     choices = dict(dashboard_choices(p))
     if selection not in choices:
         raise PermissionDenied()
-    unit = None if selection == "all" else OrganizationUnit.objects.get(tenant_id=p.tenant_id, pk=int(selection), active=True)
+    outside = selection=="outside"
+    if outside and group not in ("all","Tín Hữu","Nhân khẩu và mới tin Chúa","Gia đình"):
+        raise ValidationError("Ngoài Chi Phái chỉ có báo cáo Tín Hữu, nhân khẩu và gia đình.")
+    unit = None if selection in ("all","outside") else OrganizationUnit.objects.get(tenant_id=p.tenant_id, pk=int(selection), active=True)
     uid = unit.pk if unit else None
     if group=="Gia đình" and unit and unit.kind in ("hn","dn") and state!="active":
         raise ValidationError("Gia đình tại cơ sở dùng trạng thái đang sinh hoạt tại cơ sở.")
@@ -1186,7 +1191,7 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
         except PermissionDenied:
             return None
     if (unit is None or unit.kind == "cp") and group in ("all","Tín Hữu","Nhân khẩu và mới tin Chúa"):
-        branch = uid if unit else "church"
+        branch = "outside" if outside else uid if unit else "church"
         if (unit and unit_history) or (unit is None and church_history):
             d = permitted(lambda:_population_summary(p,day,branch=branch))
             if d is not None:
@@ -1209,7 +1214,7 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
                 if d["prayer"] is not None:
                     rows += metrics(d["prayer"],[("count","Cầu nguyện tin Chúa trong kỳ"),("unknown_history","Thiếu lịch sử ngày cầu nguyện")])
                 add("Nhân khẩu và mới tin Chúa",d,rows)
-    if unit is None and group in ("all","Chi Phái"):
+    if not outside and unit is None and group in ("all","Chi Phái"):
         # A church viewer needs the separate history grant for old totals.
         d = permitted(lambda:_cp_overview(p,day)) if church_history else None
         if d is not None:
@@ -1221,7 +1226,7 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
             if not d["partial_scope"]:
                 links.append(membership_link("cp","outside","Ngoài Chi Phái",d["outside_active"]))
             sections[-1]["membership_links"]=[link for link in links if link]
-    if group in ("all","Ban Ngành và Ban con","Tiễn–Đón") and ((unit is None and church_history) or (unit and unit.kind=="bn" and unit_history)):
+    if not outside and group in ("all","Ban Ngành và Ban con","Tiễn–Đón") and ((unit is None and church_history) or (unit and unit.kind=="bn" and unit_history)):
         d = permitted(lambda:_bn_overview(p,day,unit_id=uid,state=state,**filters)) if group!="Tiễn–Đón" else None
         if d is not None:
             rows=[]
@@ -1258,7 +1263,7 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
                     else:
                         rows.append(metric("Kết quả",None))
                     add("Tiễn–Đón",d,rows,note="Dự kiến, không đổi hiện hành" if d["projection"] is not None else "Kết quả ghi nhận hoặc chưa có dữ liệu.")
-    if group in ("all","Hội Nhánh và Điểm Nhóm") and (unit is None or unit.kind in ("hn","dn")):
+    if not outside and group in ("all","Hội Nhánh và Điểm Nhóm") and (unit is None or unit.kind in ("hn","dn")):
         d=permitted(lambda:_base_overview(p,day,unit_id=uid,state=state,capacity=capacity,gender=gender,age_min=age_min,age_max=age_max))
         if d is not None:
             rows=metrics(d,[("visible_unique","Người duy nhất"),("visible_relations","Lượt sinh hoạt cơ sở"),("visible_official","Chính thức"),("visible_external","Bên ngoài")])
@@ -1279,7 +1284,7 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
                     links.append({"title":row["current_name"]+" — "+label,"value":row[metric],
                         "url":reverse("reports_base_detail")+"?"+urlencode({k:v for k,v in params.items() if v not in ("",None)})})
             sections[-1]["base_links"]=links
-    d=permitted(lambda:_leadership_summary(p,day,unit_id=uid)) if group in ("all","Nhân sự điều hành") else None
+    d=permitted(lambda:_leadership_summary(p,day,unit_id=uid)) if not outside and group in ("all","Nhân sự điều hành") else None
     if d is not None:
         rows=metrics(d,[("visible_people","Người duy nhất"),("visible_assignments","Lượt chức vụ"),("visible_multi_assignment_people","Người kiêm nhiệm")])
         if d["church"] is not None:
@@ -1302,7 +1307,7 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
             if row["people"] is not None and leadership_detail_allowed(p,day,"unit",row["id"]):
                 links.append({"title":row["current_name"],"value":row["people"],"url":reverse("reports_leadership_detail")+"?"+urlencode({"day":day.isoformat(),"kind":"unit","unit_id":row["id"]})})
         sections[-1]["leadership_links"] = links
-    d=permitted(lambda:_family_summary(p,day,scope=uid if unit else "church",state="base" if unit and unit.kind in ("hn","dn") else state,**filters)) if group in ("all","Gia đình") else None
+    d=permitted(lambda:_family_summary(p,day,scope="outside" if outside else uid if unit else "church",state="base" if unit and unit.kind in ("hn","dn") else state,**filters)) if group in ("all","Gia đình") else None
     if d is not None:
         rows=metrics(d,[("total","Gia đình"),("linked_people","Tín Hữu liên kết"),("unlinked_people","Tín Hữu chưa liên kết")])
         if d["stats"] is not None:
@@ -1313,7 +1318,7 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
             from django.urls import reverse
             query = {"scope":d["scope"],"day":day.isoformat(),"state":d["state"],**filters}
             sections[-1]["family_link"] = reverse("reports_family_detail")+"?"+urlencode({k:v for k,v in query.items() if v is not None and v!=""})
-    d=permitted(lambda:_finance_dashboard(p,day.replace(day=1),day,unit_id=uid)) if group in ("all","Tài chính") else None
+    d=permitted(lambda:_finance_dashboard(p,day.replace(day=1),day,unit_id=uid)) if not outside and group in ("all","Tài chính") else None
     if d is not None:
         rows=[]
         money=(("carry_forward","Tồn đầu"),("opening_in_period","Khởi tạo"),("income","Thu"),("expense","Chi"),("transfer_in","Kết chuyển vào"),("transfer_out","Kết chuyển ra"),("adjustment","Điều chỉnh"),("closing","Tồn cuối"))
@@ -1344,7 +1349,7 @@ def dashboard_export_allowed(p, dashboard):
         return False
     church = Scope("church",p.tenant_id)
     selected = dashboard["selection"]
-    scope = church if selected=="all" else Scope("unit",int(selected))
+    scope = church if selected in ("all","outside") else Scope("unit",int(selected))
     if selected=="all" and (dashboard["sections"][0]["partial"] or
             not permission_tuple_exists(p,church,"report.view")):
         return False
@@ -1402,8 +1407,10 @@ def export_dashboard(p, dashboard):
 def population_detail_allowed(p, selection, day):
     """A report summary is never a grant to enumerate its source people."""
     church=Scope("church",p.tenant_id)
-    if selection=="all":
+    if selection in ("all","outside"):
         authority=church
+        if selection=="outside" and not permission_tuple_exists(p,church,"org.view"):
+            return False
     else:
         if not isinstance(selection,str) or not selection.isdigit():
             return False
@@ -1428,7 +1435,7 @@ def population_detail(p, day, *, selection="all", state="all", page=None):
         raise ValidationError("Bộ lọc chi tiết không hợp lệ.")
     if selection not in dict(dashboard_choices(p)) or not population_detail_allowed(p,selection,day):
         raise PermissionDenied()
-    branch="church" if selection=="all" else int(selection)
+    branch="church" if selection=="all" else "outside" if selection=="outside" else int(selection)
     people,_,authority=_population(p,day,branch)
     states=effective_rows(MemberState,p.tenant_id,day).filter(person_id__in=people.values("pk"))
     ambiguous=states.values("person_id").annotate(n=Count("pk")).filter(n__gt=1)
