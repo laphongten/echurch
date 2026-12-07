@@ -7,12 +7,12 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Trường | Giá trị |
 |---|---|
 | Nhánh nguồn chính thức | `main` |
-| Giai đoạn ROADMAP | Source Code Development |
-| Active Task | DEV-05 — Báo cáo, hoàn thiện giao diện và tích hợp |
+| Giai đoạn ROADMAP | Source Code Development — COMPLETED |
+| Active Task | Không có task đang thực thi — DEV-01–05 đã COMPLETED |
 | Roadmap Task | DEV-05 |
-| Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-05 — #178 merged `24bae921`, TH-07c/FIN-11 handoff verified; main CI 47765554555 in_progress; final DoD/ROADMAP; xem DEV-05 |
-| Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
+| Trạng thái Roadmap Task | COMPLETED |
+| Resume Task | DEV-05 hoàn tất tại `24bae921`, CI 47765554555 PASS 129 tests; chờ giao TA-01 riêng, xem DEV-05 |
+| Phạm vi được giao | DEV-01–05 theo D-108 đã hoàn tất; chưa giao TA-01/DEP-01 |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | TA-01 — ngoài phạm vi D-108, chỉ khi được giao sau DEV-05 |
 | Mốc kiểm định | Theo [ROADMAP Development Planning](docs/ROADMAP.md#kế-hoạch-development-planning-và-implementation-mvp-d-107), [DP-01](docs/reports/DP-01.md) và AGENTS.md |
@@ -445,3 +445,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-05 checkpoint 07/12/2026: #178 head `5ffd7673570d4967358b86fdae4319bdc2d6278e` CI [47765028624](https://github.com/laphongten/echurch/actions/runs/47765028624) completed/success, 129/129 tests (163.272s), system check và migration check PASS, U05 mobile 390px regression PASS cùng U01–U11 snapshot; squash merge `24bae921d8e0e44009360021b0d009d68c96f5bb`, 4/4 blob khớp head. Main CI [47765554555](https://github.com/laphongten/echurch/actions/runs/47765554555) in_progress. Rà DoD: 91 A theo ma trận và CI tích hợp #174; main #177 CI 47763847073 129 tests PASS, E2E service/HTTP hai tenant; trạng thái rỗng có HTTP assertions trong test_http_invitation_and_group_creation, test_expiry_audit_and_retention_inventory_are_non_destructive, test_organization_profiles_and_unit_fund_atomic_scope; preview/confirm trong test_church_leadership_election_and_office_lifecycle, test_chi_phai_transfer_preview_lists_and_isolation, test_family_roster_reverse_lookup_and_representative_lifecycle và finance test_entry_write_preview_confirm_and_cancel. Contrast palette chung và focus U11 PASS, snapshot U01–U10 kiểm focus, responsive và marker nghiệp vụ; chưa phải live browser E2E toàn bộ màn hình. Chờ CI main mới trước kết luận DoD; kiểm bàn giao TH-07c/FIN-11, dependency và đồng bộ ROADMAP/WORKFLOW khi đủ điều kiện. DEV-05 IN_PROGRESS; TA-01/DEP-01 chưa mở, không schema/dependency/production/chi phí. [DEV-05](docs/reports/DEV-05.md).
 
 - DEV-05 checkpoint 07/12/2026: rà bàn giao TH-07c/FIN-11 tại merge `24bae921d8e0e44009360021b0d009d68c96f5bb`. TH-07c: test_population_as_of_intervals_and_scope xác nhận unknown_outside=1, complete=false, CP reconciliation lịch sử outside_active=0/difference=1/cảnh báo; FIN-11: dashboard tái sử dụng finance projection, tổng HT đầy đủ 180/transfer in-out=0, partial 125, quỹ unit độc lập, hỗ trợ thực thu chi, cảnh báo theo quyền, export kỳ/phạm vi; các test tích hợp main #177 và PR #178 đã PASS. Báo cáo DEV-02 cập nhật 121/121 evidence development commit `9acb422`; DEV-04 bàn giao dashboard commit `fc394f6`. So sánh DEV-04 baseline tới #178 không đổi migration/dependency; chưa mở PR mới. CI main 47765554555 vẫn in_progress ở Run tests, các bước dependency/system/migration/legacy PASS. Còn xác minh CI main và kết luận DoD/đồng bộ ROADMAP; chưa COMPLETED, không mở TA-01/production/chi phí. [DEV-05](docs/reports/DEV-05.md).
+
+- 07/12/2026: DEV-05 COMPLETED cấp development theo D-108 và DoD DP-01; #178 merge `24bae921d8e0e44009360021b0d009d68c96f5bb`, CI main [47765554555](https://github.com/laphongten/echurch/actions/runs/47765554555) completed/success, 129 tests/152.823s, không PR mở; 91/91 TC có bằng chứng development, TH-07c/FIN-11 đã đối chiếu, U01–U11 snapshot và tích hợp service/HTTP hai tenant PASS. DEV-01–05 COMPLETED (5/5); TA-01 NOT_STARTED, DEP-01 NOT_STARTED; chờ giao TA-01 riêng, chưa nghiệm thu MVP/production. [DEV-05](docs/reports/DEV-05.md).

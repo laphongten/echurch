@@ -36,7 +36,7 @@ Khung kế hoạch: Product Discovery → Business Analysis → Requirements Spe
 | DEV-02 | Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt | MVP — 22 mã chủ trì, 121 TC baseline; chi tiết DP-01 | COMPLETED |
 | DEV-03 | Điều hành và Tiễn–Đón tự động | MVP — 13 mã chủ trì, 78 TC baseline; chi tiết DP-01 | COMPLETED |
 | DEV-04 | Tài chính và vòng đời đơn vị | MVP — 13 mã chủ trì, 99 TC baseline; chi tiết DP-01 | COMPLETED |
-| DEV-05 | Báo cáo, hoàn thiện giao diện và tích hợp | MVP — 11 mã chủ trì, 91 TC baseline; chi tiết DP-01 | IN_PROGRESS |
+| DEV-05 | Báo cáo, hoàn thiện giao diện và tích hợp | MVP — 11 mã chủ trì, 91 TC baseline; chi tiết DP-01 | COMPLETED |
 | TA-01 | Testing & Acceptance MVP | Tích hợp, hồi quy, bảo mật, tải, phục hồi và nghiệm thu | NOT_STARTED |
 | DEP-01 | Deployment MVP | Triển khai theo phạm vi production được duyệt | NOT_STARTED |
 
@@ -311,3 +311,5 @@ DEV-01–05 là task lớn theo đầu ra tích hợp; thực thi liên tục th
 - 06/12/2026: DEV-03 COMPLETED cấp phát triển, CI PR #113 47633651154 success (88 tests), merge `1356797`, CI main 47635842369 success; 76/78 TC có bằng chứng phát triển, 2 TC tài chính BCS-04c/d bàn giao DEV-04, không phải nghiệm thu MVP. DEV-04 IN_PROGRESS theo D-108, 13 FR/99 TC baseline, xem [DEV-03](reports/DEV-03.md) và [DP-01](reports/DP-01.md). Không production/chi phí.
 
 - 07/12/2026: DEV-04 COMPLETED cấp phát triển, #145 merge `9dea323`, CI main 47734386689 success, 99/99 TC có bằng chứng development, 120 tests; DEV-05 IN_PROGRESS theo D-108, 11 FR/91 TC baseline. [DEV-04](reports/DEV-04.md), [DP-01](reports/DP-01.md). Không nghiệm thu MVP/production.
+
+- 07/12/2026: DEV-05 COMPLETED cấp development theo D-108 và DoD DP-01; #178 merge `24bae921d8e0e44009360021b0d009d68c96f5bb`, CI main [47765554555](https://github.com/laphongten/echurch/actions/runs/47765554555) completed/success, 129 tests/152.823s, không PR mở; 91/91 TC có bằng chứng development, TH-07c/FIN-11 đã đối chiếu, U01–U11 snapshot và tích hợp service/HTTP hai tenant PASS. DEV-01–05 COMPLETED (5/5); TA-01 NOT_STARTED, DEP-01 NOT_STARTED; chờ giao TA-01 riêng, chưa nghiệm thu MVP/production. [DEV-05](reports/DEV-05.md).

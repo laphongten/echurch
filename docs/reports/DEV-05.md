@@ -1,6 +1,6 @@
 # DEV-05 — Báo cáo, hoàn thiện giao diện và tích hợp
 
-IN_PROGRESS ngày 07/12/2026 theo D-108 sau DEV-04 COMPLETED; baseline `9dea323d8d9e8458f20ec8e7ad011cbfc2cbb852`, CI main 47734386689 success. Nguồn [DP-01](DP-01.md), [SRS](../SRS.md), [ARCHITECTURE](../ARCHITECTURE.md), [UX-01](UX-01.md), [DEV-04](DEV-04.md).
+**COMPLETED — 07/12/2026, cấp phát triển theo D-108.** Khởi động ngày 07/12/2026 sau DEV-04 COMPLETED; baseline `9dea323d8d9e8458f20ec8e7ad011cbfc2cbb852`, CI main 47734386689 success. Nguồn [DP-01](DP-01.md), [SRS](../SRS.md), [ARCHITECTURE](../ARCHITECTURE.md), [UX-01](UX-01.md), [DEV-04](DEV-04.md).
 
 ## Phạm vi và DoD
 
@@ -213,3 +213,20 @@ SHA `8949e864d41c9354cdd5123364d086da6f147206`, main CI [47759506225](https://gi
 ## Checkpoint — final handoff reconciliation
 
 - 07/12/2026: rà bàn giao TH-07c/FIN-11 tại merge `24bae921d8e0e44009360021b0d009d68c96f5bb`. TH-07c: test_population_as_of_intervals_and_scope xác nhận unknown_outside=1, complete=false, CP reconciliation lịch sử outside_active=0/difference=1/cảnh báo; FIN-11: dashboard tái sử dụng finance projection, tổng HT đầy đủ 180/transfer in-out=0, partial 125, quỹ unit độc lập, hỗ trợ thực thu chi, cảnh báo theo quyền, export kỳ/phạm vi; các test tích hợp main #177 và PR #178 đã PASS. Báo cáo DEV-02 cập nhật 121/121 evidence development commit `9acb422`; DEV-04 bàn giao dashboard commit `fc394f6`. So sánh DEV-04 baseline tới #178 không đổi migration/dependency; chưa mở PR mới. CI main 47765554555 vẫn in_progress ở Run tests, các bước dependency/system/migration/legacy PASS. Còn xác minh CI main và kết luận DoD/đồng bộ ROADMAP; chưa COMPLETED, không mở TA-01/production/chi phí.
+
+## Kết luận Definition of Done — 07/12/2026
+
+Baseline code cuối `24bae921d8e0e44009360021b0d009d68c96f5bb`. CI PR #178 47765028624 và main [47765554555](https://github.com/laphongten/echurch/actions/runs/47765554555) completed/success, job 146449791688: 129 tests / 152.823s, OK. Dependency check, system check, migration check, migration upgrade/legacy fixture preservation PASS. Main sau baseline chỉ thay tài liệu; không có PR mở. Không có migration hoặc dependency mới trong DEV-05.
+
+| Tiêu chí DP-01/AGENTS | Kết quả cấp development và bằng chứng |
+|---|---|
+| 11 FR / 91 TC chủ trì | 91 A theo ma trận assertion tại #174, main CI 47761831454 và hồi quy cuối; 0 W/0 P theo ma trận development. Không đồng nghĩa 91 TC nghiệm thu riêng. |
+| Thống kê theo nguồn, thời điểm, scope/tenant/thiếu dữ liệu, distinct và không suy ngược phần ẩn | PASS development theo ma trận #146–174; TH-07c đã đối chiếu và đồng bộ DEV-02. |
+| Tổng/chi tiết/xuất chung projection, quyền và metadata, chống formula injection, tài chính web/XLSX/PDF/in | PASS development theo #154–174, finance HTTP và regression; FIN-11 dashboard đã đồng bộ DEV-04. |
+| U01–U11, D-110 và bốn tab Thiết lập | PASS HTTP và browser snapshot đại diện 1440/390, lỗi/rỗng/phạm vi/preview/confirm, focus, contrast palette; lỗi U05 đã sửa và tái kiểm #178. Không suy thành live browser E2E đầy đủ. |
+| Luồng hai HT đăng ký → thiết lập → TH → CP/BN → Tiễn–Đón → điều hành → tài chính → báo cáo/xuất | PASS development service/HTTP #176, test_mvp_two_tenant_business_journey và CI tích hợp cuối; test positive/negative, dữ liệu giả lập. |
+| Kiểm định phụ thuộc, tài liệu, checkpoint | PASS development; DEV-02/04 bàn giao đã đồng bộ; DEV-05/ROADMAP/WORKFLOW cập nhật đồng thời. |
+
+D-102 baseline CI 10.000 dòng/20 mẫu: summary p95 37.2ms, list p95 64.4ms, export 0.936s/259248 bytes. Đây là đo tuần tự development, không chứng minh SLA hay tải đồng thời theo ASD. Giữ các giới hạn: kiểm định độc lập toàn 72 FR/NFR/479 TC và các ca bổ sung D-099–104, live browser/thiết bị, email/TOTP và upload/download tích hợp, full security/log/repo review, tải D-102, backup/restore D-103, vận hành và nghiệm thu tại TA-01/DEP-01 theo DP-01. Không suy 129 tests là 479 TC; các ca DEV-01 chưa kiểm đầy đủ vẫn phải đối chiếu tại TA-01. Không nghiệm thu phần mềm hoặc production, không triển khai, không phát sinh chi phí.
+
+**COMPLETED — DEV-05 đạt DoD phát triển; 5/5 nhóm Source Code Development hoàn tất theo D-108. TA-01 đủ phụ thuộc nhưng chưa được giao, giữ NOT_STARTED; DEP-01 NOT_STARTED.**
