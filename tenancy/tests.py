@@ -803,6 +803,14 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(len(errors.exception.messages),2)
             data=election(*people[:2])
             token=preview(raw,"elect",None,data)["token"]
+            # TC-BCS-02f: only recorded election outcomes, never electronic ballot operations.
+            for operation in ("vote","ballot","cast_vote"):
+                with self.assertRaises(ValidationError):
+                    preview(raw,operation,None,data)
+                with self.assertRaises(ValidationError):
+                    confirm(raw,operation,None,data,token)
+            with self.assertRaises(ValidationError):
+                preview(raw,"elect",None,dict(data,votes=1))
             with tenant_transaction(tid):
                 self.assertFalse(DeaconMembership.objects.exists())
             with self.assertRaises(ValidationError):
@@ -9259,6 +9267,18 @@ class RegistrationTests(TransactionTestCase):
                 return confirm_entry(raw,fid,data,preview_entry(raw,fid,data)["token"])
             receipt=post("income",income,80,"2026-02-10")
             payment=post("expense",expense,150,"2026-03-10")
+            # TC-FIN-01e: the virtual outside-CP grouping cannot acquire a fund or post receipts.
+            with tenant_transaction(tid):
+                before_outside=list(Fund.objects.order_by("pk").values())
+                before_entries=list(FinEntry.objects.order_by("pk").values())
+            with self.assertRaises(DatabaseError),tenant_transaction(tid):
+                Fund.objects.create(tenant_id=tid,kind="unit",name="Ngoài Chi Phái",unit=None)
+            with self.assertRaises(PermissionDenied):
+                preview_entry(raw,"outside",{"request_id":str(uuid.uuid4()),"event_date":"2026-03-10",
+                    "kind":"income","category_id":income.pk,"amount":1,"method":"cash","content":"Denied fixture"})
+            with tenant_transaction(tid):
+                self.assertEqual(list(Fund.objects.order_by("pk").values()),before_outside)
+                self.assertEqual(list(FinEntry.objects.order_by("pk").values()),before_entries)
             with tenant_transaction(tid):
                 original=FinEntry.objects.get(pk=receipt)
             edit={"expected_version":1,"reason":"Correction","event_date":"2026-02-10",
@@ -9286,6 +9306,10 @@ class RegistrationTests(TransactionTestCase):
             locked=fund_report(raw,fid,date(2026,3,1),date(2026,3,31))
             self.assertEqual(locked["period"]["status"],"locked")
             self.assertEqual(locked["totals"]["closing"],30)
+            # TC-STAT-07h: the statistical overview must use the same locked-period totals.
+            locked_overview=finance_overview(raw,date(2026,3,1),date(2026,3,31))
+            self.assertEqual(locked_overview["church"]["funds"],[locked])
+            self.assertEqual(locked_overview["church"]["totals"]["closing"],30)
             with self.assertRaises(ValidationError):
                 confirm_period(raw,fid,"lock",march,preview["token"])
             with self.assertRaises(ValidationError):
@@ -9294,6 +9318,7 @@ class RegistrationTests(TransactionTestCase):
                 preview_change(raw,fid,payment,"cancel",cancel)
             self.assertEqual(fund_report(raw,fid,date(2026,3,1),date(2026,3,31)),locked)
             # Same-month reclassification without carry change is allowed.
+            self.assertEqual(finance_overview(raw,date(2026,3,1),date(2026,3,31)),locked_overview)
             p=preview_change(raw,fid,receipt,"edit",edit)
             self.assertNotIn("note",p["before"])
             with self.assertRaises(ValidationError):
@@ -9303,6 +9328,7 @@ class RegistrationTests(TransactionTestCase):
                 confirm_change(raw,fid,receipt,"edit",edit,p["token"])
             self.assertEqual(fund_report(raw,fid,date(2026,3,1),date(2026,3,31)),locked)
             reopen=dict(march,reason="Reconcile again")
+            self.assertEqual(finance_overview(raw,date(2026,3,1),date(2026,3,31)),locked_overview)
             with self.assertRaises(PermissionDenied):
                 preview_period(raw,fid,"reopen",reopen)
             with tenant_transaction(tid):
@@ -9335,6 +9361,9 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(AuditEvent.objects.filter(action__startswith="finance.period_").count(),3)
             relocked=fund_report(raw,fid,date(2026,3,1),date(2026,3,31))
             self.assertEqual((relocked["period"]["status"],relocked["totals"]["closing"]),("locked",180))
+            relocked_overview=finance_overview(raw,date(2026,3,1),date(2026,3,31))
+            self.assertEqual(relocked_overview["church"]["funds"],[relocked])
+            self.assertEqual(relocked_overview["church"]["totals"]["closing"],180)
             # Independent support is an ordinary expense and receipt, not an internal transfer.
             with tenant_transaction(tid):
                 unit=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="manual",name="Support fixture")
