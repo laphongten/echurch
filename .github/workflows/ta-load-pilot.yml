@@ -1,4 +1,4 @@
-name: TA-01 full-scale service and HTTP mixed pilot
+name: TA-01 staged service and HTTP mixed pilot
 
 on:
   pull_request:
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       http_seconds:
-        description: 'Mixed HTTPS workload duration (seconds); 1800 only after stable pilot'
+        description: '60-second diagnostic only, or 1800-second acceptance after short PASS'
         required: true
         default: '60'
         type: choice
@@ -16,18 +16,32 @@ on:
       resource_profile:
         description: 'Standard runner or shared 2-vCPU/3.8-GiB diagnostic cap'
         required: true
-        default: standard
+        default: vps-cap
         type: choice
         options: [standard, vps-cap]
 
 permissions:
   contents: read
 
+env:
+  DJANGO_SECRET_KEY: ci-load-fixture-not-for-production
+  DJANGO_DEBUG: "0"
+  DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,testserver
+  DJANGO_DB_NAME: echurch_load_ci
+  DJANGO_DB_USER: echurch_load_ci
+  DJANGO_DB_PASSWORD: ci_load_fixture_only
+  DJANGO_DB_HOST: 127.0.0.1
+  DJANGO_DB_PORT: "5432"
+  DJANGO_STATIC_ROOT: /tmp/echurch-load-ci-static
+  DJANGO_SETTINGS_MODULE: config.settings
+  LOAD_PROFILE: ${{ inputs.resource_profile || 'vps-cap' }}
+
 jobs:
-  service-read-pilot:
+  short-pilot:
+    name: 60-second diagnostic (required)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    services:
+    timeout-minutes: 15
+    services: &pilot_services
       postgres:
         image: postgres:16
         env:
@@ -43,21 +57,8 @@ jobs:
           --health-retries 5
           --cgroup-parent=echurchload.slice
     env:
-      DJANGO_SECRET_KEY: ci-load-fixture-not-for-production
-      DJANGO_DEBUG: "0"
-      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,testserver
-      DJANGO_DB_NAME: echurch_load_ci
-      DJANGO_DB_USER: echurch_load_ci
-      DJANGO_DB_PASSWORD: ci_load_fixture_only
-      DJANGO_DB_HOST: 127.0.0.1
-      DJANGO_DB_PORT: "5432"
-      DJANGO_STATIC_ROOT: /tmp/echurch-load-ci-static
-      DJANGO_SETTINGS_MODULE: config.settings
-      # PR changes to this acceptance workflow must exercise the full workload.
-      # Manual dispatch remains selectable for bounded diagnostic runs.
-      HTTP_LOAD_SECONDS: ${{ inputs.http_seconds || '1800' }}
-      LOAD_PROFILE: ${{ inputs.resource_profile || 'vps-cap' }}
-    steps:
+      HTTP_LOAD_SECONDS: '60'
+    steps: &pilot_steps
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -148,11 +149,11 @@ jobs:
                       GroupPermission(tenant=tenant, group=fund_group, action_code="finance.view"),
                       GroupPermission(tenant=tenant, group=fund_group, action_code="finance.create"),
                   ])
-                  if http_seconds == 1800:
-                      GroupPermission.objects.bulk_create([
-                          GroupPermission(tenant=tenant, group=church, action_code="report.view"),
-                          GroupPermission(tenant=tenant, group=church, action_code="org.view"),
-                      ])
+                  # Same grants and dashboard mix for both durations.
+                  GroupPermission.objects.bulk_create([
+                      GroupPermission(tenant=tenant, group=church, action_code="report.view"),
+                      GroupPermission(tenant=tenant, group=church, action_code="org.view"),
+                  ])
                   fund = Fund.objects.create(tenant=tenant, kind="self_support", name="Synthetic fund", start_date=day, opening_amount=100)
                   Fund.objects.create(tenant=tenant, kind="construction", name="Synthetic construction")
                   category = FinCategory.objects.create(tenant=tenant, fund=fund, kind="income", name="Synthetic income")
@@ -439,7 +440,7 @@ jobs:
                           # writes to one tenant in the ordinary distributed workload.
                           slot = (2*(block % 50)+(block//50)%2) if phase >= 8 else i % 100
                           kind = ("list" if phase < 4 else "report" if phase < 7 else
-                                  ("dashboard" if http_seconds == 1800 and block%2==0 else "home")
+                                  ("dashboard" if block%2==0 else "home")
                                   if phase == 7 else "preview" if phase == 8 else "confirm")
                           return phase, block, slot, kind
 
@@ -448,8 +449,9 @@ jobs:
                           # A request that waited this long has already missed every
                           # approved latency gate. Count it as an explicit failure,
                           # never a successful or omitted request.
-                          if time.monotonic()-scheduled > 30:
-                              return kind,time.monotonic()-scheduled,0,slot,"queue_deadline",None,scheduled
+                          began = time.monotonic()
+                          if began-scheduled > 30:
+                              return kind,began-scheduled,0,slot,"queue_deadline",None,scheduled,None
                           raw,tenant_id,fund_id,category_id = sessions[slot]
                           csrf = csrf_by_session[slot]
                           status = 0
@@ -494,7 +496,7 @@ jobs:
                                           assert status == 302 and dict(headers).get("Location")==f"/finance/funds/{fund_id}/entries/saved/"
                           except Exception as exc:
                               error = type(exc).__name__
-                          return kind,time.monotonic()-scheduled,status,slot,error,proof,scheduled
+                          return kind,time.monotonic()-scheduled,status,slot,error,proof,scheduled,began
 
                       host_before, db_before = pressure_snapshot(), db_snapshot()
                       sampler = start_wait_sampler()
@@ -526,16 +528,21 @@ jobs:
                               if future.cancelled():
                                   _, _, slot, kind = request_identity(i)
                                   scheduled = started+i/20
-                                  mixed.append((kind,time.monotonic()-scheduled,0,slot,"drain_deadline",None,scheduled))
+                                  mixed.append((kind,time.monotonic()-scheduled,0,slot,"drain_deadline",None,scheduled,None))
                               else:
                                   mixed.append(future.result())
                       duration = time.monotonic()-started
                       failures = Counter((row[0],row[2],row[4]) for row in mixed if row[4])
-                      kinds = ("list","report","home","dashboard","preview","confirm") if http_seconds==1800 else ("list","report","home","preview","confirm")
+                      kinds = ("list","report","home","dashboard","preview","confirm")
                       for kind in kinds:
                           rows = [row for row in mixed if row[0]==kind]
                           latency = p95([row[1] for row in rows])
-                          print("HTTP",kind,"count",len(rows),"scheduled_p95_s",round(latency,4),flush=True)
+                          started_rows = [row for row in rows if row[7] is not None]
+                          queue_p95 = round(p95([row[7]-row[6] for row in started_rows]),4) if started_rows else None
+                          work_p95 = round(p95([max(0,row[1]-(row[7]-row[6])) for row in started_rows]),4) if started_rows else None
+                          print("HTTP",kind,"count",len(rows),"scheduled_p95_s",round(latency,4),
+                              "worker_queue_p95_s",queue_p95,"worker_elapsed_p95_s",work_p95,
+                              "failures",sum(bool(row[4]) for row in rows),flush=True)
                       print("HTTP accounted",len(mixed),"attempted",sum(row[4] not in ("queue_deadline","drain_deadline") for row in mixed),
                           "successful",sum(not row[4] for row in mixed),"elapsed_s",round(duration,2),
                           "successful_throughput",round(sum(not row[4] for row in mixed)/duration,2),
@@ -592,3 +599,14 @@ jobs:
               echo "shared slice $name"; cat "/sys/fs/cgroup/echurchload.slice/$name" || true
             done
           fi
+
+  full-acceptance:
+    name: 30-minute acceptance (after diagnostic PASS)
+    needs: short-pilot
+    if: ${{ github.event_name == 'pull_request' || inputs.http_seconds == '1800' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services: *pilot_services
+    env:
+      HTTP_LOAD_SECONDS: '1800'
+    steps: *pilot_steps
