@@ -946,7 +946,8 @@ def dashboard_choices(p):
     return ([("all","Toàn bộ phạm vi được phép")] + choices) if church_report or funds or choices else []
 
 
-def report_dashboard(p, day, *, selection="all"):
+def report_dashboard(p, day, *, selection="all", group="all", state="active", gender="",
+                     age_min=None, age_max=None, new_believer="", prayer_start=None, prayer_end=None):
     """U10 projections under the caller's authenticated tenant transaction.
 
     Never invoke the public session wrappers inside this transaction.
@@ -957,11 +958,25 @@ def report_dashboard(p, day, *, selection="all"):
     from finance.reports import _finance_dashboard
     if type(day) is not date or day > timezone.localdate():
         raise ValidationError("Ngày báo cáo không hợp lệ.")
+    groups = {"all","Tín Hữu","Nhân khẩu và mới tin Chúa","Chi Phái","Ban Ngành và Ban con",
+              "Tiễn–Đón","Hội Nhánh và Điểm Nhóm","Nhân sự điều hành","Gia đình","Tài chính"}
+    if group not in groups or state not in ("active","inactive","deceased","all"):
+        raise ValidationError("Nhóm hoặc trạng thái báo cáo không hợp lệ.")
+    filtered = state != "active" or gender or age_min is not None or age_max is not None or new_believer
+    if filtered and group not in ("Nhân khẩu và mới tin Chúa","Ban Ngành và Ban con","Gia đình","Hội Nhánh và Điểm Nhóm"):
+        raise ValidationError("Chọn nhóm thống kê phù hợp với bộ lọc.")
+    if group=="Hội Nhánh và Điểm Nhóm" and (state not in ("active","inactive") or new_believer):
+        raise ValidationError("Bộ lọc cơ sở không hợp lệ.")
+    if (prayer_start is not None or prayer_end is not None) and group!="Nhân khẩu và mới tin Chúa":
+        raise ValidationError("Khoảng cầu nguyện chỉ dùng cho báo cáo nhân khẩu.")
+    filters=dict(gender=gender,age_min=age_min,age_max=age_max,new_believer=new_believer)
     choices = dict(dashboard_choices(p))
     if selection not in choices:
         raise PermissionDenied()
     unit = None if selection == "all" else OrganizationUnit.objects.get(tenant_id=p.tenant_id, pk=int(selection), active=True)
     uid = unit.pk if unit else None
+    if group=="Gia đình" and unit and unit.kind in ("hn","dn") and state!="active":
+        raise ValidationError("Gia đình tại cơ sở dùng trạng thái đang sinh hoạt tại cơ sở.")
     church = Scope("church", p.tenant_id)
     historical = day < timezone.localdate()
     church_history = not historical or permission_tuple_exists(p, church, "audit.view", "history")
@@ -975,6 +990,8 @@ def report_dashboard(p, day, *, selection="all"):
     def metrics(obj, pairs):
         return [metric(label,obj.get(key)) for key,label in pairs]
     def add(title, data, rows, *, note=""):
+        if group not in ("all",title):
+            return
         sections.append({"title":title,"rows":rows,"note":note,
             "partial":data.get("partial_scope",False),"incomplete":data.get("complete") is False})
     def permitted(fn):
@@ -982,7 +999,7 @@ def report_dashboard(p, day, *, selection="all"):
             return fn()
         except PermissionDenied:
             return None
-    if unit is None or unit.kind == "cp":
+    if (unit is None or unit.kind == "cp") and group in ("all","Tín Hữu","Nhân khẩu và mới tin Chúa"):
         branch = uid if unit else "church"
         if (unit and unit_history) or (unit is None and church_history):
             d = permitted(lambda:_population_summary(p,day,branch=branch))
@@ -990,9 +1007,9 @@ def report_dashboard(p, day, *, selection="all"):
                 rows = metrics(d,[("total","Tín Hữu chính thức"),("missing_state","Thiếu trạng thái")])
                 rows += metrics(d["states"],[("active","Đang sinh hoạt"),("inactive","Ngưng sinh hoạt"),("deceased","Qua đời")])
                 add("Tín Hữu",d,rows)
-            d = permitted(lambda:_demographic_summary(p,day,branch=branch))
+            d = permitted(lambda:_demographic_summary(p,day,branch=branch,state=state,prayer_start=prayer_start,prayer_end=prayer_end,**filters)) if group in ("all","Nhân khẩu và mới tin Chúa") else None
             if d is not None:
-                rows = metrics(d,[("selected_total","Đang sinh hoạt")])
+                rows = metrics(d,[("selected_total","Tín Hữu theo bộ lọc"),("filter_unknown","Thiếu dữ liệu bộ lọc")])
                 if d["gender"] is not None:
                     rows += metrics(d["gender"],[("male","Nam"),("female","Nữ"),("missing","Chưa khai giới tính"),("unknown_history","Thiếu lịch sử giới tính")])
                 if d["ages"] is not None:
@@ -1000,8 +1017,10 @@ def report_dashboard(p, day, *, selection="all"):
                     rows += [metric(str(age)+" tuổi",n) for age,n in sorted(d["ages"]["distribution"].items())]
                 if d["new_believers"] is not None:
                     rows += metrics(d["new_believers"],[("count","Tín Hữu mới tin Chúa"),("unknown_history","Thiếu lịch sử phân loại")])
+                if d["prayer"] is not None:
+                    rows += metrics(d["prayer"],[("count","Cầu nguyện tin Chúa trong kỳ"),("unknown_history","Thiếu lịch sử ngày cầu nguyện")])
                 add("Nhân khẩu và mới tin Chúa",d,rows)
-    if unit is None:
+    if unit is None and group in ("all","Chi Phái"):
         # A church viewer needs the separate history grant for old totals.
         d = permitted(lambda:_cp_overview(p,day)) if church_history else None
         if d is not None:
@@ -1009,8 +1028,8 @@ def report_dashboard(p, day, *, selection="all"):
             if not d["partial_scope"]:
                 rows += metrics(d,[("church_active","Đang sinh hoạt HT"),("outside_active","Ngoài Chi Phái"),("difference","Chênh lệch đối chiếu")])
             add("Chi Phái",d,rows,note="Đang sinh hoạt; tên đơn vị hiện tại.")
-    if (unit is None and church_history) or (unit and unit.kind=="bn" and unit_history):
-        d = permitted(lambda:_bn_overview(p,day,unit_id=uid))
+    if group in ("all","Ban Ngành và Ban con","Tiễn–Đón") and ((unit is None and church_history) or (unit and unit.kind=="bn" and unit_history)):
+        d = permitted(lambda:_bn_overview(p,day,unit_id=uid,state=state,**filters)) if group!="Tiễn–Đón" else None
         if d is not None:
             rows=[]
             for row in d["departments"]:
@@ -1021,7 +1040,7 @@ def report_dashboard(p, day, *, selection="all"):
             if not d["partial_scope"]:
                 rows += metrics(d,[("church_total","Tín Hữu HT đang sinh hoạt"),("primary_total","Ban chính theo tuổi"),("supplement_total","Phụ Nữ bổ sung"),("unclassified","Chưa phân Ban chính")])
             add("Ban Ngành và Ban con",d,rows)
-        if not historical:
+        if not historical and group in ("all","Tiễn–Đón"):
             cycle=AgeCycle.objects.filter(tenant_id=p.tenant_id).order_by("-cutoff_date","-pk").first()
             if cycle:
                 d=permitted(lambda:_age_cycle_statistics(p,cycle.pk,unit_id=uid))
@@ -1035,14 +1054,14 @@ def report_dashboard(p, day, *, selection="all"):
                     else:
                         rows.append(metric("Kết quả",None))
                     add("Tiễn–Đón",d,rows,note="Dự kiến, không đổi hiện hành" if d["projection"] is not None else "Kết quả ghi nhận hoặc chưa có dữ liệu.")
-    if unit is None or unit.kind in ("hn","dn"):
-        d=permitted(lambda:_base_overview(p,day,unit_id=uid))
+    if group in ("all","Hội Nhánh và Điểm Nhóm") and (unit is None or unit.kind in ("hn","dn")):
+        d=permitted(lambda:_base_overview(p,day,unit_id=uid,state=state,gender=gender,age_min=age_min,age_max=age_max))
         if d is not None:
             rows=metrics(d,[("visible_unique","Người duy nhất"),("visible_relations","Lượt sinh hoạt cơ sở"),("visible_official","Chính thức"),("visible_external","Bên ngoài")])
             for row in d["units"]:
                 rows += [metric(row["current_name"]+" — "+label,row[key]) for key,label in (("total","Tổng"),("official","Chính thức"),("external","Bên ngoài"))]
             add("Hội Nhánh và Điểm Nhóm",d,rows,note="Không cộng vào tổng Tín Hữu HT.")
-    d=permitted(lambda:_leadership_summary(p,day,unit_id=uid))
+    d=permitted(lambda:_leadership_summary(p,day,unit_id=uid)) if group in ("all","Nhân sự điều hành") else None
     if d is not None:
         rows=metrics(d,[("visible_people","Người duy nhất"),("visible_assignments","Lượt chức vụ"),("visible_multi_assignment_people","Người kiêm nhiệm")])
         if d["church"] is not None:
@@ -1054,13 +1073,13 @@ def report_dashboard(p, day, *, selection="all"):
             if row["warnings"] is not None:
                 rows.append(metric(row["current_name"]+" — Cảnh báo",row["warnings"]["cases"]))
         add("Nhân sự điều hành",d,rows)
-    d=permitted(lambda:_family_summary(p,day,scope=uid if unit else "church"))
+    d=permitted(lambda:_family_summary(p,day,scope=uid if unit else "church",state="base" if unit and unit.kind in ("hn","dn") else state,**filters)) if group in ("all","Gia đình") else None
     if d is not None:
         rows=metrics(d,[("total","Gia đình"),("linked_people","Tín Hữu liên kết"),("unlinked_people","Tín Hữu chưa liên kết")])
         if d["stats"] is not None:
             rows+=metrics(d["stats"],[("yes","Có người chưa tin Chúa"),("no","Không"),("unknown","Chưa khai báo"),("missing","Có nhưng chưa rõ số"),("declared","Số người đã khai báo"),("rate","Tỷ lệ có (%)")])
         add("Gia đình",d,rows)
-    d=permitted(lambda:_finance_dashboard(p,day.replace(day=1),day,unit_id=uid))
+    d=permitted(lambda:_finance_dashboard(p,day.replace(day=1),day,unit_id=uid)) if group in ("all","Tài chính") else None
     if d is not None:
         rows=[]
         money=(("carry_forward","Tồn đầu"),("opening_in_period","Khởi tạo"),("income","Thu"),("expense","Chi"),("transfer_in","Kết chuyển vào"),("transfer_out","Kết chuyển ra"),("adjustment","Điều chỉnh"),("closing","Tồn cuối"))
@@ -1074,4 +1093,71 @@ def report_dashboard(p, day, *, selection="all"):
             note="Kỳ "+d["start"]+" đến "+d["end"]+"; cảnh báo ngày "+d["alerts_as_of"]+". Không cộng tiền các đơn vị.")
     if not sections:
         raise PermissionDenied()
-    return {"as_of":day.isoformat(),"selection":selection,"scope_label":choices[selection],"sections":sections}
+    return {"as_of":day.isoformat(),"selection":selection,"scope_label":choices[selection],"sections":sections,
+            "group":group,"filters":{**filters,"state":state,"prayer_start":prayer_start,"prayer_end":prayer_end}}
+
+
+def dashboard_export_allowed(p, dashboard):
+    """One explicit non-finance group; exact authority, no mixed-scope export.
+
+    Require field export rights for all field-based metrics included in the
+    projection. Finance continues through its existing per-fund export.
+    """
+    group = dashboard["group"]
+    if group in ("all","Tài chính") or len(dashboard["sections"]) != 1:
+        return False
+    church = Scope("church",p.tenant_id)
+    selected = dashboard["selection"]
+    scope = church if selected=="all" else Scope("unit",int(selected))
+    if selected=="all" and (dashboard["sections"][0]["partial"] or
+            not permission_tuple_exists(p,church,"report.view")):
+        return False
+    required = [""]
+    if group in ("Tín Hữu","Nhân khẩu và mới tin Chúa","Chi Phái","Ban Ngành và Ban con",
+                 "Tiễn–Đón","Hội Nhánh và Điểm Nhóm","Nhân sự điều hành","Gia đình"):
+        required += ["identity","state"]
+    if group=="Nhân khẩu và mới tin Chúa" or dashboard["filters"]["new_believer"]:
+        required += ["spiritual"]
+    if group=="Gia đình":
+        required += ["family"]
+    # Explicit unit selection must use a grant on the very same scope, or
+    # a full church grant, never a mix of unrelated scopes.
+    full = all(permission_tuple_exists(p,church,a) for a in ("report.view","org.view"))
+    candidates = [church] if scope.kind=="church" or full else [scope]
+    return any(all(permission_tuple_exists(p,authority,"report.export",field)
+                   for field in required) and
+               permission_tuple_exists(p,authority,"report.view") and
+               (authority.kind=="unit" or scope.kind=="church" or
+                permission_tuple_exists(p,authority,"org.view"))
+               for authority in candidates)
+
+
+def export_dashboard(p, dashboard):
+    from .access import effective_grants
+    from .member_xlsx import member_workbook
+    from .models import Tenant
+    if not dashboard_export_allowed(p,dashboard):
+        raise PermissionDenied()
+    grants=set(effective_grants(p.tenant_id,p.member_id,timezone.now()).values_list("pk",flat=True))
+    section=dashboard["sections"][0]
+    rows=section["rows"]
+    if len(rows)>20000:
+        raise ValidationError("Báo cáo vượt 20.000 dòng.")
+    metadata=[("Hội Thánh",Tenant.objects.get(pk=p.tenant_id).name),
+        ("Phạm vi",dashboard["scope_label"]),("Nhóm",section["title"]),
+        ("Ngày thống kê",dashboard["as_of"]),("Thời điểm xuất",timezone.localtime().isoformat()),
+        ("Phạm vi một phần","Có" if section["partial"] else "Không"),
+        ("Thiếu dữ liệu","Có" if section["incomplete"] else "Không"),("Ghi chú",section["note"])]
+    metadata += [(key,value if value not in ("",None) else "Không chọn")
+                 for key,value in dashboard["filters"].items()]
+    payload=member_workbook([("label","Chỉ tiêu"),("value","Giá trị")],rows,metadata,sheet_name="Báo cáo")
+    if len(payload)>20*1024*1024:
+        raise ValidationError("File vượt 20 MiB.")
+    if not grants.issubset(set(effective_grants(p.tenant_id,p.member_id,timezone.now()).values_list("pk",flat=True))) or not dashboard_export_allowed(p,dashboard):
+        raise PermissionDenied()
+    AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,action="report.export",
+        object_kind="statistics_report",object_id=str(p.tenant_id),result="success",
+        after={"scope":dashboard["selection"],"group":dashboard["group"],"as_of":dashboard["as_of"],
+               "filters":{key:str(value) if value is not None else None for key,value in dashboard["filters"].items()},
+               "format":"xlsx","rows":len(rows)})
+    return payload

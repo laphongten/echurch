@@ -9851,6 +9851,42 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 GroupPermission.objects.create(tenant_id=tid, group=unit_group, action_code="person.view", field_group="identity")
             filtered = bn_overview(raw, gender="female")
+            params={"scope":str(bn.pk),"group":"Ban Ngành và Ban con","gender":"female"}
+            filtered_web=client.get("/reports/",params,secure=True)
+            self.assertContains(filtered_web,"Age fixture")
+            self.assertNotContains(filtered_web,"Women fixture")
+            self.assertNotContains(filtered_web,"Xuất Excel nhóm đang xem")
+            self.assertEqual(client.post("/reports/export/",params,secure=True).status_code,403)
+            self.assertEqual(client.get("/reports/export/",params,secure=True).status_code,405)
+            self.assertEqual(client.get("/reports/",dict(params,age_min=25,age_max=10),secure=True).status_code,400)
+            self.assertEqual(client.get("/reports/",dict(params,new_believer="yes"),secure=True).status_code,403)
+            with tenant_transaction(tid):
+                for field in ("","identity","state"):
+                    GroupPermission.objects.create(tenant_id=tid,group=unit_group,action_code="report.export",field_group=field)
+            filtered_web=client.get("/reports/",params,secure=True)
+            self.assertContains(filtered_web,"Xuất Excel nhóm đang xem")
+            from io import BytesIO
+            from zipfile import ZipFile
+            result=client.post("/reports/export/",params,secure=True)
+            self.assertEqual(result.status_code,200)
+            self.assertIn("no-store",result["Cache-Control"])
+            with ZipFile(BytesIO(result.content)) as book:
+                sheet=book.read("xl/worksheets/sheet1.xml").decode()
+                meta=book.read("xl/worksheets/sheet2.xml").decode()
+                self.assertIn("Age fixture",sheet)
+                self.assertNotIn("Women fixture",sheet)
+                self.assertNotIn("Fixture A",sheet)
+                self.assertIn("female",meta)
+                self.assertIn("Thời điểm xuất",meta)
+                self.assertIn("Ngày thống kê",meta)
+            with tenant_transaction(tid):
+                from .models import AuditEvent
+                event=AuditEvent.objects.filter(action="report.export",object_kind="statistics_report").latest("pk")
+                self.assertEqual(event.actor_id,owner.pk)
+                self.assertEqual(event.after["scope"],str(bn.pk))
+                self.assertEqual(event.after["filters"]["gender"],"female")
+            self.assertEqual(client.post("/reports/export/",dict(params,scope=str(women.pk)),secure=True).status_code,403)
+            self.assertEqual(client.post("/reports/export/",dict(params,format="pdf"),secure=True).status_code,403)
             self.assertEqual(filtered["departments"][0]["members"],1)
             self.assertIsNone(filtered["church_total"])
             with self.assertRaises(PermissionDenied):
@@ -9861,6 +9897,7 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(PermissionDenied):
                 bn_overview(raw)
             self.assertEqual(client.get("/reports/",secure=True).status_code,403)
+            self.assertEqual(client.post("/reports/export/",params,secure=True).status_code,403)
 
 
     def test_base_statistics_as_of_capacity_and_scope(self):
