@@ -15,7 +15,7 @@ from tenancy.scope_policy import Scope, permission_tuple_exists
 
 from .models import Fund, FinCategory
 from .privacy import donor_read
-from .reports import (_authorized_report_fund, _finance_overview, _fund_report,
+from .reports import (_authorized_report_fund, _finance_dashboard, _fund_report,
                       _entry_report, _monthly_comparison, _movement_report,
                       _settlement_report, can_report, dates, selected_dates, _fund_alerts)
 from .exports import (export_finance, export_overview, export_special_report,
@@ -129,7 +129,7 @@ def overview_view(request):
         if request.method == "POST" and not form.is_valid():
             return render(request,"finance/overview.html",context,status=400)
         start,end = (form.cleaned_data["start"],form.cleaned_data["end"]) if form.is_bound else dates()
-        report = _finance_overview(principal,start,end)
+        report = _finance_dashboard(principal,start,end)
         for row in report["church"]["funds"] + report["units"]:
             decorate(row)
         context.update(report=report, church_amounts=amounts(report["church"]["totals"]),
