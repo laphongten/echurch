@@ -13,6 +13,12 @@ on:
         default: '60'
         type: choice
         options: ['60', '1800']
+      resource_profile:
+        description: 'Standard runner or shared 2-vCPU/3.8-GiB diagnostic cap'
+        required: true
+        default: standard
+        type: choice
+        options: [standard, vps-cap]
 
 permissions:
   contents: read
@@ -35,6 +41,7 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+          --cgroup-parent=echurch-load.slice
     env:
       DJANGO_SECRET_KEY: ci-load-fixture-not-for-production
       DJANGO_DEBUG: "0"
@@ -49,6 +56,8 @@ jobs:
       # PR changes to this acceptance workflow must exercise the full workload.
       # Manual dispatch remains selectable for bounded diagnostic runs.
       HTTP_LOAD_SECONDS: ${{ inputs.http_seconds || '1800' }}
+      LOAD_PROFILE: ${{ inputs.resource_profile || 'vps-cap' }}
+      PG_CONTAINER: ${{ job.services.postgres.id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -66,7 +75,31 @@ jobs:
           set -euo pipefail
           test "$DJANGO_DB_NAME" = echurch_load_ci
           test "$DJANGO_DB_HOST" = 127.0.0.1
-          python <<'PY'
+          launch=(python)
+          if [ "$LOAD_PROFILE" = vps-cap ]; then
+            # Enforce a single shared CPU/RAM budget for DB, app and load generator.
+            # Do not silently fall back to unrestricted runner resources.
+            test "$(docker info --format '{{.CgroupDriver}}')" = systemd
+            db_pid=$(docker inspect --format '{{.State.Pid}}' "$PG_CONTAINER")
+            grep -F '/echurch-load.slice/' "/proc/$db_pid/cgroup"
+            sudo systemctl set-property --runtime echurch-load.slice CPUQuota=200% MemoryMax=3891M MemorySwapMax=0
+            cg=/sys/fs/cgroup/echurch-load.slice
+            test "$(awk '{print $1/$2}' "$cg/cpu.max")" = 2
+            test "$(cat "$cg/memory.max")" = 4080009216
+            test "$(cat "$cg/memory.swap.max")" = 0
+            printf 'Shared diagnostic cgroup: '; cat "$cg/cpu.max" "$cg/memory.max" "$cg/memory.swap.max"
+            launch=(sudo systemd-run --scope --quiet --slice=echurch-load.slice --unit=echurch-load-work
+              /usr/bin/sudo -u "$(id -un)" /usr/bin/env "PATH=$PATH"
+              "DJANGO_SECRET_KEY=$DJANGO_SECRET_KEY" "DJANGO_DEBUG=$DJANGO_DEBUG"
+              "DJANGO_ALLOWED_HOSTS=$DJANGO_ALLOWED_HOSTS" "DJANGO_DB_NAME=$DJANGO_DB_NAME"
+              "DJANGO_DB_USER=$DJANGO_DB_USER" "DJANGO_DB_PASSWORD=$DJANGO_DB_PASSWORD"
+              "DJANGO_DB_HOST=$DJANGO_DB_HOST" "DJANGO_DB_PORT=$DJANGO_DB_PORT"
+              "DJANGO_STATIC_ROOT=$DJANGO_STATIC_ROOT" "DJANGO_SETTINGS_MODULE=$DJANGO_SETTINGS_MODULE"
+              "HTTP_LOAD_SECONDS=$HTTP_LOAD_SECONDS" "LOAD_PROFILE=$LOAD_PROFILE" "$(command -v python)")
+          else
+            test "$LOAD_PROFILE" = standard
+          fi
+          "${launch[@]}" <<'PY'
           import django
           django.setup()
           import math
@@ -90,6 +123,10 @@ jobs:
 
           assert connection.settings_dict["NAME"] == "echurch_load_ci"
           assert not Tenant.objects.exists(), "Expected fresh synthetic database"
+          if os.environ["LOAD_PROFILE"] == "vps-cap":
+              assert "/echurch-load.slice/" in Path("/proc/self/cgroup").read_text()
+              assert Path("/sys/fs/cgroup/echurch-load.slice/memory.max").read_text().strip() == "4080009216"
+          print("Resource profile:",os.environ["LOAD_PROFILE"],flush=True)
           http_seconds = int(os.environ["HTTP_LOAD_SECONDS"])
           assert http_seconds in (60,1800)
           http_count = http_seconds * 20
@@ -164,6 +201,12 @@ jobs:
           print("Seed seconds:", round(time.monotonic()-start, 2), "database bytes:", db_bytes, flush=True)
 
           # Record host pressure and database counters while work is running, not just after it stops.
+          def slice_stats(label):
+              if os.environ["LOAD_PROFILE"] == "vps-cap":
+                  root=Path("/sys/fs/cgroup/echurch-load.slice")
+                  for name in ("cpu.stat","memory.current","memory.peak","memory.events","cpu.pressure","memory.pressure"):
+                      print(label,"shared cgroup",name,(root/name).read_text().strip().replace("\n",";"),flush=True)
+
           def pressure_snapshot():
               cpu = [int(x) for x in Path("/proc/stat").read_text().splitlines()[0].split()[1:]]
               available = next(int(x.split()[1]) for x in Path("/proc/meminfo").read_text().splitlines() if x.startswith("MemAvailable:"))
@@ -187,6 +230,7 @@ jobs:
                   "iowait_pct",round(100*delta[4]/total,2),"steal_pct",round(100*delta[7]/total,2),
                   "available_kib_start_end",start_host[1],end_host[1],"pressure_start",start_host[2],"pressure_end",end_host[2],flush=True)
               print(label,"DB counter deltas commit/read/hit/temp/deadlocks",tuple(b-a for a,b in zip(start_db,db_snapshot())),flush=True)
+              slice_stats(label)
 
           # Sample database wait classes without SQL text, query parameters or session identities.
           def start_wait_sampler():
@@ -515,3 +559,8 @@ jobs:
           free -m
           df -h .
           docker stats --no-stream --format '{{.CPUPerc}} {{.MemUsage}} {{.BlockIO}}'
+          if [ "$LOAD_PROFILE" = vps-cap ]; then
+            for name in cpu.max cpu.stat memory.max memory.peak memory.events memory.swap.max; do
+              echo "shared slice $name"; cat "/sys/fs/cgroup/echurch-load.slice/$name" || true
+            done
+          fi
