@@ -101,6 +101,16 @@ class FinanceReportHTTPTests(TransactionTestCase):
             report=client.post(url,data, secure=True)
             self.assertContains(report,"125")
             self.assertNotContains(report,"Private fixture")
+            calendar=dict(data,period="month",year="2026",number="1")
+            selected=client.post(url,calendar,secure=True)
+            self.assertEqual(selected.status_code,200)
+            self.assertEqual((selected.context["report"]["start"],selected.context["report"]["end"]),("2026-01-01","2026-01-31"))
+            self.assertContains(selected,"Cảnh báo tài chính hiện tại")
+            self.assertNotContains(selected,"Private fixture")
+            self.assertEqual(client.post(url,dict(calendar,period="quarter",number="5"),secure=True).status_code,400)
+            self.assertEqual(client.post(url,dict(calendar,period="program"),secure=True).status_code,400)
+            self.assertEqual(client.post(url,dict(calendar,closure_check="1"),secure=True).status_code,403)
+
             self.assertEqual(client.post(export,dict(data,format="xlsx"), secure=True).status_code,403)
             self.assertEqual(client.post(url,dict(data,mode="entries"), secure=True).status_code,400)
             with tenant_transaction(tid):
@@ -110,7 +120,7 @@ class FinanceReportHTTPTests(TransactionTestCase):
             self.assertContains(detail,"UI-FIXTURE")
             self.assertNotContains(detail,"Private fixture")
             self.assertEqual(client.post(url,dict(data,mode="entries",keyword="Private"), secure=True).status_code,403)
-            xlsx=client.post(export,dict(data,format="xlsx"), secure=True)
+            xlsx=client.post(export,dict(calendar,format="xlsx"), secure=True)
             self.assertEqual(xlsx.status_code,200)
             self.assertIn("no-store",xlsx["Cache-Control"])
             with ZipFile(BytesIO(xlsx.content)) as archive:

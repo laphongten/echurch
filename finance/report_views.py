@@ -17,19 +17,36 @@ from .models import Fund, FinCategory
 from .privacy import donor_read
 from .reports import (_authorized_report_fund, _finance_overview, _fund_report,
                       _entry_report, _monthly_comparison, _movement_report,
-                      _settlement_report, can_report, dates)
+                      _settlement_report, can_report, dates, selected_dates, _fund_alerts)
 from .exports import (export_finance, export_overview, export_special_report,
                       LABELS, LOCK_LABELS, DATA_LABELS, SETTLEMENT_LABELS)
 
 
 class PeriodForm(forms.Form):
-    start = forms.DateField(label="Từ ngày", widget=forms.DateInput(attrs={"type":"date"}))
-    end = forms.DateField(label="Đến ngày", widget=forms.DateInput(attrs={"type":"date"}))
+    period = forms.ChoiceField(label="Chọn kỳ", choices=[("range","Khoảng ngày"),("month","Tháng"),("quarter","Quý"),("year","Năm")], required=False)
+    year = forms.IntegerField(label="Năm", min_value=1, max_value=9999, required=False)
+    number = forms.IntegerField(label="Số tháng (1–12) / quý (1–4)", min_value=1, max_value=12, required=False)
+    start = forms.DateField(label="Từ ngày (khoảng ngày)", required=False, widget=forms.DateInput(attrs={"type":"date"}))
+    end = forms.DateField(label="Đến ngày (khoảng ngày)", required=False, widget=forms.DateInput(attrs={"type":"date"}))
+
+    def __init__(self,*args,fund=None,**kwargs):
+        super().__init__(*args,**kwargs)
+        self.fund=fund
+        if fund and fund.kind==Fund.Kind.SEASON and fund.start_date:
+            self.fields["period"].choices=list(self.fields["period"].choices)+[("program","Toàn chương trình")]
 
     def clean(self):
-        data = super().clean()
-        if "start" in data and "end" in data:
-            dates(data["start"], data["end"])
+        data=super().clean()
+        if self.errors:
+            return data
+        period=data.get("period") or "range"
+        start,end=data.get("start"),data.get("end")
+        year,number=data.get("year"),data.get("number")
+        # Explicit calendar selection ignores the default date widgets; never
+        # use their values for the report or its export.
+        if period!="range":
+            start=end=None
+        data["start"],data["end"]=selected_dates(self.fund,period,year,number,start,end)
         return data
 
 
@@ -57,7 +74,7 @@ class ReportForm(PeriodForm):
 
 def initial_period():
     start, end = dates()
-    return {"start": start.isoformat(), "end": end.isoformat(), "mode":"summary"}
+    return {"period":"range","start": start.isoformat(), "end": end.isoformat(), "mode":"summary"}
 
 
 def validate_post(request, allowed):
@@ -102,7 +119,7 @@ def can_open_reports(principal):
 @require_http_methods(["GET","POST"])
 @sensitive_post_parameters()
 def overview_view(request):
-    validate_post(request, {"csrfmiddlewaretoken","start","end"})
+    validate_post(request, set(PeriodForm.base_fields)|{"csrfmiddlewaretoken"})
     with account_access(raw_session(request)) as principal:
         if not can_open_reports(principal):
             raise PermissionDenied()
@@ -131,8 +148,8 @@ def fund_view(request,fund_id):
     with account_access(raw) as principal:
         fund = _authorized_report_fund(principal,fund_id)
         options = report_options(principal,fund)
-        form = ReportForm(request.POST if request.method=="POST" else None,initial=initial_period(),**options)
-        allowed = set(form.fields) | {"csrfmiddlewaretoken","page"}
+        form = ReportForm(request.POST if request.method=="POST" else None,initial=initial_period(),fund=fund,**options)
+        allowed = set(form.fields) | {"csrfmiddlewaretoken","page","closure_check"}
         validate_post(request,allowed)
         context = dict(context_base(principal),fund_name=fund.name,fund_id=fund.pk,
                        unit_name=fund.unit.name if fund.unit_id else "Hội Thánh",form=form)
@@ -179,6 +196,12 @@ def fund_view(request,fund_id):
         context["can_reprocess_season"] = reprocess_allowed(principal,fund)
         if mode=="transfer":
             transfer_actions(principal,fund,report["rows"])
+        closure_check=request.POST.get("closure_check","0")
+        if closure_check not in ("0","1") or (closure_check=="1" and fund.kind!=Fund.Kind.UNIT):
+            raise PermissionDenied()
+        context["alerts"]=_fund_alerts(principal,fund,closure_check=closure_check=="1")
+        context["closure_checked"]=closure_check=="1"
+        context["is_unit"]=fund.kind==Fund.Kind.UNIT
         context.update(report=report,mode=mode,can_export=can_export,show_donor=options["donor"],
                        previous=page-1 if page>1 else None,
                        next_page=page+1 if page<report.get("pages",1) else None)
@@ -205,7 +228,7 @@ def response_for(payload,format):
 @require_POST
 @sensitive_post_parameters()
 def overview_export_view(request):
-    validate_post(request,{"csrfmiddlewaretoken","start","end","format"})
+    validate_post(request,set(PeriodForm.base_fields)|{"csrfmiddlewaretoken","format"})
     form=PeriodForm(request.POST)
     format=request.POST.get("format")
     if not form.is_valid() or format not in ("xlsx","print"):
@@ -228,7 +251,7 @@ def fund_export_view(request,fund_id):
         if not permission_tuple_exists(principal,Scope("fund",fund.pk),"report.export"):
             raise PermissionDenied()
         options=report_options(principal,fund)
-    form=ReportForm(request.POST,**options)
+    form=ReportForm(request.POST,fund=fund,**options)
     validate_post(request,set(form.fields)|{"csrfmiddlewaretoken","format"})
     format=request.POST.get("format")
     if not form.is_valid() or format not in ("xlsx","print"):
