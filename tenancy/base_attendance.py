@@ -71,6 +71,8 @@ def list_attendance(raw,unit_id,params,*,export=False):
         if scope is None:
             raise PermissionDenied()
         if export:
+            from .context import admit_excel_work
+            admit_excel_work()
             from .access import effective_grants
             initial_grants=set(effective_grants(principal.tenant_id,principal.member_id,timezone.now()).values_list("pk",flat=True))
         has=lambda a,f="":permission_tuple_exists(principal,scope,a,f)
