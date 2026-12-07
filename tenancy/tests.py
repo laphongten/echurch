@@ -10537,14 +10537,27 @@ class RegistrationTests(TransactionTestCase):
             self.assertTrue(current_cp["reconciled"])
             self.assertFalse(current_cp["complete"])
             self.assertEqual(sum(row["active_count"] for row in current_cp["branches"]),1)
+            # TC-STAT-01a/02a,c: source records stay unchanged across repeated reports.
+            with tenant_transaction(tid):
+                source_models=(Person,PersonCapacity,MemberState,CpMembership,BaseAttendance,PersonVersion)
+                source_before=[list(model.objects.order_by("pk").values()) for model in source_models]
+                self.assertEqual(BaseAttendance.objects.filter(person=mover,valid_to__isnull=True).count(),2)
+                self.assertEqual(PersonCapacity.objects.filter(person=mover,kind="official",valid_to__isnull=True).count(),1)
             totals=population_summary(raw,first)
             self.assertEqual(totals["total"],5)
             self.assertEqual(totals["states"],{"active":2,"inactive":1,"deceased":1})
             self.assertEqual(totals["missing_state"],1)
+            self.assertEqual(sum(totals["states"].values())+totals["missing_state"],totals["total"])
+            self.assertEqual(population_summary(raw,first),totals)
+            self.assertEqual(population_summary(raw)["total"],5)
+            with tenant_transaction(tid):
+                self.assertEqual([list(model.objects.order_by("pk").values()) for model in source_models],source_before)
             self.assertFalse(totals["complete"])
             self.assertEqual(population_summary(raw,first,branch=cp.pk)["total"],1)
             self.assertEqual(population_summary(raw,moved,branch=cp.pk)["total"],0)
             self.assertEqual(population_summary(raw,moved,branch=cp2.pk)["total"],1)
+            self.assertEqual(population_summary(raw,moved-timedelta(days=1),branch=cp.pk)["total"],1)
+            self.assertEqual(population_summary(raw,moved-timedelta(days=1),branch=cp2.pk)["total"],0)
             outside=population_summary(raw,first,branch="outside")
             self.assertEqual(outside["total"],3)
             self.assertEqual(outside["unknown_outside"],1)
@@ -10887,6 +10900,15 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(old["visible_relations"],5)
             self.assertEqual(old["visible_official"],1)
             self.assertEqual(old["visible_external"],2)
+            # TC-STAT-05c/d: inactive in HT is independent from attendance at either base.
+            past_rows={row["id"]:row for row in old["units"]}
+            self.assertEqual(past_rows[hn.pk]["official"],1)
+            self.assertEqual(past_rows[dn.pk]["official"],1)
+            self.assertEqual(rows[hn.pk]["official"],0)
+            self.assertEqual(rows[dn.pk]["official"],2)
+            self.assertEqual(base_overview(raw,first,state="inactive",unit_id=hn.pk)["visible_official"],0)
+            self.assertEqual(base_overview(raw,changed,state="inactive",unit_id=hn.pk)["visible_official"],1)
+            self.assertEqual(base_overview(raw,changed,unit_id=dn.pk)["visible_official"],2)
             self.assertNotIn(closed.pk,{row["id"] for row in base_overview(raw,changed)["units"]})
             with tenant_transaction(tid):
                 GroupPermission.objects.create(tenant_id=tid,group=report,action_code="person.view",field_group="identity")
@@ -11128,6 +11150,17 @@ class RegistrationTests(TransactionTestCase):
             check(dict(params,metric="unassigned"),1,"Detail M2","Detail M1")
             check(dict(params,scope=women.pk,metric="supplement"),1,"Detail M1","Detail M2")
             check(dict(params,state="inactive"),1,"Detail M3","Detail M1")
+            # TC-STAT-03e: complete church scope reconciles CP and Outside CP with source total.
+            from .statistics import cp_overview, population_summary
+            full=cp_overview(raw)
+            self.assertFalse(full["partial_scope"])
+            self.assertTrue(full["complete"])
+            self.assertTrue(full["reconciled"])
+            self.assertEqual(full["difference"],0)
+            self.assertEqual(full["church_active"],population_summary(raw)["states"]["active"])
+            self.assertEqual(full["church_active"],2)
+            self.assertEqual(full["outside_active"],1)
+            self.assertEqual(sum(row["active_count"] for row in full["branches"]),1)
             cp_params=dict(params,kind="cp",scope=cp.pk)
             check(cp_params,1,"Detail M1","Detail M2")
             check(dict(cp_params,scope="outside"),1,"Detail M2","Detail M1")
