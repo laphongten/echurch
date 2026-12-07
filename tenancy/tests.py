@@ -6401,6 +6401,89 @@ class RegistrationTests(TransactionTestCase):
             revoke_grant(raw,family_grant,"Capacity family fixture complete")
             revoke_grant(raw,promote_grant,"Promotion fixture done")
 
+    def test_family_report_three_departments_and_representative(self):
+        from django.core.exceptions import ValidationError
+        from django.test import Client
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .grants import create_business_group, create_grant, revoke_grant
+        from .people import preview_intake, confirm_intake, preview_edit, confirm_edit
+        from .models import Person, Family, FamilyMember, FamilyRepresentative, FamilyVersion
+        from .families import preview, confirm, detail
+        owner, operator, other_owner = [self.pending("family-report-regression-"+x) for x in ("owner","operator","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Family fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(other_owner.pk,"Other family fixture","Fixture").request_id,other_owner.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            day=timezone.localdate().isoformat()
+            raw,digest=new_token()
+            op_raw,op_digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(tid):
+                operator.active_tenant_id=tid
+                operator.account_state=User.State.ACTIVE
+                operator.is_active=True
+                operator.save(update_fields=["active_tenant","account_state","is_active"])
+                member=TenantAccount.objects.create(tenant_id=tid,account=operator,active=True)
+            AuthSession.objects.create(account=operator,digest=op_digest,epoch=operator.session_epoch,created_at=now,last_seen=now)
+            rights=[("person.create",""),("person.view","identity"),("person.search","identity"),("person.view","state"),
+                ("person.edit_state","state"),("person.edit_state","state_reason"),("person.view","state_reason"),
+                ("family.view","family"),("person.view","family"),("family.manage","family"),("audit.view","history"),("org.view",""),("family.stats","family"),("report.view","")]
+            gid=create_business_group(raw,"Family editor fixture","church",rights)
+            grant=create_grant(raw,member.pk,gid)
+            def intake(name,gender):
+                data={"full_name":name,"gender":gender,"address":"Address "+name,"state":"active","effective_on":day}
+                return confirm_intake(op_raw,data,preview_intake(op_raw,data)["token"])
+            from .families import family_summary
+            from .statistics import population_summary
+            from .models import OrganizationUnit, BnMembership
+            mother=intake("Report fixture mother","female")
+            child1=intake("Report fixture child one","male")
+            child2=intake("Report fixture child two","female")
+            people=[mother,child1,child2]
+            with tenant_transaction(tid):
+                codes=dict(Person.objects.filter(pk__in=people).values_list("pk","member_code"))
+                departments=[OrganizationUnit.objects.create(tenant_id=tid,kind="bn",
+                    name="Report fixture BN "+str(i),department_mode="manual") for i in range(3)]
+                for person in people:
+                    BnMembership.objects.create(tenant_id=tid,person_id=person,department=departments[0],
+                        kind="primary",valid_from=timezone.localdate(),actor_id=operator.pk)
+            data={"name":"Report fixture household","declaration":"yes","unbelieving_count":"1",
+                "roster":codes[mother]+" | representative\n"+codes[child1]+" | child\n"+codes[child2]+" | child"}
+            pk=confirm(op_raw,None,data,preview(op_raw,None,data)["token"])
+            summary=family_summary(op_raw)
+            self.assertEqual((summary["total"],summary["linked_people"],summary["stats"]["declared"]),(1,3,1))
+            self.assertEqual(population_summary(op_raw)["total"],3)
+            same_department=family_summary(op_raw,scope=departments[0].pk)
+            self.assertEqual((same_department["total"],same_department["linked_people"]),(1,3))
+            with tenant_transaction(tid):
+                stable=Family.objects.get(pk=pk).code
+            changed={**data,"roster":codes[child1]+" | representative\n"+codes[mother]+" | mother\n"+codes[child2]+" | other"}
+            confirm(op_raw,pk,changed,preview(op_raw,pk,changed)["token"])
+            self.assertEqual(family_summary(op_raw),summary)
+            with tenant_transaction(tid):
+                self.assertEqual(Family.objects.get(pk=pk).code,stable)
+                self.assertEqual(FamilyRepresentative.objects.get(family_id=pk,valid_to__isnull=True).member.person_id,child1)
+            changed={**changed,"unbelieving_count":"2"}
+            confirm(op_raw,pk,changed,preview(op_raw,pk,changed)["token"])
+            # Preserve effective source intervals rather than count organizational rows.
+            with tenant_transaction(tid):
+                for person,department in zip(people[1:],departments[1:]):
+                    BnMembership.objects.filter(person_id=person,kind="primary",valid_to__isnull=True).update(
+                        valid_to=timezone.localdate(),to_sequence=2)
+                    BnMembership.objects.create(tenant_id=tid,person_id=person,department=department,
+                        kind="primary",valid_from=timezone.localdate(),from_sequence=2,actor_id=operator.pk)
+            for department in departments:
+                row=family_summary(op_raw,scope=department.pk)
+                self.assertEqual((row["total"],row["linked_people"],row["stats"]["declared"]),(1,1,2))
+            church=family_summary(op_raw)
+            self.assertEqual((church["total"],church["linked_people"],church["stats"]["declared"]),(1,3,2))
+            self.assertEqual(population_summary(op_raw)["total"],3)
+            with tenant_transaction(other):
+                self.assertFalse(Family.objects.exists())
+
     def test_family_roster_reverse_lookup_and_representative_lifecycle(self):
         from django.core.exceptions import ValidationError
         from django.test import Client
