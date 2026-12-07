@@ -6,6 +6,13 @@ on:
     paths:
       - '.github/workflows/ta-load-pilot.yml'
   workflow_dispatch:
+    inputs:
+      http_seconds:
+        description: 'Mixed HTTPS workload duration (seconds); 1800 only after stable pilot'
+        required: true
+        default: '60'
+        type: choice
+        options: ['60', '1800']
 
 permissions:
   contents: read
@@ -13,7 +20,7 @@ permissions:
 jobs:
   service-read-pilot:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:16
@@ -39,6 +46,7 @@ jobs:
       DJANGO_DB_PORT: "5432"
       DJANGO_STATIC_ROOT: /tmp/echurch-load-ci-static
       DJANGO_SETTINGS_MODULE: config.settings
+      HTTP_LOAD_SECONDS: ${{ inputs.http_seconds || '60' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -60,6 +68,8 @@ jobs:
           import django
           django.setup()
           import math
+          import os
+          import shutil
           import threading
           from pathlib import Path
           import time
@@ -78,6 +88,11 @@ jobs:
 
           assert connection.settings_dict["NAME"] == "echurch_load_ci"
           assert not Tenant.objects.exists(), "Expected fresh synthetic database"
+          http_seconds = int(os.environ["HTTP_LOAD_SECONDS"])
+          assert http_seconds in (60,1800)
+          http_count = http_seconds * 20
+          expected_writes = http_count // 10
+          print("HTTP workload seconds/requests/writes:",http_seconds,http_count,expected_writes,flush=True)
           start = time.monotonic()
           day = date(2026, 1, 1)
           now = timezone.now()
@@ -93,6 +108,11 @@ jobs:
                       GroupPermission(tenant=tenant, group=fund_group, action_code="finance.view"),
                       GroupPermission(tenant=tenant, group=fund_group, action_code="finance.create"),
                   ])
+                  if http_seconds == 1800:
+                      GroupPermission.objects.bulk_create([
+                          GroupPermission(tenant=tenant, group=church, action_code="report.view"),
+                          GroupPermission(tenant=tenant, group=church, action_code="org.view"),
+                      ])
                   fund = Fund.objects.create(tenant=tenant, kind="self_support", name="Synthetic fund", start_date=day, opening_amount=100)
                   Fund.objects.create(tenant=tenant, kind="construction", name="Synthetic construction")
                   category = FinCategory.objects.create(tenant=tenant, fund=fund, kind="income", name="Synthetic income")
@@ -362,7 +382,7 @@ jobs:
                                   jar.load(v)
                           csrf_by_session.append(jar["csrftoken"].value)
 
-                      # 120 blocks, 8 GET and 2 POST per block; preview and confirm
+                      # 8 GET and 2 POST per block; preview and confirm
                       # share a session and request id. Preflight requests are excluded.
                       pending = {}
                       def http_request(i,scheduled,previous=None):
@@ -374,19 +394,24 @@ jobs:
                           raw,tenant_id,fund_id,category_id = sessions[slot]
                           csrf = csrf_by_session[slot]
                           kind = ("list" if phase < 4 else "report" if phase < 7 else
-                                  "home" if phase == 7 else "preview" if phase == 8 else "confirm")
+                                  ("dashboard" if http_seconds == 1800 and block%2==0 else "home")
+                                  if phase == 7 else "preview" if phase == 8 else "confirm")
                           status = 0
                           error = ""
                           proof = None
                           try:
                               if phase < 8:
-                                  path = "/people/" if kind=="list" else f"/finance/funds/{fund_id}/" if kind=="report" else "/"
+                                  path = ("/people/" if kind=="list" else f"/finance/funds/{fund_id}/"
+                                      if kind=="report" else "/reports/" if kind=="dashboard" else "/")
                                   status,headers,body = call("GET",path,raw,csrf)
                                   assert status == 200 and dict(headers).get("Strict-Transport-Security") == "max-age=3600"
                                   if kind=="list":
                                       assert f"Synthetic {slot//2:02d} 0000" in body
                                   if kind=="home":
                                       assert f"Load fixture {slot//2:02d}" in body
+                                  if kind=="dashboard":
+                                      assert "Tổng quan và báo cáo" in body and "Chỉ hiển thị số liệu được phép xem" in body
+                                      assert "Tín Hữu chính thức" in body and "Tài chính" in body
                               else:
                                   path = f"/finance/funds/{fund_id}/entries/create/income/"
                                   if phase == 8:
@@ -413,24 +438,29 @@ jobs:
                                           assert status == 302 and dict(headers).get("Location")==f"/finance/funds/{fund_id}/entries/saved/"
                           except Exception as exc:
                               error = type(exc).__name__
-                          return kind,time.monotonic()-scheduled,status,slot,error,proof
+                          return kind,time.monotonic()-scheduled,status,slot,error,proof,scheduled
 
                       host_before, db_before = pressure_snapshot(), db_snapshot()
                       sampler = start_wait_sampler()
+                      resource_samples = []
                       with ThreadPoolExecutor(max_workers=20) as pool:
                           started = time.monotonic()
                           futures = []
-                          for i in range(1200):
+                          for i in range(http_count):
                               scheduled = started+i/20
                               time.sleep(max(0,scheduled-time.monotonic()))
-                              future = pool.submit(http_request,i,scheduled,pending.get(i//10) if i%10==9 else None)
+                              if i % 1200 == 0:
+                                  resource_samples.append((i, pressure_snapshot(), shutil.disk_usage(".").free))
+                                  print("HTTP scheduled",i,"of",http_count,flush=True)
+                              future = pool.submit(http_request,i,scheduled,pending.pop(i//10) if i%10==9 else None)
                               if i%10==8:
                                   pending[i//10] = future
                               futures.append(future)
                           mixed = [f.result() for f in futures]
                       duration = time.monotonic()-started
                       failures = Counter((row[0],row[2],row[4]) for row in mixed if row[4])
-                      for kind in ("list","report","home","preview","confirm"):
+                      kinds = ("list","report","home","dashboard","preview","confirm") if http_seconds==1800 else ("list","report","home","preview","confirm")
+                      for kind in kinds:
                           rows = [row for row in mixed if row[0]==kind]
                           latency = p95([row[1] for row in rows])
                           print("HTTP",kind,"count",len(rows),"scheduled_p95_s",round(latency,4),flush=True)
@@ -438,6 +468,21 @@ jobs:
                           "sessions",len({row[3] for row in mixed}),"5xx",sum(500<=row[2]<600 for row in mixed),"errors",dict(failures),flush=True)
                       finish_wait_sampler("HTTP",sampler)
                       measured_window("HTTP",host_before,db_before)
+                      resource_samples.append((http_count,pressure_snapshot(),shutil.disk_usage(".").free))
+                      print("HTTP sampled minimum available RAM KiB/disk free bytes",
+                          min(x[1][1] for x in resource_samples),min(x[2] for x in resource_samples),flush=True)
+                      cpu_windows = []
+                      for a,b in zip(resource_samples,resource_samples[1:]):
+                          delta = [y-x for x,y in zip(a[1][0],b[1][0])]
+                          total = max(1,sum(delta[:8]))
+                          cpu_windows.append(100*(total-delta[3]-delta[4])/total)
+                      print("HTTP peak sampled interval CPU busy pct",round(max(cpu_windows),2),flush=True)
+                      if http_seconds == 1800:
+                          for offset in range(0,http_count,6000):
+                              window = mixed[offset:offset+6000]
+                              print("HTTP five-minute window",offset//6000+1,
+                                  "p95", {k:round(p95([row[1] for row in window if row[0]==k]),4) for k in kinds},
+                                  "errors",sum(bool(row[4]) for row in window),flush=True)
                       actual = (FinEntry.objects.count()-500000,
                           FinEntryRevision.objects.filter(action="create").count(),
                           AuditEvent.objects.filter(action="finance.entry_create",result="success").count())
@@ -445,13 +490,14 @@ jobs:
                       print("HTTP reconciliation actual/confirmed",actual,successful_confirms,flush=True)
                       assert actual == (successful_confirms,)*3, "Partial write reconciliation mismatch"
                       assert not failures, "Mixed HTTP pilot request failure"
-                      assert len({row[3] for row in mixed})==100
-                      for kind,limit in (("list",1),("report",1),("home",3),("preview",2),("confirm",2)):
-                          assert p95([row[1] for row in mixed if row[0]==kind])<=limit, f"HTTP {kind} p95 exceeds target"
-                      assert FinEntry.objects.count()==500120
-                      assert FinEntryRevision.objects.filter(action="create").count()==120
-                      assert AuditEvent.objects.filter(action="finance.entry_create",result="success").count()==120
-                      print("HTTP write reconciliation: 120 entries, 120 revisions, 120 audit events",flush=True)
+                      assert len(mixed)==http_count and len({row[3] for row in mixed})==100
+                      assert sum(row[0] in ("preview","confirm") for row in mixed)==2*expected_writes
+                      assert sum(500<=row[2]<600 for row in mixed)/http_count < 0.005
+                      limits = {"list":1,"report":1,"home":3,"dashboard":3,"preview":2,"confirm":2}
+                      for kind in kinds:
+                          assert p95([row[1] for row in mixed if row[0]==kind])<=limits[kind], f"HTTP {kind} p95 exceeds target"
+                      assert actual == (expected_writes,)*3
+                      print("HTTP write reconciliation:",expected_writes,"entries, revisions and audit events",flush=True)
                   finally:
                       proxy.shutdown()
                       proxy.server_close()
