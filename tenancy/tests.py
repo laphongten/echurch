@@ -9459,3 +9459,92 @@ class RegistrationTests(TransactionTestCase):
                 for denied_fund in (deficit.pk,foreign):
                     with self.assertRaises(PermissionDenied):
                         fund_alerts(raw,denied_fund)
+
+    def test_population_as_of_intervals_and_scope(self):
+        from datetime import timedelta
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from .models import (Person, PersonCapacity, PersonVersion, MemberState,
+            CpMembership, OrganizationUnit, BaseAttendance)
+        from .statistics import population_summary
+
+        owner, other_owner=[self.pending("stats-fixture-"+k) for k in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Stats fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(other_owner.pk,"Other stats fixture","Fixture").request_id,other_owner.pk).tenant_id
+            owner.refresh_from_db()
+            today=timezone.localdate()
+            first=today-timedelta(days=4)
+            moved=today-timedelta(days=2)
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(other):
+                foreign=OrganizationUnit.objects.create(tenant_id=other,kind="cp",name="Foreign fixture")
+            with tenant_transaction(tid):
+                cp=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="CP one")
+                cp2=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="CP two")
+                hn=OrganizationUnit.objects.create(tenant_id=tid,kind="hn",name="HN fixture")
+                dn=OrganizationUnit.objects.create(tenant_id=tid,kind="dn",name="DN fixture")
+                def make(code,capacity,state,evidence=True):
+                    person=Person.objects.create(tenant_id=tid,member_code=code if capacity=="official" else None,
+                        full_name=code,normalized_name=code.lower(),gender="female",address="Fixture")
+                    common={"tenant_id":tid,"person":person,"actor":owner,"valid_from":first}
+                    PersonCapacity.objects.create(**common,kind=capacity)
+                    if state:
+                        MemberState.objects.create(**common,state=state,reason="Fixture" if state=="inactive" else "")
+                    if evidence:
+                        PersonVersion.objects.create(tenant_id=tid,person=person,actor=owner,
+                            action="intake",effective_on=first,sequence=1)
+                    return person
+                mover=make("MOVER","official","active")
+                make("OUTSIDE","official","inactive")
+                make("UNKNOWN","official","active",False)
+                make("DECEASED","official","deceased")
+                make("EXTERNAL","external",None)
+                make("MISSING-STATE","official",None)
+                CpMembership.objects.create(tenant_id=tid,person=mover,branch=cp,actor=owner,
+                    valid_from=first,valid_to=moved,to_sequence=1)
+                CpMembership.objects.create(tenant_id=tid,person=mover,branch=cp2,actor=owner,valid_from=moved)
+                for base in (hn,dn):
+                    BaseAttendance.objects.create(tenant_id=tid,person=mover,unit=base,actor=owner,valid_from=first)
+                member=TenantAccount.objects.get(account=owner)
+                church=PermissionGroup.objects.create(tenant_id=tid,name="Statistics aggregate",scope_types=["church"])
+                for action in ("report.view","org.view"):
+                    GroupPermission.objects.create(tenant_id=tid,group=church,action_code=action,field_group="")
+                scoped=PermissionGroup.objects.create(tenant_id=tid,name="Statistics CP",scope_types=["unit"])
+                for action,field in (("report.view",""),("org.view",""),("audit.view","history")):
+                    GroupPermission.objects.create(tenant_id=tid,group=scoped,action_code=action,field_group=field)
+            with self.assertRaises(PermissionDenied):
+                population_summary(raw,first)
+            with tenant_transaction(tid):
+                grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=church,issuer=owner,starts_at=now)
+            totals=population_summary(raw,first)
+            self.assertEqual(totals["total"],5)
+            self.assertEqual(totals["states"],{"active":2,"inactive":1,"deceased":1})
+            self.assertEqual(totals["missing_state"],1)
+            self.assertFalse(totals["complete"])
+            self.assertEqual(population_summary(raw,first,branch=cp.pk)["total"],1)
+            self.assertEqual(population_summary(raw,moved,branch=cp.pk)["total"],0)
+            self.assertEqual(population_summary(raw,moved,branch=cp2.pk)["total"],1)
+            outside=population_summary(raw,first,branch="outside")
+            self.assertEqual(outside["total"],3)
+            self.assertEqual(outside["unknown_outside"],1)
+            self.assertFalse(outside["complete"])
+            self.assertEqual(population_summary(raw,branch="outside")["total"],4)
+            with self.assertRaises(PermissionDenied):
+                population_summary(raw,first,branch=foreign.pk)
+            with self.assertRaises(ValidationError):
+                population_summary(raw,today+timedelta(days=1))
+            with tenant_transaction(tid):
+                grant.revoked_at=timezone.now()
+                grant.save(update_fields=["revoked_at"])
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=scoped,issuer=owner,
+                    starts_at=timezone.now(),scope_type="unit",scope_unit=cp)
+            self.assertEqual(population_summary(raw,first,branch=cp.pk)["total"],1)
+            for branch in ("church","outside",cp2.pk,foreign.pk):
+                with self.assertRaises(PermissionDenied):
+                    population_summary(raw,first,branch=branch)
