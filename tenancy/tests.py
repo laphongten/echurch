@@ -4049,6 +4049,48 @@ class RegistrationTests(TransactionTestCase):
                 self.assertContains(client.get(history_list_url,secure=True),"Chưa có lịch sử.")
                 self.assertContains(client.get(reverse("organization_unit_detail",args=[base.pk]),secure=True),"Lịch sử người sinh hoạt")
                 self.assertEqual(client.get(reverse("base_history",args=[base.pk,pid]),secure=True).status_code,403)
+            # Nonempty historical intervals: use a separate synthetic person and
+            # close the units only after their historical relationships have ended.
+            from .models import PersonCapacity
+            with tenant_transaction(tid):
+                started=today-timedelta(days=2)
+                ended=today-timedelta(days=1)
+                historical=Person.objects.create(tenant_id=tid,member_code="CLOSED-HIST-01",
+                    full_name="Current identity fixture",normalized_name="current identity fixture",
+                    gender="female",address="Private current contact fixture")
+                common=dict(tenant_id=tid,person=historical,valid_from=started,actor=operator)
+                PersonCapacity.objects.create(**common,kind="official")
+                MemberState.objects.create(**common,state="active")
+                interval=dict(**common,valid_to=ended,to_sequence=2)
+                history_cp=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="Populated CP fixture")
+                history_bn=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="manual",
+                    name="Populated BN fixture")
+                CpMembership.objects.create(**interval,branch=history_cp)
+                BnMembership.objects.create(**interval,department=history_bn,kind="primary")
+                history_bases=[]
+                for kind in ("hn","dn"):
+                    base=OrganizationUnit.objects.create(tenant_id=tid,kind=kind,name="Populated "+kind+" fixture")
+                    BaseAttendance.objects.create(**interval,unit=base,end_name="Recorded identity fixture",
+                        end_code="CLOSED-HIST-01",end_capacity="official",end_note="Private historical note fixture")
+                    history_bases.append(base.pk)
+                OrganizationUnit.objects.filter(pk__in=[history_cp.pk,history_bn.pk,*history_bases]).update(active=False)
+            for route,unit_id in (("cp_history_list",history_cp.pk),("department_history_list",history_bn.pk)):
+                response=client.get(reverse(route,args=[unit_id]),secure=True)
+                self.assertContains(response,"CLOSED-HIST-01")
+                self.assertNotContains(response,"Current identity fixture")
+                self.assertNotContains(response,"Private current contact fixture")
+            for base_id in history_bases:
+                response=client.get(reverse("base_closed_history_list",args=[base_id]),secure=True)
+                self.assertContains(response,"Recorded identity fixture")
+                self.assertContains(response,"CLOSED-HIST-01")
+                self.assertNotContains(response,"Current identity fixture")
+                self.assertNotContains(response,"Private current contact fixture")
+                self.assertNotContains(response,"Private historical note fixture")
+                detail=client.get(reverse("base_history",args=[base_id,historical.pk]),secure=True)
+                self.assertEqual(detail.status_code,200)
+                self.assertNotContains(detail,"Private historical note fixture")
+                self.assertNotContains(detail,"Private current contact fixture")
+                self.assertEqual(client.get(reverse("base_members",args=[base_id]),secure=True).status_code,403)
             revoke_grant(raw,state_grant,"Closed base state fixture complete")
             revoke_grant(raw,hist_grant,"Closed history fixture complete")
             self.assertEqual(client.get(cp_history_url,secure=True).status_code,403)
@@ -5069,6 +5111,31 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(list(Fund.objects.order_by("pk").values()),funds_before)
                 self.assertEqual(list(Person.objects.order_by("pk").values()),people_before)
                 self.assertEqual(list(CpMembership.objects.order_by("pk").values()),links_before)
+            # TC-BN-10f: after normal promotion, a retired band is excluded
+            # from the current rule set even for new manual and Excel intakes.
+            from .models import AgeRuleVersion
+            with tenant_transaction(tid):
+                retired=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="age",
+                    name="Retired intake band fixture",active=False)
+                version=AgeRuleVersion.objects.get(state="current")
+                version.retiring_department_ids=[retired.pk]
+                version.save(update_fields=["retiring_department_ids"])
+                existing_links=list(BnMembership.objects.order_by("pk").values())
+            manual_data={**data,"full_name":"After retirement manual fixture","phone":"",
+                "address":"After retirement manual address","new_believer":False}
+            manual_id=confirm_intake(op_raw,manual_data,preview_intake(op_raw,manual_data)["token"])
+            after_blob=excel([{"full_name":"After retirement Excel fixture","gender":"Nữ",
+                "address":"After retirement Excel address","birth_date":"2000-01-01"}])
+            after_preview=preview_import(op_raw,after_blob)
+            self.assertEqual(after_preview["count"],1)
+            self.assertEqual(confirm_import(op_raw,after_blob,after_preview["token"],["2"],[])["saved"],1)
+            with tenant_transaction(tid):
+                excel_id=Person.objects.get(full_name="After retirement Excel fixture").pk
+                for person_id in (manual_id,excel_id):
+                    self.assertEqual(BnMembership.objects.get(person_id=person_id,valid_to__isnull=True).department_id,department)
+                self.assertFalse(BnMembership.objects.filter(department=retired).exists())
+                self.assertEqual(list(BnMembership.objects.exclude(person_id__in=[manual_id,excel_id]).order_by("pk").values()),existing_links)
+                self.assertFalse(OrganizationUnit.objects.get(pk=retired.pk).active)
             revoke_grant(raw,import_grant,"Import fixture complete")
             revoke_grant(raw,cp_grant,"Intake fixture complete")
             revoke_grant(raw,grant,"Fixture revoke")
@@ -5525,6 +5592,32 @@ class RegistrationTests(TransactionTestCase):
             revoke_grant(raw,history_grant,"State history fixture complete")
             self.assertEqual(client.get(f"/people/{pk}/history/",secure=True).status_code,403)
             revoke_grant(raw,list_grant,"State list fixture complete")
+            # A returning inactive member keeps the old interval until the
+            # authorized state transition, then uses the promoted rule set.
+            from .models import AgeRule,AgeRuleVersion
+            with tenant_transaction(tid):
+                old_version=AgeRuleVersion.objects.get(state="current")
+                old_rules=list(AgeRule.objects.filter(version=old_version).order_by("pk").values())
+                old_link=BnMembership.objects.get(person_id=male_pk,valid_to__isnull=True,kind="primary")
+                self.assertEqual(old_link.department_id,adult)
+                old_version.state="retired"
+                old_version.save(update_fields=["state"])
+                number=AgeRuleVersion.objects.order_by("-number").values_list("number",flat=True).first()+1
+                promoted=AgeRuleVersion.objects.create(tenant_id=tid,number=number,state="current",
+                    effective_on=timezone.localdate(),retiring_department_ids=[adult])
+                AgeRule.objects.create(tenant_id=tid,version=promoted,department_id=child,min_age=0)
+            returning_grant=create_grant(raw,member.pk,gid)
+            returning={"effective_on":day,"state":"active"}
+            reviewed=preview_edit(op_raw,male_pk,"state",returning)
+            with tenant_transaction(tid):
+                self.assertIsNone(BnMembership.objects.get(pk=old_link.pk).valid_to)
+            confirm_edit(op_raw,male_pk,"state",returning,reviewed["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(BnMembership.objects.get(person_id=male_pk,kind="primary",valid_to__isnull=True).department_id,child)
+                self.assertIsNotNone(BnMembership.objects.get(pk=old_link.pk).valid_to)
+                self.assertEqual(list(AgeRule.objects.filter(version=old_version).order_by("pk").values()),old_rules)
+                self.assertEqual(MemberState.objects.get(person_id=male_pk,valid_to__isnull=True).state,"active")
+            revoke_grant(raw,returning_grant,"Retired band return fixture complete")
             # TC-TH-13d: no dedicated care/visitation module or routes in
             # the current MVP, only the approved spiritual classification.
             from django.apps import apps
