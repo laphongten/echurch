@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — #219 `fe6e16b` totals-only finance optimization, staged 47860681488/ordinary 47860681385/Excel 47860681393 pending; #227 `0dbf030` corrected smoke-role CI 47860556790 pending; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — #219 `fe6e16b` staged 47860681488/ordinary 47860681385/Excel 47860681393 pending; #227 `0dbf030` restore/HTTPS steps PASS, final regression 47860556790 pending; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo D-113; D-114 short-first load verification; Auto-Approval, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -628,3 +628,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: #219 `d504bb8` ordinary 47859158045 PASS 131 tests; short 47859157991 FAIL latency/full skipped, HTTP 1200/1200 success, 14.70/s, p95 list/report/dashboard 20.4974/20.6181/22.2755s, zero 5xx, 120 writes reconciled, isolation PASS. Blocker samples indicate idle in transaction and active people/finance queries. Updated #219 `fe6e16bbff0b226dfe2941040be9b7aba7c0365f` finance/reports.py and tenancy/tests.py: omit unused category aggregation for totals-only consumers, assert equality and one fewer query. CI staged 47860681488/ordinary 47860681385/Excel 47860681393 pending. #227 initial CI 47859890812 FAIL anonymous boundary assertion, suspected missing SecurityEvent write permission in isolated reader; corrected head `0dbf03073000bb53235cc4b783d6bb726f1d4b3f` separate smoke role with limited synthetic audit write and unchanged 403/404 checks, CI 47860556790 running. Next inspect both CI/metrics, verify #227 and merge if eligible, full only after short PASS. No production/authorization policy/lock/workload/gate/schema/dependency/cost change. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. [TA-01](docs/reports/TA-01.md), commit `ef293b9acb05bb15995915eee388c690c418e539`.
+
+
+- 07/12/2026: #227 `0dbf030` CI 47860556790 restore drill step PASS and HTTPS/redirect/proxy steps PASS, final regression running. Main since base has documentation changes only; merge after successful final CI and mergeability recheck. #219 `fe6e16b` staged 47860681488, ordinary 47860681385, Excel 47860681393 last observed running. Reviewed candidate reduction of repeated exact finance permission queries within unchanged locked scope, no cache/guard bypass; implement only after active evidence if needed. No new code or duplicate CI. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED; no production/schema/dependency/cost change. [TA-01](docs/reports/TA-01.md), commit `cea9b57971d44a2315c6e2d38d67bc9cdef93486`.
