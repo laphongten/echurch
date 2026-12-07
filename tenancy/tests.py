@@ -9788,3 +9788,205 @@ class RegistrationTests(TransactionTestCase):
                 scoped.save(update_fields=["revoked_at"])
             with self.assertRaises(PermissionDenied):
                 bn_overview(raw)
+
+
+    def test_base_statistics_as_of_capacity_and_scope(self):
+        from datetime import date, timedelta
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .models import (Person, PersonCapacity, MemberState, PersonVersion,
+            BaseAttendance, OrganizationUnit, AuditEvent)
+        from .statistics import base_overview, population_summary
+
+        owner, other_owner = [self.pending("base-stats-" + k) for k in ("owner", "other")]
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "Base stats fixture", "Fixture").request_id, owner.pk).tenant_id
+            other = activate_registration(begin_registration(other_owner.pk, "Other stats fixture", "Fixture").request_id, other_owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            today = timezone.localdate()
+            first = today - timedelta(days=4)
+            changed = today - timedelta(days=2)
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(other):
+                foreign = OrganizationUnit.objects.create(tenant_id=other, kind="hn", name="Foreign base fixture")
+            with tenant_transaction(tid):
+                hn = OrganizationUnit.objects.create(tenant_id=tid, kind="hn", name="HN fixture")
+                dn = OrganizationUnit.objects.create(tenant_id=tid, kind="dn", name="DN fixture")
+                closed = OrganizationUnit.objects.create(tenant_id=tid, kind="hn", name="Closed fixture", active=False)
+                def person(code, kind, state=None, gender="female"):
+                    obj = Person.objects.create(tenant_id=tid, member_code=code if kind=="official" else None,
+                        full_name=code, normalized_name=code.lower(), gender=gender, birth_date=date(2000,1,1), address="Fixture")
+                    common = dict(tenant_id=tid, person=obj, actor=owner, valid_from=first)
+                    PersonCapacity.objects.create(**common, kind=kind)
+                    if state:
+                        MemberState.objects.create(**common, state=state, reason="Fixture" if state=="inactive" else "")
+                    PersonVersion.objects.create(tenant_id=tid, person=obj, actor=owner,
+                        action="intake", effective_on=first, sequence=1,
+                        after={"gender": gender, "birth_date": "2000-01-01"})
+                    return obj
+                shared = person("SHARED","official","inactive")
+                outside = person("OUTSIDE","external")
+                converted = person("CONVERTED","external")
+                deceased = person("DECEASED","official","deceased")
+                for obj, unit in ((shared,hn),(shared,dn),(outside,hn),(converted,dn),(deceased,hn)):
+                    BaseAttendance.objects.create(tenant_id=tid, person=obj, unit=unit,
+                        valid_from=first, actor=owner)
+                BaseAttendance.objects.filter(person=shared,unit=hn).update(valid_to=changed,to_sequence=1)
+                BaseAttendance.objects.create(tenant_id=tid, person=outside, unit=closed,
+                    valid_from=first, valid_to=changed, to_sequence=1, actor=owner)
+                PersonCapacity.objects.filter(person=converted).update(valid_to=changed,to_sequence=1)
+                PersonCapacity.objects.create(tenant_id=tid,person=converted,kind="official",
+                    valid_from=changed,actor=owner)
+                MemberState.objects.create(tenant_id=tid,person=converted,state="active",
+                    valid_from=changed,actor=owner)
+                Person.objects.filter(pk=converted.pk).update(member_code="CONVERTED")
+                AuditEvent.objects.create(tenant_id=tid,actor=owner,action="org.disable",
+                    object_kind="organization_unit",object_id=str(closed.pk),result="success",
+                    after={"effective_on":changed.isoformat()})
+                member=TenantAccount.objects.get(account=owner)
+                report=PermissionGroup.objects.create(tenant_id=tid,name="Base reports",scope_types=["church"])
+                scoped=PermissionGroup.objects.create(tenant_id=tid,name="Base scope",scope_types=["unit"])
+                for group in (report,scoped):
+                    for action,field in (("report.view",""),("org.view",""),("audit.view","history")):
+                        GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
+            with self.assertRaises(PermissionDenied):
+                base_overview(raw)
+            with tenant_transaction(tid):
+                grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=report,issuer=owner,starts_at=now)
+            result=base_overview(raw)
+            rows={row["id"]:row for row in result["units"]}
+            self.assertEqual(set(rows),{hn.pk,dn.pk})
+            self.assertEqual((rows[hn.pk]["official"],rows[hn.pk]["external"]),(0,1))
+            self.assertEqual((rows[dn.pk]["official"],rows[dn.pk]["external"]),(2,0))
+            self.assertEqual(result["visible_unique"],3)
+            self.assertEqual(result["visible_relations"],3)
+            self.assertIsNone(rows[hn.pk]["gender"])
+            with self.assertRaises(PermissionDenied):
+                base_overview(raw,gender="female")
+            self.assertEqual(population_summary(raw)["total"],3)
+            self.assertEqual(base_overview(raw,state="inactive",unit_id=hn.pk)["visible_official"],1)
+            old=base_overview(raw,first)
+            self.assertEqual(old["visible_unique"],3)
+            self.assertEqual(old["visible_relations"],5)
+            self.assertEqual(old["visible_official"],1)
+            self.assertEqual(old["visible_external"],2)
+            self.assertNotIn(closed.pk,{row["id"] for row in base_overview(raw,changed)["units"]})
+            with tenant_transaction(tid):
+                GroupPermission.objects.create(tenant_id=tid,group=report,action_code="person.view",field_group="identity")
+            filtered=base_overview(raw,first,gender="female",age_min=1)
+            self.assertEqual(filtered["visible_unique"],3)
+            self.assertEqual(filtered["visible_relations"],5)
+            self.assertEqual(base_overview(raw,capacity="external")["visible_unique"],1)
+            for unit in (foreign.pk,closed.pk):
+                with self.assertRaises(PermissionDenied):
+                    base_overview(raw,unit_id=unit)
+            with tenant_transaction(tid):
+                grant.revoked_at=timezone.now()
+                grant.save(update_fields=["revoked_at"])
+                unit_grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=scoped,
+                    issuer=owner,starts_at=timezone.now(),scope_type="unit",scope_unit=hn)
+            partial=base_overview(raw,first)
+            self.assertTrue(partial["partial_scope"])
+            self.assertEqual([row["id"] for row in partial["units"]],[hn.pk])
+            self.assertEqual(partial["visible_unique"],2)
+            with self.assertRaises(PermissionDenied):
+                base_overview(raw,unit_id=dn.pk)
+            with tenant_transaction(tid):
+                unit_grant.revoked_at=timezone.now()
+                unit_grant.save(update_fields=["revoked_at"])
+            with self.assertRaises(PermissionDenied):
+                base_overview(raw)
+
+
+    def test_age_statistics_cutoff_birthday_and_distinct_group_moves(self):
+        from datetime import timedelta
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .models import (Person, PersonCapacity, MemberState, BnMembership, SubgroupMembership,
+            OrganizationUnit, Subgroup, AgeRule, AgeRuleVersion, AgeCycle)
+        from .statistics import age_cycle_statistics
+        from .age_cycles import run_tenant_age_day
+
+        owner = self.pending("age-stats-cutoff-owner")
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk,"Age cutoff fixture","Fixture").request_id,owner.pk).tenant_id
+            owner.refresh_from_db()
+            today=timezone.localdate()
+            cutoff=today+timedelta(days=1)
+            # Avoid leap-day replacement ambiguity in this boundary fixture.
+            while (cutoff.month,cutoff.day)==(2,29) or ((cutoff+timedelta(days=1)).month,(cutoff+timedelta(days=1)).day)==(2,29):
+                cutoff+=timedelta(days=1)
+            effective=cutoff+timedelta(days=1)
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(tid):
+                source=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="age",name="Younger fixture")
+                target=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="age",name="Older fixture")
+                women=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="manual",
+                    women_supplement=True,name="Supplement fixture")
+                def child(parent,name):
+                    return Subgroup.objects.create(tenant_id=tid,department=parent,mode="age",name=name)
+                low,high=child(source,"Low fixture"),child(source,"High fixture")
+                wlow,whigh=child(women,"Extra low fixture"),child(women,"Extra high fixture")
+                version=AgeRuleVersion.objects.create(tenant_id=tid,number=1,state="draft")
+                for unit,group,lo,hi in ((source,None,0,11),(target,None,12,None),
+                    (source,low,0,9),(source,high,10,11),(women,wlow,0,9),(women,whigh,10,None)):
+                    AgeRule.objects.create(tenant_id=tid,version=version,department=unit,
+                        subgroup=group,min_age=lo,max_age=hi)
+                cycle=AgeCycle.objects.create(tenant_id=tid,notice_date=today,cutoff_date=cutoff,actor=owner)
+                def person(code,birthday,years,group):
+                    obj=Person.objects.create(tenant_id=tid,member_code=code,full_name=code,
+                        normalized_name=code.lower(),gender="female",address="Fixture",
+                        birth_date=birthday.replace(year=birthday.year-years))
+                    common=dict(tenant_id=tid,person=obj,valid_from=today,actor=owner)
+                    PersonCapacity.objects.create(**common,kind="official")
+                    MemberState.objects.create(**common,state="active")
+                    BnMembership.objects.create(**common,department=source,kind="primary")
+                    SubgroupMembership.objects.create(**common,department=source,subgroup=group)
+                    return obj
+                mover=person("BOUND-MOVE",cutoff,12,high)
+                group_mover=person("BOUND-GROUP",cutoff,10,low)
+                stays=person("BOUND-STAY",effective,12,high)
+                common=dict(tenant_id=tid,person=group_mover,valid_from=today,actor=owner)
+                BnMembership.objects.create(**common,department=women,kind="supplement")
+                SubgroupMembership.objects.create(**common,department=women,subgroup=wlow)
+                member=TenantAccount.objects.get(account=owner)
+                report=PermissionGroup.objects.create(tenant_id=tid,name="Cutoff report",scope_types=["church"])
+                for action,field in (("report.view",""),("org.view",""),("person.view","identity"),
+                        ("person.view","state"),("audit.view","history")):
+                    GroupPermission.objects.create(tenant_id=tid,group=report,action_code=action,field_group=field)
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=report,issuer=owner,starts_at=now)
+                before=list(BnMembership.objects.order_by("pk").values())
+                before_groups=list(SubgroupMembership.objects.order_by("pk").values())
+            with patch("django.utils.timezone.localdate",return_value=cutoff):
+                self.assertEqual(run_tenant_age_day(tid)["status"],"preview")
+                data=age_cycle_statistics(raw,cycle.pk)["projection"]
+                self.assertEqual((data["primary_moves"],data["primary_group_moves"],
+                    data["supplement_group_moves"],data["affected_people"]),(1,1,1,2))
+                with tenant_transaction(tid):
+                    self.assertEqual(list(BnMembership.objects.order_by("pk").values()),before)
+                    self.assertEqual(list(SubgroupMembership.objects.order_by("pk").values()),before_groups)
+            with patch("django.utils.timezone.localdate",return_value=effective):
+                self.assertEqual(run_tenant_age_day(tid)["status"],"completed")
+                actual=age_cycle_statistics(raw,cycle.pk)["actual"]
+                self.assertEqual((actual["primary_moves"],actual["primary_group_moves"],
+                    actual["supplement_group_moves"],actual["success"],actual["successful_people"]),(1,1,1,3,2))
+                self.assertEqual(actual["invalid_history"],0)
+                source_stats=age_cycle_statistics(raw,cycle.pk,unit_id=source.pk)["actual"]
+                self.assertEqual((source_stats["primary_out"],source_stats["primary_in"]),(1,0))
+                target_stats=age_cycle_statistics(raw,cycle.pk,unit_id=target.pk)["actual"]
+                self.assertEqual((target_stats["primary_out"],target_stats["primary_in"]),(0,1))
+                with tenant_transaction(tid):
+                    self.assertEqual(BnMembership.objects.get(person=mover,valid_to__isnull=True).department_id,target.pk)
+                    self.assertEqual(BnMembership.objects.get(person=stays,valid_to__isnull=True).department_id,source.pk)
+                    self.assertEqual(SubgroupMembership.objects.get(person=group_mover,department=source,
+                        valid_to__isnull=True).subgroup_id,high.pk)
+                    self.assertEqual(SubgroupMembership.objects.get(person=group_mover,department=women,
+                        valid_to__isnull=True).subgroup_id,whigh.pk)
