@@ -166,6 +166,42 @@ jobs:
                   "available_kib_start_end",start_host[1],end_host[1],"pressure_start",start_host[2],"pressure_end",end_host[2],flush=True)
               print(label,"DB counter deltas commit/read/hit/temp/deadlocks",tuple(b-a for a,b in zip(start_db,db_snapshot())),flush=True)
 
+          # Sample database wait classes without SQL text, query parameters or session identities.
+          def start_wait_sampler():
+              stop = threading.Event()
+              counts = Counter()
+              def sample():
+                  try:
+                      while not stop.is_set():
+                          with connection.cursor() as cursor:
+                              cursor.execute("""SELECT coalesce(wait_event_type,'CPU'), coalesce(wait_event,'running'), count(*)
+                                  FROM pg_stat_activity WHERE datname=current_database()
+                                  AND pid<>pg_backend_pid() AND state='active' GROUP BY 1,2""")
+                              for typ,event,count in cursor.fetchall():
+                                  counts[(typ,event)] += count
+                          stop.wait(1)
+                  except Exception as exc:
+                      counts[("sampler_error",type(exc).__name__)] += 1
+                  finally:
+                      connection.close()
+              worker = threading.Thread(target=sample,daemon=True)
+              worker.start()
+              return stop, worker, counts
+
+          def finish_wait_sampler(label, sampler):
+              stop,worker,counts = sampler
+              stop.set()
+              worker.join(timeout=5)
+              assert not worker.is_alive(), "DB wait sampler did not stop"
+              print(label,"active DB wait samples",counts.most_common(20),flush=True)
+
+          print("CPU model:", next((line.split(":",1)[1].strip() for line in
+              Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")), "unknown"),flush=True)
+          for name in ("cpu.max","cpu.stat","memory.max","cpuset.cpus.effective"):
+              path = Path("/sys/fs/cgroup") / name
+              if path.exists():
+                  print("cgroup",name,path.read_text().strip().replace("\n",";"),flush=True)
+
           # Read-only service pilot: 60 seconds at 20 scheduled requests/s.
           # Not HTTP, dashboard, business writes or the D-102 30-minute acceptance test.
           def request(index, scheduled):
@@ -204,6 +240,7 @@ jobs:
 
           results = []
           host_before, db_before = pressure_snapshot(), db_snapshot()
+          sampler = start_wait_sampler()
           with ThreadPoolExecutor(max_workers=20) as pool:
               started = time.monotonic()
               futures = []
@@ -226,6 +263,7 @@ jobs:
                   "queue_p95_s",round(p95([r[6] for r in rows]),4),flush=True)
           print("completed", len(results), "elapsed_s", round(elapsed, 2),
               "throughput", round(len(results)/elapsed, 2), "service_error_counts", dict(errors), flush=True)
+          finish_wait_sampler("SERVICE",sampler)
           measured_window("SERVICE",host_before,db_before)
           service_pass = not errors and all(p95([r[2] for r in results if r[0] == k]) <= 1 for k in ("list", "report"))
           print("Service pilot gate:", "PASS" if service_pass else "FAIL", flush=True)
@@ -330,7 +368,9 @@ jobs:
                       def http_request(i,scheduled,previous=None):
                           phase = i % 10
                           block = i // 10
-                          slot = (block % 100) if phase >= 8 else i % 100
+                          # Round-robin tenants, then alternate their two users. Avoid consecutive
+                          # writes to one tenant in the ordinary distributed workload.
+                          slot = (2*(block % 50)+(block//50)%2) if phase >= 8 else i % 100
                           raw,tenant_id,fund_id,category_id = sessions[slot]
                           csrf = csrf_by_session[slot]
                           kind = ("list" if phase < 4 else "report" if phase < 7 else
@@ -363,12 +403,20 @@ jobs:
                                       assert match
                                       proof = (data,unescape(match.group(1)))
                                   else:
-                                      assert status == 302 and dict(headers).get("Location")==f"/finance/funds/{fund_id}/entries/saved/"
+                                      if status == 400:
+                                          # Fixed labels only: never log HTML, tokens or request data.
+                                          message = unescape(body)
+                                          error = ("stale_preview" if "Dữ liệu hoặc quyền đã thay đổi" in message else
+                                              "invalid_preview" if "Xem trước không hợp lệ hoặc hết hạn" in message else
+                                              "changed_request" if "Yêu cầu đã thay đổi" in message else "other_validation")
+                                      else:
+                                          assert status == 302 and dict(headers).get("Location")==f"/finance/funds/{fund_id}/entries/saved/"
                           except Exception as exc:
                               error = type(exc).__name__
                           return kind,time.monotonic()-scheduled,status,slot,error,proof
 
                       host_before, db_before = pressure_snapshot(), db_snapshot()
+                      sampler = start_wait_sampler()
                       with ThreadPoolExecutor(max_workers=20) as pool:
                           started = time.monotonic()
                           futures = []
@@ -388,7 +436,14 @@ jobs:
                           print("HTTP",kind,"count",len(rows),"scheduled_p95_s",round(latency,4),flush=True)
                       print("HTTP completed",len(mixed),"elapsed_s",round(duration,2),"throughput",round(len(mixed)/duration,2),
                           "sessions",len({row[3] for row in mixed}),"5xx",sum(500<=row[2]<600 for row in mixed),"errors",dict(failures),flush=True)
+                      finish_wait_sampler("HTTP",sampler)
                       measured_window("HTTP",host_before,db_before)
+                      actual = (FinEntry.objects.count()-500000,
+                          FinEntryRevision.objects.filter(action="create").count(),
+                          AuditEvent.objects.filter(action="finance.entry_create",result="success").count())
+                      successful_confirms = sum(row[0]=="confirm" and row[2]==302 and not row[4] for row in mixed)
+                      print("HTTP reconciliation actual/confirmed",actual,successful_confirms,flush=True)
+                      assert actual == (successful_confirms,)*3, "Partial write reconciliation mismatch"
                       assert not failures, "Mixed HTTP pilot request failure"
                       assert len({row[3] for row in mixed})==100
                       for kind,limit in (("list",1),("report",1),("home",3),("preview",2),("confirm",2)):
