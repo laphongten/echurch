@@ -115,5 +115,51 @@ jobs:
           print("Legacy migration fixtures preserved")
           PY
 
+      - name: Isolated encrypted database restore drill (synthetic CI only)
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          test "$DJANGO_DB_NAME" = echurch_ci
+          test "$DJANGO_DB_HOST" = 127.0.0.1
+          test -n "$PG_CONTAINER"
+          openssl rand -hex 32 > "$work/key"
+          docker exec "$PG_CONTAINER" pg_dump -U echurch_ci -d echurch_ci -Fc |
+            openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass file:"$work/key" -out "$work/db.enc"
+          test -s "$work/db.enc"
+          test "$(stat -c %a "$work/db.enc")" = 600
+          test "$(stat -c %a "$work/key")" = 600
+          (cd "$work" && sha256sum db.enc > db.sha256 && sha256sum -c db.sha256)
+          docker exec "$PG_CONTAINER" createdb -U echurch_ci echurch_ci_restore
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:"$work/key" -in "$work/db.enc" |
+            docker exec -i "$PG_CONTAINER" pg_restore -U echurch_ci -d echurch_ci_restore --exit-on-error
+          python <<'PY'
+          import os
+          import psycopg
+          from psycopg import sql
+          def snapshot(db):
+              with psycopg.connect(dbname=db, host='127.0.0.1', port=5432,
+                      user='echurch_ci', password=os.environ['DJANGO_DB_PASSWORD']) as conn:
+                  with conn.cursor() as cur:
+                      cur.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename")
+                      tables = [row[0] for row in cur.fetchall()]
+                      out = {}
+                      for table in tables:
+                          cur.execute(sql.SQL("SELECT count(*), md5(coalesce(string_agg(h, ',' ORDER BY h), '')) FROM (SELECT md5(to_jsonb(t)::text) AS h FROM {} t) hashes").format(sql.Identifier('public', table)))
+                          out[table] = cur.fetchone()
+                      cur.execute("SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class JOIN pg_namespace n ON n.oid = relnamespace WHERE n.nspname = 'public' AND relkind = 'r' ORDER BY relname")
+                      return out, cur.fetchall()
+          source = snapshot('echurch_ci')
+          restored = snapshot('echurch_ci_restore')
+          assert source == restored, 'Restored data or RLS table flags differ'
+          assert source[0]['finance_fund'][0] >= 2
+          assert source[0]['tenancy_accessgrant'][0] >= 1
+          print('Isolated database restore verified:', len(source[0]), 'tables, row counts and fingerprints, RLS flags')
+          PY
+          docker exec "$PG_CONTAINER" dropdb -U echurch_ci echurch_ci_restore
+
       - name: Run tests
         run: python manage.py test --noinput
