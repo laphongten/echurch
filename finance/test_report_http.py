@@ -135,6 +135,8 @@ class FinanceReportHTTPTests(TransactionTestCase):
             report=client.post(url,data, secure=True)
             self.assertContains(report,"125")
             self.assertNotContains(report,"Private fixture")
+            from tenancy.tests import check_browser_settings
+            check_browser_settings(self,{"U08":report},{"U08":"125"})
             calendar=dict(data,period="month",year="2026",number="1")
             selected=client.post(url,calendar,secure=True)
             self.assertEqual(selected.status_code,200)
