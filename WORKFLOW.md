@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-05 — Báo cáo, hoàn thiện giao diện và tích hợp |
 | Roadmap Task | DEV-05 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-05 — #169 merged `dd9b034`, main CI 47758633634; #170 family regression head `6c0ab70` CI 47758606625; kiểm CI/merge, rà 91 TC (77 CANDIDATE/14 REVIEW), bổ sung regression U01–U11/DoD; xem DEV-05 |
+| Resume Task | DEV-05 — #170 family regression `6c0ab70` CI 47758606625; #171 population regression `64929ec` CI 47758945662; kiểm main #169 CI 47758633634, tích hợp tuần tự, rà 91 TC/U01–U11/DoD; xem DEV-05 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | TA-01 — ngoài phạm vi D-108, chỉ khi được giao sau DEV-05 |
@@ -419,3 +419,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-05 checkpoint 07/12/2026: #168 CI 47757141042 success, squash merge `2171412160a048d25a59e1c23ba05fef20e94d25`, đối chiếu 3/3 file và 36 dòng thêm; main CI 47757904118 in_progress. #169 CI head cũ 47757318410 success, hợp nhất #168 vào nhánh bằng merge commit `abe56ab537eaf38322db4187fc1ec4db8061c7b7`, compare main đúng 3 file +45/-6, fast-forward expected SHA, mergeable=true, CI 47758121499 in_progress; chưa merge. Báo cáo [DEV-05](docs/reports/DEV-05.md) đã cập nhật. Tiếp theo kiểm CI main/#169, merge khi PASS, rà assertion 91 TC, bổ sung test thiếu, U01–U11/DoD. DEV-05 IN_PROGRESS; không schema/dependency/production/chi phí.
 
 - DEV-05 checkpoint 07/12/2026: main #168 CI 47757904118 success; #169 CI 47758121499 success, squash merge `dd9b0349420582b4ab7bb3b3effa4c99028b5420`, 3/3 blob khớp, main CI 47758633634 in_progress. [PR #170](https://github.com/laphongten/echurch/pull/170) head `6c0ab7058d83a572a5fc70d6ed5ce217a746b913`, 1 file +83/-0, bổ sung TC-STAT-09a/b/c/d/i; CI 47758606625 in_progress, chưa PASS/merge. Tiếp theo kiểm CI main/#170 và tích hợp; rà các REVIEW còn lại và assertion candidate, U01–U11/DoD. Xem [DEV-05](docs/reports/DEV-05.md). DEV-05 IN_PROGRESS; không schema/dependency/production/chi phí.
+
+- DEV-05 checkpoint 07/12/2026: #170 CI 47758606625 và main #169 CI 47758633634 in_progress; [PR #171](https://github.com/laphongten/echurch/pull/171) head `64929ec01ceb14e543b6756280dee25c00e58558`, 1 file +26/-1, TC-STAT-01c/02f/h/03d, CI 47758945662 in_progress. Chưa PASS/merge. Tiếp theo kiểm CI #170/#171/main, sửa/tái kiểm/merge tuần tự; rà BN-03c, STAT-04d/k, STAT-08c và các candidate, U01–U11/DoD. Xem [DEV-05](docs/reports/DEV-05.md). DEV-05 IN_PROGRESS; không schema/dependency/production/chi phí.
