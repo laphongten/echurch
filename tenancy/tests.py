@@ -7367,6 +7367,73 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(client.get(f"/people/{foreign.pk}/history/",secure=True).status_code,403)
             revoke_grant(raw,limited_grant,"Duplicate fixture complete")
 
+    def test_retiring_age_department_cycle_preserves_history_and_exceptions(self):
+        from datetime import date,timedelta
+        from unittest.mock import patch
+        from .models import (AgeCycle,AgeRule,AgeRuleVersion,OrganizationUnit,Person,
+            PersonCapacity,MemberState,BnMembership,AgeCandidate,AgeMove,PersonVersion)
+        from .departments import coverage,select_department,draft_for
+        from .age_cycles import run_tenant_age_day
+        from django.core.exceptions import ValidationError
+
+        owner=self.pending("retire-age-cycle-owner")
+        today=timezone.localdate()
+        cutoff=today+timedelta(days=1)
+        effective=cutoff+timedelta(days=1)
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Retirement cycle fixture","Fixture").request_id,owner.pk).tenant_id
+            with tenant_transaction(tid):
+                source=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="age",name="Old band fixture")
+                target=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="age",name="Receiving band fixture")
+                current=AgeRuleVersion.objects.create(tenant_id=tid,number=1,state="current",effective_on=today)
+                AgeRule.objects.create(tenant_id=tid,version=current,department=source,min_age=0,max_age=40)
+                AgeRule.objects.create(tenant_id=tid,version=current,department=target,min_age=41)
+                draft=AgeRuleVersion.objects.create(tenant_id=tid,number=2,state="draft",
+                    retiring_department_ids=[source.pk])
+                AgeRule.objects.create(tenant_id=tid,version=draft,department=target,min_age=0)
+                cycle=AgeCycle.objects.create(tenant_id=tid,notice_date=today,cutoff_date=cutoff,actor=owner)
+                def member(code,birth,state):
+                    person=Person.objects.create(tenant_id=tid,member_code=code,full_name=code,
+                        normalized_name=code,address="Fixture",birth_date=birth)
+                    common={"tenant_id":tid,"person":person,"valid_from":today,"actor":owner}
+                    PersonCapacity.objects.create(**common,kind="official")
+                    MemberState.objects.create(**common,state=state)
+                    BnMembership.objects.create(**common,department=source,kind="primary")
+                    return person.pk
+                ready=member("RET-READY",date(2000,1,1),"active")
+                missing=member("RET-MISSING",None,"active")
+                inactive=member("RET-INACTIVE",date(2000,1,1),"inactive")
+                self.assertTrue(coverage(tid,draft))
+                self.assertEqual(select_department(tid,20),source.pk)
+                original=list(AgeRule.objects.filter(version=current).order_by("pk").values())
+                original_members=list(BnMembership.objects.order_by("pk").values())
+                original_funds=list(Fund.objects.order_by("pk").values())
+            with patch("django.utils.timezone.localdate",return_value=today):
+                self.assertEqual(run_tenant_age_day(tid)["status"],"preview")
+            with tenant_transaction(tid):
+                self.assertEqual(list(BnMembership.objects.order_by("pk").values()),original_members)
+                self.assertEqual(AgeCandidate.objects.get(person_id=ready).target_department_id,target.pk)
+            with patch("django.utils.timezone.localdate",return_value=effective):
+                self.assertEqual(run_tenant_age_day(tid)["status"],"completed")
+                with tenant_transaction(tid):
+                    self.assertEqual(AgeRuleVersion.objects.get(pk=current.pk).state,"retired")
+                    self.assertEqual(list(AgeRule.objects.filter(version=current).order_by("pk").values()),original)
+                    self.assertEqual(AgeRuleVersion.objects.get(state="current").retiring_department_ids,[source.pk])
+                    self.assertEqual(select_department(tid,20),target.pk)
+                    self.assertEqual(BnMembership.objects.get(person_id=ready,valid_to__isnull=True).department_id,target.pk)
+                    self.assertEqual(BnMembership.objects.get(person_id=ready,department=source).valid_to,effective)
+                    self.assertEqual(AgeMove.objects.get(candidate__person_id=ready).result,"success")
+                    self.assertEqual(AgeMove.objects.get(candidate__person_id=missing).result,"exception")
+                    for pid in (missing,inactive):
+                        self.assertEqual(BnMembership.objects.get(person_id=pid,valid_to__isnull=True).department_id,source.pk)
+                        self.assertFalse(PersonVersion.objects.filter(person_id=pid,action="age.move").exists())
+                    self.assertTrue(OrganizationUnit.objects.get(pk=source.pk).active)
+                    self.assertEqual(list(Fund.objects.order_by("pk").values()),original_funds)
+                    following=draft_for(tid)
+                    self.assertEqual(following.retiring_department_ids,[source.pk])
+                    self.assertTrue(coverage(tid,following))
+                    self.assertFalse(AgeRule.objects.filter(version=following,department=source).exists())
+
     def test_daily_age_job_discovers_cutoff_people_and_retries_failures(self):
         from datetime import date,timedelta
         from unittest.mock import patch
