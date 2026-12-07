@@ -862,7 +862,7 @@ def leadership_summary(raw, day=None, *, unit_id=None, service_form=None, role_k
         return _leadership_summary(p, day=day, unit_id=unit_id, service_form=service_form, role_kind=role_kind)
 
 
-def _leadership_summary(p, day=None, *, unit_id=None, service_form=None, role_kind=None, _detail_sets=None):
+def _leadership_summary(p, day=None, *, unit_id=None, service_form=None, role_kind=None, warning_status=None, _detail_sets=None):
     """Effective assignments; BCS membership is not an extra concurrent office.
 
     Aggregate permissions do not grant person-level detail. Pending warnings
@@ -877,6 +877,8 @@ def _leadership_summary(p, day=None, *, unit_id=None, service_form=None, role_ki
     if service_form not in (None, "", "full_time", "part_time", "volunteer") or role_kind not in (
             None, "pastor", "assistant", "staff", "secretary", "treasurer", "head", "additional"):
         raise ValidationError("Bộ lọc điều hành không hợp lệ.")
+    if warning_status not in (None,"pending","resolved") or (warning_status and (service_form is not None or role_kind is not None)):
+        raise ValidationError("Lọc cảnh báo riêng, không kết hợp chức vụ hoặc hình thức phục vụ.")
     historical = day < timezone.localdate()
     tid = p.tenant_id
     church = Scope("church", tid)
@@ -902,6 +904,12 @@ def _leadership_summary(p, day=None, *, unit_id=None, service_form=None, role_ki
     if service_form is not None:
         permitted = []
     warnings_rights = [("leadership.review", ""), ("person.view", "state")]
+    if warning_status:
+        # Do not let the filter reveal warning presence in unauthorized scopes.
+        permitted = [(u,scope) for u,scope in permitted if allowed(scope,warnings_rights)]
+        include_church = include_church and allowed(church,warnings_rights)
+        if not permitted and not include_church:
+            raise PermissionDenied()
     unique, assignments = set(), {}
     def collect(people):
         for person in people:
@@ -909,6 +917,8 @@ def _leadership_summary(p, day=None, *, unit_id=None, service_form=None, role_ki
             assignments[person] = assignments.get(person, 0) + 1
     def pending(model, **filters):
         rows = model.objects.filter(tenant_id=tid, cause_event__effective_on__lte=day, **filters)
+        if warning_status=="resolved":
+            return rows.filter(resolved_at__date__lte=day)
         return rows.filter(Q(resolved_at__isnull=True) | Q(resolved_at__date__gt=day))
     def warning_counts(rows, person_field):
         ids = list(rows.values_list(person_field, flat=True))
@@ -990,7 +1000,7 @@ def _leadership_summary(p, day=None, *, unit_id=None, service_form=None, role_ki
                 "assignment__person_id")
         unit_rows.append(row)
     return {"as_of":day.isoformat(),"partial_scope":not include_church,"service_form":service_form,
-        "role_kind":role_kind,"church":church_result,"units":unit_rows,
+        "role_kind":role_kind,"warning_status":warning_status,"church":church_result,"units":unit_rows,
         "visible_people":len(unique),"visible_assignments":sum(assignments.values()),
         "visible_multi_assignment_people":sum(n>=2 for n in assignments.values()),
         "complete":not any(row["people"] is None for row in unit_rows)}
@@ -1108,7 +1118,8 @@ def dashboard_choices(p):
 
 
 def report_dashboard(p, day, *, selection="all", group="all", state="active", gender="",
-                     age_min=None, age_max=None, new_believer="", prayer_start=None, prayer_end=None, capacity=""):
+                     age_min=None, age_max=None, new_believer="", prayer_start=None, prayer_end=None, capacity="",
+                     leadership_role="", leadership_form="", leadership_warning=""):
     """U10 projections under the caller's authenticated tenant transaction.
 
     Never invoke the public session wrappers inside this transaction.
@@ -1132,6 +1143,13 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
         raise ValidationError("Khoảng cầu nguyện chỉ dùng cho báo cáo nhân khẩu.")
     if capacity not in ("","official","external") or (capacity and group!="Hội Nhánh và Điểm Nhóm"):
         raise ValidationError("Tư cách chỉ lọc cho thống kê cơ sở.")
+    if (leadership_role or leadership_form or leadership_warning) and group!="Nhân sự điều hành":
+        raise ValidationError("Bộ lọc điều hành chỉ dùng cho báo cáo nhân sự điều hành.")
+    if leadership_form not in ("","unknown","full_time","part_time","volunteer") or leadership_role not in ("","pastor","assistant","staff","secretary","treasurer","head","additional") or leadership_warning not in ("","pending","resolved"):
+        raise ValidationError("Bộ lọc điều hành không hợp lệ.")
+    service_form = "" if leadership_form=="unknown" else leadership_form or None
+    role_kind = leadership_role or None
+    warning_status = leadership_warning or None
     filters=dict(gender=gender,age_min=age_min,age_max=age_max,new_believer=new_believer)
     choices = dict(dashboard_choices(p))
     if selection not in choices:
@@ -1265,28 +1283,29 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
                     links.append({"title":row["current_name"]+" — "+label,"value":row[metric],
                         "url":reverse("reports_base_detail")+"?"+urlencode({k:v for k,v in params.items() if v not in ("",None)})})
             sections[-1]["base_links"]=links
-    d=permitted(lambda:_leadership_summary(p,day,unit_id=uid)) if group in ("all","Nhân sự điều hành") else None
+    d=permitted(lambda:_leadership_summary(p,day,unit_id=uid,service_form=service_form,role_kind=role_kind,warning_status=warning_status)) if group in ("all","Nhân sự điều hành") else None
     if d is not None:
         rows=metrics(d,[("visible_people","Người duy nhất"),("visible_assignments","Lượt chức vụ"),("visible_multi_assignment_people","Người kiêm nhiệm")])
         if d["church"] is not None:
-            rows+=metrics(d["church"],[("ministry_people","Mục vụ"),("bcs_people","Ban Chấp Sự"),("bts_people","Ban Trị Sự")])
+            rows+=metrics(d["church"],[(key,label) for key,label in (("ministry_people","Mục vụ"),("bcs_people","Ban Chấp Sự"),("bts_people","Ban Trị Sự")) if d["church"][key] is not None])
             if d["church"]["warnings"] is not None:
-                rows+=metrics(d["church"]["warnings"],[("cases","Cảnh báo chưa xử lý"),("term_due_people","Người đến hạn nhiệm kỳ")])
+                rows+=metrics(d["church"]["warnings"],[("cases","Cảnh báo đã xử lý" if warning_status=="resolved" else "Cảnh báo chưa xử lý"),("people","Người có cảnh báo"),("term_due_people","Người đến hạn nhiệm kỳ")])
         for row in d["units"]:
             rows+=[metric(row["current_name"]+" — "+label,row[key]) for key,label in (("people","Người"),("assignments","Chức vụ"))]
             if row["warnings"] is not None:
-                rows.append(metric(row["current_name"]+" — Cảnh báo",row["warnings"]["cases"]))
-        add("Nhân sự điều hành",d,rows)
+                rows.append(metric(row["current_name"]+" — "+("Cảnh báo đã xử lý" if warning_status=="resolved" else "Cảnh báo chưa xử lý"),row["warnings"]["cases"]))
+                rows.append(metric(row["current_name"]+" — Người có cảnh báo",row["warnings"]["people"]))
+        add("Nhân sự điều hành",d,rows,note="Lọc tình trạng cảnh báo chỉ áp dụng số cảnh báo, không thay đổi phân công hiệu lực." if warning_status else "")
         from urllib.parse import urlencode
         from django.urls import reverse
         links = []
         if d["church"] is not None:
             for kind, label in (("ministry","Mục vụ"),("bcs","Ban Chấp Sự"),("bts","Ban Trị Sự")):
-                if leadership_detail_allowed(p,day,kind):
-                    links.append({"title":label,"value":d["church"][kind+"_people"],"url":reverse("reports_leadership_detail")+"?"+urlencode({"day":day.isoformat(),"kind":kind})})
+                if d["church"][kind+"_people"] is not None and not warning_status and leadership_detail_allowed(p,day,kind):
+                    links.append({"title":label,"value":d["church"][kind+"_people"],"url":reverse("reports_leadership_detail")+"?"+urlencode({"day":day.isoformat(),"kind":kind,"leadership_role":leadership_role,"leadership_form":leadership_form})})
         for row in d["units"]:
-            if row["people"] is not None and leadership_detail_allowed(p,day,"unit",row["id"]):
-                links.append({"title":row["current_name"],"value":row["people"],"url":reverse("reports_leadership_detail")+"?"+urlencode({"day":day.isoformat(),"kind":"unit","unit_id":row["id"]})})
+            if row["people"] is not None and not warning_status and leadership_detail_allowed(p,day,"unit",row["id"]):
+                links.append({"title":row["current_name"],"value":row["people"],"url":reverse("reports_leadership_detail")+"?"+urlencode({"day":day.isoformat(),"kind":"unit","unit_id":row["id"],"leadership_role":leadership_role,"leadership_form":leadership_form})})
         sections[-1]["leadership_links"] = links
     d=permitted(lambda:_family_summary(p,day,scope=uid if unit else "church",state="base" if unit and unit.kind in ("hn","dn") else state,**filters)) if group in ("all","Gia đình") else None
     if d is not None:
@@ -1309,7 +1328,8 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
     if not sections:
         raise PermissionDenied()
     return {"as_of":day.isoformat(),"selection":selection,"scope_label":choices[selection],"sections":sections,
-            "group":group,"filters":{**filters,"state":state,"prayer_start":prayer_start,"prayer_end":prayer_end,"capacity":capacity}}
+            "group":group,"filters":{**filters,"state":state,"prayer_start":prayer_start,"prayer_end":prayer_end,"capacity":capacity,
+                "leadership_role":leadership_role,"leadership_form":leadership_form,"leadership_warning":leadership_warning}}
 
 
 def dashboard_export_allowed(p, dashboard):
@@ -1452,7 +1472,7 @@ def leadership_detail_allowed(p, day, kind, unit_id=None):
     return allowed(authority, required + [("report.detail", ""), ("report.detail", "identity")])
 
 
-def leadership_detail(p, day, *, kind, unit_id=None, page=None):
+def leadership_detail(p, day, *, kind, unit_id=None, page=None, leadership_role="", leadership_form=""):
     """Enumerate only the exact distinct person set of one authorized metric."""
     from django.core.paginator import Paginator
     if type(day) is not date or day > timezone.localdate():
@@ -1460,7 +1480,10 @@ def leadership_detail(p, day, *, kind, unit_id=None, page=None):
     if not leadership_detail_allowed(p, day, kind, unit_id):
         raise PermissionDenied()
     sets = {}
-    data = _leadership_summary(p, day, unit_id=unit_id, _detail_sets=sets)
+    if leadership_form not in ("","unknown","full_time","part_time","volunteer") or leadership_role not in ("","pastor","assistant","staff","secretary","treasurer","head","additional"):
+        raise ValidationError("Bộ lọc điều hành không hợp lệ.")
+    service_form = "" if leadership_form=="unknown" else leadership_form or None
+    data = _leadership_summary(p, day, unit_id=unit_id, service_form=service_form, role_kind=leadership_role or None, _detail_sets=sets)
     if kind == "unit":
         row = next((r for r in data["units"] if r["id"] == unit_id), None)
         if row is None or row["people"] is None or unit_id not in sets:
@@ -1470,6 +1493,8 @@ def leadership_detail(p, day, *, kind, unit_id=None, page=None):
         if kind not in sets or data["church"] is None:
             raise PermissionDenied()
         ids, count = sets[kind], data["church"][kind + "_people"]
+        if count is None:
+            raise PermissionDenied()
         label = {"ministry": "Mục vụ", "bcs": "Ban Chấp Sự", "bts": "Ban Trị Sự"}[kind]
     people = Person.objects.filter(tenant_id=p.tenant_id, pk__in=ids)
     pager = Paginator(people.order_by("pk"), 50)
@@ -1479,4 +1504,5 @@ def leadership_detail(p, day, *, kind, unit_id=None, page=None):
     batch = people.filter(pk__in=[person.pk for person in result.object_list])
     names = _field_values(p, batch, day, "full_name")
     result.object_list = [{"name": names.get(person.pk) or "Không đủ dữ liệu"} for person in result.object_list]
-    return {"page": result, "label": label, "as_of": day.isoformat(), "kind": kind, "unit_id": unit_id}
+    return {"page": result, "label": label, "as_of": day.isoformat(), "kind": kind, "unit_id": unit_id,
+        "leadership_role":leadership_role,"leadership_form":leadership_form}
