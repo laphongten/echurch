@@ -1265,6 +1265,9 @@ class RegistrationTests(TransactionTestCase):
                 prior_entries=list(FinEntry.objects.filter(fund=fund).values())
                 prior_revisions=list(FinEntryRevision.objects.filter(fund=fund).values())
                 prior_grants=list(AccessGrant.objects.order_by("pk").values())
+                prior_accounts=list(TenantAccount.objects.order_by("pk").values())
+                owner.refresh_from_db()
+                credential_before=owner.password
             run(cp,"end",changed,end)
             treasurer=run(cp,"assign",None,assign(people[0],"treasurer"))
             successor=run(cp,"replace",treasurer,assign(people[1],"treasurer"))
@@ -1276,6 +1279,10 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(list(FinEntryRevision.objects.filter(fund=fund).values()),prior_revisions)
                 self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),prior_grants)
                 self.assertEqual(month_snapshot(fund,day.replace(day=1))["closing"],140)
+                # BCS-04f: office succession creates no shared account and does not change credentials.
+                self.assertEqual(list(TenantAccount.objects.order_by("pk").values()),prior_accounts)
+                owner.refresh_from_db()
+                self.assertTrue(owner.password==credential_before)
             from finance.ledger import preview_entry
             with self.assertRaises(PermissionDenied):
                 preview_entry(raw,fund.pk,{"request_id":str(uuid.uuid4()),"event_date":day.isoformat(),
@@ -1329,6 +1336,17 @@ class RegistrationTests(TransactionTestCase):
                 attendance=list(BaseAttendance.objects.order_by("pk").values())
                 grants=list(AccessGrant.objects.order_by("pk").values())
                 capacities=list(PersonCapacity.objects.order_by("pk").values())
+                from finance.models import FinCategory,FinEntry,FinEntryRevision
+                from finance.periods import month_snapshot
+                for unit in (hn,dn):
+                    fund=Fund.objects.create(tenant_id=tid,unit=unit,kind="unit",name=unit.name,start_date=day,opening_amount=100)
+                    category=FinCategory.objects.create(tenant_id=tid,fund=fund,kind="income",name="Office receipt fixture")
+                    receipt=FinEntry.objects.create(tenant_id=tid,fund=fund,category=category,kind="income",
+                        code="OFFICE-RECEIPT",event_date=day,amount=40,method="cash",content="Fixture",creator=owner)
+                    FinEntryRevision.objects.create(tenant_id=tid,fund=fund,entry=receipt,category=category,
+                        sequence=1,action="create",actor=owner)
+                finance_models=(Fund,FinCategory,FinEntry,FinEntryRevision)
+                financial_before={model:list(model.objects.order_by("pk").values()) for model in finance_models}
             client=Client()
             client.cookies["echurch_auth"]=raw
             self.assertContains(client.get(f"/units/{hn.pk}/",secure=True),"Nhân sự phụ trách")
@@ -1388,6 +1406,11 @@ class RegistrationTests(TransactionTestCase):
                     self.assertEqual(list(BaseAttendance.objects.order_by("pk").values()),attendance)
             self.assertEqual(pick_sources(raw,hn.pk,official.member_code),[])
             with tenant_transaction(tid):
+                # HN-DN-01g: assignments, service ending and warnings never modify either ledger.
+                for model in finance_models:
+                    self.assertEqual(list(model.objects.order_by("pk").values()),financial_before[model])
+                for unit in (hn,dn):
+                    self.assertEqual(month_snapshot(Fund.objects.get(unit=unit),day.replace(day=1))["closing"],140)
                 dead=UnitOfficeWarning.objects.get(assignment_id=treasurer,kind="deceased")
             with self.assertRaises(ValidationError):
                 preview_warning(raw,hn.pk,dead.pk,decision)
@@ -1463,6 +1486,17 @@ class RegistrationTests(TransactionTestCase):
                 leadership_before=(DeaconMembership.objects.filter(pk=deacon.pk).values().get(),
                     BtsAssignment.objects.filter(pk=bts.pk).values().get())
                 grants=list(AccessGrant.objects.order_by("pk").values())
+                from finance.models import FinCategory,FinEntry,FinEntryRevision
+                from finance.periods import month_snapshot
+                for unit in (cp,cp2,bn):
+                    fund=Fund.objects.create(tenant_id=tid,unit=unit,kind="unit",name=unit.name,start_date=day,opening_amount=100)
+                    category=FinCategory.objects.create(tenant_id=tid,fund=fund,kind="income",name="Office receipt fixture")
+                    receipt=FinEntry.objects.create(tenant_id=tid,fund=fund,category=category,kind="income",
+                        code="OFFICE-RECEIPT",event_date=day,amount=40,method="cash",content="Fixture",creator=owner)
+                    FinEntryRevision.objects.create(tenant_id=tid,fund=fund,entry=receipt,category=category,
+                        sequence=1,action="create",actor=owner)
+                finance_models=(Fund,FinCategory,FinEntry,FinEntryRevision)
+                financial_before={model:list(model.objects.order_by("pk").values()) for model in finance_models}
             move={"branch":str(cp2.pk),"effective_on":day.isoformat()}
             proof=preview_move(raw,person.pk,move)
             self.assertTrue(proof["review_unit_leadership"])
@@ -1559,6 +1593,11 @@ class RegistrationTests(TransactionTestCase):
                 self.assertIsNotNone(UnitOfficeAssignment.objects.get(pk=ba.pk).valid_to)
                 self.assertIsNotNone(UnitOfficeWarning.objects.get(pk=dead.pk).resolved_at)
                 self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),grants)
+                # BCS-03h: all CP/BN warning and confirmation steps preserve financial records.
+                for model in finance_models:
+                    self.assertEqual(list(model.objects.order_by("pk").values()),financial_before[model])
+                for unit in (cp,cp2,bn):
+                    self.assertEqual(month_snapshot(Fund.objects.get(unit=unit),day.replace(day=1))["closing"],140)
 
     def test_unit_office_foundation_tenant_scope_and_fixed_pair(self):
         from .models import OrganizationUnit, Person, UnitOfficeRole, UnitOfficeAssignment, Subgroup
