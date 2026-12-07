@@ -10346,9 +10346,11 @@ class RegistrationTests(TransactionTestCase):
             from django.test import Client
             client=Client()
             client.cookies["echurch_auth"]=raw
+            # TC-STAT-07a: use a mid-month date to distinguish today from month-end.
+            midmonth=date(2026,2,15)
+            with patch("finance.reports.timezone.localdate",return_value=midmonth):
+                self.assertEqual(finance_overview(raw),finance_overview(raw,feb,midmonth))
             with patch("finance.reports.timezone.localdate",return_value=end):
-                # TC-STAT-07a: without dates, the actual default is the current month through today.
-                self.assertEqual(finance_overview(raw),finance_overview(raw,end.replace(day=1),end))
                 params={"group":"Tài chính","day":end.isoformat()}
                 for period,expected_start in (("month","2026-03-01"),("quarter","2026-01-01"),("year","2026-01-01")):
                     response=client.get("/reports/",dict(params,finance_period=period),secure=True)
