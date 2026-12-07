@@ -6465,7 +6465,8 @@ class RegistrationTests(TransactionTestCase):
                 return confirm_intake(op_raw,data,preview_intake(op_raw,data)["token"])
             from .families import family_summary
             from .statistics import population_summary
-            from .models import OrganizationUnit, BnMembership
+            from .models import OrganizationUnit, BnMembership, PersonCapacity, MemberState
+            from datetime import timedelta
             mother=intake("Report fixture mother","female")
             child1=intake("Report fixture child one","male")
             child2=intake("Report fixture child two","female")
@@ -6508,6 +6509,42 @@ class RegistrationTests(TransactionTestCase):
             church=family_summary(op_raw)
             self.assertEqual((church["total"],church["linked_people"],church["stats"]["declared"]),(1,3,2))
             self.assertEqual(population_summary(op_raw)["total"],3)
+            # The representative dies; active-member selection remains unchanged when a successor is selected.
+            state_data={"state":"deceased","reason":"","effective_on":day}
+            confirm_edit(op_raw,child1,"state",state_data,preview_edit(op_raw,child1,"state",state_data)["token"])
+            self.assertTrue(detail(op_raw,pk,1)["waiting"])
+            waiting=family_summary(op_raw)
+            self.assertEqual((waiting["total"],waiting["linked_people"],waiting["stats"]["declared"]),(1,2,2))
+            successor={**changed,"roster":codes[mother]+" | representative\n"+codes[child1]+" | child\n"+codes[child2]+" | child"}
+            confirm(op_raw,pk,successor,preview(op_raw,pk,successor)["token"])
+            self.assertFalse(detail(op_raw,pk,1)["waiting"])
+            self.assertEqual(family_summary(op_raw),waiting)
+            with tenant_transaction(tid):
+                self.assertEqual(Family.objects.get(pk=pk).code,stable)
+            for declaration,number,expected in (("no","",(1,0,0)),("unknown","",(0,1,0))):
+                variant={**successor,"declaration":declaration,"unbelieving_count":number}
+                confirm(op_raw,pk,variant,preview(op_raw,pk,variant)["token"])
+                stats=family_summary(op_raw)["stats"]
+                self.assertEqual((stats["no"],stats["unknown"],stats["declared"]),expected)
+            intake("Unlinked fixture","male")
+            current=family_summary(op_raw)
+            self.assertEqual((current["total"],current["linked_people"],current["unlinked_people"]),(1,2,1))
+            # Synthetic legacy source with a valid link but no historical declaration snapshot.
+            past=timezone.localdate()-timedelta(days=2)
+            with tenant_transaction(tid):
+                legacy=Person.objects.create(tenant_id=tid,member_code="LEGACY-FAMILY-FIXTURE",full_name="Legacy fixture",
+                    normalized_name="legacy fixture",gender="male",address="Fixture")
+                common=dict(tenant_id=tid,person=legacy,valid_from=past,actor=operator)
+                PersonCapacity.objects.create(**common,kind="official")
+                MemberState.objects.create(**common,state="active")
+                legacy_family=Family.objects.create(tenant_id=tid,code="LEGACY-HOUSE-FIXTURE",name="Legacy household fixture",
+                    declaration="yes",unbelieving_count=7)
+                FamilyMember.objects.create(**common,family=legacy_family,relationship="representative")
+            historic=family_summary(op_raw,past)
+            self.assertEqual((historic["total"],historic["stats"]["history_missing"],historic["stats"]["declared"]),(1,1,0))
+            self.assertIsNone(historic["stats"]["rate"])
+            self.assertFalse(historic["complete"])
+            self.assertIn("declaration_history_missing",historic["warnings"])
             with tenant_transaction(other):
                 self.assertFalse(Family.objects.exists())
 
@@ -8682,6 +8719,8 @@ class RegistrationTests(TransactionTestCase):
         from finance.models import FinCategory, FinEntry, FinEntryRevision, FundPeriod
         from finance.ledger import preview_entry, confirm_entry, preview_change, confirm_change
         from finance.periods import preview_period, confirm_period
+        from finance.reports import fund_report, finance_overview
+        from .models import OrganizationUnit
         from .models import AuditEvent
 
         owner, stranger = [self.pending("finance-revision-"+k) for k in ("owner","other")]
@@ -8707,7 +8746,7 @@ class RegistrationTests(TransactionTestCase):
                 income2=FinCategory.objects.create(tenant_id=tid,fund=fund,kind="income",name="Income 2")
                 expense=FinCategory.objects.create(tenant_id=tid,fund=fund,kind="expense",name="Expense")
                 group=PermissionGroup.objects.create(tenant_id=tid,name="Revision fixture",scope_types=["fund"])
-                for action in ("finance.create","finance.edit","finance.cancel","finance.lock"):
+                for action in ("finance.create","finance.edit","finance.cancel","finance.lock","finance.monitor"):
                     GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group="")
                 AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
                     starts_at=now,scope_type="fund",scope_fund=fund)
@@ -8742,12 +8781,16 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(preview["after"]["snapshot"]["carry_forward"],180)
             self.assertEqual(preview["after"]["snapshot"]["closing"],30)
             period=confirm_period(raw,fid,"lock",march,preview["token"])
+            locked=fund_report(raw,fid,date(2026,3,1),date(2026,3,31))
+            self.assertEqual(locked["period"]["status"],"locked")
+            self.assertEqual(locked["totals"]["closing"],30)
             with self.assertRaises(ValidationError):
                 confirm_period(raw,fid,"lock",march,preview["token"])
             with self.assertRaises(ValidationError):
                 preview_change(raw,fid,receipt,"edit",dict(edit,amount=90))
             with self.assertRaises(ValidationError):
                 preview_change(raw,fid,payment,"cancel",cancel)
+            self.assertEqual(fund_report(raw,fid,date(2026,3,1),date(2026,3,31)),locked)
             # Same-month reclassification without carry change is allowed.
             p=preview_change(raw,fid,receipt,"edit",edit)
             self.assertNotIn("note",p["before"])
@@ -8756,6 +8799,7 @@ class RegistrationTests(TransactionTestCase):
             confirm_change(raw,fid,receipt,"edit",edit,p["token"])
             with self.assertRaises(ValidationError):
                 confirm_change(raw,fid,receipt,"edit",edit,p["token"])
+            self.assertEqual(fund_report(raw,fid,date(2026,3,1),date(2026,3,31)),locked)
             reopen=dict(march,reason="Reconcile again")
             with self.assertRaises(PermissionDenied):
                 preview_period(raw,fid,"reopen",reopen)
@@ -8787,6 +8831,24 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(FundPeriod.objects.get(pk=period).version,3)
                 self.assertTrue(FundPeriod.objects.get(pk=period).locked)
                 self.assertEqual(AuditEvent.objects.filter(action__startswith="finance.period_").count(),3)
+            relocked=fund_report(raw,fid,date(2026,3,1),date(2026,3,31))
+            self.assertEqual((relocked["period"]["status"],relocked["totals"]["closing"]),("locked",180))
+            # Independent support is an ordinary expense and receipt, not an internal transfer.
+            with tenant_transaction(tid):
+                unit=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="manual",name="Support fixture")
+                unit_fund=Fund.objects.create(tenant_id=tid,unit=unit,kind="unit",name=unit.name,start_date=date(2026,4,1))
+                support_category=FinCategory.objects.create(tenant_id=tid,fund=unit_fund,kind="income",name="Support fixture")
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,starts_at=now,
+                    scope_type="fund",scope_fund=unit_fund)
+            post("expense",expense,25,"2026-04-02")
+            support={"request_id":str(uuid.uuid4()),"event_date":"2026-04-02","kind":"income",
+                "category_id":support_category.pk,"amount":25,"method":"cash","content":"Fixture support"}
+            confirm_entry(raw,unit_fund.pk,support,preview_entry(raw,unit_fund.pk,support)["token"])
+            overview=finance_overview(raw,date(2026,4,1),date(2026,4,30))
+            church=overview["church"]["totals"]
+            unit_row=next(row["totals"] for row in overview["units"] if row["fund_id"]==unit_fund.pk)
+            self.assertEqual((church["expense"],church["transfer_out"],church["closing"]),(25,0,155))
+            self.assertEqual((unit_row["income"],unit_row["transfer_in"],unit_row["closing"]),(25,0,25))
             with tenant_transaction(other):
                 self.assertFalse(FinEntry.objects.exists())
                 self.assertFalse(FundPeriod.objects.exists())
