@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — D-115 VPS owner-assisted preflight: separate dev/prod services and DBs verified from terminal; next source/route/role/backup verification before isolated deployment; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — D-115 VPS preflight confirms old dev/prod source, separate routes and DBs; prepare isolated TA instance from CI-green daedc09, owner-assisted setup and HTTPS smoke pending; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo D-113/D-115; D-114 short-first trên VPS thử nghiệm cô lập; Auto-Approval, synthetic development/test, không public |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -649,3 +649,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: D-115 owner-assisted SSH preflight confirmed separate dev/prod checkouts, services, loopback app ports, DBs/app roles and static roots; backup timers present, dev DEBUG=1/private root unset. Need source SHA/clean state, Caddy route, role/ownership and backup verification before isolated trial. No deployment, production change or direct AI SSH execution. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. [TA-01](docs/reports/TA-01.md), commit `0627387d9bfdf90d9d793387b6132dcc57a5c63e`.
+
+
+- 07/12/2026: preflight confirms existing dev/prod baseline `c1aef413`, dev clean, dev role non-super/non-bypass, 10 tables, dev Caddy loopback, backup unit success. Preserve existing data and services; isolated TA instance preparation from CI-green `daedc09` with fresh database, role separation and separate loopback HTTPS ports; owner execution pending. [TA-01](docs/reports/TA-01.md), commit `f2d21ec406544a814eeb04a88a0157eb36dfbf25`. No production/CI load/cost change.
