@@ -2577,6 +2577,32 @@ def reports_export_view(request):
 
 @never_cache
 @require_http_methods(["GET"])
+def reports_leadership_detail_view(request):
+    from django import forms
+    from urllib.parse import urlencode
+    from tenancy.statistics import leadership_detail
+    class DetailFilter(forms.Form):
+        day = forms.DateField()
+        kind = forms.ChoiceField(choices=[(v,v) for v in ("ministry","bcs","bts","unit")])
+        unit_id = forms.IntegerField(required=False,min_value=1,max_value=9223372036854775807)
+        page = forms.IntegerField(required=False,min_value=1)
+    if any(key not in DetailFilter.base_fields or len(request.GET.getlist(key))!=1 for key in request.GET):
+        raise PermissionDenied()
+    form=DetailFilter(request.GET)
+    if not form.is_valid():
+        return HttpResponse("Bộ lọc chi tiết không hợp lệ.",status=400)
+    with account_access(raw_session(request)) as principal:
+        try:
+            detail=leadership_detail(principal,**form.cleaned_data)
+        except ValidationError:
+            return HttpResponse("Bộ lọc hoặc dữ liệu chi tiết không hợp lệ.",status=400)
+    detail["query"]=urlencode([(k,v) for k,v in request.GET.items() if k!="page"])
+    detail["back_query"]=urlencode({"scope":detail["unit_id"] or "all","group":"Nhân sự điều hành","day":detail["as_of"]})
+    return render(request,"accounts/report_leadership_detail.html",{"detail":detail})
+
+
+@never_cache
+@require_http_methods(["GET"])
 def reports_population_detail_view(request):
     from django import forms
     from tenancy.statistics import population_detail

@@ -862,7 +862,7 @@ def leadership_summary(raw, day=None, *, unit_id=None, service_form=None, role_k
         return _leadership_summary(p, day=day, unit_id=unit_id, service_form=service_form, role_kind=role_kind)
 
 
-def _leadership_summary(p, day=None, *, unit_id=None, service_form=None, role_kind=None):
+def _leadership_summary(p, day=None, *, unit_id=None, service_form=None, role_kind=None, _detail_sets=None):
     """Effective assignments; BCS membership is not an extra concurrent office.
 
     Aggregate permissions do not grant person-level detail. Pending warnings
@@ -934,6 +934,8 @@ def _leadership_summary(p, day=None, *, unit_id=None, service_form=None, role_ki
         # A deacon with no BTS office remains a person in BCS, but a
         # membership alone is not an additional concurrent assignment.
         unique.update(bcs_people)
+        if _detail_sets is not None:
+            _detail_sets.update(ministry=set(ministry_people), bcs=bcs_people, bts=set(bts_people))
         vacant = None
         if role_kind is None and service_form is None:
             vacant = []
@@ -976,6 +978,8 @@ def _leadership_summary(p, day=None, *, unit_id=None, service_form=None, role_ki
             offices = offices.filter(kind=role_kind)
         ids = list(offices.values_list("person_id",flat=True))
         collect(ids)
+        if _detail_sets is not None:
+            _detail_sets[unit.pk] = set(ids)
         occupied = set(offices.values_list("role_id",flat=True))
         vacancies = [v for v in roles.values_list("pk",flat=True) if v not in occupied] if role_kind is None else None
         row = {"id":unit.pk,"kind":unit.kind,"current_name":unit.name,"people":len(set(ids)),
@@ -1273,6 +1277,17 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
             if row["warnings"] is not None:
                 rows.append(metric(row["current_name"]+" — Cảnh báo",row["warnings"]["cases"]))
         add("Nhân sự điều hành",d,rows)
+        from urllib.parse import urlencode
+        from django.urls import reverse
+        links = []
+        if d["church"] is not None:
+            for kind, label in (("ministry","Mục vụ"),("bcs","Ban Chấp Sự"),("bts","Ban Trị Sự")):
+                if leadership_detail_allowed(p,day,kind):
+                    links.append({"title":label,"value":d["church"][kind+"_people"],"url":reverse("reports_leadership_detail")+"?"+urlencode({"day":day.isoformat(),"kind":kind})})
+        for row in d["units"]:
+            if row["people"] is not None and leadership_detail_allowed(p,day,"unit",row["id"]):
+                links.append({"title":row["current_name"],"value":row["people"],"url":reverse("reports_leadership_detail")+"?"+urlencode({"day":day.isoformat(),"kind":"unit","unit_id":row["id"]})})
+        sections[-1]["leadership_links"] = links
     d=permitted(lambda:_family_summary(p,day,scope=uid if unit else "church",state="base" if unit and unit.kind in ("hn","dn") else state,**filters)) if group in ("all","Gia đình") else None
     if d is not None:
         rows=metrics(d,[("total","Gia đình"),("linked_people","Tín Hữu liên kết"),("unlinked_people","Tín Hữu chưa liên kết")])
@@ -1412,3 +1427,56 @@ def population_detail(p, day, *, selection="all", state="all", page=None):
         for person in result.object_list]
     return {"page":result,"as_of":day.isoformat(),"selection":selection,
             "scope_label":dict(dashboard_choices(p))[selection],"state":state}
+
+
+def leadership_detail_allowed(p, day, kind, unit_id=None):
+    """Require report-detail rights at the same authority as the aggregate."""
+    church = Scope("church", p.tenant_id)
+    required = [("report.view", ""), ("org.view", ""), ("person.view", "identity")]
+    if day < timezone.localdate():
+        required.append(("audit.view", "history"))
+    def allowed(scope, rights):
+        return all(permission_tuple_exists(p, scope, action, field) for action, field in rights)
+    full = allowed(church, required)
+    if kind in ("ministry", "bcs", "bts") and unit_id is None:
+        if not full:
+            return False
+        authority = church
+    elif kind == "unit" and type(unit_id) is int and 0 < unit_id <= 9223372036854775807:
+        unit = OrganizationUnit.objects.filter(tenant_id=p.tenant_id, pk=unit_id).first()
+        if unit is None or (not unit.active and (not full or day == timezone.localdate())):
+            return False
+        authority = church if full else Scope("unit", unit.pk)
+    else:
+        return False
+    return allowed(authority, required + [("report.detail", ""), ("report.detail", "identity")])
+
+
+def leadership_detail(p, day, *, kind, unit_id=None, page=None):
+    """Enumerate only the exact distinct person set of one authorized metric."""
+    from django.core.paginator import Paginator
+    if type(day) is not date or day > timezone.localdate():
+        raise ValidationError("Ngày thống kê không hợp lệ.")
+    if not leadership_detail_allowed(p, day, kind, unit_id):
+        raise PermissionDenied()
+    sets = {}
+    data = _leadership_summary(p, day, unit_id=unit_id, _detail_sets=sets)
+    if kind == "unit":
+        row = next((r for r in data["units"] if r["id"] == unit_id), None)
+        if row is None or row["people"] is None or unit_id not in sets:
+            raise PermissionDenied()
+        ids, count, label = sets[unit_id], row["people"], row["current_name"]
+    else:
+        if kind not in sets or data["church"] is None:
+            raise PermissionDenied()
+        ids, count = sets[kind], data["church"][kind + "_people"]
+        label = {"ministry": "Mục vụ", "bcs": "Ban Chấp Sự", "bts": "Ban Trị Sự"}[kind]
+    people = Person.objects.filter(tenant_id=p.tenant_id, pk__in=ids)
+    pager = Paginator(people.order_by("pk"), 50)
+    if pager.count != count:
+        raise ValidationError("Nguồn chi tiết chưa khớp tổng.")
+    result = pager.get_page(page)
+    batch = people.filter(pk__in=[person.pk for person in result.object_list])
+    names = _field_values(p, batch, day, "full_name")
+    result.object_list = [{"name": names.get(person.pk) or "Không đủ dữ liệu"} for person in result.object_list]
+    return {"page": result, "label": label, "as_of": day.isoformat(), "kind": kind, "unit_id": unit_id}

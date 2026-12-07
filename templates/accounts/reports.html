@@ -14,6 +14,7 @@
 {% for section in dashboard.sections %}
 <section class="panel">
 <h2>{{ section.title }}</h2>
+{% if section.leadership_links %}<details><summary>Xem chi tiết nhân sự điều hành</summary><ul>{% for link in section.leadership_links %}<li><a href="{{ link.url }}">{{ link.title }} ({{ link.value }})</a></li>{% endfor %}</ul></details>{% endif %}
 {% if section.membership_links %}<details><summary>Xem chi tiết theo chỉ tiêu</summary><ul>{% for link in section.membership_links %}<li><a href="{{ link.url }}">{{ link.title }} ({{ link.value }})</a></li>{% endfor %}</ul></details>{% endif %}
 {% if section.partial %}<p>Phạm vi một phần; không phải tổng đầy đủ Hội Thánh.</p>{% endif %}
 {% if section.incomplete %}<p role="status">Có dữ liệu chưa đủ để đối chiếu.</p>{% endif %}
