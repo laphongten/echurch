@@ -424,8 +424,22 @@ jobs:
                   assert all(model.objects.count() == 0 for model in (AccessGrant, PrivateFile, AuditEvent, FinEntry, EntryReceipt))
               assert all(model.objects.count() == 0 for model in tables)
               print("Restored RLS verified: two tenants, missing context, reused connection, read-only write denial")
-              # Smoke-start the restored application, never the source database.
-              # The isolated process has the same read-only role just verified.
+              # Keep the verified reader read-only. Anonymous denials in the
+              # application intentionally append a global security audit event.
+              # Give a separate smoke role only that insert and its sequence,
+              # not tenant data writes. All operations use the restored DB.
+              from accounts.models import SecurityEvent
+              with connection.cursor() as cursor:
+                  cursor.execute("RESET ROLE")
+                  cursor.execute("CREATE ROLE echurch_ci_restore_smoke NOLOGIN NOSUPERUSER NOBYPASSRLS")
+                  cursor.execute("GRANT echurch_ci_restore_reader TO echurch_ci_restore_smoke")
+                  event_table = connection.ops.quote_name(SecurityEvent._meta.db_table)
+                  cursor.execute("GRANT INSERT, SELECT ON " + event_table + " TO echurch_ci_restore_smoke")
+                  cursor.execute("SELECT pg_get_serial_sequence(%s, %s)", [SecurityEvent._meta.db_table, "id"])
+                  sequence = cursor.fetchone()[0]
+                  assert sequence == "public.accounts_securityevent_id_seq"
+                  cursor.execute("GRANT USAGE ON SEQUENCE public.accounts_securityevent_id_seq TO echurch_ci_restore_smoke")
+                  cursor.execute("SET ROLE echurch_ci_restore_reader")
               # Anonymous HTTP readiness is not authenticated business readiness.
               import http.client
               import os
@@ -433,7 +447,7 @@ jobs:
               import time
               env = dict(os.environ, DJANGO_DB_NAME="echurch_ci_restore",
                   ECHURCH_PRIVATE_ROOT=os.environ["CI_RESTORED_FILES"],
-                  DJANGO_TRUST_PROXY="1", PGOPTIONS="-c role=echurch_ci_restore_reader")
+                  DJANGO_TRUST_PROXY="1", PGOPTIONS="-c role=echurch_ci_restore_smoke")
               def request(path):
                   conn = http.client.HTTPConnection("127.0.0.1", 18089, timeout=2)
                   try:
@@ -461,9 +475,9 @@ jobs:
                       status,headers,body = request("/")
                       assert status==302 and headers.get("Location")=="/auth/login/"
                       print("Restored application smoke readiness: login GET and anonymous home redirect PASS",flush=True)
-                      for path,expected_status in denied_paths:
+                      for index,(path,expected_status) in enumerate(denied_paths):
                           status,headers,body = request(path)
-                          assert status==expected_status, "Unexpected anonymous private-file response"
+                          assert status==expected_status, f"Anonymous boundary case {index}: {status} != {expected_status}"
                           assert not body.startswith(b"\x89PNG\r\n\x1a\n"), "Private image bytes exposed"
                       print("Restored private-file boundary: anonymous image/receipt and static aliases denied PASS",flush=True)
                   finally:
@@ -472,6 +486,10 @@ jobs:
           finally:
               with connection.cursor() as cursor:
                   cursor.execute("RESET ROLE")
+                  cursor.execute("SELECT 1 FROM pg_roles WHERE rolname='echurch_ci_restore_smoke'")
+                  if cursor.fetchone():
+                      cursor.execute("DROP OWNED BY echurch_ci_restore_smoke")
+                      cursor.execute("DROP ROLE echurch_ci_restore_smoke")
                   cursor.execute("DROP OWNED BY echurch_ci_restore_reader")
                   cursor.execute("DROP ROLE echurch_ci_restore_reader")
           PY
