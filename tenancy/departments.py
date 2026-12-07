@@ -597,7 +597,7 @@ def overview(raw, cutoff=None, page=None, *, result_cycle=None, result_page=None
         notice=scheduled_preview(principal,page=page) if all(allowed(principal,"person.view",f) for f in ("identity","state")) else None
         return {"results":age_results(principal,cycle_id=result_cycle,page=result_page),"notice":notice,"cycle":cycle_snapshot(cycle),"cycle_editable":not cycle or (cycle.state=="scheduled" and cycle.cutoff_date>=timezone.localdate()),
             "current": sorted(labels(current),key=lambda r:(bool(r["subgroup_name"]),r["min_age"])), "draft": sorted(labels(draft),key=lambda r:(bool(r["subgroup_name"]),r["min_age"])),
-            "primary_rows":primary_rows,"table_proof":table_proof,
+            "primary_rows":primary_rows,"table_proof":table_proof,"can_create_department":can(principal,"org.create"),
             "execution_day":(cycle.cutoff_date+timedelta(days=1)).isoformat() if cycle else None,
             "retiring":list(OrganizationUnit.objects.filter(tenant_id=principal.tenant_id,pk__in=draft.retiring_department_ids,active=True).order_by("name").values_list("name",flat=True)) if draft else [],
             "valid": coverage(principal.tenant_id, draft), "initial": current is None, "snapshot": token,
