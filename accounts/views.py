@@ -2464,6 +2464,7 @@ def _reports_form(data, choices):
         age_min = forms.IntegerField(label="Tuổi từ",required=False,min_value=0,max_value=9999)
         age_max = forms.IntegerField(label="Tuổi đến",required=False,min_value=0,max_value=9999)
         new_believer = forms.ChoiceField(label="Mới tin Chúa",required=False,choices=[("","Tất cả"),("yes","Có"),("no","Không")])
+        capacity = forms.ChoiceField(label="Tư cách tại cơ sở",required=False,choices=[("","Tất cả"),("official","Chính thức"),("external","Bên ngoài")])
         prayer_start = forms.DateField(label="Cầu nguyện từ ngày",required=False,widget=forms.DateInput(attrs={"type":"date"}))
         prayer_end = forms.DateField(label="Cầu nguyện đến ngày",required=False,widget=forms.DateInput(attrs={"type":"date"}))
     if any(key not in ReportFilter.base_fields and key!="csrfmiddlewaretoken" or len(data.getlist(key))!=1 for key in data):
@@ -2549,3 +2550,37 @@ def reports_population_detail_view(request):
         except ValidationError:
             return HttpResponse("Bộ lọc chi tiết không hợp lệ.",status=400)
     return render(request,"accounts/report_population_detail.html",{"detail":detail})
+
+
+@never_cache
+@require_http_methods(["GET"])
+def reports_base_detail_view(request):
+    from django import forms
+    from urllib.parse import urlencode
+    from tenancy.statistics import base_detail
+    class BaseDetailFilter(forms.Form):
+        unit_id=forms.IntegerField(min_value=1,max_value=9223372036854775807)
+        day=forms.DateField()
+        state=forms.ChoiceField(required=False,choices=[("active","Đang sinh hoạt"),("inactive","Ngưng sinh hoạt")])
+        capacity=forms.ChoiceField(required=False,choices=[("","Tất cả"),("official","Chính thức"),("external","Bên ngoài")])
+        gender=forms.ChoiceField(required=False,choices=[("","Tất cả"),("male","Nam"),("female","Nữ")])
+        age_min=forms.IntegerField(required=False,min_value=0,max_value=9999)
+        age_max=forms.IntegerField(required=False,min_value=0,max_value=9999)
+        page=forms.IntegerField(required=False,min_value=1)
+    if any(key not in BaseDetailFilter.base_fields or len(request.GET.getlist(key))!=1 for key in request.GET):
+        raise PermissionDenied()
+    form=BaseDetailFilter(request.GET)
+    if not form.is_valid():
+        return HttpResponse("Bộ lọc chi tiết không hợp lệ.",status=400)
+    with account_access(raw_session(request)) as principal:
+        values=dict(form.cleaned_data)
+        values["state"]=values["state"] or "active"
+        try:
+            detail=base_detail(principal,**values)
+        except ValidationError:
+            return HttpResponse("Bộ lọc hoặc dữ liệu chi tiết không hợp lệ.",status=400)
+    detail["query"]=urlencode([(k,v) for k,v in request.GET.items() if k!="page"])
+    back={"group":"Hội Nhánh và Điểm Nhóm","scope":detail["unit_id"],"day":detail["as_of"],
+          **{k:detail[k] for k in ("state","capacity","gender","age_min","age_max")}}
+    detail["back_query"]=urlencode({k:v for k,v in back.items() if v not in ("",None)})
+    return render(request,"accounts/report_base_detail.html",{"detail":detail})
