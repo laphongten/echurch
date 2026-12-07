@@ -8354,10 +8354,25 @@ class RegistrationTests(TransactionTestCase):
                 confirm(op_raw,main,dup,data,p["token"])
             grant=create_grant(raw,member.pk,gid)
             p=preview(op_raw,main,dup,data)
+            from .models import AuditEvent
+            with tenant_transaction(tid):
+                merge_audits=AuditEvent.objects.filter(action="person.merge",object_kind="person",object_id=str(main))
+                self.assertFalse(merge_audits.exists())
+            merge_started=timezone.now()
             self.assertEqual(confirm(op_raw,main,dup,data,p["token"]),main)
             with self.assertRaises(PermissionDenied):
                 confirm(op_raw,main,dup,data,p["token"])
             with tenant_transaction(tid):
+                event=merge_audits.get()
+                alias=PersonMerge.objects.get(duplicate_id=dup)
+                self.assertEqual((event.actor_id,event.tenant_id,event.result),(operator.pk,tid,"success"))
+                self.assertGreaterEqual(event.created_at,merge_started)
+                self.assertLessEqual(event.created_at,timezone.now())
+                self.assertEqual(event.before,{})
+                self.assertEqual(event.after,{"merge_id":alias.pk})
+                self.assertEqual(event.reason,"")
+                for secret in (op_raw,raw,p["token"]):
+                    self.assertNotIn(secret,repr((event.before,event.after,event.reason)))
                 self.assertEqual(Person.objects.get(pk=main).member_code,main_code)
                 self.assertEqual(Person.objects.get(pk=main).address,"Source address")
                 self.assertEqual(Person.objects.get(pk=dup).member_code,dup_code)

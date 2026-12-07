@@ -260,8 +260,27 @@ jobs:
                                        ELSE 'other' END, count(*)
                                   FROM pg_stat_activity WHERE datname=current_database()
                                   AND pid<>pg_backend_pid() AND state='active' GROUP BY 1,2,3""")
-                              for typ,event,group,count in cursor.fetchall():
+                              sampled = cursor.fetchall()
+                              for typ,event,group,count in sampled:
                                   counts[(typ,event,group)] += count
+                              if any(typ == "Lock" and group == "tenant_lock" for typ,event,group,count in sampled):
+                                  # Inspect only blocker state and fixed categories,
+                                  # never emit SQL, PID, tenant or parameter values.
+                                  cursor.execute("""SELECT coalesce(b.state,'unknown'),
+                                      CASE WHEN b.query LIKE '%"tenancy_person"%' OR b.query LIKE '%"tenancy_memberstate"%' THEN 'people_state'
+                                           WHEN b.query LIKE '%"finance_finentry"%' THEN 'finance_entries'
+                                           WHEN b.query LIKE '%"tenancy_grouppermission"%' THEN 'permission_tuple'
+                                           WHEN b.query LIKE '%"accounts_authsession"%' THEN 'session'
+                                           WHEN b.query LIKE '%"tenancy_tenant"%' THEN 'tenant'
+                                           ELSE 'other' END, count(*)
+                                      FROM pg_stat_activity w
+                                      CROSS JOIN LATERAL unnest(pg_blocking_pids(w.pid)) AS blocker(pid)
+                                      JOIN pg_stat_activity b ON b.pid=blocker.pid
+                                      WHERE w.datname=current_database() AND b.datname=current_database()
+                                        AND w.wait_event_type='Lock' AND w.query LIKE '%"tenancy_tenant"%'
+                                        AND w.query ~* 'FOR (NO KEY )?UPDATE' GROUP BY 1,2""")
+                                  for state,group,count in cursor.fetchall():
+                                      counts[("blocker",state,group)] += count
                           stop.wait(1)
                   except Exception as exc:
                       counts[("sampler_error",type(exc).__name__)] += 1
@@ -387,10 +406,9 @@ jobs:
               # healthy connections for at most 60 seconds. Same RLS role.
               env = dict(os.environ, DJANGO_TRUST_PROXY="1", PGOPTIONS="-c role=echurch_load_runtime",
                   DJANGO_DB_CONN_MAX_AGE="60")
-              # Keep the offered workload unchanged. On the two-CPU shared
-              # profile, reduce process contention while keeping threaded I/O.
-              # The same configuration is used by short and gated full jobs.
-              worker_count = "2" if os.environ["LOAD_PROFILE"] == "vps-cap" else "4"
+              # Restore the better-observed 4-worker baseline after the
+              # two-worker diagnostic reduced completed HTTP requests.
+              worker_count = "4"
               print("HTTP Gunicorn workers",worker_count,"threads per worker",4,flush=True)
               with subprocess.Popen(["gunicorn","config.wsgi:application","--bind","127.0.0.1:18761",
                   "--workers",worker_count,"--threads","4","--timeout","30",
