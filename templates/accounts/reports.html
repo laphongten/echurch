@@ -4,7 +4,9 @@
 <section class="panel">
 <h1>Tổng quan và báo cáo</h1>
 <p><a href="{% url 'home' %}">Tổng quan Hội Thánh</a></p>
-<form method="get">{{ form.as_p }}<button type="submit">Xem báo cáo</button></form>
+<form method="get">{{ form.as_p }}<p>Chọn nhóm báo cáo trước khi lọc. Bộ lọc ngày cầu nguyện chỉ áp dụng cho nhân khẩu.</p><button type="submit">Xem báo cáo</button></form>
+{% if can_export %}<form method="post" action="{% url 'reports_export' %}">{% csrf_token %}{% for key,value in export_fields %}<input type="hidden" name="{{ key }}" value="{{ value|default_if_none:'' }}">{% endfor %}<button type="submit">Xuất Excel nhóm đang xem</button></form>{% endif %}
+{% if dashboard.group == "Tài chính" %}<p><a href="{% url 'finance_overview' %}">Báo cáo tài chính: chọn kỳ và xuất Excel/PDF/bản in theo quyền</a></p>{% endif %}
 {% if dashboard %}<p>Phạm vi: {{ dashboard.scope_label }} · Ngày thống kê: {{ dashboard.as_of }}.</p>
 <p>Chỉ hiển thị số liệu được phép xem. Số 0 khác dữ liệu chưa đủ.</p>{% endif %}
 </section>
