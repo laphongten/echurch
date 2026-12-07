@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — #225 merged; main CI 47856443422 pending; #219 `1a3dfd9` Excel PASS, staged 47855793696 and ordinary 47855793707 pending; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — #219 `1a3dfd9` short FAIL (1190/1200), ordinary/Excel PASS; #225 main CI 47856443422 and #226 audit CI 47857056200 pending; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo D-113; D-114 short-first load verification; Auto-Approval, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -610,3 +610,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: #225 47855004499 PASS 131 tests/234.663s, restored anonymous app smoke PASS, synthetic restore plus verification/smoke 4s, snapshot age 1s. Main workflow matched base; mergeable=true; squash merged `b854acae430ba5415f12ae34e11dbb31597db42c`, verified exact ci.yml blob, main CI 47856443422 queued. #219 `1a3dfd9` Excel 47855793676 PASS p95 export/preview/confirm 2.856/49.772/69.446s; staged 47855793696 and ordinary 47855793707 last observed running. Next inspect reuse/isolation/load metrics and ordinary/main CI; integrate #225 into #219 safely when pending runs finish, full only after short PASS. SEC-01r remains PARTIAL; TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. No duplicate load, production/schema/dependency/cost change. [TA-01](docs/reports/TA-01.md), commit `916f7f5b12a2108a8fd695cd8242808ca3d30682`.
+
+
+- 07/12/2026: #219 `1a3dfd9` ordinary 47855793707 PASS 131 tests; short 47855793696 FAIL, full skipped. HTTP 1190/1200 success, 13.03/s, 10 queue deadlines, zero 5xx, p95 list/report/dashboard 30.1285/30.1405/32.0871s, isolation PASS, 119 writes reconciled, DB sessions delta 41. CPU throttled 915/2300 periods, tenant lock 269 samples, no OOM/deadlocks. #225 main CI 47856443422 running. Independent SEC-01j PR #226 head `06943539dc7fe1ad9393b7a342c1babe7da35064`, tenancy/tests.py +15 verifying exact person merge audit and replay/no token, CI 47857056200 running. Next verify #225/#226 CI, integrate eligible changes into #219, tune measured CPU/lock overhead without weakening authorization and keep full gated by short PASS. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED; no production/schema/dependency/cost change. [TA-01](docs/reports/TA-01.md), commit `ac101bf8e432e5a1700f4846dfe57c0a28101ccb`.
