@@ -475,7 +475,11 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
             contact_units &= export_units & cp_scope_ids(principal, "report.export", "contact")
             spiritual_church = export_church and spiritual_church and allowed(principal, "report.export", "spiritual")
             spiritual_units &= export_units & cp_scope_ids(principal, "report.export", "spiritual")
-        believer_ids = set(believer_rows.filter(person_id__in=ids).values_list("person_id", flat=True))
+        # Only fetch spiritual data for page rows the actor may actually see.
+        spiritual_ids = ids if spiritual_church else [
+            pk for pk in ids if branch_by_person.get(pk) in spiritual_units
+        ]
+        believer_ids = set(believer_rows.filter(person_id__in=spiritual_ids).values_list("person_id", flat=True)) if spiritual_ids else set()
         bn_names = {}
         for pid, did in bn.filter(person_id__in=ids).order_by("kind", "department_id").values_list("person_id", "department_id"):
             bn_names.setdefault(pid, []).append(department_map[did])

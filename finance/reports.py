@@ -573,8 +573,9 @@ def _finance_dashboard(principal, start, end, *, unit_id=None):
         pk__in=[row["fund_id"] for row in visible]).in_bulk()
     for row in visible:
         fund = funds.get(row["fund_id"])
-        if fund is None or not can_report(principal, fund):
+        if fund is None:
             raise PermissionDenied()
+        # _fund_alerts performs the live exact-fund authorization itself.
         row["alerts"] = _fund_alerts(principal, fund)["warnings"]
     if unit_id is not None:
         data["church"] = None
