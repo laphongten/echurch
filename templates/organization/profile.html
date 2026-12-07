@@ -1,2 +1,29 @@
 {% extends "base.html" %}
-{% block content %}<section class="panel"><h1>Hồ sơ Hội Thánh</h1>{% if detail.can_edit %}<form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Lưu thông tin</button></form>{% else %}<dl>{% for label,value in detail.fields.items %}<dt>{{ label }}</dt><dd>{{ value|default:"Chưa khai báo" }}</dd>{% endfor %}</dl>{% endif %}<h2>Logo và hình ảnh</h2>{% for image in detail.images %}{% include "people/private_image_summary.html" %}{% endfor %}{% if detail.quota.warning %}<p role="status">Cảnh báo kho riêng tư: {{ detail.quota.percent }}% quota đã dùng.</p>{% endif %}{% if detail.personnel is not None %}<h2>Nhân sự hiện hành — từ hồ sơ nguồn</h2><h3>Mục vụ</h3><ul>{% for row in detail.personnel.ministry %}<li>{{ row.title }} — {{ row.name }}</li>{% empty %}<li>Chưa phân công.</li>{% endfor %}</ul><h3>Ban Chấp Sự</h3><ul>{% for name in detail.personnel.deacons %}<li>{{ name }}</li>{% empty %}<li>Chưa có Chấp sự.</li>{% endfor %}</ul><h3>Ban Trị Sự</h3><ul>{% for row in detail.personnel.offices %}<li>{{ row.title }} — {{ row.name }}</li>{% empty %}<li>Chưa phân công.</li>{% endfor %}</ul>{% endif %}<p>Thống kê lấy từ phân hệ nguồn, chưa hiển thị khi chưa có dữ liệu và quyền.</p><a href="{% url 'home' %}">Tổng quan</a></section>{% endblock %}
+{% block title %}Thiết lập — eChurch.space{% endblock %}
+{% block content %}
+<section class="panel">
+<h1>Thiết lập</h1>
+<nav aria-label="Các mục thiết lập">{% for key,label in tabs %}<a href="{% url 'church_profile' %}?tab={{ key }}"{% if tab == key %} aria-current="page"{% endif %}>{{ label }}</a> {% endfor %}</nav>
+</section>
+<section class="panel">
+{% if tab == "church" %}
+<h2>Hội Thánh</h2>
+{% if detail %}<h1>Hồ sơ Hội Thánh</h1>{% if detail.can_edit %}<form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Lưu thông tin</button></form>{% else %}<dl>{% for label,value in detail.fields.items %}<dt>{{ label }}</dt><dd>{{ value|default:"Chưa khai báo" }}</dd>{% endfor %}</dl>{% endif %}<h2>Logo và hình ảnh</h2>{% for image in detail.images %}{% include "people/private_image_summary.html" %}{% endfor %}{% if detail.quota.warning %}<p role="status">Cảnh báo kho riêng tư: {{ detail.quota.percent }}% quota đã dùng.</p>{% endif %}{% if detail.personnel is not None %}<h2>Nhân sự hiện hành — từ hồ sơ nguồn</h2><h3>Mục vụ</h3><ul>{% for row in detail.personnel.ministry %}<li>{{ row.title }} — {{ row.name }}</li>{% empty %}<li>Chưa phân công.</li>{% endfor %}</ul><h3>Ban Chấp Sự</h3><ul>{% for name in detail.personnel.deacons %}<li>{{ name }}</li>{% empty %}<li>Chưa có Chấp sự.</li>{% endfor %}</ul><h3>Ban Trị Sự</h3><ul>{% for row in detail.personnel.offices %}<li>{{ row.title }} — {{ row.name }}</li>{% empty %}<li>Chưa phân công.</li>{% endfor %}</ul>{% endif %}<p>Thống kê lấy từ phân hệ nguồn, chưa hiển thị khi chưa có dữ liệu và quyền.</p>{% endif %}
+{% if can_units %}<h2>Cơ cấu tổ chức</h2>
+<p><a href="{% url 'organization_units' %}">Danh sách đơn vị</a></p>
+<ul>{% for unit in units %}<li><a href="{% url 'organization_unit_detail' unit.pk %}">{{ unit.name }}</a></li>{% empty %}<li>Chưa có đơn vị trong phạm vi.</li>{% endfor %}</ul>{% endif %}
+{% elif tab == "departments" %}
+<h2>Ban Ngành</h2>
+{% if can_create_bn %}<p><a href="{% url 'department_create' %}">Tạo Ban Ngành</a></p>{% endif %}
+<ul>{% for unit in departments %}<li><a href="{% url 'department_detail' unit.pk %}">{{ unit.name }}</a></li>{% empty %}<li>Chưa có Ban Ngành trong phạm vi.</li>{% endfor %}</ul>
+{% if can_age %}<h3>Độ tuổi, Ban con và lịch Tiễn–Đón</h3><p><a href="{% url 'age_overview' %}">Cấu hình độ tuổi và Tiễn–Đón</a></p>{% endif %}
+<h3>Điều hành và nhiệm kỳ</h3><p>Chức danh, nhân sự và thời gian đảm nhiệm của từng Ban được quản lý tại hồ sơ Ban.</p>
+{% if can_leadership %}<p><a href="{% url 'leadership' %}">Nhiệm kỳ Ban Chấp Sự / Ban Trị Sự</a></p>{% endif %}
+{% elif tab == "finance" %}
+<h2>Thiết lập Tài Chính</h2><p><a href="{% url 'finance_settings' %}">Quỹ, số dư khởi tạo và danh mục thu–chi</a></p>
+{% elif tab == "access" %}
+<h2>Phân quyền</h2><p><a href="{% url 'access_overview' %}">Người dùng, nhóm quyền và phạm vi</a></p>
+{% endif %}
+<p><a href="{% url 'home' %}">Tổng quan</a></p>
+</section>
+{% endblock %}
