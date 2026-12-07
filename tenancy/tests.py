@@ -11,7 +11,7 @@ from .context import tenant_transaction
 from .models import Tenant, TenantAccount
 
 
-def check_browser_settings(case, pages):
+def check_browser_settings(case, pages, expected=None):
     """Render real HTTP responses in isolated Chrome, using the runner's WebDriver.
     No live application endpoint, new package, or production credentials.
     """
@@ -84,6 +84,44 @@ def check_browser_settings(case, pages):
                         request(route+"/goog/cdp/execute", {"cmd":"Emulation.setDeviceMetricsOverride",
                             "params":{"width":width,"height":height,"deviceScaleFactor":1,"mobile":width<600}})
                         request(route+"/url", {"url":page.as_uri()})
+                        if expected is not None:
+                            rendered = script("""
+                                const root=document.documentElement, body=document.body;
+                                const main=document.querySelector('main');
+                                const header=document.querySelector('header');
+                                return {width:innerWidth, overflow:root.scrollWidth>innerWidth,
+                                  lang:root.lang, heading:!!document.querySelector('h1'),
+                                  main:!!main, text:body.innerText.replace(/\s+/g,' '),
+                                  background:getComputedStyle(body).backgroundColor,
+                                  header:header?getComputedStyle(header).backgroundColor:null,
+                                  error:!!document.querySelector('#id_address_error'),
+                                  smallButtons:[...document.querySelectorAll('button')].filter(e=>
+                                    e.getBoundingClientRect().width>0 && e.getBoundingClientRect().height>0 &&
+                                    e.getBoundingClientRect().height<44).length};
+                            """)
+                            with case.subTest(browser_page=name, viewport=width):
+                                case.assertEqual(rendered["width"],width)
+                                case.assertFalse(rendered["overflow"],f"{name} overflow at {width}px")
+                                case.assertEqual(rendered["lang"],"vi")
+                                case.assertTrue(rendered["heading"] and rendered["main"])
+                                case.assertEqual(rendered["background"],"rgb(255, 255, 255)")
+                                if rendered["header"] is not None:
+                                    case.assertEqual(rendered["header"],"rgb(2, 82, 69)")
+                                case.assertEqual(rendered["smallButtons"],0)
+                                if name=="U01-error":
+                                    case.assertTrue(rendered["error"])
+                                marker=expected[name]
+                                if marker:
+                                    case.assertIn(marker,rendered["text"])
+                                tab()
+                                focus=script("""const e=document.activeElement;
+                                  return [e!==document.body,e.matches(':focus-visible'),
+                                    parseFloat(getComputedStyle(e).outlineWidth),
+                                    getComputedStyle(e).outlineColor];""")
+                                case.assertTrue(focus[0] and focus[1],f"{name} keyboard focus")
+                                case.assertGreaterEqual(focus[2],3)
+                                case.assertIn(focus[3],["rgb(2, 82, 69)","rgb(255, 255, 255)"])
+                            continue
                         rendered = script("""
                             const rgb = e => getComputedStyle(e).backgroundColor;
                             const panel=document.querySelector('.panel'), header=document.querySelector('header');
@@ -128,7 +166,8 @@ def check_browser_settings(case, pages):
                         case.assertGreaterEqual(contrast[0],4.5)
                         case.assertGreaterEqual(contrast[1],4.5)
                         case.assertGreaterEqual(contrast[2],3)
-                print("Browser U11: four rendered tabs x desktop/mobile, keyboard focus and contrast PASS")
+                if expected is None:
+                    print("Browser U11: four rendered tabs x desktop/mobile, keyboard focus and contrast PASS")
             finally:
                 try:
                     if session:
@@ -727,7 +766,9 @@ class RegistrationTests(TransactionTestCase):
             from django.test import Client
             client=Client()
             client.cookies["echurch_auth"]=raw
-            self.assertContains(client.get("/leadership/",secure=True),"Danh sách Chấp sự")
+            browser_page=client.get("/leadership/",secure=True)
+            self.assertContains(browser_page,"Danh sách Chấp sự")
+            check_browser_settings(self,{"U07":browser_page},{"U07":"Danh sách Chấp sự"})
             self.assertContains(client.get("/leadership/",secure=True),"Chấp sự hiện hành: 0")
             self.assertContains(client.get("/",secure=True),"Ban Chấp Sự / Ban Trị Sự")
             self.assertEqual(client.get("/leadership/?history=1",secure=True).status_code,403)
@@ -2052,7 +2093,9 @@ class RegistrationTests(TransactionTestCase):
             data["csrfmiddlewaretoken"] = client.cookies["csrftoken"].value
             self.assertEqual(client.post("/auth/register/", data, secure=True, HTTP_ORIGIN="https://invalid.example").status_code, 403)
             missing = {**data, "address": "  "}
-            self.assertContains(client.post("/auth/register/", missing, secure=True), 'id_address_error')
+            invalid_registration=client.post("/auth/register/", missing, secure=True)
+            self.assertContains(invalid_registration, 'id_address_error')
+            check_browser_settings(self,{"U01-error":invalid_registration},{"U01-error":""})
             self.assertFalse(Registration.objects.exists())
             self.assertFalse(User.objects.filter(email_normalized=data["email"]).exists())
             self.assertEqual(len(mail.outbox), 0)
@@ -2491,7 +2534,9 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(overview.context["registration_counts"], {"activated": 1, "review": 1})
             self.assertEqual(overview.context["account_counts"], {"active": 1})
             self.assertNotContains(overview, applicant.email)
-            self.assertContains(client.get("/platform/registrations/", secure=True), "Duplicate HT")
+            browser_page=client.get("/platform/registrations/", secure=True)
+            self.assertContains(browser_page,"Duplicate HT")
+            check_browser_settings(self,{"U02":browser_page},{"U02":"Duplicate HT"})
             self.assertContains(client.get("/platform/registrations/", {"q": "Duplicate"}, secure=True), "Duplicate HT")
             self.assertNotContains(client.get("/platform/registrations/", {"q": "No match fixture"}, secure=True), "Duplicate HT")
             self.assertEqual(client.get("/platform/recovery/", {"q": "Duplicate"}, secure=True).status_code, 403)
@@ -3155,6 +3200,7 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(client.post("/settings/access/grant/", data, secure=True).status_code, 200)
             response = client.post("/settings/access/grant/", data, secure=True)
             self.assertContains(response, "Xem trước tác động")
+            check_browser_settings(self,{"U09-preview":response},{"U09-preview":"Xem trước tác động"})
             with tenant_transaction(tid):
                 self.assertFalse(AccessGrant.objects.filter(member=member).exists())
             token = response.context["preview"]
@@ -4097,7 +4143,9 @@ class RegistrationTests(TransactionTestCase):
             client = Client()
             client.cookies["echurch_auth"] = op_raw
             self.assertContains(client.get("/settings/church/", secure=True), "Renamed fixture")
-            self.assertContains(client.get("/units/", secure=True), "Chi phái renamed")
+            browser_page=client.get("/units/", secure=True)
+            self.assertContains(browser_page,"Chi phái renamed")
+            check_browser_settings(self,{"U03":browser_page},{"U03":"Chi phái renamed"})
             self.assertEqual(client.get(f"/units/{foreign.pk}/", secure=True).status_code, 403)
             # Rename does not overwrite the declared registration snapshot.
             reg = Registration.objects.get(activated_tenant_id=tid)
@@ -5142,7 +5190,9 @@ class RegistrationTests(TransactionTestCase):
             self.assertNotIn("Fixture address",repr(person_detail(op_raw,pk)))
             client=Client()
             client.cookies["echurch_auth"]=op_raw
-            self.assertContains(client.get("/people/",secure=True),"Fixture believer")
+            browser_page=client.get("/people/",secure=True)
+            self.assertContains(browser_page,"Fixture believer")
+            check_browser_settings(self,{"U04":browser_page},{"U04":"Fixture believer"})
             self.assertNotContains(client.get("/people/",secure=True),"0900000000")
             self.assertNotContains(client.get(f"/people/{pk}/",secure=True),"0900000000")
             self.assertContains(client.get("/people/",secure=True),"All ages fixture")
@@ -6021,6 +6071,7 @@ class RegistrationTests(TransactionTestCase):
             self.assertContains(client.get(path, secure=True), "Branch One")
             response = client.post(path, choice(first), secure=True)
             self.assertContains(response, "Ngoài Chi Phái → Branch One")
+            check_browser_settings(self,{"U06-preview":response},{"U06-preview":"Ngoài Chi Phái → Branch One"})
             token = response.context["preview"]["token"]
             self.assertEqual(count("outside"), 1)
             self.assertRedirects(client.post(path, {**choice(first), "preview": token}, secure=True),
@@ -6809,7 +6860,9 @@ class RegistrationTests(TransactionTestCase):
             client.cookies["echurch_auth"]=op_raw
             self.assertContains(client.get(f"/people/{child}/",secure=True),"Fixture mother")
             self.assertContains(client.get(f"/people/{child}/",secure=True),"Fixture family")
-            self.assertContains(client.get(f"/people/families/{pk}/",secure=True),"Fixture child")
+            browser_page=client.get(f"/people/families/{pk}/",secure=True)
+            self.assertContains(browser_page,"Fixture child")
+            check_browser_settings(self,{"U05":browser_page},{"U05":"Fixture child"})
             from .families import family_list, family_summary
             from .models import OrganizationUnit,CpMembership,BnMembership,BaseAttendance
             from .scope_policy import Scope
@@ -10946,6 +10999,7 @@ class RegistrationTests(TransactionTestCase):
             outside_params={"scope":"outside","group":"Tín Hữu","day":today.isoformat()}
             outside_web=client.get("/reports/",outside_params,secure=True)
             self.assertContains(outside_web,"Ngoài Chi Phái")
+            check_browser_settings(self,{"U10":outside_web},{"U10":"Ngoài Chi Phái"})
             rows={row["label"]:row["value"] for row in outside_web.context["dashboard"]["sections"][0]["rows"]}
             self.assertEqual(rows["Đang sinh hoạt"],1)
             self.assertEqual(rows["Ngưng sinh hoạt"],1)
