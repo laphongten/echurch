@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — #219 `367f21e` persistent HTTPS diagnostic, staged 47863434992/ordinary 47863434806/Excel 47863434869 pending; #227 main PASS; #228 scan PASS/final CI 47862747744 pending; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — #219 `367f21e` persistent HTTPS diagnostic, staged 47863434992/ordinary 47863434806/Excel 47863434869 pending; #228 merged/main CI 47863873207 pending; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo D-113; D-114 short-first load verification; Auto-Approval, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -640,3 +640,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: #219 `ed79118` ordinary 47862038652 PASS 131 tests/163.098s; #227 main 47861655607 PASS 131 tests/243.811s and restored private boundary; #228 scan step PASS, final CI running. #219 short 47862038672 FAIL/full skipped, service PASS, 1176/1200 HTTP success, 12.98/s, 24 queue deadlines, p95 list/report/dashboard 30.3237/30.6238/32.2153s, zero 5xx, 119 writes reconciled, isolation PASS. Updated #219 `367f21e85aa743e89abf3e9ef3501d418f19c972` test workflow only: persistent HTTPS per worker, per-request explicit cookies/CSRF, no retry, cold preflight/isolation probes unchanged, count TLS connections, same offered workload/gates/resource cap/runtime. Staged 47863434992/ordinary 47863434806/Excel 47863434869 running; next verify measurements and #228 merge eligibility. This changes test transport, not production optimization; full only after same-config short PASS. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. No production/schema/dependency/cost change. [TA-01](docs/reports/TA-01.md), commit `e282a85edbdd7a58f773ebcec699355c123f3052`.
+
+
+- 07/12/2026: #228 `469c8d8` CI 47862747744 PASS 131 tests/190.616s, Git scan 2965 blobs/2231 commits/0 tags, eight pattern counts and restricted path indicators zero. Squash merged `daedc09b0971999214db9b08fdce3766987b1355`, exact ci.yml blob verified; main CI 47863873207 running. #219 `367f21e` staged 47863434992/ordinary 47863434806/Excel 47863434869 remain running; comparison with main shows six existing PR files, no ci.yml overlap. Next verify measurements and CI, integrate #228 into #219 with next necessary change after active CI; no duplicate load, full only after short PASS. No new runtime/schema/dependency/production/cost change. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. [TA-01](docs/reports/TA-01.md), commit `ded15ed8ffa711eec71c40073bb8b14696e86055`.
