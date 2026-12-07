@@ -9584,7 +9584,7 @@ class RegistrationTests(TransactionTestCase):
         if (cutoff.month,cutoff.day)==(2,29):
             cutoff+=timedelta(days=1)
         effective=cutoff+timedelta(days=1)
-        owners={label:self.pending("mvp-journey-"+label) for label in ("A","B")}
+        owners={label:self.pending("mvp-journey-"+label.lower()) for label in ("A","B")}
         with self.runtime():
             def setup(label,opening,amount):
                 owner=owners[label]
