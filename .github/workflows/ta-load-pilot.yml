@@ -1,0 +1,201 @@
+name: TA-01 full-scale service read pilot
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/ta-load-pilot.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  service-read-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: echurch_load_ci
+          POSTGRES_USER: echurch_load_ci
+          POSTGRES_PASSWORD: ci_load_fixture_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U echurch_load_ci -d echurch_load_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DJANGO_SECRET_KEY: ci-load-fixture-not-for-production
+      DJANGO_DEBUG: "0"
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,testserver
+      DJANGO_DB_NAME: echurch_load_ci
+      DJANGO_DB_USER: echurch_load_ci
+      DJANGO_DB_PASSWORD: ci_load_fixture_only
+      DJANGO_DB_HOST: 127.0.0.1
+      DJANGO_DB_PORT: "5432"
+      DJANGO_STATIC_ROOT: /tmp/echurch-load-ci-static
+      DJANGO_SETTINGS_MODULE: config.settings
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install existing dependencies and migrate synthetic database
+        run: |
+          python -m pip install -r requirements.txt
+          python manage.py migrate --noinput
+      - name: Seed target-scale synthetic data and measure service read pilot
+        run: |
+          set -euo pipefail
+          test "$DJANGO_DB_NAME" = echurch_load_ci
+          test "$DJANGO_DB_HOST" = 127.0.0.1
+          python <<'PY'
+          import django
+          django.setup()
+          import math
+          import time
+          from collections import Counter
+          from concurrent.futures import ThreadPoolExecutor
+          from datetime import date, timedelta
+          from statistics import median
+          from django.db import connection, transaction
+          from django.utils import timezone
+          from accounts.models import User, AuthSession
+          from accounts.security import new_token
+          from tenancy.models import Tenant, TenantAccount, PermissionGroup, GroupPermission, AccessGrant, Person, PersonCapacity, MemberState
+          from tenancy.people import list_people
+          from finance.models import Fund, FinCategory, FinEntry
+          from finance.reports import fund_report
+
+          assert connection.settings_dict["NAME"] == "echurch_load_ci"
+          assert not Tenant.objects.exists(), "Expected fresh synthetic database"
+          start = time.monotonic()
+          day = date(2026, 1, 1)
+          now = timezone.now()
+          sessions = []
+          for index in range(50):
+              with transaction.atomic():
+                  tenant = Tenant.objects.create(name=f"Load fixture {index:02d}", address="Synthetic", state="active")
+                  church = PermissionGroup.objects.create(tenant=tenant, name="Fixture person reader", scope_types=["church"])
+                  fund_group = PermissionGroup.objects.create(tenant=tenant, name="Fixture fund reader", scope_types=["fund"])
+                  GroupPermission.objects.bulk_create([
+                      GroupPermission(tenant=tenant, group=church, action_code="person.view", field_group="identity"),
+                      GroupPermission(tenant=tenant, group=church, action_code="person.view", field_group="state"),
+                      GroupPermission(tenant=tenant, group=fund_group, action_code="finance.view"),
+                  ])
+                  fund = Fund.objects.create(tenant=tenant, kind="self_support", name="Synthetic fund", start_date=day, opening_amount=100)
+                  Fund.objects.create(tenant=tenant, kind="construction", name="Synthetic construction")
+                  category = FinCategory.objects.create(tenant=tenant, fund=fund, kind="income", name="Synthetic income")
+                  for slot in range(2):
+                      email = f"load-fixture-{index}-{slot}@example.com"
+                      user = User.objects.create(username=f"load-fixture-{index}-{slot}", email=email, verified_email=email,
+                          verified_at=now, account_state="active", is_active=True, active_tenant=tenant)
+                      user.set_unusable_password()
+                      user.save(update_fields=["password"])
+                      member = TenantAccount.objects.create(tenant=tenant, account=user, active=True)
+                      AccessGrant.objects.create(tenant=tenant, member=member, group=church, issuer=user, starts_at=now)
+                      AccessGrant.objects.create(tenant=tenant, member=member, group=fund_group, issuer=user,
+                          scope_type="fund", scope_fund=fund, starts_at=now)
+                      raw, digest = new_token()
+                      AuthSession.objects.create(account=user, digest=digest, epoch=user.session_epoch, created_at=now, last_seen=now)
+                      sessions.append((raw, tenant.pk, fund.pk))
+                  people = Person.objects.bulk_create([
+                      Person(tenant=tenant, member_code=f"L{n:04d}", full_name=f"Synthetic {index:02d} {n:04d}",
+                          normalized_name=f"synthetic {index:02d} {n:04d}", gender="male" if n % 2 else "female", address="Synthetic")
+                      for n in range(2000)
+                  ], batch_size=1000)
+                  PersonCapacity.objects.bulk_create([PersonCapacity(tenant=tenant, person=person, kind="official", valid_from=day, actor=user)
+                      for person in people], batch_size=1000)
+                  MemberState.objects.bulk_create([MemberState(tenant=tenant, person=person, state="active", valid_from=day, actor=user)
+                      for person in people], batch_size=1000)
+                  for offset in range(0, 10000, 1000):
+                      FinEntry.objects.bulk_create([
+                          FinEntry(tenant=tenant, fund=fund, category=category, code=f"L{n:05d}", event_date=day+timedelta(days=n%365),
+                              kind="income", amount=10, method="cash", content="Synthetic", creator=user)
+                          for n in range(offset, offset+1000)
+                      ], batch_size=1000)
+          assert Tenant.objects.count() == 50 and Person.objects.count() == 100000
+          assert PersonCapacity.objects.count() == MemberState.objects.count() == 100000
+          assert FinEntry.objects.count() == 500000 and AuthSession.objects.count() == 100
+          with connection.cursor() as cursor:
+              cursor.execute("ANALYZE")
+              cursor.execute("CREATE ROLE echurch_load_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS")
+              cursor.execute("GRANT USAGE ON SCHEMA public TO echurch_load_runtime")
+              cursor.execute("GRANT SELECT ON ALL TABLES IN SCHEMA public TO echurch_load_runtime")
+              cursor.execute("GRANT UPDATE ON tenancy_tenant, accounts_user, accounts_authsession TO echurch_load_runtime")
+              cursor.execute("GRANT INSERT ON accounts_securityevent TO echurch_load_runtime")
+              cursor.execute("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO echurch_load_runtime")
+              cursor.execute("SELECT pg_database_size(current_database())")
+              db_bytes = cursor.fetchone()[0]
+          print("Seed verified: 50 tenants / 100000 people / 500000 entries / 100 sessions", flush=True)
+          print("Seed seconds:", round(time.monotonic()-start, 2), "database bytes:", db_bytes, flush=True)
+
+          # Read-only service pilot: 60 seconds at 20 scheduled requests/s.
+          # Not HTTP, dashboard, business writes or the D-102 30-minute acceptance test.
+          def request(index, scheduled):
+              raw, tenant_id, fund_id = sessions[index % len(sessions)]
+              kind = "list" if (index // len(sessions) + index) % 2 == 0 else "report"
+              began = time.monotonic()
+              queries = 0
+              error = ""
+              def count(execute, sql, params, many, context):
+                  nonlocal queries
+                  queries += 1
+                  return execute(sql, params, many, context)
+              try:
+                  with connection.cursor() as cursor:
+                      cursor.execute("SET ROLE echurch_load_runtime")
+                  with connection.execute_wrapper(count):
+                      if kind == "list":
+                          result = list_people(raw, "", "active", 1)
+                          assert result["page"].paginator.count == 2000
+                          assert len(result["page"].object_list) == 50
+                      else:
+                          result = fund_report(raw, fund_id, day, day+timedelta(days=364))
+                          assert result["totals"]["closing"] == 100100 and result["fund_id"] == fund_id
+              except Exception as exc:
+                  error = type(exc).__name__
+              finally:
+                  with connection.cursor() as cursor:
+                      cursor.execute("RESET ROLE")
+              ended = time.monotonic()
+              return kind, ended-began, ended-scheduled, queries, error
+
+          results = []
+          with ThreadPoolExecutor(max_workers=20) as pool:
+              started = time.monotonic()
+              futures = []
+              for i in range(1200):
+                  scheduled = started + i / 20
+                  time.sleep(max(0, scheduled-time.monotonic()))
+                  futures.append(pool.submit(request, i, scheduled))
+              results = [f.result() for f in futures]
+          elapsed = time.monotonic()-started
+          errors = Counter(row[4] for row in results if row[4])
+          def p95(values):
+              values = sorted(values)
+              return values[math.ceil(len(values)*.95)-1]
+          for kind in ("list", "report"):
+              rows = [row for row in results if row[0] == kind]
+              print(kind, "count", len(rows), "service_p95_s", round(p95([r[1] for r in rows]), 4),
+                  "scheduled_p95_s", round(p95([r[2] for r in rows]), 4),
+                  "median_db_queries", median([r[3] for r in rows]), flush=True)
+          print("completed", len(results), "elapsed_s", round(elapsed, 2),
+              "throughput", round(len(results)/elapsed, 2), "service_error_counts", dict(errors), flush=True)
+          assert not errors, "Pilot service errors"
+          assert all(p95([r[2] for r in results if r[0] == k]) <= 1 for k in ("list", "report")), "Pilot read p95 exceeds 1 second"
+          PY
+      - name: Record runner resource context
+        if: always()
+        run: |
+          nproc
+          free -m
+          df -h .
+          docker stats --no-stream --format '{{.CPUPerc}} {{.MemUsage}} {{.BlockIO}}'
