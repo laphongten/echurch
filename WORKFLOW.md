@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — #219 `d504bb8` integrated #225/#226, 4x4 restored and blocker telemetry; staged 47859157991/ordinary 47859158045/Excel 47859157984 pending; #226 main CI 47858443390 pending; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — #219 `d504bb8` Excel PASS, staged 47859157991/ordinary 47859158045 pending; #226 main PASS; #227 restored private boundary CI 47859890812 pending; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo D-113; D-114 short-first load verification; Auto-Approval, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -622,3 +622,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: #219 `4cff376` ordinary 47857594254 PASS 131 tests; short 47857594377 FAIL/full skipped, HTTP 1026/1200 success, 11.20/s, 167 queue deadlines/7 dependent confirm failures, zero 5xx, 94 writes reconciled, isolation PASS. Restored 4x4 workers; integrated main `307794d3bc32351c8652a10318f2a6f49e83e928` with #225/#226 via verified two-parent fast-forward `d504bb8952cd3bfef2328754865ebe495924889e`; retained disjoint tests, added conditional fixed-category blocker telemetry without SQL/IDs. New staged 47859157991, ordinary 47859158045, Excel 47859157984 running; #226 main CI 47858443390 last observed running. Next inspect CI and blocker categories; optimize measured costs, full only after short PASS. No workload/gate/lock/runtime policy change, production/schema/dependency/cost change. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. [TA-01](docs/reports/TA-01.md), commit `03f83dbfaeef6af95e0598b3c2a281c82b44629f`.
+
+
+- 07/12/2026: #226 main CI 47858443390 PASS 131 tests/169.877s. #219 `d504bb8` Excel 47859157984 PASS p95 export/preview/confirm 2.450/51.168/71.354s, 40k/10k rows reconciled; staged 47859157991 and ordinary 47859158045 last observed running. Independent SEC-01q/r PR #227 head `33b4543194b2bdb4f877171c25d7e25f89dc905e`, ci.yml +19 tests restored anonymous existing image/receipt 403 and static aliases 404; CI 47859890812 running. Next inspect #219 blocker categories and CI, optimize measured costs, verify #227 and merge if eligible. Full only after short PASS. No duplicate load, runtime/schema/dependency/production/cost change. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. [TA-01](docs/reports/TA-01.md), commit `6d51bd37e343fd7cf8606f7341c95f745982966b`.
