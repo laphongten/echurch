@@ -400,3 +400,79 @@ class FinanceReportHTTPTests(TransactionTestCase):
             self.assertEqual(client.get(detail,secure=True).status_code,403)
             self.assertEqual(client.get(history,secure=True).status_code,403)
             self.assertEqual(client.post(url,fields,secure=True).status_code,403)
+
+    def test_report_scale_ten_thousand_entries_and_export(self):
+        """Development-sized fixture, not the full D-102 concurrent load test."""
+        from datetime import date, timedelta
+        from io import BytesIO
+        from math import ceil
+        from time import perf_counter
+        from zipfile import ZipFile
+        from django.core.exceptions import PermissionDenied
+        from .reports import fund_report, entry_report
+        from .exports import export_finance
+
+        owner = self.pending("report-scale-owner")
+        other = self.pending("report-scale-other")
+        start, end = date(2026,1,1), date(2026,12,31)
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk,"Report scale fixture","Fixture").request_id,owner.pk).tenant_id
+            other_tid = activate_registration(begin_registration(other.pk,"Foreign scale fixture","Fixture").request_id,other.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw,digest = new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(other_tid):
+                foreign = Fund.objects.get(kind="self_support")
+                cat = FinCategory.objects.create(tenant_id=other_tid,fund=foreign,kind="income",name="Foreign")
+                FinEntry.objects.create(tenant_id=other_tid,fund=foreign,category=cat,kind="income",
+                    code="FOREIGN-SCALE",event_date=start,amount=999999,method="cash",content="Foreign fixture",creator=other)
+            with tenant_transaction(tid):
+                fund = Fund.objects.get(kind="self_support")
+                fund.start_date=start
+                fund.opening_amount=100
+                fund.save(update_fields=["start_date","opening_amount"])
+                cat=FinCategory.objects.create(tenant_id=tid,fund=fund,kind="income",name="Scale fixture")
+                member=TenantAccount.objects.get(account=owner)
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Scale fixture",scope_types=["fund"])
+                for action in ("finance.view","finance.detail","report.export"):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group="")
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                    starts_at=now,scope_type="fund",scope_fund=fund)
+                for offset in range(0,10000,500):
+                    FinEntry.objects.bulk_create([
+                        FinEntry(tenant_id=tid,fund=fund,category=cat,kind="income",
+                            code=f"SCALE-{i:05d}",event_date=start+timedelta(days=i%365),
+                            amount=10,method="cash",content="Synthetic private fixture",creator=owner)
+                        for i in range(offset,offset+500)],batch_size=500)
+            summary_times=[]
+            list_times=[]
+            for i in range(20):
+                began=perf_counter()
+                summary=fund_report(raw,fund.pk,start,end)
+                summary_times.append(perf_counter()-began)
+                self.assertEqual(summary["totals"]["closing"],100100)
+                began=perf_counter()
+                page=entry_report(raw,fund.pk,start,end,page=1+i*10)
+                list_times.append(perf_counter()-began)
+                self.assertEqual((page["count"],page["pages"],len(page["rows"])),(10000,200,50))
+                self.assertEqual(page["filtered_totals"]["income"],100000)
+                self.assertNotIn("Synthetic private fixture",str(page))
+            began=perf_counter()
+            payload=export_finance(raw,fund.pk,start,end,format="xlsx",detail=True)
+            elapsed=perf_counter()-began
+            self.assertLessEqual(len(payload),20*1024*1024)
+            with ZipFile(BytesIO(payload)) as book:
+                sheet=book.read("xl/worksheets/sheet1.xml")
+                self.assertIn(b"SCALE-00000",sheet)
+                self.assertIn(b"SCALE-09999",sheet)
+                self.assertNotIn(b"FOREIGN-SCALE",sheet)
+                self.assertNotIn(b"Synthetic private fixture",sheet)
+            with self.assertRaises(PermissionDenied):
+                fund_report(raw,foreign.pk,start,end)
+            def p95(values):
+                return sorted(values)[ceil(.95*len(values))-1]
+            print(f"D102_DEVELOPMENT_SCALE rows=10000 samples=20 summary_p95_s={p95(summary_times):.4f} "
+                  f"list_p95_s={p95(list_times):.4f} export_s={elapsed:.4f} export_bytes={len(payload)}",flush=True)
