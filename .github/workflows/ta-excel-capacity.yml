@@ -1,0 +1,182 @@
+name: TA-01 D-102 concurrent Excel capacity
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/ta-excel-capacity.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  excel-capacity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: echurch_excel_ci
+          POSTGRES_USER: echurch_excel_ci
+          POSTGRES_PASSWORD: ci_excel_fixture_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U echurch_excel_ci -d echurch_excel_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DJANGO_SECRET_KEY: ci-excel-fixture-not-for-production
+      DJANGO_DEBUG: "0"
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,testserver
+      DJANGO_DB_NAME: echurch_excel_ci
+      DJANGO_DB_USER: echurch_excel_ci
+      DJANGO_DB_PASSWORD: ci_excel_fixture_only
+      DJANGO_DB_HOST: 127.0.0.1
+      DJANGO_DB_PORT: "5432"
+      DJANGO_STATIC_ROOT: /tmp/echurch-excel-ci-static
+      DJANGO_SETTINGS_MODULE: config.settings
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install existing dependencies and migrate fixture
+        run: |
+          python -m pip install -r requirements.txt
+          python manage.py migrate --noinput
+      - name: Measure two simultaneous full-size exports and imports
+        run: |
+          set -euo pipefail
+          test "$DJANGO_DB_NAME" = echurch_excel_ci
+          test "$DJANGO_DB_HOST" = 127.0.0.1
+          python <<'PY'
+          import django
+          django.setup()
+          import time
+          from concurrent.futures import ThreadPoolExecutor
+          from threading import Barrier
+          from io import BytesIO
+          from zipfile import ZipFile
+          from xml.etree import ElementTree as ET
+          from django.db import connection, transaction
+          from django.utils import timezone
+          from accounts.models import User, AuthSession
+          from accounts.security import new_token
+          from tenancy.models import (Tenant, TenantAccount, PermissionGroup, GroupPermission,
+              AccessGrant, Person, PersonCapacity, MemberState, PersonVersion, AuditEvent)
+          from tenancy.member_xlsx import member_workbook, NS
+          from tenancy.member_import import COLUMNS, preview_import, confirm_import
+          from tenancy.people import list_people
+
+          assert connection.settings_dict["NAME"] == "echurch_excel_ci"
+          assert not Tenant.objects.exists()
+          now = timezone.now()
+          day = timezone.localdate()
+          sessions = []
+          for index in range(2):
+              with transaction.atomic():
+                  tenant = Tenant.objects.create(name=f"Excel fixture {index}", address="Synthetic", state="active")
+                  user = User.objects.create(username=f"excel-fixture-{index}", email=f"excel-fixture-{index}@example.com",
+                      verified_email=f"excel-fixture-{index}@example.com", verified_at=now, account_state="active",
+                      is_active=True, active_tenant=tenant)
+                  user.set_unusable_password()
+                  user.save(update_fields=["password"])
+                  member = TenantAccount.objects.create(tenant=tenant, account=user, active=True)
+                  group = PermissionGroup.objects.create(tenant=tenant, name="Fixture import export", scope_types=["church"])
+                  GroupPermission.objects.bulk_create([
+                      GroupPermission(tenant=tenant, group=group, action_code=action, field_group=field)
+                      for action,field in (("person.view","identity"),("person.view","state"),("person.create",""),
+                          ("person.import",""),("report.export",""),("report.export","identity"),("report.export","state"))
+                  ])
+                  AccessGrant.objects.create(tenant=tenant, member=member, group=group, issuer=user, starts_at=now)
+                  raw,digest = new_token()
+                  AuthSession.objects.create(account=user, digest=digest, epoch=user.session_epoch, created_at=now, last_seen=now)
+                  sessions.append((raw,tenant.pk,user.pk,index))
+                  people = Person.objects.bulk_create([
+                      Person(tenant=tenant, member_code=f"E{n:05d}", full_name=f"Synthetic export {index} {n:05d}",
+                          normalized_name=f"synthetic export {index} {n:05d}", gender="male", address="Synthetic")
+                      for n in range(20000)], batch_size=1000)
+                  PersonCapacity.objects.bulk_create([PersonCapacity(tenant=tenant, person=p, kind="official",
+                      valid_from=day, actor=user) for p in people],batch_size=1000)
+                  MemberState.objects.bulk_create([MemberState(tenant=tenant, person=p, state="active",
+                      valid_from=day, actor=user) for p in people],batch_size=1000)
+          assert Person.objects.count()==PersonCapacity.objects.count()==MemberState.objects.count()==40000
+          with connection.cursor() as cursor:
+              cursor.execute("ANALYZE")
+              cursor.execute("CREATE ROLE echurch_excel_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS")
+              cursor.execute("GRANT USAGE ON SCHEMA public TO echurch_excel_runtime")
+              cursor.execute("GRANT SELECT ON ALL TABLES IN SCHEMA public TO echurch_excel_runtime")
+              cursor.execute("GRANT UPDATE ON tenancy_tenant, accounts_user, accounts_authsession TO echurch_excel_runtime")
+              cursor.execute("GRANT INSERT ON accounts_securityevent, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_auditevent TO echurch_excel_runtime")
+              cursor.execute("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO echurch_excel_runtime")
+
+          def paired(label, fn):
+              barrier = Barrier(2, timeout=15)
+              def task(session):
+                  try:
+                      with connection.cursor() as cursor:
+                          cursor.execute("SET ROLE echurch_excel_runtime")
+                      barrier.wait()
+                      started = time.monotonic()
+                      result = fn(session)
+                      return time.monotonic()-started,result
+                  finally:
+                      connection.close()
+              with ThreadPoolExecutor(max_workers=2) as pool:
+                  results = list(pool.map(task,sessions))
+              # Nearest-rank p95 for two observations is the slower one.
+              p95 = max(x[0] for x in results)
+              print(label,"seconds",[round(x[0],3) for x in results],"p95",round(p95,3),flush=True)
+              return p95,[x[1] for x in results]
+
+          export_p95,exports = paired("Export 20000",lambda s:list_people(s[0],"","active","1",_export=True))
+          for session,blob in zip(sessions,exports):
+              assert len(blob)<=20*1024*1024
+              with ZipFile(BytesIO(blob)) as archive:
+                  root=ET.fromstring(archive.read("xl/worksheets/sheet1.xml"))
+                  rows=root.findall(f".//{{{NS}}}row")
+                  assert len(rows)==20001
+                  names={x.text for x in root.iter(f"{{{NS}}}t") if x.text and x.text.startswith("Synthetic export ")}
+                  assert names=={f"Synthetic export {session[3]} {n:05d}" for n in range(20000)}
+                  assert not list(root.iter(f"{{{NS}}}f"))
+              print("Export verified rows/bytes",20000,len(blob),flush=True)
+          assert AuditEvent.objects.filter(action="report.export",result="success").count()==2
+
+          blobs = [member_workbook(COLUMNS,[{"full_name":f"Synthetic import {s[3]} {n:05d}",
+              "gender":"Nam","address":"Synthetic"} for n in range(5000)],[]) for s in sessions]
+          assert all(len(blob)<=10*1024*1024 for blob in blobs)
+          preview_p95,previews = paired("Import preview 5000",lambda s:preview_import(s[0],blobs[s[3]]))
+          assert all(p["count"]==5000 and len(p["rows"])==5000 and
+              not any(row["errors"] or row["suspected"] for row in p["rows"]) for p in previews)
+          assert Person.objects.count()==40000
+          selected=[str(n) for n in range(2,5002)]
+          confirm_p95,confirmed = paired("Import confirm 5000",lambda s:confirm_import(
+              s[0],blobs[s[3]],previews[s[3]]["token"],selected,[]))
+          assert all(r["saved"]==5000 and r["skipped"]==0 for r in confirmed)
+          for _,tid,actor,index in sessions:
+              assert Person.objects.filter(tenant_id=tid).count()==25000
+              assert Person.objects.filter(tenant_id=tid,full_name__startswith=f"Synthetic import {index} ").count()==5000
+              assert PersonCapacity.objects.filter(tenant_id=tid,kind="official").count()==25000
+              assert MemberState.objects.filter(tenant_id=tid,state="active").count()==25000
+              assert PersonVersion.objects.filter(tenant_id=tid,action="intake",actor_id=actor).count()==5000
+              assert AuditEvent.objects.filter(tenant_id=tid,action="person.create",result="success").count()==5000
+              event=AuditEvent.objects.get(tenant_id=tid,action="person.import",result="success")
+              assert event.after["saved"]==5000 and event.after["skipped"]==0
+          print("Excel reconciliation: 40000 exported rows, 10000 imported rows with capacity/state/version/audit",flush=True)
+          assert export_p95<=60, "D-102 export exceeds 60 seconds"
+          assert preview_p95<=120, "D-102 import preview exceeds 120 seconds"
+          assert confirm_p95<=120, "D-102 import confirm exceeds 120 seconds"
+          PY
+      - name: Record runner resources
+        if: always()
+        run: |
+          nproc
+          free -m
+          df -h .
