@@ -4049,6 +4049,48 @@ class RegistrationTests(TransactionTestCase):
                 self.assertContains(client.get(history_list_url,secure=True),"Chưa có lịch sử.")
                 self.assertContains(client.get(reverse("organization_unit_detail",args=[base.pk]),secure=True),"Lịch sử người sinh hoạt")
                 self.assertEqual(client.get(reverse("base_history",args=[base.pk,pid]),secure=True).status_code,403)
+            # Nonempty historical intervals: use a separate synthetic person and
+            # close the units only after their historical relationships have ended.
+            from .models import PersonCapacity
+            with tenant_transaction(tid):
+                started=today-timedelta(days=2)
+                ended=today-timedelta(days=1)
+                historical=Person.objects.create(tenant_id=tid,member_code="CLOSED-HIST-01",
+                    full_name="Current identity fixture",normalized_name="current identity fixture",
+                    gender="female",address="Private current contact fixture")
+                common=dict(tenant_id=tid,person=historical,valid_from=started,actor=operator)
+                PersonCapacity.objects.create(**common,kind="official")
+                MemberState.objects.create(**common,state="active")
+                interval=dict(**common,valid_to=ended,to_sequence=2)
+                history_cp=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="Populated CP fixture")
+                history_bn=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="manual",
+                    name="Populated BN fixture")
+                CpMembership.objects.create(**interval,branch=history_cp)
+                BnMembership.objects.create(**interval,department=history_bn,kind="primary")
+                history_bases=[]
+                for kind in ("hn","dn"):
+                    base=OrganizationUnit.objects.create(tenant_id=tid,kind=kind,name="Populated "+kind+" fixture")
+                    BaseAttendance.objects.create(**interval,unit=base,end_name="Recorded identity fixture",
+                        end_code="CLOSED-HIST-01",end_capacity="official",end_note="Private historical note fixture")
+                    history_bases.append(base.pk)
+                OrganizationUnit.objects.filter(pk__in=[history_cp.pk,history_bn.pk,*history_bases]).update(active=False)
+            for route,unit_id in (("cp_history_list",history_cp.pk),("department_history_list",history_bn.pk)):
+                response=client.get(reverse(route,args=[unit_id]),secure=True)
+                self.assertContains(response,"CLOSED-HIST-01")
+                self.assertNotContains(response,"Current identity fixture")
+                self.assertNotContains(response,"Private current contact fixture")
+            for base_id in history_bases:
+                response=client.get(reverse("base_closed_history_list",args=[base_id]),secure=True)
+                self.assertContains(response,"Recorded identity fixture")
+                self.assertContains(response,"CLOSED-HIST-01")
+                self.assertNotContains(response,"Current identity fixture")
+                self.assertNotContains(response,"Private current contact fixture")
+                self.assertNotContains(response,"Private historical note fixture")
+                detail=client.get(reverse("base_history",args=[base_id,historical.pk]),secure=True)
+                self.assertEqual(detail.status_code,200)
+                self.assertNotContains(detail,"Private historical note fixture")
+                self.assertNotContains(detail,"Private current contact fixture")
+                self.assertEqual(client.get(reverse("base_members",args=[base_id]),secure=True).status_code,403)
             revoke_grant(raw,state_grant,"Closed base state fixture complete")
             revoke_grant(raw,hist_grant,"Closed history fixture complete")
             self.assertEqual(client.get(cp_history_url,secure=True).status_code,403)
