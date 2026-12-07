@@ -5509,7 +5509,21 @@ class RegistrationTests(TransactionTestCase):
             self.assertNotContains(client.get("/people/",secure=True),"0900000000")
             self.assertNotContains(client.get(f"/people/{pk}/",secure=True),"0900000000")
             self.assertContains(client.get("/people/",secure=True),"All ages fixture")
-            self.assertEqual(list_people(op_raw,"","active",1,department=str(department))["page"].paginator.count,2)
+            # Church-only list scope: no CP export/search intersections are
+            # needed when the initial CP identity set is empty. No global cache.
+            from unittest.mock import patch
+            from .people import cp_scope_ids
+            with patch("tenancy.people.cp_scope_ids", wraps=cp_scope_ids) as scope_calls:
+                listing=list_people(op_raw,"","active",1,department=str(department))
+            self.assertEqual(listing["page"].paginator.count,2)
+            self.assertFalse(listing["partial_scope"])
+            self.assertFalse(listing["can_export"])
+            self.assertFalse(listing["show_contact"])
+            calls=[call.args[1:] for call in scope_calls.call_args_list]
+            self.assertIn(("person.view","identity"),calls)
+            self.assertNotIn(("person.view","state"),calls)
+            self.assertFalse(any(args[0]=="report.export" for args in calls))
+            self.assertNotIn(("person.search","identity"),calls)
             self.assertEqual(list_people(op_raw,"","active",1,gender="female",age_min="0",age_max="150")["page"].paginator.count,2)
             self.assertEqual(list_people(op_raw,"","active",1,gender="male")["page"].paginator.count,0)
             self.assertEqual(client.get("/people/?age_min=50&age_max=10",secure=True).status_code,400)
@@ -10828,6 +10842,18 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(feb_report["totals"]["carry_forward"],150)
             self.assertEqual(feb_report["totals"]["opening_in_period"],0)
             self.assertEqual(feb_report["totals"]["closing"],125)
+            # Count the ledger queries in isolation, under the same tenant
+            # transaction. Four date guards, four source aggregates, category
+            # projection and period lock query, regardless of carry-forward.
+            from django.test.utils import CaptureQueriesContext
+            from finance.reports import _fund_report
+            with tenant_transaction(tid):
+                current_fund=Fund.objects.get(pk=main.pk)
+                for period_start, expected in ((start,report),(feb,feb_report)):
+                    with CaptureQueriesContext(connection) as captured:
+                        measured=_fund_report(current_fund,period_start,end)
+                    self.assertEqual(measured,expected)
+                    self.assertLessEqual(len(captured),10)
             from django.test import Client
             client=Client()
             client.cookies["echurch_auth"]=raw

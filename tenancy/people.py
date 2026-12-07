@@ -134,7 +134,8 @@ def person_allowed(principal, person, action, field=""):
 
 
 def cp_list_scopes(principal):
-    return cp_scope_ids(principal, "person.view", "identity") & cp_scope_ids(principal, "person.view", "state")
+    identity = cp_scope_ids(principal, "person.view", "identity")
+    return identity & cp_scope_ids(principal, "person.view", "state") if identity else set()
 
 
 def can_list_people(principal):
@@ -311,7 +312,13 @@ EXPORT_LIMIT = 20000
 def export_permissions(principal, church_list, scoped):
     required = ("", "identity", "state")
     church = church_list and all(allowed(principal, "report.export", field) for field in required)
-    units = scoped.intersection(*(cp_scope_ids(principal, "report.export", field) for field in required))
+    # Once the intersection is empty, further permission queries cannot
+    # add a unit. Do not change the exact tuple checks on surviving units.
+    units = set(scoped)
+    for field in required:
+        if not units:
+            break
+        units &= cp_scope_ids(principal, "report.export", field)
     return church, units
 
 
@@ -362,7 +369,7 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
                     raise PermissionDenied()
                 rows = rows.filter(pk__in=current.filter(branch_id=known[branch]).values("person_id"))
         church_search = church_list and allowed(principal, "person.search", "identity")
-        search_scopes = scoped & cp_scope_ids(principal, "person.search", "identity")
+        search_scopes = scoped & cp_scope_ids(principal, "person.search", "identity") if scoped else set()
         search = church_search or bool(search_scopes)
         query = query.strip()[:200]
         if query:
@@ -379,7 +386,9 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
         # same scope with field view/search permission before counting.
         def field_filter(group):
             church = church_list and allowed(principal, "person.view", group) and allowed(principal, "person.search", group)
-            units = scoped & cp_scope_ids(principal, "person.view", group) & cp_scope_ids(principal, "person.search", group)
+            units = scoped & cp_scope_ids(principal, "person.view", group) if scoped else set()
+            if units:
+                units &= cp_scope_ids(principal, "person.search", group)
             return church, units
 
         def restrict(rows, permission):
