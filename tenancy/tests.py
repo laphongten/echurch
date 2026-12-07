@@ -7411,7 +7411,7 @@ class RegistrationTests(TransactionTestCase):
                 cycle=AgeCycle.objects.create(tenant_id=tid,notice_date=today,cutoff_date=cutoff,actor=owner)
                 def member(code,birth,state):
                     person=Person.objects.create(tenant_id=tid,member_code=code,full_name=code,
-                        normalized_name=code,address="Fixture",birth_date=birth)
+                        normalized_name=code,gender="female",address="Fixture",birth_date=birth)
                     common={"tenant_id":tid,"person":person,"valid_from":today,"actor":owner}
                     PersonCapacity.objects.create(**common,kind="official")
                     MemberState.objects.create(**common,state=state)
