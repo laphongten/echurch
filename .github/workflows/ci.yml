@@ -68,7 +68,7 @@ jobs:
               parts = path.split(b"/")
               name = parts[-1]
               if (name == b".env" or (name.startswith(b".env.") and name != b".env.example")
-                  or name.endswith((b".pem", b".key", b".pgpass", b".sqlite3", b".dump", b".backup", b".sql.gz"))
+                  or name.endswith((b".pem", b".key", b".pgpass", b".sqlite3", b".dump", b".backup", b".sql.gz", b".p12", b".pfx", b".jks", b".kdbx", b".sqlite"))
                   or name.startswith((b"id_ed25519", b"id_rsa"))
                   or any(part in (b"secrets", b"backups", b"media", b"logs") for part in parts[:-1])):
                   bad_paths.add(path)
@@ -77,8 +77,29 @@ jobs:
               "private_key": rb"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----",
               "github_token": rb"(?<![A-Za-z0-9_])(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{50,255})(?![A-Za-z0-9_])",
               "aws_access_key": rb"(?<![A-Z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Z0-9])",
+              "google_oauth_token": rb"(?<![A-Za-z0-9_])ya29\.[A-Za-z0-9_-]{30,}(?![A-Za-z0-9_-])",
+              "slack_token": rb"(?<![A-Za-z0-9_])xox[baprs]-[A-Za-z0-9-]{20,}(?![A-Za-z0-9-])",
+              "stripe_live_secret": rb"(?<![A-Za-z0-9_])(?:sk|rk)_live_[A-Za-z0-9]{20,}(?![A-Za-z0-9])",
+              "gitlab_token": rb"(?<![A-Za-z0-9_])glpat-[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_-])",
+              "google_api_key": rb"(?<![A-Za-z0-9_])AIza[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])",
           }
           checks = {key: re.compile(value) for key, value in patterns.items()}
+          # Construct synthetic indicators at runtime so the history scan itself
+          # does not embed complete credential-shaped values. Never emit samples.
+          samples = {
+              "private_key": b"-----BEGIN " + b"PRIVATE KEY-----",
+              "github_token": b"gh" + b"p_" + b"A" * 36,
+              "aws_access_key": b"AK" + b"IA" + b"A" * 16,
+              "google_oauth_token": b"ya" + b"29." + b"A" * 35,
+              "slack_token": b"xo" + b"xb-" + b"1" * 24,
+              "stripe_live_secret": b"sk_" + b"live_" + b"A" * 24,
+              "gitlab_token": b"gl" + b"pat-" + b"A" * 20,
+              "google_api_key": b"AI" + b"za" + b"A" * 35,
+          }
+          assert samples.keys() == checks.keys()
+          for key, regex in checks.items():
+              assert regex.search(samples[key]), "Indicator self-test failed: " + key
+              assert not regex.search(b"synthetic fixture placeholder"), "Unexpected indicator match: " + key
           ids = sorted({line.split(b" ", 1)[0] for line in git("rev-list", "--objects", "--all").splitlines()})
           metadata = subprocess.check_output(["git", "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"],
               input=b"\n".join(ids) + b"\n")
