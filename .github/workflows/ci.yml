@@ -576,6 +576,13 @@ jobs:
               "Cookie":csrf,"Content-Type":"application/x-www-form-urlencoded"},
               body=urlencode({"csrfmiddlewaretoken":csrf.split("=",1)[1]}))
           assert status==403, "Foreign origin CSRF request accepted"
+          status,_,body=request("POST","/auth/login/",headers={"Origin":"https://localhost:18443",
+              "Cookie":csrf,"Content-Type":"application/x-www-form-urlencoded"},
+              body=urlencode({"csrfmiddlewaretoken":csrf.split("=",1)[1],
+                  "email":"invalid-fixture-email","password":"synthetic fixture only"}))
+          print("Same-origin HTTP validation",status,"errorlist",b"errorlist" in body,flush=True)
+          assert status==200 and b"errorlist" in body, "Same-origin validation POST failed"
+          assert b"synthetic fixture only" not in body
           try:
               request("GET","/auth/login/",context=ssl.create_default_context())
           except ssl.SSLCertVerificationError:
@@ -678,15 +685,31 @@ jobs:
                           form.noValidate=true;
                           document.querySelector('#id_email').value='invalid-fixture-email';
                           document.querySelector('#id_password').value='synthetic fixture only';
-                          form.querySelector('button[type=submit]').click();
+                          // The WebDriver click below performs a real browser submission.
+                          // An in-page marker distinguishes the new response from the old DOM.
+                          document.documentElement.dataset.ciBeforeSubmit='yes';
                           return true;
                       """)
-                      for _ in range(50):
-                          if script("return !!document.querySelector('.errorlist') && document.querySelector('#id_password').value==='';"):
+                      submit=wd(route+"/element",{"using":"css selector","value":"main form button[type=submit]"})
+                      wd(route+"/element/"+submit["element-6066-11e4-a52e-4f735466cecf"]+"/click",{})
+                      for _ in range(100):
+                          state=script("""
+                              const email=document.querySelector('#id_email'), password=document.querySelector('#id_password');
+                              const nav=performance.getEntriesByType('navigation')[0];
+                              return {newDocument:document.documentElement.dataset.ciBeforeSubmit!=='yes',
+                                ready:document.readyState, error:!!document.querySelector('.errorlist'),
+                                emailInvalid:!!email && email.getAttribute('aria-invalid')==='true',
+                                passwordEmpty:!!password && password.value==='',
+                                passwordAttributeEmpty:!!password && !password.getAttribute('value'),
+                                status:nav && nav.responseStatus, secure:window.isSecureContext,
+                                path:location.pathname};
+                          """)
+                          if state["newDocument"] and state["ready"]=="complete":
                               break
                           time.sleep(.1)
-                      else:
-                          raise AssertionError("Live form validation did not render")
+                      print("Live Chrome validation state",width,state,flush=True)
+                      assert state["newDocument"] and state["error"] and state["emailInvalid"], "Live form validation did not render"
+                      assert state["passwordAttributeEmpty"] and state["passwordEmpty"], "Password retained after invalid submission"
                       assert wd(route+"/url")=="https://localhost:18443/auth/login/"
                       print("Live HTTPS Chrome login UI verified at",width,"px: CSS/JS, keyboard, password toggle, CSRF POST and validation",flush=True)
               finally:
