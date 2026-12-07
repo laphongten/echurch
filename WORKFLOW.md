@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — #222 merged `754487e`, main CI 47826815919 in_progress; #219 baseline load 47824674164 in_progress; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — #222 main PASS; #219 baseline HTTP FAIL; optimized head `248813b` CI 47832878254/load 47832878418 in_progress; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo yêu cầu chủ dự án 07/12/2026 (D-113); Auto-Approval, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -571,3 +571,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: #222 head `9623e4b0e71c7d3e9befc71a038139065264fda2` ordinary 47825643784 job 146651166779 PASS, 131 tests/196.687s; Excel 47825643938 job 146651166613 PASS, paired p95 export 2.559s/preview 50.841s/confirm 71.591s, 40k exported/10k imported reconciled. Main affected blobs matched base, verified mergeable, squash merged `754487e60e76aba855120e910e5a06c6b5b3d02c`; all 3 main blobs match PR head. Main push CI 47826815919 in_progress. #219 `f44383bc` load 47824674164 in_progress, ordinary PASS; no final telemetry or merge. Next verify main CI and baseline #219; after baseline completes, integrate optimized main into existing #219 without force push and run identical constrained load. No duplicate baseline while active, no performance conclusion before measured evidence. TA-01 IN_PROGRESS, 474 PASS/5 PARTIAL, DEP-01 NOT_STARTED; no new code changes/schema/dependency/production/cost. [TA-01](docs/reports/TA-01.md), commit `d1f355509d436645c6f529278adbc6674a568b24`.
+
+
+- 07/12/2026: #222 main push 47826815919 completed/success, 131 tests/214.573s OK. #219 pre-optimization head `f44383bc` load 47824674164 completed/failure: service pilot 19.99 req/s PASS, HTTP 36000 accounted/22299 successful/13701 failed (12268 queue_deadline, 1433 confirm AssertionError), 12.18 successful req/s, p95 list/report/dashboard 32.2807/32.4523/35.2892s, zero 5xx, 1405 entries/revisions/audits reconciled vs 3600 expected. Shared CPU throttled 18312/19445 cumulative periods, RAM peak 1605001216 bytes, no OOM. Integrated current main `f357708efbf6ac607835bb409c0229ee7ec94249` into existing #219 via verified two-parent merge commit `248813be8e241f9bef0a2a65e51aaeb2ecc4ab47`, no force; only workflow differs from main, exact workflow blob and 3 optimized #222 blobs verified. New ordinary CI 47832878254 and load 47832878418 in_progress. Next verify results for new head, compare identical capped workload against baseline, address remaining evidenced bottlenecks, no merge until required checks pass. 474 PASS/5 PARTIAL; TA-01 IN_PROGRESS, DEP-01 NOT_STARTED; no new runtime/schema/dependency/production/cost change. [TA-01](docs/reports/TA-01.md), commit `79b81f896a939c5cd8bdfda810628e6326664f14`.
