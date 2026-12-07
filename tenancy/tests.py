@@ -10383,6 +10383,21 @@ class RegistrationTests(TransactionTestCase):
             cp_params=dict(params,kind="cp",scope=cp.pk)
             check(cp_params,1,"Detail M1","Detail M2")
             check(dict(cp_params,scope="outside"),1,"Detail M2","Detail M1")
+            outside_params={"scope":"outside","group":"Tín Hữu","day":today.isoformat()}
+            outside_web=client.get("/reports/",outside_params,secure=True)
+            self.assertContains(outside_web,"Ngoài Chi Phái")
+            rows={row["label"]:row["value"] for row in outside_web.context["dashboard"]["sections"][0]["rows"]}
+            self.assertEqual(rows["Đang sinh hoạt"],1)
+            self.assertEqual(rows["Ngưng sinh hoạt"],1)
+            outside_detail=client.get("/reports/population/",{"scope":"outside","day":today.isoformat(),"state":"active"},secure=True)
+            self.assertContains(outside_detail,"Detail M2")
+            self.assertNotContains(outside_detail,"Detail M1")
+            outside_all=client.get("/reports/",dict(outside_params,group="all"),secure=True)
+            self.assertEqual({section["title"] for section in outside_all.context["dashboard"]["sections"]},{"Tín Hữu","Nhân khẩu và mới tin Chúa"})
+            for group in ("Tài chính","Nhân sự điều hành","Ban Ngành và Ban con"):
+                self.assertEqual(client.get("/reports/",dict(outside_params,group=group),secure=True).status_code,400)
+            self.assertEqual(client.post("/reports/export/",outside_params,secure=True).status_code,403)
+
             self.assertContains(client.get("/reports/",{"group":"Chi Phái"},secure=True),url)
             self.assertEqual(client.get(url,dict(params,subgroup=other_child.pk,metric="subgroup"),secure=True).status_code,403)
             self.assertEqual(client.get(url,dict(params,scope=foreign.pk),secure=True).status_code,403)
@@ -10398,6 +10413,8 @@ class RegistrationTests(TransactionTestCase):
                 limited=AccessGrant.objects.create(tenant_id=tid,member=member,group=scoped,issuer=owner,
                     starts_at=timezone.now(),scope_type="unit",scope_unit=bn)
             check(params,2,"Detail M1","Detail M3")
+            self.assertEqual(client.get("/reports/",outside_params,secure=True).status_code,403)
+            self.assertEqual(client.get("/reports/population/",{"scope":"outside","day":today.isoformat(),"state":"active"},secure=True).status_code,403)
             for denied in (dict(params,scope=women.pk),dict(params,scope=foreign.pk),cp_params,
                            dict(cp_params,scope="outside"),dict(params,day=day.isoformat())):
                 self.assertEqual(client.get(url,denied,secure=True).status_code,403)
