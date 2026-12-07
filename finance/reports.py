@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from accounts.models import SecurityEvent
 from tenancy.access import resolved_session
-from tenancy.scope_policy import Scope, permission_tuple_exists, scoped_access
+from tenancy.scope_policy import Scope, permission_any_action_exists, permission_tuple_exists, scoped_access
 from .models import FinCategory, FinEntry, Fund, FundAdjustment, FundPeriod, FundTransfer, FundVersion
 from .ledger import entry_state
 from .privacy import donor_read, project_entry
@@ -63,8 +63,22 @@ def lock_status(fund, start, end):
                 for p in periods]}
 
 
-def _fund_report(fund, start, end):
-    """Internal only; callers must authorize the exact fund first."""
+def _validate_management_dates(fund, ledger_sources):
+    """Keep the same fail-closed date checks for summaries and alerts."""
+    if any(rows.filter(event_date__lt=fund.start_date).exists()
+           for rows in ledger_sources):
+        raise ValidationError("Cần đối chiếu dữ liệu trước ngày quản lý quỹ.")
+    if fund.close_date and any(rows.filter(event_date__gt=fund.close_date).exists()
+           for rows in ledger_sources):
+        raise ValidationError("Cần đối chiếu dữ liệu sau ngày quyết toán.")
+
+
+def _fund_report(fund, start, end, *, include_categories=True):
+    """Internal only; callers must authorize the exact fund first.
+
+    Internal totals-only consumers may omit the unused category breakdown.
+    Keep all ledger validation and balance/period calculations unchanged.
+    """
     require_known_ledger()
     result = {"fund_id": fund.pk, "fund_name": fund.name, "kind": fund.kind,
               "unit_id": fund.unit_id, "state": fund.state,
@@ -77,12 +91,7 @@ def _fund_report(fund, start, end):
         result["data_status"] = "no_data"
         return result
     entries, adjustments, incoming, outgoing = sources(fund)
-    if any(rows.filter(event_date__lt=fund.start_date).exists()
-           for rows in (entries, adjustments, incoming, outgoing)):
-        raise ValidationError("Cần đối chiếu dữ liệu trước ngày quản lý quỹ.")
-    if fund.close_date and any(rows.filter(event_date__gt=fund.close_date).exists()
-           for rows in (entries, adjustments, incoming, outgoing)):
-        raise ValidationError("Cần đối chiếu dữ liệu sau ngày quyết toán.")
+    _validate_management_dates(fund, (entries, adjustments, incoming, outgoing))
     current = entries.filter(event_date__range=(start, end))
     in_period = Q(event_date__range=(start, end))
     before_period = Q(event_date__lt=start)
@@ -132,21 +141,21 @@ def _fund_report(fund, start, end):
                    + adjust + transfer_in - transfer_out,
     }
     result["data_status"] = "starts_in_period" if carry is None else "available"
-    result["categories"] = [
-        {"category_id": row["category_id"], "name": row["category__name"],
-         "kind": row["kind"], "amount": row["amount"], "count": row["count"]}
-        for row in current.values("category_id", "category__name", "kind")
-        .annotate(amount=Sum("amount"), count=Count("pk"))
-        .order_by("kind", "category__name", "category_id")
-    ]
+    if include_categories:
+        result["categories"] = [
+            {"category_id": row["category_id"], "name": row["category__name"],
+             "kind": row["kind"], "amount": row["amount"], "count": row["count"]}
+            for row in current.values("category_id", "category__name", "kind")
+            .annotate(amount=Sum("amount"), count=Count("pk"))
+            .order_by("kind", "category__name", "category_id")
+        ]
     result["period"] = lock_status(fund, start, end)
     return result
 
 
 def can_report(principal, fund):
     scope = Scope("fund", fund.pk)
-    return any(permission_tuple_exists(principal, scope, action)
-               for action in ("finance.view", "finance.monitor"))
+    return permission_any_action_exists(principal, scope, ("finance.view", "finance.monitor"))
 
 
 def selected_dates(fund, period, year=None, number=None, start=None, end=None):
@@ -183,7 +192,7 @@ def _monthly_comparison(fund, start, end):
     for index in range(months):
         first = max(start, month)
         last = min(end, month.replace(day=monthrange(month.year, month.month)[1]))
-        report = _fund_report(fund, first, last)
+        report = _fund_report(fund, first, last, include_categories=False)
         rows.append({"month": month.isoformat(), "start": first.isoformat(),
                      "end": last.isoformat(), "data_status": report["data_status"],
                      "totals": report["totals"], "period": report["period"]})
@@ -315,7 +324,7 @@ def _entry_report(principal, fund, start=None, end=None, *, category_id=None,
     if type(page) is not int or page < 1:
         raise ValidationError("Trang không hợp lệ.")
     start, end = dates(start, end)
-    base = _fund_report(fund, start, end)
+    base = _fund_report(fund, start, end, include_categories=False)
     rows = FinEntry.objects.filter(tenant_id=principal.tenant_id, fund=fund,
         status="effective", event_date__range=(start, end))
     if category_id is not None:
@@ -375,9 +384,18 @@ def _fund_alerts(principal, fund, *, closure_check=False):
     today = timezone.localdate()
     warnings = []
     if fund.start_date and fund.start_date <= today:
-        report = _fund_report(fund, fund.start_date, today)
-        balance = report["totals"]["closing"]
-        if fund.kind == Fund.Kind.SEASON and fund.state == Fund.State.ACTIVE:
+        active_season = fund.kind == Fund.Kind.SEASON and fund.state == Fund.State.ACTIVE
+        if active_season or closure_check:
+            report = _fund_report(fund, fund.start_date, today, include_categories=False)
+            balance = report["totals"]["closing"]
+        else:
+            # Ordinary alerts do not expose a balance. Avoid re-aggregating
+            # the entire ledger and categories after the selected-period report.
+            # Still fail closed on unfamiliar ledger models or invalid dates.
+            require_known_ledger()
+            _validate_management_dates(fund, sources(fund))
+            balance = None
+        if active_season:
             if balance < 0:
                 warnings.append({"code": "season_deficit", "balance": balance})
             if fund.expected_end and today > fund.expected_end:
@@ -443,7 +461,7 @@ def _movement_report(principal, fund, start=None, end=None, *, movement, page=1,
     if movement not in ("adjustment", "transfer") or type(page) is not int or page < 1:
         raise ValidationError("Loại biến động hoặc trang không hợp lệ.")
     start, end = dates(start, end)
-    base = _fund_report(fund, start, end)
+    base = _fund_report(fund, start, end, include_categories=False)
     common = {"tenant_id": principal.tenant_id, "event_date__range": (start, end)}
     if movement == "adjustment":
         rows = FundAdjustment.objects.filter(**common, fund=fund)

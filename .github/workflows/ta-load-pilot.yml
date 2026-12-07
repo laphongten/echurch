@@ -1,27 +1,45 @@
-name: TA-01 full-scale service and HTTP mixed pilot
+name: TA-01 staged service and HTTP mixed pilot
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - '.github/workflows/ta-load-pilot.yml'
+  # D-115: acceptance runs on the isolated real VPS, not automatically in CI.
+  # Manual synthetic diagnostics are not VPS acceptance evidence.
   workflow_dispatch:
     inputs:
       http_seconds:
-        description: 'Mixed HTTPS workload duration (seconds); 1800 only after stable pilot'
+        description: '60-second diagnostic only, or 1800-second acceptance after short PASS'
         required: true
         default: '60'
         type: choice
         options: ['60', '1800']
+      resource_profile:
+        description: 'Standard runner or shared 2-vCPU/3.8-GiB diagnostic cap'
+        required: true
+        default: vps-cap
+        type: choice
+        options: [standard, vps-cap]
 
 permissions:
   contents: read
 
+env:
+  DJANGO_SECRET_KEY: ci-load-fixture-not-for-production
+  DJANGO_DEBUG: "0"
+  DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,testserver
+  DJANGO_DB_NAME: echurch_load_ci
+  DJANGO_DB_USER: echurch_load_ci
+  DJANGO_DB_PASSWORD: ci_load_fixture_only
+  DJANGO_DB_HOST: 127.0.0.1
+  DJANGO_DB_PORT: "5432"
+  DJANGO_STATIC_ROOT: /tmp/echurch-load-ci-static
+  DJANGO_SETTINGS_MODULE: config.settings
+  LOAD_PROFILE: ${{ inputs.resource_profile || 'vps-cap' }}
+
 jobs:
-  service-read-pilot:
+  short-pilot:
+    name: 60-second diagnostic (required)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    services:
+    timeout-minutes: 15
+    services: &pilot_services
       postgres:
         image: postgres:16
         env:
@@ -35,21 +53,10 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+          --cgroup-parent=echurchload.slice
     env:
-      DJANGO_SECRET_KEY: ci-load-fixture-not-for-production
-      DJANGO_DEBUG: "0"
-      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1,testserver
-      DJANGO_DB_NAME: echurch_load_ci
-      DJANGO_DB_USER: echurch_load_ci
-      DJANGO_DB_PASSWORD: ci_load_fixture_only
-      DJANGO_DB_HOST: 127.0.0.1
-      DJANGO_DB_PORT: "5432"
-      DJANGO_STATIC_ROOT: /tmp/echurch-load-ci-static
-      DJANGO_SETTINGS_MODULE: config.settings
-      # PR changes to this acceptance workflow must exercise the full workload.
-      # Manual dispatch remains selectable for bounded diagnostic runs.
-      HTTP_LOAD_SECONDS: ${{ inputs.http_seconds || '1800' }}
-    steps:
+      HTTP_LOAD_SECONDS: '60'
+    steps: &pilot_steps
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -61,12 +68,46 @@ jobs:
         run: |
           python -m pip install -r requirements.txt
           python manage.py migrate --noinput
+          # Use the same packaged Caddy as the existing HTTPS boundary CI.
+          # Extract only; do not install a host service.
+          sudo apt-get update -qq
+          mkdir -p "$RUNNER_TEMP/echurch-load-caddy"
+          (cd "$RUNNER_TEMP/echurch-load-caddy" && apt-get download caddy && dpkg-deb -x caddy_*.deb extracted)
+          echo "CADDY_BIN=$RUNNER_TEMP/echurch-load-caddy/extracted/usr/bin/caddy" >> "$GITHUB_ENV"
       - name: Seed target-scale synthetic data and measure service and HTTP pilots
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           set -euo pipefail
           test "$DJANGO_DB_NAME" = echurch_load_ci
           test "$DJANGO_DB_HOST" = 127.0.0.1
-          python <<'PY'
+          test -x "$CADDY_BIN"
+          "$CADDY_BIN" version
+          launch=(python)
+          if [ "$LOAD_PROFILE" = vps-cap ]; then
+            # Enforce a single shared CPU/RAM budget for DB, app and load generator.
+            # Do not silently fall back to unrestricted runner resources.
+            test "$(docker info --format '{{.CgroupDriver}}')" = systemd
+            db_pid=$(docker inspect --format '{{.State.Pid}}' "$PG_CONTAINER")
+            grep -F '/echurchload.slice/' "/proc/$db_pid/cgroup"
+            sudo systemctl set-property --runtime echurchload.slice CPUQuota=200% MemoryMax=3891M MemorySwapMax=0
+            cg=/sys/fs/cgroup/echurchload.slice
+            test "$(awk '{print $1/$2}' "$cg/cpu.max")" = 2
+            test "$(cat "$cg/memory.max")" = 4080009216
+            test "$(cat "$cg/memory.swap.max")" = 0
+            printf 'Shared diagnostic cgroup: '; cat "$cg/cpu.max" "$cg/memory.max" "$cg/memory.swap.max"
+            launch=(sudo systemd-run --scope --quiet --slice=echurchload.slice --unit=echurch-load-work
+              /usr/bin/sudo -u "$(id -un)" /usr/bin/env "PATH=$PATH"
+              "DJANGO_SECRET_KEY=$DJANGO_SECRET_KEY" "DJANGO_DEBUG=$DJANGO_DEBUG"
+              "DJANGO_ALLOWED_HOSTS=$DJANGO_ALLOWED_HOSTS" "DJANGO_DB_NAME=$DJANGO_DB_NAME"
+              "DJANGO_DB_USER=$DJANGO_DB_USER" "DJANGO_DB_PASSWORD=$DJANGO_DB_PASSWORD"
+              "DJANGO_DB_HOST=$DJANGO_DB_HOST" "DJANGO_DB_PORT=$DJANGO_DB_PORT"
+              "DJANGO_STATIC_ROOT=$DJANGO_STATIC_ROOT" "DJANGO_SETTINGS_MODULE=$DJANGO_SETTINGS_MODULE"
+              "HTTP_LOAD_SECONDS=$HTTP_LOAD_SECONDS" "LOAD_PROFILE=$LOAD_PROFILE" "CADDY_BIN=$CADDY_BIN" "$(command -v python)")
+          else
+            test "$LOAD_PROFILE" = standard
+          fi
+          "${launch[@]}" <<'PY'
           import django
           django.setup()
           import math
@@ -76,7 +117,7 @@ jobs:
           from pathlib import Path
           import time
           from collections import Counter
-          from concurrent.futures import ThreadPoolExecutor
+          from concurrent.futures import ThreadPoolExecutor, wait
           from datetime import date, timedelta
           from statistics import median
           from django.db import connection, transaction
@@ -90,18 +131,29 @@ jobs:
 
           assert connection.settings_dict["NAME"] == "echurch_load_ci"
           assert not Tenant.objects.exists(), "Expected fresh synthetic database"
+          if os.environ["LOAD_PROFILE"] == "vps-cap":
+              assert "/echurchload.slice/" in Path("/proc/self/cgroup").read_text()
+              assert Path("/sys/fs/cgroup/echurchload.slice/memory.max").read_text().strip() == "4080009216"
+          print("Resource profile:",os.environ["LOAD_PROFILE"],flush=True)
           http_seconds = int(os.environ["HTTP_LOAD_SECONDS"])
           assert http_seconds in (60,1800)
-          http_count = http_seconds * 20
+          # D-116 sustained load; D-117 heterogeneous MVP data (burst is separate).
+          http_rate = 5
+          http_count = http_seconds * http_rate
           expected_writes = http_count // 10
           print("HTTP workload seconds/requests/writes:",http_seconds,http_count,expected_writes,flush=True)
           start = time.monotonic()
           day = date(2026, 1, 1)
           now = timezone.now()
           sessions = []
-          for index in range(50):
+          tenant_sizes = [150]*20 + [350]*15 + [650]*12 + [1200]*2 + [2000]
+          assert len(tenant_sizes) == 50 and sum(tenant_sizes) == 20450
+          seed_sizes = {}
+          for index, people_count in enumerate(tenant_sizes):
+              entry_count = 5 * people_count
               with transaction.atomic():
                   tenant = Tenant.objects.create(name=f"Load fixture {index:02d}", address="Synthetic", state="active")
+                  seed_sizes[tenant.pk] = people_count
                   church = PermissionGroup.objects.create(tenant=tenant, name="Fixture person reader", scope_types=["church"])
                   fund_group = PermissionGroup.objects.create(tenant=tenant, name="Fixture fund reader", scope_types=["fund"])
                   GroupPermission.objects.bulk_create([
@@ -110,15 +162,15 @@ jobs:
                       GroupPermission(tenant=tenant, group=fund_group, action_code="finance.view"),
                       GroupPermission(tenant=tenant, group=fund_group, action_code="finance.create"),
                   ])
-                  if http_seconds == 1800:
-                      GroupPermission.objects.bulk_create([
-                          GroupPermission(tenant=tenant, group=church, action_code="report.view"),
-                          GroupPermission(tenant=tenant, group=church, action_code="org.view"),
-                      ])
+                  # Same grants and dashboard mix for both durations.
+                  GroupPermission.objects.bulk_create([
+                      GroupPermission(tenant=tenant, group=church, action_code="report.view"),
+                      GroupPermission(tenant=tenant, group=church, action_code="org.view"),
+                  ])
                   fund = Fund.objects.create(tenant=tenant, kind="self_support", name="Synthetic fund", start_date=day, opening_amount=100)
                   Fund.objects.create(tenant=tenant, kind="construction", name="Synthetic construction")
                   category = FinCategory.objects.create(tenant=tenant, fund=fund, kind="income", name="Synthetic income")
-                  for slot in range(2):
+                  for slot in range(1):
                       email = f"load-fixture-{index}-{slot}@example.com"
                       user = User.objects.create(username=f"load-fixture-{index}-{slot}", email=email, verified_email=email,
                           verified_at=now, account_state="active", is_active=True, active_tenant=tenant)
@@ -134,21 +186,29 @@ jobs:
                   people = Person.objects.bulk_create([
                       Person(tenant=tenant, member_code=f"L{n:04d}", full_name=f"Synthetic {index:02d} {n:04d}",
                           normalized_name=f"synthetic {index:02d} {n:04d}", gender="male" if n % 2 else "female", address="Synthetic")
-                      for n in range(2000)
+                      for n in range(people_count)
                   ], batch_size=1000)
                   PersonCapacity.objects.bulk_create([PersonCapacity(tenant=tenant, person=person, kind="official", valid_from=day, actor=user)
                       for person in people], batch_size=1000)
                   MemberState.objects.bulk_create([MemberState(tenant=tenant, person=person, state="active", valid_from=day, actor=user)
                       for person in people], batch_size=1000)
-                  for offset in range(0, 10000, 1000):
+                  for offset in range(0, entry_count, 1000):
                       FinEntry.objects.bulk_create([
                           FinEntry(tenant=tenant, fund=fund, category=category, code=f"L{n:05d}", event_date=day+timedelta(days=n%365),
                               kind="income", amount=10, method="cash", content="Synthetic", creator=user)
-                          for n in range(offset, offset+1000)
+                          for n in range(offset, min(offset+1000, entry_count))
                       ], batch_size=1000)
-          assert Tenant.objects.count() == 50 and Person.objects.count() == 100000
-          assert PersonCapacity.objects.count() == MemberState.objects.count() == 100000
-          assert FinEntry.objects.count() == 500000 and AuthSession.objects.count() == 100
+          from django.db.models import Count
+          assert Tenant.objects.count() == 50 and Person.objects.count() == 20450
+          assert PersonCapacity.objects.count() == MemberState.objects.count() == 20450
+          assert FinEntry.objects.count() == 102250 and AuthSession.objects.count() == 50
+          assert len(sessions) == 50 and {s[1] for s in sessions} == set(seed_sizes)
+          def per_tenant_counts(model):
+              return dict(model.objects.values('tenant_id').annotate(n=Count('pk')).values_list('tenant_id','n'))
+          for model in (Person, PersonCapacity, MemberState):
+              assert per_tenant_counts(model) == seed_sizes
+          assert per_tenant_counts(FinEntry) == {tid: 5*n for tid,n in seed_sizes.items()}
+          print('Seed tenant size histogram:',sorted(Counter(seed_sizes.values()).items()),flush=True)
           with connection.cursor() as cursor:
               cursor.execute("ANALYZE")
               cursor.execute("CREATE ROLE echurch_load_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS")
@@ -160,10 +220,16 @@ jobs:
               cursor.execute("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO echurch_load_runtime")
               cursor.execute("SELECT pg_database_size(current_database())")
               db_bytes = cursor.fetchone()[0]
-          print("Seed verified: 50 tenants / 100000 people / 500000 entries / 100 sessions", flush=True)
+          print("Seed verified: 50 tenants / 20450 people / 102250 entries / 50 sessions", flush=True)
           print("Seed seconds:", round(time.monotonic()-start, 2), "database bytes:", db_bytes, flush=True)
 
           # Record host pressure and database counters while work is running, not just after it stops.
+          def slice_stats(label):
+              if os.environ["LOAD_PROFILE"] == "vps-cap":
+                  root=Path("/sys/fs/cgroup/echurchload.slice")
+                  for name in ("cpu.stat","memory.current","memory.peak","memory.events","cpu.pressure","memory.pressure"):
+                      print(label,"shared cgroup",name,(root/name).read_text().strip().replace("\n",";"),flush=True)
+
           def pressure_snapshot():
               cpu = [int(x) for x in Path("/proc/stat").read_text().splitlines()[0].split()[1:]]
               available = next(int(x.split()[1]) for x in Path("/proc/meminfo").read_text().splitlines() if x.startswith("MemAvailable:"))
@@ -176,7 +242,7 @@ jobs:
 
           def db_snapshot():
               with connection.cursor() as cursor:
-                  cursor.execute("SELECT xact_commit, blks_read, blks_hit, temp_bytes, deadlocks FROM pg_stat_database WHERE datname=current_database()")
+                  cursor.execute("SELECT xact_commit, blks_read, blks_hit, temp_bytes, deadlocks, sessions FROM pg_stat_database WHERE datname=current_database()")
                   return cursor.fetchone()
 
           def measured_window(label, start_host, start_db):
@@ -186,7 +252,8 @@ jobs:
               print(label,"cpu_busy_pct",round(100*(total-delta[3]-delta[4])/total,2),
                   "iowait_pct",round(100*delta[4]/total,2),"steal_pct",round(100*delta[7]/total,2),
                   "available_kib_start_end",start_host[1],end_host[1],"pressure_start",start_host[2],"pressure_end",end_host[2],flush=True)
-              print(label,"DB counter deltas commit/read/hit/temp/deadlocks",tuple(b-a for a,b in zip(start_db,db_snapshot())),flush=True)
+              print(label,"DB counter deltas commit/read/hit/temp/deadlocks/sessions",tuple(b-a for a,b in zip(start_db,db_snapshot())),flush=True)
+              slice_stats(label)
 
           # Sample database wait classes without SQL text, query parameters or session identities.
           def start_wait_sampler():
@@ -196,11 +263,37 @@ jobs:
                   try:
                       while not stop.is_set():
                           with connection.cursor() as cursor:
-                              cursor.execute("""SELECT coalesce(wait_event_type,'CPU'), coalesce(wait_event,'running'), count(*)
+                              cursor.execute("""SELECT coalesce(wait_event_type,'CPU'), coalesce(wait_event,'running'),
+                                  CASE WHEN query ~* 'FOR (NO KEY )?UPDATE' AND query LIKE '%"tenancy_tenant"%' THEN 'tenant_lock'
+                                       WHEN query ~* 'FOR (NO KEY )?UPDATE' THEN 'other_row_lock'
+                                       WHEN query LIKE '%"finance_finentry"%' THEN 'finance_entries'
+                                       WHEN query LIKE '%"tenancy_grouppermission"%' THEN 'permission_tuple'
+                                       WHEN query LIKE '%"tenancy_person"%' OR query LIKE '%"tenancy_memberstate"%' THEN 'people_state'
+                                       WHEN query LIKE '%pg_class%' OR query LIKE '%pg_roles%' THEN 'runtime_role_check'
+                                       ELSE 'other' END, count(*)
                                   FROM pg_stat_activity WHERE datname=current_database()
-                                  AND pid<>pg_backend_pid() AND state='active' GROUP BY 1,2""")
-                              for typ,event,count in cursor.fetchall():
-                                  counts[(typ,event)] += count
+                                  AND pid<>pg_backend_pid() AND state='active' GROUP BY 1,2,3""")
+                              sampled = cursor.fetchall()
+                              for typ,event,group,count in sampled:
+                                  counts[(typ,event,group)] += count
+                              if any(typ == "Lock" and group == "tenant_lock" for typ,event,group,count in sampled):
+                                  # Inspect only blocker state and fixed categories,
+                                  # never emit SQL, PID, tenant or parameter values.
+                                  cursor.execute("""SELECT coalesce(b.state,'unknown'),
+                                      CASE WHEN b.query LIKE '%"tenancy_person"%' OR b.query LIKE '%"tenancy_memberstate"%' THEN 'people_state'
+                                           WHEN b.query LIKE '%"finance_finentry"%' THEN 'finance_entries'
+                                           WHEN b.query LIKE '%"tenancy_grouppermission"%' THEN 'permission_tuple'
+                                           WHEN b.query LIKE '%"accounts_authsession"%' THEN 'session'
+                                           WHEN b.query LIKE '%"tenancy_tenant"%' THEN 'tenant'
+                                           ELSE 'other' END, count(*)
+                                      FROM pg_stat_activity w
+                                      CROSS JOIN LATERAL unnest(pg_blocking_pids(w.pid)) AS blocker(pid)
+                                      JOIN pg_stat_activity b ON b.pid=blocker.pid
+                                      WHERE w.datname=current_database() AND b.datname=current_database()
+                                        AND w.wait_event_type='Lock' AND w.query LIKE '%"tenancy_tenant"%'
+                                        AND w.query ~* 'FOR (NO KEY )?UPDATE' GROUP BY 1,2""")
+                                  for state,group,count in cursor.fetchall():
+                                      counts[("blocker",state,group)] += count
                           stop.wait(1)
                   except Exception as exc:
                       counts[("sampler_error",type(exc).__name__)] += 1
@@ -215,7 +308,7 @@ jobs:
               stop.set()
               worker.join(timeout=5)
               assert not worker.is_alive(), "DB wait sampler did not stop"
-              print(label,"active DB wait samples",counts.most_common(20),flush=True)
+              print(label,"active DB wait samples by fixed query category",counts.most_common(30),flush=True)
 
           print("CPU model:", next((line.split(":",1)[1].strip() for line in
               Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")), "unknown"),flush=True)
@@ -224,7 +317,7 @@ jobs:
               if path.exists():
                   print("cgroup",name,path.read_text().strip().replace("\n",";"),flush=True)
 
-          # Read-only service pilot: 60 seconds at 20 scheduled requests/s.
+          # Read-only service pilot: 60 seconds at the MVP scheduled rate.
           # Not HTTP, dashboard, business writes or the D-102 30-minute acceptance test.
           def request(index, scheduled):
               raw, tenant_id, fund_id, _ = sessions[index % len(sessions)]
@@ -247,11 +340,11 @@ jobs:
                   with connection.execute_wrapper(count):
                       if kind == "list":
                           result = list_people(raw, "", "active", 1)
-                          assert result["page"].paginator.count == 2000
+                          assert result["page"].paginator.count == seed_sizes[tenant_id]
                           assert len(result["page"].object_list) == 50
                       else:
                           result = fund_report(raw, fund_id, day, day+timedelta(days=364))
-                          assert result["totals"]["closing"] == 100100 and result["fund_id"] == fund_id
+                          assert result["totals"]["closing"] == 100 + 50*seed_sizes[tenant_id] and result["fund_id"] == fund_id
               except Exception as exc:
                   error = type(exc).__name__
               finally:
@@ -266,8 +359,8 @@ jobs:
           with ThreadPoolExecutor(max_workers=20) as pool:
               started = time.monotonic()
               futures = []
-              for i in range(1200):
-                  scheduled = started + i / 20
+              for i in range(60 * http_rate):
+                  scheduled = started + i / http_rate
                   time.sleep(max(0, scheduled-time.monotonic()))
                   futures.append(pool.submit(request, i, scheduled))
               results = [f.result() for f in futures]
@@ -295,7 +388,6 @@ jobs:
           # Mixed HTTP pilot: real Gunicorn, loopback TLS proxy, CSRF and two-step finance writes.
           import http.client
           import http.cookies
-          import http.server
           import os
           import re
           import ssl
@@ -309,50 +401,64 @@ jobs:
           from tenancy.models import AuditEvent
           from html import unescape
 
-          class Proxy(http.server.BaseHTTPRequestHandler):
-              def log_message(self, *args):
-                  pass
-              def forward(self):
-                  backend = http.client.HTTPConnection("127.0.0.1", 18761, timeout=30)
-                  try:
-                      body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-                      headers = {k:v for k,v in self.headers.items() if k.lower() not in
-                          {"host","connection","transfer-encoding","x-forwarded-proto","x-forwarded-for","x-forwarded-host"}}
-                      headers.update({"Host":self.headers["Host"],"X-Forwarded-Proto":"https"})
-                      backend.request(self.command, self.path, body=body, headers=headers)
-                      response = backend.getresponse()
-                      content = response.read()
-                      self.send_response(response.status)
-                      for key,value in response.getheaders():
-                          if key.lower() not in {"connection","transfer-encoding","content-length","server","date"}:
-                              self.send_header(key,value)
-                      self.send_header("Content-Length", str(len(content)))
-                      self.end_headers()
-                      self.wfile.write(content)
-                  finally:
-                      backend.close()
-              do_GET = forward
-              do_POST = forward
-
           with tempfile.TemporaryDirectory(prefix="echurch-load-tls-") as directory:
               key, cert = Path(directory)/"tls.key", Path(directory)/"tls.crt"
               subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=localhost",
                   "-addext","subjectAltName=DNS:localhost","-keyout",str(key),"-out",str(cert)],
                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-              server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-              server_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-              server_ctx.load_cert_chain(cert,key)
               client_ctx = ssl.create_default_context(cafile=str(cert))
-              env = dict(os.environ, DJANGO_TRUST_PROXY="1", PGOPTIONS="-c role=echurch_load_runtime")
+              caddyfile = Path(directory)/"Caddyfile"
+              caddyfile.write_text(
+                  "{\n  admin off\n  auto_https disable_redirects\n}\n"
+                  "https://localhost:18443 {\n  bind 127.0.0.1\n"
+                  f"  tls {cert} {key}\n"
+                  "  reverse_proxy 127.0.0.1:18761\n}\n")
+              caddy = os.environ["CADDY_BIN"]
+              subprocess.run([caddy,"validate","--config",str(caddyfile),"--adapter","caddyfile"],check=True)
+              # Service pilot unchanged; only the WSGI subprocess reuses
+              # healthy connections for at most 60 seconds. Same RLS role.
+              env = dict(os.environ, DJANGO_TRUST_PROXY="1", PGOPTIONS="-c role=echurch_load_runtime",
+                  DJANGO_DB_CONN_MAX_AGE="60")
+              # Restore the better-observed 4-worker baseline after the
+              # two-worker diagnostic reduced completed HTTP requests.
+              worker_count = "4"
+              print("HTTP Gunicorn workers",worker_count,"threads per worker",4,flush=True)
               with subprocess.Popen(["gunicorn","config.wsgi:application","--bind","127.0.0.1:18761",
-                  "--workers","4","--threads","4","--timeout","30"],env=env) as gunicorn:
-                  proxy = http.server.ThreadingHTTPServer(("127.0.0.1",0), Proxy)
-                  proxy.socket = server_ctx.wrap_socket(proxy.socket,server_side=True)
-                  worker = threading.Thread(target=proxy.serve_forever,daemon=True)
-                  worker.start()
-                  origin = f"https://localhost:{proxy.server_port}"
-                  def call(method,path,raw="",csrf="",data=None):
-                      client = http.client.HTTPSConnection("localhost",proxy.server_port,context=client_ctx,timeout=30)
+                  "--workers",worker_count,"--threads","4","--timeout","30",
+                  "--forwarded-allow-ips","127.0.0.1"],env=env) as gunicorn, subprocess.Popen(
+                      [caddy,"run","--config",str(caddyfile),"--adapter","caddyfile"],
+                      stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL) as proxy:
+                  origin = "https://localhost:18443"
+                  if os.environ["LOAD_PROFILE"] == "vps-cap":
+                      assert "/echurchload.slice/" in Path(f"/proc/{proxy.pid}/cgroup").read_text()
+                      assert "/echurchload.slice/" in Path(f"/proc/{gunicorn.pid}/cgroup").read_text()
+                  print("HTTP proxy: Caddy, same shared resource profile; WSGI DB max age 60s",flush=True)
+                  # Browser-like persistent HTTPS transport for the timed
+                  # workload. Each worker owns its connection; session cookies
+                  # and CSRF remain explicit per request, with no cookie jar.
+                  # Cold preflight/isolation probes still open new connections.
+                  transport = threading.local()
+                  transport_lock = threading.Lock()
+                  timed_clients = []
+
+                  class TimedHTTPSConnection(http.client.HTTPSConnection):
+                      def connect(self):
+                          super().connect()
+                          with transport_lock:
+                              transport_counts["tls"] += 1
+
+                  transport_counts = Counter()
+
+                  def call(method,path,raw="",csrf="",data=None,*,reuse=False):
+                      if reuse:
+                          client = getattr(transport,"client",None)
+                          if client is None:
+                              client = TimedHTTPSConnection("localhost",18443,context=client_ctx,timeout=30)
+                              transport.client = client
+                              with transport_lock:
+                                  timed_clients.append(client)
+                      else:
+                          client = http.client.HTTPSConnection("localhost",18443,context=client_ctx,timeout=30)
                       headers = {"Cookie":f"echurch_auth={raw}; csrftoken={csrf}","Origin":origin}
                       body = None
                       if data is not None:
@@ -362,8 +468,13 @@ jobs:
                           client.request(method,path,body=body,headers=headers)
                           response = client.getresponse()
                           return response.status,response.getheaders(),response.read().decode("utf-8")
-                      finally:
+                      except BaseException:
+                          # No automatic retry, especially for writes.
                           client.close()
+                          raise
+                      finally:
+                          if not reuse:
+                              client.close()
                   try:
                       for _ in range(40):
                           try:
@@ -384,20 +495,39 @@ jobs:
                                   jar.load(v)
                           csrf_by_session.append(jar["csrftoken"].value)
 
+                      def check_cross_tenant():
+                          first, second = sessions[0], sessions[2]
+                          assert first[1] != second[1]
+                          for own, foreign in ((first,second),(second,first)):
+                              status,_,_ = call("GET",f"/finance/funds/{foreign[2]}/",own[0])
+                              assert status == 403, "Cross-tenant HTTP read was not denied"
+                              status,_,_ = call("GET",f"/finance/funds/{own[2]}/",own[0])
+                              assert status == 200, "Own-tenant HTTP read failed"
+                      check_cross_tenant()
+
                       # 8 GET and 2 POST per block; preview and confirm
                       # share a session and request id. Preflight requests are excluded.
-                      pending = {}
-                      def http_request(i,scheduled,previous=None):
+                      def request_identity(i):
                           phase = i % 10
                           block = i // 10
-                          # Round-robin tenants, then alternate their two users. Avoid consecutive
-                          # writes to one tenant in the ordinary distributed workload.
-                          slot = (2*(block % 50)+(block//50)%2) if phase >= 8 else i % 100
+                          # One session per tenant; distribute all reads and keep each
+                          # preview/confirm pair on the same round-robin tenant.
+                          slot = block % len(sessions) if phase >= 8 else (block*8+phase) % len(sessions)
+                          kind = ("list" if phase < 4 else "report" if phase < 7 else
+                                  ("dashboard" if block%2==0 else "home")
+                                  if phase == 7 else "preview" if phase == 8 else "confirm")
+                          return phase, block, slot, kind
+
+                      def http_request(i,scheduled,previous=None):
+                          phase, block, slot, kind = request_identity(i)
+                          # A request that waited this long has already missed every
+                          # approved latency gate. Count it as an explicit failure,
+                          # never a successful or omitted request.
+                          began = time.monotonic()
+                          if began-scheduled > 30:
+                              return kind,began-scheduled,0,slot,"queue_deadline",None,scheduled,None
                           raw,tenant_id,fund_id,category_id = sessions[slot]
                           csrf = csrf_by_session[slot]
-                          kind = ("list" if phase < 4 else "report" if phase < 7 else
-                                  ("dashboard" if http_seconds == 1800 and block%2==0 else "home")
-                                  if phase == 7 else "preview" if phase == 8 else "confirm")
                           status = 0
                           error = ""
                           proof = None
@@ -405,12 +535,14 @@ jobs:
                               if phase < 8:
                                   path = ("/people/" if kind=="list" else f"/finance/funds/{fund_id}/"
                                       if kind=="report" else "/reports/" if kind=="dashboard" else "/")
-                                  status,headers,body = call("GET",path,raw,csrf)
+                                  status,headers,body = call("GET",path,raw,csrf,reuse=True)
                                   assert status == 200 and dict(headers).get("Strict-Transport-Security") == "max-age=3600"
                                   if kind=="list":
-                                      assert f"Synthetic {slot//2:02d} 0000" in body
+                                      assert f"Synthetic {slot:02d} 0000" in body
+                                      assert f"Synthetic {slot:02d} 0049" in body
+                                      assert f"Synthetic {slot:02d} 0050" not in body
                                   if kind=="home":
-                                      assert f"Load fixture {slot//2:02d}" in body
+                                      assert f"Load fixture {slot:02d}" in body
                                   if kind=="dashboard":
                                       assert "Tổng quan và báo cáo" in body and "Chỉ hiển thị số liệu được phép xem" in body
                                       assert "Tín Hữu chính thức" in body and "Tài chính" in body
@@ -423,7 +555,7 @@ jobs:
                                       prior = previous.result()
                                       assert not prior[4] and prior[5] is not None
                                       data = dict(prior[5][0],preview=prior[5][1])
-                                  status,headers,body = call("POST",path,raw,csrf,data)
+                                  status,headers,body = call("POST",path,raw,csrf,data,reuse=True)
                                   if phase == 8:
                                       assert status == 200
                                       match = re.search(r'name="preview" value="([^"]+)"',body)
@@ -440,70 +572,183 @@ jobs:
                                           assert status == 302 and dict(headers).get("Location")==f"/finance/funds/{fund_id}/entries/saved/"
                           except Exception as exc:
                               error = type(exc).__name__
-                          return kind,time.monotonic()-scheduled,status,slot,error,proof,scheduled
+                          return kind,time.monotonic()-scheduled,status,slot,error,proof,scheduled,began
 
-                      host_before, db_before = pressure_snapshot(), db_snapshot()
-                      sampler = start_wait_sampler()
-                      resource_samples = []
-                      with ThreadPoolExecutor(max_workers=20) as pool:
-                          started = time.monotonic()
-                          futures = []
-                          for i in range(http_count):
-                              scheduled = started+i/20
-                              time.sleep(max(0,scheduled-time.monotonic()))
-                              if i % 1200 == 0:
-                                  resource_samples.append((i, pressure_snapshot(), shutil.disk_usage(".").free))
-                                  print("HTTP scheduled",i,"of",http_count,flush=True)
-                              future = pool.submit(http_request,i,scheduled,pending.pop(i//10) if i%10==9 else None)
-                              if i%10==8:
-                                  pending[i//10] = future
-                              futures.append(future)
-                          mixed = [f.result() for f in futures]
-                      duration = time.monotonic()-started
-                      failures = Counter((row[0],row[2],row[4]) for row in mixed if row[4])
-                      kinds = ("list","report","home","dashboard","preview","confirm") if http_seconds==1800 else ("list","report","home","preview","confirm")
-                      for kind in kinds:
-                          rows = [row for row in mixed if row[0]==kind]
-                          latency = p95([row[1] for row in rows])
-                          print("HTTP",kind,"count",len(rows),"scheduled_p95_s",round(latency,4),flush=True)
-                      print("HTTP completed",len(mixed),"elapsed_s",round(duration,2),"throughput",round(len(mixed)/duration,2),
-                          "sessions",len({row[3] for row in mixed}),"5xx",sum(500<=row[2]<600 for row in mixed),"errors",dict(failures),flush=True)
-                      finish_wait_sampler("HTTP",sampler)
-                      measured_window("HTTP",host_before,db_before)
-                      resource_samples.append((http_count,pressure_snapshot(),shutil.disk_usage(".").free))
-                      print("HTTP sampled minimum available RAM KiB/disk free bytes",
-                          min(x[1][1] for x in resource_samples),min(x[2] for x in resource_samples),flush=True)
-                      cpu_windows = []
-                      for a,b in zip(resource_samples,resource_samples[1:]):
-                          delta = [y-x for x,y in zip(a[1][0],b[1][0])]
-                          total = max(1,sum(delta[:8]))
-                          cpu_windows.append(100*(total-delta[3]-delta[4])/total)
-                      print("HTTP peak sampled interval CPU busy pct",round(max(cpu_windows),2),flush=True)
-                      if http_seconds == 1800:
-                          for offset in range(0,http_count,6000):
-                              window = mixed[offset:offset+6000]
-                              print("HTTP five-minute window",offset//6000+1,
-                                  "p95", {k:round(p95([row[1] for row in window if row[0]==k]),4) for k in kinds},
-                                  "errors",sum(bool(row[4]) for row in window),flush=True)
-                      actual = (FinEntry.objects.count()-500000,
-                          FinEntryRevision.objects.filter(action="create").count(),
-                          AuditEvent.objects.filter(action="finance.entry_create",result="success").count())
-                      successful_confirms = sum(row[0]=="confirm" and row[2]==302 and not row[4] for row in mixed)
-                      print("HTTP reconciliation actual/confirmed",actual,successful_confirms,flush=True)
-                      assert actual == (successful_confirms,)*3, "Partial write reconciliation mismatch"
-                      assert not failures, "Mixed HTTP pilot request failure"
-                      assert len(mixed)==http_count and len({row[3] for row in mixed})==100
-                      assert sum(row[0] in ("preview","confirm") for row in mixed)==2*expected_writes
-                      assert sum(500<=row[2]<600 for row in mixed)/http_count < 0.005
-                      limits = {"list":1,"report":1,"home":3,"dashboard":3,"preview":2,"confirm":2}
-                      for kind in kinds:
-                          assert p95([row[1] for row in mixed if row[0]==kind])<=limits[kind], f"HTTP {kind} p95 exceeds target"
-                      assert actual == (expected_writes,)*3
-                      print("HTTP write reconciliation:",expected_writes,"entries, revisions and audit events",flush=True)
+                      def write_counts():
+                          return (FinEntry.objects.count(),
+                              FinEntryRevision.objects.filter(action="create").count(),
+                              AuditEvent.objects.filter(action="finance.entry_create",result="success").count())
+
+                      def mixed_phase(label, seconds, http_rate, *, strict_latency):
+                          http_count = seconds * http_rate
+                          expected_writes = http_count // 10
+                          pending = {}
+                          before_writes = write_counts()
+                          tls_before = transport_counts["tls"]
+                          print(label,"offered seconds/rate/requests",seconds,http_rate,http_count,flush=True)
+                          # Verify offered mix, full session coverage and write pairing before load.
+                          schedule = [request_identity(i) for i in range(http_count)]
+                          assert {row[2] for row in schedule} == set(range(len(sessions)))
+                          assert Counter(row[3] for row in schedule) == {
+                              "list":4*expected_writes,"report":3*expected_writes,
+                              "home":expected_writes//2,"dashboard":expected_writes//2,
+                              "preview":expected_writes,"confirm":expected_writes}
+                          assert all(schedule[i][2] == schedule[i+1][2] for i in range(8,http_count,10))
+
+                          host_before, db_before = pressure_snapshot(), db_snapshot()
+                          sampler = start_wait_sampler()
+                          resource_samples = []
+                          with ThreadPoolExecutor(max_workers=20) as pool:
+                              started = time.monotonic()
+                              futures = []
+                              for i in range(http_count):
+                                  scheduled = started+i/http_rate
+                                  time.sleep(max(0,scheduled-time.monotonic()))
+                                  if i % (60 * http_rate) == 0:
+                                      resource_samples.append((i, pressure_snapshot(), shutil.disk_usage(".").free))
+                                      finished = [f.result() for f in futures if f.done()]
+                                      print(label+" scheduled",i,"of",http_count,"finished",len(finished),
+                                          "outstanding",len(futures)-len(finished),
+                                          "errors",sum(bool(row[4]) for row in finished),flush=True)
+                                  future = pool.submit(http_request,i,scheduled,pending.pop(i//10) if i%10==9 else None)
+                                  if i%10==8:
+                                      pending[i//10] = future
+                                  futures.append(future)
+                              # Keep the offered rate and duration unchanged. Bound
+                              # post-schedule drain so overload produces a report rather
+                              # than losing all evidence to the outer job timeout.
+                              _, unfinished = wait(futures, timeout=120)
+                              cancelled = sum(f.cancel() for f in unfinished)
+                              print(label+" drain unfinished/cancelled",len(unfinished),cancelled,flush=True)
+                              mixed = []
+                              for i, future in enumerate(futures):
+                                  if future.cancelled():
+                                      _, _, slot, kind = request_identity(i)
+                                      scheduled = started+i/http_rate
+                                      mixed.append((kind,time.monotonic()-scheduled,0,slot,"drain_deadline",None,scheduled,None))
+                                  else:
+                                      mixed.append(future.result())
+                          duration = time.monotonic()-started
+                          print(label+" timed transport: persistent HTTPS, worker clients",len(timed_clients),
+                              "successful TLS connections",transport_counts["tls"]-tls_before,flush=True)
+                          failures = Counter((row[0],row[2],row[4]) for row in mixed if row[4])
+                          kinds = ("list","report","home","dashboard","preview","confirm")
+                          for kind in kinds:
+                              rows = [row for row in mixed if row[0]==kind]
+                              latency = p95([row[1] for row in rows])
+                              started_rows = [row for row in rows if row[7] is not None]
+                              queue_p95 = round(p95([row[7]-row[6] for row in started_rows]),4) if started_rows else None
+                              work_p95 = round(p95([max(0,row[1]-(row[7]-row[6])) for row in started_rows]),4) if started_rows else None
+                              print("HTTP",kind,"count",len(rows),"scheduled_p95_s",round(latency,4),
+                                  "worker_queue_p95_s",queue_p95,"worker_elapsed_p95_s",work_p95,
+                                  "failures",sum(bool(row[4]) for row in rows),flush=True)
+                          print(label+" accounted",len(mixed),"attempted",sum(row[4] not in ("queue_deadline","drain_deadline") for row in mixed),
+                              "successful",sum(not row[4] for row in mixed),"elapsed_s",round(duration,2),
+                              "successful_throughput",round(sum(not row[4] for row in mixed)/duration,2),
+                              "sessions",len({row[3] for row in mixed}),"5xx",sum(500<=row[2]<600 for row in mixed),"errors",dict(failures),flush=True)
+                          finish_wait_sampler(label,sampler)
+                          measured_window(label,host_before,db_before)
+                          resource_samples.append((http_count,pressure_snapshot(),shutil.disk_usage(".").free))
+                          print(label+" sampled minimum available RAM KiB/disk free bytes",
+                              min(x[1][1] for x in resource_samples),min(x[2] for x in resource_samples),flush=True)
+                          cpu_windows = []
+                          for a,b in zip(resource_samples,resource_samples[1:]):
+                              delta = [y-x for x,y in zip(a[1][0],b[1][0])]
+                              total = max(1,sum(delta[:8]))
+                              cpu_windows.append(100*(total-delta[3]-delta[4])/total)
+                          print(label+" peak sampled interval CPU busy pct",round(max(cpu_windows),2),flush=True)
+                          if seconds == 1800:
+                              for offset in range(0,http_count,300*http_rate):
+                                  window = mixed[offset:offset+300*http_rate]
+                                  print(label+" five-minute window",offset//(300*http_rate)+1,
+                                      "p95", {k:round(p95([row[1] for row in window if row[0]==k]),4) for k in kinds},
+                                      "errors",sum(bool(row[4]) for row in window),flush=True)
+                          actual = tuple(after-before for before,after in zip(before_writes,write_counts()))
+                          successful_confirms = sum(row[0]=="confirm" and row[2]==302 and not row[4] for row in mixed)
+                          print(label+" reconciliation actual/confirmed",actual,successful_confirms,flush=True)
+                          assert actual == (successful_confirms,)*3, "Partial write reconciliation mismatch"
+                          check_cross_tenant()
+                          print(label+" tenant isolation before and after timed workload PASS",flush=True)
+                          assert len(mixed)==http_count and len({row[3] for row in mixed})==50
+                          assert sum(row[0] in ("preview","confirm") for row in mixed)==2*expected_writes
+                          limits = {"list":1,"report":1,"home":3,"dashboard":3,"preview":2,"confirm":2}
+                          latency_ok = all(p95([row[1] for row in mixed if row[0]==kind])<=limits[kind] for kind in kinds)
+                          errors_ok = not failures and sum(500<=row[2]<600 for row in mixed)/http_count < 0.005
+                          complete = actual == (expected_writes,)*3
+                          print(label,"gate", "PASS" if errors_ok and complete and latency_ok else "FAIL",
+                              "errors_ok",errors_ok,"writes_complete",complete,"MVP_latency_ok",latency_ok,flush=True)
+                          # Close completed phase clients, not the application/proxy.
+                          for client in timed_clients:
+                              client.close()
+                          timed_clients.clear()
+                          if strict_latency:
+                              assert errors_ok and complete, label+" request/write failure"
+                              assert latency_ok, label+" p95 exceeds target"
+                          return errors_ok and complete
+
+                      mixed_phase("HTTP MVP",http_seconds,http_rate,strict_latency=True)
+                      if http_seconds == 60:
+                          # Read-only query-plan comparison after the timed window,
+                          # under the same restricted RLS role and tenant context.
+                          # Emit fixed labels and numeric plan metrics, not SQL,
+                          # predicates, relation names, raw IDs or synthetic rows.
+                          from tenancy.context import tenant_transaction
+                          from tenancy.access import Principal
+                          from tenancy.people import current_official_query
+                          import json
+                          def plan_summary(node):
+                              return {"type":node["Node Type"],
+                                  "rows":node.get("Actual Rows"),"loops":node.get("Actual Loops"),
+                                  "hit":node.get("Shared Hit Blocks",0),"read":node.get("Shared Read Blocks",0),
+                                  "children":[plan_summary(child) for child in node.get("Plans",[])]}
+                          def explain(label, queryset, *, count=False):
+                              sql, params = queryset.query.sql_with_params()
+                              if count:
+                                  sql = "SELECT count(*) FROM (" + sql + ") AS diagnostic_rows"
+                              with connection.cursor() as cursor:
+                                  cursor.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql, params)
+                                  result = cursor.fetchone()[0]
+                              if isinstance(result,str):
+                                  result = json.loads(result)
+                              info = result[0]
+                              print("SQL diagnostic",label,"planning_ms",info.get("Planning Time"),
+                                  "execution_ms",info.get("Execution Time"),"plan",json.dumps(plan_summary(info["Plan"])),flush=True)
+                          with connection.cursor() as cursor:
+                              cursor.execute("SET ROLE echurch_load_runtime")
+                          try:
+                              with tenant_transaction(sessions[-1][1]):
+                                  tid = sessions[-1][1]
+                                  principal = Principal(0,tid,0,False)
+                                  original = Person.objects.filter(tenant_id=tid,
+                                      pk__in=PersonCapacity.objects.filter(tenant_id=tid,kind="official",
+                                          valid_to__isnull=True).values("person_id")).filter(
+                                      pk__in=MemberState.objects.filter(tenant_id=tid,state="active",
+                                          valid_to__isnull=True).values("person_id"))
+                                  updated = current_official_query(principal,"active")
+                                  fields = ("pk","member_code","full_name","gender","birth_date","address","phone")
+                                  assert original.count()==updated.count()==seed_sizes[tid]
+                                  def page(q):
+                                      return q.order_by("normalized_name","pk").values(*fields)[:50]
+                                  assert list(page(original))==list(page(updated))
+                                  for label,queryset in (("original",original),("correlated",updated)):
+                                      explain(label+"_count",queryset.order_by().values("pk"),count=True)
+                                      explain(label+"_page",page(queryset))
+                          finally:
+                              with connection.cursor() as cursor:
+                                  cursor.execute("RESET ROLE")
+                      if http_seconds == 60 and service_pass:
+                          # Same live workers/DB/proxy, fresh request IDs; no restart.
+                          # Burst latency is diagnostic, not the sustained MVP gate.
+                          # Always attempt recovery after a burst request failure if
+                          # isolation and committed-write reconciliation remained safe.
+                          burst_ok = mixed_phase("HTTP BURST",60,20,strict_latency=False)
+                          mixed_phase("HTTP RECOVERY",60,5,strict_latency=True)
+                          assert burst_ok, "Burst request/write failures require review"
+                          print("HTTP burst and recovery evidence complete",flush=True)
                   finally:
-                      proxy.shutdown()
-                      proxy.server_close()
-                      worker.join(timeout=5)
+                      for client in timed_clients:
+                          client.close()
+                      proxy.terminate()
                       gunicorn.terminate()
           assert service_pass, "Pilot service gate failed (see independent diagnostics above)"
 
@@ -515,3 +760,19 @@ jobs:
           free -m
           df -h .
           docker stats --no-stream --format '{{.CPUPerc}} {{.MemUsage}} {{.BlockIO}}'
+          if [ "$LOAD_PROFILE" = vps-cap ]; then
+            for name in cpu.max cpu.stat memory.max memory.peak memory.events memory.swap.max; do
+              echo "shared slice $name"; cat "/sys/fs/cgroup/echurchload.slice/$name" || true
+            done
+          fi
+
+  full-acceptance:
+    name: 30-minute acceptance (after diagnostic PASS)
+    needs: short-pilot
+    if: ${{ inputs.http_seconds == '1800' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services: *pilot_services
+    env:
+      HTTP_LOAD_SECONDS: '1800'
+    steps: *pilot_steps

@@ -41,6 +41,23 @@ def resolve_scope(principal, scope):
 def permission_tuple_exists(principal, scope, action, field_group="", *, now=None):
     """A tuple match is necessary but not sufficient for business access."""
     resolve_scope(principal, scope)
+    return _resolved_tuple_exists(principal, scope, action, field_group, now=now)
+
+
+def permission_any_action_exists(principal, scope, actions, field_group="", *, now=None):
+    """Match any complete action tuple for one resolved scope and field group."""
+    resolve_scope(principal, scope)
+    return _resolved_permissions(principal, scope, field_group, now=now).filter(
+        action_code__in=actions).exists()
+
+
+def _resolved_tuple_exists(principal, scope, action, field_group="", *, now=None):
+    """Internal only: target already resolved in the same locked transaction."""
+    return _resolved_permissions(principal, scope, field_group, now=now).filter(
+        action_code=action).exists()
+
+
+def _resolved_permissions(principal, scope, field_group, *, now=None):
     grants = effective_grants(principal.tenant_id, principal.member_id, now or timezone.now()).filter(
         scope_type=scope.kind, group__scope_types__contains=[scope.kind],
     )
@@ -49,7 +66,7 @@ def permission_tuple_exists(principal, scope, action, field_group="", *, now=Non
     elif scope.kind == "fund":
         grants = grants.filter(scope_fund_id=scope.object_id)
     return GroupPermission.objects.filter(tenant_id=principal.tenant_id,
-        group_id__in=grants.values("group_id"), action_code=action, field_group=field_group).exists()
+        group_id__in=grants.values("group_id"), field_group=field_group)
 
 
 FINANCE_WRITE_ACTIONS = frozenset({
@@ -102,7 +119,9 @@ def require_scoped_permission(principal, scope, action, field_group="", *, busin
         if scope.kind != "church":
             raise PermissionDenied()
         require_church_finance_writer(principal)
-    if not permission_tuple_exists(principal, scope, action, field_group) or not business_guard(target):
+    # The target was resolved above under the same tenant lock. Do not
+    # fetch it twice; the effective grant and business guard remain mandatory.
+    if not _resolved_tuple_exists(principal, scope, action, field_group) or not business_guard(target):
         raise PermissionDenied()
     return target
 

@@ -14,7 +14,7 @@ from django import forms
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
 from accounts.security import normalize_identity
@@ -282,9 +282,16 @@ def persist_intake(principal, d, different_person_confirmed=False):
 
 
 def official_query(principal):
-    return Person.objects.filter(tenant_id=principal.tenant_id,
-        pk__in=PersonCapacity.objects.filter(tenant_id=principal.tenant_id, kind="official",
-            valid_to__isnull=True).values("person_id"))
+    # Correlate on the current-capacity person key (unique partial index).
+    # Preserve tenant and capacity predicates, without projecting history rows.
+    return Person.objects.filter(tenant_id=principal.tenant_id).filter(
+        Exists(PersonCapacity.objects.filter(tenant_id=principal.tenant_id,
+            person_id=OuterRef("pk"), kind="official", valid_to__isnull=True)))
+
+
+def current_official_query(principal, state):
+    return official_query(principal).filter(Exists(MemberState.objects.filter(
+        tenant_id=principal.tenant_id, person_id=OuterRef("pk"), state=state, valid_to__isnull=True)))
 
 
 def parse_age_bound(value):
@@ -342,8 +349,7 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
         if state not in ("active", "inactive", "deceased"):
             state = "active"
         current = CpMembership.objects.filter(tenant_id=principal.tenant_id, valid_to__isnull=True)
-        rows = official_query(principal).filter(pk__in=MemberState.objects.filter(
-            tenant_id=principal.tenant_id, state=state, valid_to__isnull=True).values("person_id"))
+        rows = current_official_query(principal, state)
         if not church_list:
             rows = rows.filter(pk__in=current.filter(branch_id__in=scoped).values("person_id"))
         church_org = allowed(principal, "org.view")

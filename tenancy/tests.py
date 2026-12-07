@@ -2936,7 +2936,15 @@ class RegistrationTests(TransactionTestCase):
                     permission_tuple_exists(principal, Scope("unit", foreign.pk), "report.view", "contact")
                 with self.assertRaises(PermissionDenied):
                     require_scoped_permission(principal, Scope("fund", f1.pk), "finance.view", business_guard=lambda _: False)
-                self.assertEqual(require_scoped_permission(principal, Scope("fund", f1.pk), "finance.view", business_guard=lambda _: True), f1)
+                from unittest.mock import patch
+                from .scope_policy import resolve_scope
+                with patch("tenancy.scope_policy.resolve_scope", wraps=resolve_scope) as resolved:
+                    self.assertEqual(require_scoped_permission(principal, Scope("fund", f1.pk), "finance.view", business_guard=lambda _: True), f1)
+                    resolved.assert_called_once_with(principal, Scope("fund", f1.pk))
+                with self.assertRaises(PermissionDenied):
+                    require_scoped_permission(principal, Scope("fund", foreign_fund.pk), "finance.view", business_guard=lambda _: True)
+                with self.assertRaises(PermissionDenied):
+                    require_scoped_permission(principal, Scope("fund", f2.pk), "finance.view", business_guard=lambda _: True)
                 for kwargs in ({"scope_type": "unit", "scope_unit": foreign}, {"scope_type": "fund", "scope_fund": foreign_fund},
                                {"scope_type": "church", "scope_unit": u1}):
                     with self.assertRaises(IntegrityError), transaction.atomic():
@@ -2945,6 +2953,28 @@ class RegistrationTests(TransactionTestCase):
                     Fund.objects.create(tenant_id=a, kind="unit", unit=foreign, name="Cross tenant")
                 with self.assertRaises(IntegrityError), transaction.atomic():
                     Fund.objects.create(tenant_id=a, kind="unit", unit=u1, name="Duplicate fund")
+                # A report accepts either full live tuple, never a field-only
+                # grant, different fund, foreign scope or revoked grant.
+                from finance.reports import can_report
+                from django.test.utils import CaptureQueriesContext
+                self.assertTrue(can_report(principal, f1))
+                with CaptureQueriesContext(connection) as denied_queries:
+                    self.assertFalse(can_report(principal, f2))
+                self.assertEqual(len(denied_queries), 2)
+                with self.assertRaises(PermissionDenied):
+                    can_report(principal, foreign_fund)
+                permission = GroupPermission.objects.get(group=group3, action_code="finance.view")
+                permission.action_code = "finance.monitor"
+                permission.save(update_fields=["action_code"])
+                self.assertTrue(can_report(principal, f1))
+                self.assertFalse(can_report(principal, f2))
+                permission.field_group = "donor"
+                permission.save(update_fields=["field_group"])
+                self.assertFalse(can_report(principal, f1))
+                permission.field_group = ""
+                permission.save(update_fields=["field_group"])
+                AccessGrant.objects.filter(group=group3).update(revoked_at=now)
+                self.assertFalse(can_report(principal, f1))
                 AccessGrant.objects.filter(group=group1).update(revoked_at=now)
                 self.assertFalse(permission_tuple_exists(principal, Scope("unit", u1.pk), "report.view", "contact"))
                 self.assertEqual(ChurchStructure.objects.count(), 3)
@@ -5549,6 +5579,21 @@ class RegistrationTests(TransactionTestCase):
             with patch("tenancy.people.cp_scope_ids", wraps=cp_scope_ids) as scope_calls:
                 listing=list_people(op_raw,"","active",1,department=str(department))
             self.assertEqual(listing["page"].paginator.count,2)
+            # Compare the correlated current-state projection against the
+            # original membership subqueries under the same RLS transaction.
+            from .people import current_official_query
+            from .models import Person, PersonCapacity, MemberState
+            from .access import Principal
+            with tenant_transaction(tid):
+                p = Principal(member.account_id, tid, member.pk, False)
+                for state in ("active", "inactive", "deceased"):
+                    original = Person.objects.filter(tenant_id=tid,
+                        pk__in=PersonCapacity.objects.filter(tenant_id=tid, kind="official",
+                            valid_to__isnull=True).values("person_id")).filter(
+                        pk__in=MemberState.objects.filter(tenant_id=tid, state=state,
+                            valid_to__isnull=True).values("person_id"))
+                    self.assertEqual(set(current_official_query(p,state).values_list("pk",flat=True)),
+                                     set(original.values_list("pk",flat=True)))
             self.assertFalse(listing["partial_scope"])
             self.assertFalse(listing["can_export"])
             self.assertFalse(listing["show_contact"])
@@ -10940,6 +10985,17 @@ class RegistrationTests(TransactionTestCase):
                 fund_report(raw,build.pk,start,end)
             with self.assertRaises(PermissionDenied):
                 entry_detail(raw,main.pk,row.pk)
+            # Totals-only consumers must keep the exact ledger/period
+            # projection while omitting only the unused category query.
+            with tenant_transaction(tid):
+                fixture_fund=Fund.objects.get(pk=main.pk)
+                with CaptureQueriesContext(connection) as complete_queries:
+                    complete=_fund_report(fixture_fund,start,end)
+                with CaptureQueriesContext(connection) as totals_queries:
+                    totals_only=_fund_report(fixture_fund,start,end,include_categories=False)
+                self.assertTrue(complete["categories"])
+                self.assertEqual(totals_only,dict(complete,categories=[]))
+                self.assertEqual(len(complete_queries),len(totals_queries)+1)
             quarter=fund_report(raw,main.pk,period="quarter",year=2026,number=1,compare_months=True)
             self.assertEqual(quarter["totals"],report["totals"])
             self.assertEqual([m["totals"]["closing"] for m in quarter["monthly"]],[150,125,125])
@@ -11141,10 +11197,21 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual({w["code"] for w in negative["warnings"]},
                     {"season_deficit","season_overdue","previous_month_unlocked"})
                 self.assertEqual(next(w["balance"] for w in negative["warnings"] if w["code"]=="season_deficit"),-10)
-                ordinary=fund_alerts(raw,unit_fund.pk)
+                # Normal alerts need no balance/category aggregation. The
+                # management-date validation remains mandatory.
+                from finance.reports import _fund_report, _validate_management_dates
+                with patch("finance.reports._fund_report", wraps=_fund_report) as summaries, patch(
+                        "finance.reports._validate_management_dates", wraps=_validate_management_dates) as guards:
+                    ordinary=fund_alerts(raw,unit_fund.pk)
+                    fixed=fund_alerts(raw,main.pk)
+                    summaries.assert_not_called()
+                    self.assertEqual(guards.call_count,2)
                 self.assertEqual({w["code"] for w in ordinary["warnings"]},
                     {"previous_month_unlocked","possible_duplicates","period_reopened"})
-                closure=fund_alerts(raw,unit_fund.pk,closure_check=True)
+                self.assertEqual({w["code"] for w in fixed["warnings"]},{"previous_month_unlocked"})
+                with patch("finance.reports._fund_report", wraps=_fund_report) as summaries:
+                    closure=fund_alerts(raw,unit_fund.pk,closure_check=True)
+                    summaries.assert_called_once()
                 self.assertEqual(next(w["balance"] for w in closure["warnings"] if w["code"]=="unit_closure_balance"),40)
                 self.assertNotIn("Private duplicate fixture",str(closure))
                 with self.assertRaises(ValidationError):
