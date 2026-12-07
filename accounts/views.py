@@ -2523,7 +2523,7 @@ def reports_family_detail_view(request):
         except ValidationError:
             return HttpResponse("Bộ lọc hoặc dữ liệu chi tiết không hợp lệ.",status=400)
     detail["query"]=urlencode([(k,v) for k,v in request.GET.items() if k!="page"])
-    back={"scope":detail["scope"] if type(detail["scope"]) is int else "all","group":"Gia đình",
+    back={"scope":detail["scope"] if type(detail["scope"]) is int or detail["scope"]=="outside" else "all","group":"Gia đình",
           "day":detail["as_of"],"state":"active" if detail["state"]=="base" else detail["state"],**detail["filters"]}
     detail["back_query"]=urlencode({k:v for k,v in back.items() if v is not None and v!=""})
     return render(request,"accounts/report_family_detail.html",{"detail":detail})
