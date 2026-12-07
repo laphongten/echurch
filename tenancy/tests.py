@@ -5524,6 +5524,21 @@ class RegistrationTests(TransactionTestCase):
             with patch("tenancy.people.cp_scope_ids", wraps=cp_scope_ids) as scope_calls:
                 listing=list_people(op_raw,"","active",1,department=str(department))
             self.assertEqual(listing["page"].paginator.count,2)
+            # Compare the correlated current-state projection against the
+            # original membership subqueries under the same RLS transaction.
+            from .people import current_official_query
+            from .models import Person, PersonCapacity, MemberState
+            from .access import Principal
+            with tenant_transaction(tid):
+                p = Principal(member.account_id, tid, member.pk, False)
+                for state in ("active", "inactive", "deceased"):
+                    original = Person.objects.filter(tenant_id=tid,
+                        pk__in=PersonCapacity.objects.filter(tenant_id=tid, kind="official",
+                            valid_to__isnull=True).values("person_id")).filter(
+                        pk__in=MemberState.objects.filter(tenant_id=tid, state=state,
+                            valid_to__isnull=True).values("person_id"))
+                    self.assertEqual(set(current_official_query(p,state).values_list("pk",flat=True)),
+                                     set(original.values_list("pk",flat=True)))
             self.assertFalse(listing["partial_scope"])
             self.assertFalse(listing["can_export"])
             self.assertFalse(listing["show_contact"])
