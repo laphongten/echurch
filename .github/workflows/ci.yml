@@ -506,6 +506,7 @@ jobs:
           (cd "$work" && apt-get download caddy && dpkg-deb -x caddy_*.deb extracted)
           caddy="$work/extracted/usr/bin/caddy"
           "$caddy" version
+          python manage.py collectstatic --noinput
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
             -addext subjectAltName=DNS:localhost -keyout "$work/tls.key" -out "$work/tls.crt" >/dev/null 2>&1
           cat > "$work/Caddyfile" <<EOF
@@ -520,7 +521,13 @@ jobs:
           https://localhost:18443 {
             bind 127.0.0.1
             tls $work/tls.crt $work/tls.key
-            reverse_proxy 127.0.0.1:18081
+            handle_path /static/* {
+              root * $DJANGO_STATIC_ROOT
+              file_server
+            }
+            handle {
+              reverse_proxy 127.0.0.1:18081
+            }
           }
           EOF
           "$caddy" validate --config "$work/Caddyfile" --adapter caddyfile
@@ -569,6 +576,22 @@ jobs:
               "Cookie":csrf,"Content-Type":"application/x-www-form-urlencoded"},
               body=urlencode({"csrfmiddlewaretoken":csrf.split("=",1)[1]}))
           assert status==403, "Foreign origin CSRF request accepted"
+          status,_,_=request("POST","/auth/login/",headers={"Origin":"null","Cookie":csrf,
+              "Content-Type":"application/x-www-form-urlencoded"},
+              body=urlencode({"csrfmiddlewaretoken":csrf.split("=",1)[1]}))
+          assert status==403, "Opaque origin CSRF request accepted"
+          status,_,_=request("POST","/auth/login/",headers={"Origin":"https://localhost:18443","Cookie":csrf,
+              "Content-Type":"application/x-www-form-urlencoded"},body="email=invalid")
+          assert status==403, "Missing CSRF token accepted"
+          status,headers,body=request("POST","/auth/login/",headers={"Origin":"https://localhost:18443",
+              "Cookie":csrf,"Content-Type":"application/x-www-form-urlencoded"},
+              body=urlencode({"csrfmiddlewaretoken":csrf.split("=",1)[1],
+                  "email":"invalid-fixture-email","password":"synthetic fixture only"}))
+          print("Same-origin HTTP validation",status,"errorlist",b"errorlist" in body,flush=True)
+          assert status==200 and b"errorlist" in body, "Same-origin validation POST failed"
+          assert any(k.lower()=="referrer-policy" and v=="same-origin" for k,v in headers)
+          assert b'name="referrer" content="same-origin"' in body
+          assert b"synthetic fixture only" not in body
           try:
               request("GET","/auth/login/",context=ssl.create_default_context())
           except ssl.SSLCertVerificationError:
@@ -576,6 +599,141 @@ jobs:
           else:
               raise AssertionError("Untrusted Caddy certificate accepted")
           print("Caddy/Gunicorn loopback: TLS trust, HTTP redirect, forwarded protocol, HSTS, secure CSRF cookie and foreign-origin denial PASS")
+          for path in ("/static/accounts/site.css","/static/accounts/login.js"):
+              status,_,body=request("GET",path)
+              assert status==200 and body, "Static resource unavailable"
+          PY
+          # Pin only this ephemeral fixture certificate's public key in Chrome.
+          # The preceding HTTP client verifies trust and rejects untrusted certificates independently.
+          pin=$(openssl x509 -in "$work/tls.crt" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)
+          CI_TLS_PIN="$pin" timeout --kill-after=10s 180s python -u <<'PY'
+          import json
+          import os
+          import shutil
+          import socket
+          import subprocess
+          import time
+          from pathlib import Path
+          from urllib.request import build_opener, ProxyHandler, Request
+          from urllib.error import URLError
+
+          driver=shutil.which("chromedriver")
+          if not driver and os.environ.get("CHROMEWEBDRIVER"):
+              driver=str(Path(os.environ["CHROMEWEBDRIVER"])/"chromedriver")
+          browser=shutil.which("google-chrome") or shutil.which("chromium")
+          assert driver and Path(driver).is_file() and browser
+          with socket.socket() as sock:
+              sock.bind(("127.0.0.1",0))
+              port=sock.getsockname()[1]
+          opener=build_opener(ProxyHandler({}))
+          def wd(path,payload=None,method=None):
+              data=None if payload is None else json.dumps(payload).encode()
+              with opener.open(Request(f"http://127.0.0.1:{port}"+path,data=data,method=method,
+                      headers={"Content-Type":"application/json"}),timeout=30) as response:
+                  return json.load(response)["value"]
+          with subprocess.Popen([driver,f"--port={port}"],stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL) as process:
+              session=None
+              try:
+                  print("Live Chrome: starting driver",flush=True)
+                  for _ in range(100):
+                      assert process.poll() is None
+                      try:
+                          if wd("/status").get("ready"):
+                              break
+                      except (URLError,OSError):
+                          pass
+                      time.sleep(.1)
+                  else:
+                      raise AssertionError("ChromeDriver did not become ready")
+                  print("Live Chrome: driver ready",flush=True)
+                  session=wd("/session",{"capabilities":{"alwaysMatch":{
+                      "browserName":"chrome","goog:chromeOptions":{"binary":browser,"args":[
+                          "--headless=new","--no-first-run","--disable-background-networking",
+                          "--disable-dev-shm-usage","--no-sandbox",
+                          "--ignore-certificate-errors-spki-list="+os.environ["CI_TLS_PIN"]]}}}})["sessionId"]
+                  route="/session/"+session
+                  wd(route+"/timeouts",{"pageLoad":15000,"script":10000,"implicit":0})
+                  print("Live Chrome: session ready",flush=True)
+                  def script(js):
+                      return wd(route+"/execute/sync",{"script":js,"args":[]})
+                  for width,height in ((1440,900),(390,844)):
+                      print("Live Chrome: viewport",width,flush=True)
+                      wd(route+"/goog/cdp/execute",{"cmd":"Emulation.setDeviceMetricsOverride",
+                          "params":{"width":width,"height":height,"deviceScaleFactor":1,"mobile":width<600}})
+                      wd(route+"/url",{"url":"http://localhost:18080/auth/login/"})
+                      assert wd(route+"/url")=="https://localhost:18443/auth/login/"
+                      print("Live Chrome: navigation ready",width,flush=True)
+                      data=script("""
+                          const field=document.querySelector('#id_password'), toggle=document.querySelector('#password-visibility');
+                          return {width:innerWidth, overflow:document.documentElement.scrollWidth>innerWidth,
+                            heading:document.querySelector('h1').textContent, background:getComputedStyle(document.body).backgroundColor,
+                            header:getComputedStyle(document.querySelector('header')).backgroundColor,
+                            type:field.type, hidden:toggle.hidden, pressed:toggle.getAttribute('aria-pressed'),
+                            csrf:!!document.querySelector('input[name=csrfmiddlewaretoken]').value,
+                            resources:performance.getEntriesByType('resource').map(e=>new URL(e.name).pathname)};
+                      """)
+                      assert data["width"]==width and not data["overflow"]
+                      assert data["heading"]=="Đăng nhập" and data["background"]=="rgb(255, 255, 255)"
+                      assert data["header"]=="rgb(2, 82, 69)" and data["csrf"]
+                      assert data["type"]=="password" and not data["hidden"] and data["pressed"]=="false"
+                      assert {"/static/accounts/site.css","/static/accounts/login.js"}.issubset(data["resources"])
+                      print("Live Chrome: layout and assets ready",width,flush=True)
+                      wd(route+"/actions",{"actions":[{"type":"key","id":"keyboard","actions":[
+                          {"type":"keyDown","value":"\ue004"},{"type":"keyUp","value":"\ue004"}]}]})
+                      assert script("return document.activeElement.matches(':focus-visible');")
+                      assert script("""
+                          const f=document.querySelector('#id_password'), b=document.querySelector('#password-visibility');
+                          b.click(); const shown=f.type==='text' && b.getAttribute('aria-pressed')==='true';
+                          b.click(); return shown && f.type==='password' && b.getAttribute('aria-pressed')==='false';
+                      """)
+                      # Invalid email exercises a real CSRF-protected POST without using credentials
+                      # or attempting a login against the fixture's administrative database role.
+                      script("""
+                          const form=document.querySelector('main form');
+                          form.noValidate=true;
+                          document.querySelector('#id_email').value='invalid-fixture-email';
+                          document.querySelector('#id_password').value='synthetic fixture only';
+                          // The WebDriver click below performs a real browser submission.
+                          // An in-page marker distinguishes the new response from the old DOM.
+                          document.documentElement.dataset.ciBeforeSubmit='yes';
+                          return true;
+                      """)
+                      submit=wd(route+"/element",{"using":"css selector","value":"main form button[type=submit]"})
+                      wd(route+"/element/"+submit["element-6066-11e4-a52e-4f735466cecf"]+"/click",{})
+                      for _ in range(100):
+                          state=script("""
+                              const email=document.querySelector('#id_email'), password=document.querySelector('#id_password');
+                              const nav=performance.getEntriesByType('navigation')[0];
+                              return {newDocument:document.documentElement.dataset.ciBeforeSubmit!=='yes',
+                                ready:document.readyState, error:!!document.querySelector('.errorlist'),
+                                emailInvalid:!!email && email.getAttribute('aria-invalid')==='true',
+                                passwordEmpty:!!password && password.value==='',
+                                passwordAttributeEmpty:!!password && !password.getAttribute('value'),
+                                status:nav && nav.responseStatus, secure:window.isSecureContext,
+                                path:location.pathname};
+                          """)
+                          if state["newDocument"] and state["ready"]=="complete":
+                              break
+                          time.sleep(.1)
+                      print("Live Chrome validation state",width,state,flush=True)
+                      assert state["status"]==200 and state["secure"], "Live same-origin POST rejected"
+                      assert state["newDocument"] and state["error"] and state["emailInvalid"], "Live form validation did not render"
+                      assert state["passwordAttributeEmpty"] and state["passwordEmpty"], "Password retained after invalid submission"
+                      assert wd(route+"/url")=="https://localhost:18443/auth/login/"
+                      print("Live HTTPS Chrome login UI verified at",width,"px: CSS/JS, keyboard, password toggle, CSRF POST and validation",flush=True)
+              finally:
+                  try:
+                      if session:
+                          wd("/session/"+session,method="DELETE")
+                  finally:
+                      process.terminate()
+                      try:
+                          process.wait(timeout=10)
+                      except subprocess.TimeoutExpired:
+                          process.kill()
+                          process.wait(timeout=5)
+                      print("Live Chrome: driver stopped",flush=True)
           PY
 
       - name: Run tests
