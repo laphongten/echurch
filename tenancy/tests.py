@@ -4330,6 +4330,15 @@ class RegistrationTests(TransactionTestCase):
             client = Client()
             client.cookies["echurch_auth"] = op_raw
             self.assertContains(client.get(f"/units/departments/{a}/", secure=True), "Fixture group A")
+            age_page=client.get("/settings/age/",secure=True)
+            self.assertContains(age_page,"Kiểm tra và lưu cấu hình dự kiến")
+            self.assertContains(age_page,f'name="min_{a}"')
+            self.assertNotContains(age_page,f'name="min_{manual}"')
+            stale=client.post("/settings/age/",dict(params,operation="primary_table"),secure=True)
+            self.assertContains(stale,"Cấu hình đã thay đổi")
+            self.assertEqual(stale.context["data"]["table_proof"],params["table_proof"])
+            self.assertContains(stale,'value="12"')
+
             preview = overview(op_raw)
             self.assertTrue(preview["valid"])
             with tenant_transaction(tid):
