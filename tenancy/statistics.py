@@ -1113,7 +1113,7 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
     """
     from .families import _family_summary
     from .models import AgeCycle
-    from finance.reports import _finance_dashboard
+    from finance.reports import _finance_dashboard as finance_projection
     if type(day) is not date or day > timezone.localdate():
         raise ValidationError("Ngày báo cáo không hợp lệ.")
     groups = {"all","Tín Hữu","Nhân khẩu và mới tin Chúa","Chi Phái","Ban Ngành và Ban con",
@@ -1174,6 +1174,8 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
         params={"kind":kind,"scope":selection,"day":day.isoformat(),**extra}
         return {"title":title,"value":value,"url":reverse("reports_membership_detail")+"?"+
             urlencode({k:v for k,v in params.items() if v is not None and v!=""})}
+    def _finance_dashboard(principal, start, end, *, unit_id=None):
+        return finance_projection(principal,period_start,period_end,unit_id=unit_id)
     def permitted(fn):
         try:
             return fn()
@@ -1291,7 +1293,7 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
         if d["stats"] is not None:
             rows+=metrics(d["stats"],[("yes","Có người chưa tin Chúa"),("no","Không"),("unknown","Chưa khai báo"),("missing","Có nhưng chưa rõ số"),("declared","Số người đã khai báo"),("rate","Tỷ lệ có (%)")])
         add("Gia đình",d,rows)
-    d=permitted(lambda:_finance_dashboard(p,period_start,period_end,unit_id=uid)) if group in ("all","Tài chính") else None
+    d=permitted(lambda:_finance_dashboard(p,day.replace(day=1),day,unit_id=uid)) if group in ("all","Tài chính") else None
     if d is not None:
         rows=[]
         money=(("carry_forward","Tồn đầu"),("opening_in_period","Khởi tạo"),("income","Thu"),("expense","Chi"),("transfer_in","Kết chuyển vào"),("transfer_out","Kết chuyển ra"),("adjustment","Điều chỉnh"),("closing","Tồn cuối"))
