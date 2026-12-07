@@ -485,5 +485,98 @@ jobs:
                       worker.join(timeout=5)
           PY
 
+      - name: Verify Caddy and Gunicorn HTTPS proxy boundary (synthetic CI only)
+        env:
+          DJANGO_TRUST_PROXY: "1"
+          DJANGO_SETTINGS_MODULE: config.settings
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d)
+          backend=""
+          proxy=""
+          cleanup() {
+            if [ -n "$proxy" ]; then kill "$proxy" 2>/dev/null || true; wait "$proxy" 2>/dev/null || true; fi
+            if [ -n "$backend" ]; then kill "$backend" 2>/dev/null || true; wait "$backend" 2>/dev/null || true; fi
+            rm -rf -- "$work"
+          }
+          trap cleanup EXIT
+          # Extract the Ubuntu package on the isolated runner; do not install a system service.
+          sudo apt-get update -qq
+          (cd "$work" && apt-get download caddy && dpkg-deb -x caddy_*.deb extracted)
+          caddy="$work/extracted/usr/bin/caddy"
+          "$caddy" version
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+            -addext subjectAltName=DNS:localhost -keyout "$work/tls.key" -out "$work/tls.crt" >/dev/null 2>&1
+          cat > "$work/Caddyfile" <<EOF
+          {
+            admin off
+            auto_https disable_redirects
+          }
+          http://localhost:18080 {
+            bind 127.0.0.1
+            redir https://localhost:18443{uri} 308
+          }
+          https://localhost:18443 {
+            bind 127.0.0.1
+            tls $work/tls.crt $work/tls.key
+            reverse_proxy 127.0.0.1:18081
+          }
+          EOF
+          "$caddy" validate --config "$work/Caddyfile" --adapter caddyfile
+          gunicorn config.wsgi:application --bind 127.0.0.1:18081 --workers 2 --forwarded-allow-ips 127.0.0.1 > "$work/backend.log" 2>&1 &
+          backend=$!
+          "$caddy" run --config "$work/Caddyfile" --adapter caddyfile > "$work/proxy.log" 2>&1 &
+          proxy=$!
+          CI_TLS_DIR="$work" python <<'PY'
+          import http.client
+          import os
+          import ssl
+          import time
+          from pathlib import Path
+          from urllib.parse import urlencode
+          ctx = ssl.create_default_context(cafile=str(Path(os.environ["CI_TLS_DIR"]) / "tls.crt"))
+          def request(method, path, *, tls=True, headers=None, body=None, context=ctx):
+              conn = (http.client.HTTPSConnection("localhost",18443,context=context,timeout=5) if tls
+                      else http.client.HTTPConnection("localhost",18080,timeout=5))
+              try:
+                  conn.request(method,path,body=body,headers=headers or {})
+                  response=conn.getresponse()
+                  return response.status,response.getheaders(),response.read()
+              finally:
+                  conn.close()
+          for attempt in range(30):
+              try:
+                  status,headers,_ = request("GET","/auth/login/")
+                  if status==200:
+                      break
+              except (OSError,http.client.HTTPException):
+                  pass
+              time.sleep(0.25)
+          else:
+              raise AssertionError("Caddy/Gunicorn readiness failed")
+          status,headers,_ = request("GET","/auth/login/",tls=False,headers={"X-Forwarded-Proto":"https"})
+          assert status==308 and dict(headers)["Location"]=="https://localhost:18443/auth/login/"
+          assert not any(k.lower()=="set-cookie" for k,v in headers)
+          # Untrusted incoming protocol headers must not override the proxy's HTTPS value.
+          status,headers,body = request("GET","/auth/login/",headers={"X-Forwarded-Proto":"http"})
+          assert status==200 and body
+          assert any(k.lower()=="strict-transport-security" and v=="max-age=3600" for k,v in headers)
+          cookies=[v for k,v in headers if k.lower()=="set-cookie" and v.startswith("csrftoken=")]
+          assert len(cookies)==1 and "Secure" in cookies[0] and "SameSite=Lax" in cookies[0]
+          csrf=cookies[0].split(";",1)[0]
+          status,_,_=request("POST","/auth/login/",headers={"Origin":"https://foreign.invalid",
+              "Cookie":csrf,"Content-Type":"application/x-www-form-urlencoded"},
+              body=urlencode({"csrfmiddlewaretoken":csrf.split("=",1)[1]}))
+          assert status==403, "Foreign origin CSRF request accepted"
+          try:
+              request("GET","/auth/login/",context=ssl.create_default_context())
+          except ssl.SSLCertVerificationError:
+              pass
+          else:
+              raise AssertionError("Untrusted Caddy certificate accepted")
+          print("Caddy/Gunicorn loopback: TLS trust, HTTP redirect, forwarded protocol, HSTS, secure CSRF cookie and foreign-origin denial PASS")
+          PY
+
       - name: Run tests
         run: python manage.py test --noinput
