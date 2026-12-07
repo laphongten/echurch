@@ -461,3 +461,135 @@ def bn_overview(raw, day=None, *, state="active"):
                 unclassified=None if historical and unmatched else len(unmatched),
                 complete=bool(complete))
         return output
+
+
+def age_cycle_statistics(raw, cycle_id, *, unit_id=None):
+    """Read-only live cutoff projection or durable outcome counts, never both.
+
+    A scoped result contains only directional counts for the permitted BN,
+    not other BN names, IDs, people or church totals. A missing projection
+    is not a zero. Actual success uses the recorded age.move event.
+    """
+    from datetime import timedelta
+    from .models import AgeCycle, AgeCandidate
+    from .departments import impact_rows, version_for
+    if type(cycle_id) is not int or cycle_id <= 0 or (
+            unit_id is not None and (type(unit_id) is not int or unit_id <= 0)):
+        raise ValidationError("Phạm vi Tiễn–Đón không hợp lệ.")
+    with authorized(raw, []) as (p, _):
+        tid = p.tenant_id
+        church = Scope("church", tid)
+        required = (("report.view", ""), ("org.view", ""),
+                    ("person.view", "identity"), ("person.view", "state"))
+        def allowed(scope, actions):
+            return all(permission_tuple_exists(p, scope, a, f) for a, f in actions)
+        full = allowed(church, required)
+        unit = None
+        scope = church
+        if unit_id is None:
+            if not full:
+                raise PermissionDenied()
+        else:
+            unit = OrganizationUnit.objects.filter(tenant_id=tid, pk=unit_id, kind="bn").first()
+            if unit is None:
+                raise PermissionDenied()
+            if not full:
+                scope = Scope("unit", unit_id)
+                if not unit.active or not allowed(scope, required):
+                    raise PermissionDenied()
+        cycle = AgeCycle.objects.filter(tenant_id=tid, pk=cycle_id).first()
+        if cycle is None:
+            raise PermissionDenied()
+        today = timezone.localdate()
+        scheduled = cycle.state == "scheduled"
+        if scheduled and unit is not None and not unit.active:
+            raise PermissionDenied()
+        if not scheduled and not allowed(scope, (*required, ("audit.view", "history"))):
+            raise PermissionDenied()
+        # A scoped viewer cannot enumerate past cycles unrelated to the BN.
+        candidates = AgeCandidate.objects.filter(tenant_id=tid, cycle=cycle)
+        if unit is not None:
+            candidates = candidates.filter(Q(source_department=unit) | Q(target_department=unit))
+            if not scheduled and not candidates.exists():
+                raise PermissionDenied()
+        out = {"cycle_id": cycle.pk, "cutoff": cycle.cutoff_date.isoformat(),
+               "effective": (cycle.cutoff_date + timedelta(days=1)).isoformat(),
+               "state": cycle.state, "partial_scope": unit is not None,
+               "projection": None, "actual": None, "warning": None}
+        def counts():
+            return {"primary_moves": 0, "primary_out": 0, "primary_in": 0,
+                    "primary_group_moves": 0, "supplement_group_moves": 0}
+        def add_change(bucket, kind, before, after, old_group, new_group):
+            if kind == "primary" and before != after:
+                bucket["primary_moves"] += 1
+                if before is not None and (unit_id is None or before == unit_id):
+                    bucket["primary_out"] += 1
+                if after is not None and (unit_id is None or after == unit_id):
+                    bucket["primary_in"] += 1
+            elif before == after and old_group != new_group:
+                key = "primary_group_moves" if kind == "primary" else "supplement_group_moves"
+                bucket[key] += 1
+        if scheduled:
+            if not cycle.notice_date <= today <= cycle.cutoff_date:
+                out["warning"] = "outside_notice_window"
+                return out
+            version = version_for(tid, "draft") or version_for(tid, "current")
+            try:
+                rows, _ = impact_rows(tid, version, cycle.cutoff_date, unit=unit, include_unchanged=True)
+            except ValidationError:
+                out["warning"] = "invalid_projection_configuration"
+                return out
+            bucket = counts()
+            affected, warnings = set(), set()
+            for row in rows:
+                before, after = row["source_department_id"], row["target_department_id"]
+                og, ng = row["source_subgroup_id"], row["target_subgroup_id"]
+                if (before, og) != (after, ng):
+                    add_change(bucket, row["relation_kind"], before, after, og, ng)
+                    affected.add(row["person_id"])
+                if row["warning"]:
+                    warnings.add(row["person_id"])
+            out["projection"] = {**bucket, "affected_people": len(affected),
+                                 "warning_people": len(warnings), "assumed": True}
+            return out
+
+        bucket = counts()
+        results = dict.fromkeys(("success", "unchanged", "exception", "error", "pending", "invalid_history"), 0)
+        successful_people = set()
+        for candidate in candidates.select_related("agemove", "agemove__event").iterator(chunk_size=1000):
+            move = getattr(candidate, "agemove", None)
+            if move is None:
+                results["pending"] += 1
+                continue
+            if move.result != "success":
+                results[move.result] += 1
+                continue
+            event = move.event
+            key = "ban_con" if candidate.kind == "primary" else "phu_nu"
+            before = event.before.get(key) if event else None
+            after = event.after.get(key) if event else None
+            if (not event or event.tenant_id != tid or event.person_id != candidate.person_id or
+                    event.action != "age.move" or event.effective_on != cycle.cutoff_date + timedelta(days=1) or
+                    not isinstance(before, dict) or not isinstance(after, dict) or
+                    not all(k in side for side in (before, after) for k in ("department_id", "subgroup_id")) or
+                    (before["department_id"], before["subgroup_id"], after["department_id"], after["subgroup_id"]) !=
+                    (candidate.source_department_id, candidate.source_subgroup_id,
+                     candidate.target_department_id, candidate.target_subgroup_id) or
+                    before == after):
+                results["invalid_history"] += 1
+                continue
+            results["success"] += 1
+            successful_people.add(candidate.person_id)
+            add_change(bucket, candidate.kind, before["department_id"], after["department_id"],
+                       before["subgroup_id"], after["subgroup_id"])
+        out["actual"] = {**bucket, **results, "successful_people": len(successful_people),
+                         "unprojected_pending_people": None}
+        if unit is None and cycle.state == "running":
+            # The cutoff roster can contain people not yet materialized in
+            # AgeCandidate. Do not call an incomplete ledger a complete run.
+            from .age_cycles import pending_cycle_people
+            existing = set(candidates.values_list("person_id", flat=True))
+            out["actual"]["unprojected_pending_people"] = len(set(pending_cycle_people(tid, cycle)) - existing)
+        if results["invalid_history"]:
+            out["warning"] = "invalid_outcome_history"
+        return out
