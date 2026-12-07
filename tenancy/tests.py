@@ -1830,6 +1830,73 @@ class RegistrationTests(TransactionTestCase):
                     pass
             self.assertTrue(SecurityEvent.objects.filter(action="access.denied").exists())
 
+    def test_settings_four_tabs_navigation_and_scope(self):
+        from django.test import Client
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .models import OrganizationUnit
+
+        owner, outsider = [self.pending("settings-tabs-"+key) for key in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Settings fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(outsider.pk,"Other settings fixture","Fixture").request_id,outsider.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(other):
+                OrganizationUnit.objects.create(tenant_id=other,kind="bn",department_mode="manual",name="Foreign BN fixture")
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="manual",name="Ordinary BN fixture")
+                OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="manual",
+                    women_supplement=True,name="Women BN fixture")
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Settings church fixture",scope_types=["church"])
+                for action,field in (("org.view",""),("age.configure",""),("person.view","identity")):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
+                finance_group=PermissionGroup.objects.create(tenant_id=tid,name="Settings fund fixture",scope_types=["fund"])
+                GroupPermission.objects.create(tenant_id=tid,group=finance_group,action_code="finance.view",field_group="")
+                fund=Fund.objects.get(kind="self_support")
+            client=Client()
+            client.cookies["echurch_auth"]=raw
+            url="/settings/church/"
+            self.assertEqual(client.get(url,secure=True).context["tabs"],[("access","Phân quyền")])
+            for tab in ("church","departments","finance"):
+                self.assertEqual(client.get(url,{"tab":tab},secure=True).status_code,403)
+            with tenant_transaction(tid):
+                church_grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,starts_at=now)
+                fund_grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=finance_group,issuer=owner,
+                    starts_at=now,scope_type="fund",scope_fund=fund)
+            tabs=[("church","Hội Thánh"),("departments","Ban Ngành"),("finance","Tài Chính"),("access","Phân quyền")]
+            for tab,label in tabs:
+                response=client.get(url,{"tab":tab},secure=True)
+                self.assertEqual(response.status_code,200)
+                self.assertEqual(response.context["tabs"],tabs)
+                self.assertContains(response,'aria-current="page"',count=1)
+                self.assertContains(response,'<html lang="vi">')
+                self.assertContains(response,'name="viewport"')
+                self.assertContains(response,'accounts/site.css')
+                self.assertNotContains(response,"Foreign BN fixture")
+            departments=client.get(url,{"tab":"departments"},secure=True)
+            for label in ("Ordinary BN fixture","Women BN fixture","Điều hành và nhiệm kỳ",
+                    "Nhiệm kỳ Ban Chấp Sự / Ban Trị Sự","Cấu hình độ tuổi và Tiễn–Đón"):
+                self.assertContains(departments,label)
+            self.assertEqual([unit.name for unit in departments.context["departments"]],["Ordinary BN fixture","Women BN fixture"])
+            self.assertContains(client.get(url,{"tab":"finance"},secure=True),"Thiết lập Tài Chính")
+            self.assertEqual(client.get(url+"?tab=church&tab=finance",secure=True).status_code,403)
+            self.assertEqual(client.get(url,{"tab":"women"},secure=True).status_code,403)
+            self.assertEqual(client.post(url+"?tab=departments",{},secure=True).status_code,403)
+            with tenant_transaction(tid):
+                church_grant.revoked_at=timezone.now()
+                church_grant.save(update_fields=["revoked_at"])
+                fund_grant.revoked_at=timezone.now()
+                fund_grant.save(update_fields=["revoked_at"])
+            self.assertEqual(client.get(url,secure=True).context["tabs"],[("access","Phân quyền")])
+            for tab in ("church","departments","finance"):
+                self.assertEqual(client.get(url,{"tab":tab},secure=True).status_code,403)
+
     def test_http_registration_login_2fa_and_dashboard(self):
         import re
         from cryptography.fernet import Fernet
