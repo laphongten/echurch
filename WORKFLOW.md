@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — #219 classified waits, current member query `fc0bdf6` CI 47844287746/47844287803/47844287761 running; #223 scan step PASS, CI 47843524489 running; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — #219 `fc0bdf6` ordinary/Excel PASS, staged 47844287803 running; #223 merged `0220da5` main CI 47844822793; #224 office audit `b38da29` CI 47845106394 running; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo D-113; D-114 short-first load verification; Auto-Approval, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -592,3 +592,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: #219 `8627798` ordinary 47842957169 PASS, short 47842957192 FAIL 761/1200 successful (8.22/s), 436 queue deadlines + 3 dependent confirm errors, 63 writes reconciled; tenant lock 214 samples, people_state CPU 118, finance_entries CPU 45, permission CPU 18. Updated #219 `fc0bdf655ee33574463050a88a9752e3cea9610b`, correlated EXISTS for official/current member status using existing indexes, two-file diff and same tenant/RLS/locks; regression parity to original for all states. CI ordinary 47844287746, staged 47844287803, concurrent Excel 47844287761 in_progress. #223 CI 47843524489 job 146713132031 scan step completed/success, full in_progress; no merge. Next verify all CI, merge eligible #223 after checks, inspect query plans if new short FAIL, full after short PASS only. 474 PASS/5 PARTIAL, TA-01 IN_PROGRESS, DEP-01 NOT_STARTED. No schema/dependency/production/cost or security policy change. [TA-01](docs/reports/TA-01.md), commit `5f7ed909f886249c9e14647719588f00a98be4e4`.
+
+
+- 07/12/2026: #223 CI 47843524489 PASS 131 tests, scan 9805 objects/2913 blobs/314 historical paths, zero restricted path or eight credential-family indicators; mergeable and main blob checked, squash merge `0220da564dacbe43a263cf8dbe6fc1ca955c0eee`, main ci.yml exact blob verified, main CI 47844822793 last observed running. #219 `fc0bdf6` ordinary 47844287746 and Excel 47844287761 PASS; staged 47844287803 running. Independent SEC-01j [PR #224](https://github.com/laphongten/echurch/pull/224) base `0220da5`, head `b38da29e26e731c0a68a19ed7dfeefec8b14c988`, tests.py +34/-1 in distinct office lifecycle test, exact audit and person-history reconciliation for end/assign/replace, actor/tenant/time/snapshots and no credentials. CI 47845106394 running. Next verify #219 short, #223 main and #224; merge #224 only if PASS and no conflict; preserve all changes when integrating main. SEC-01j/s remain PARTIAL. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED; no runtime/schema/dependency/production/cost change. [TA-01](docs/reports/TA-01.md), commit `1100d55712b79d88de641c9896c2f562a5014526`.
