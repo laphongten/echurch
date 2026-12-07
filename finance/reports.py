@@ -335,6 +335,47 @@ def _authorized_report_fund(principal, fund_id):
     return fund
 
 
+def _fund_alerts(principal, fund, *, closure_check=False):
+    """Authorized internal projection; explicit closure preflight only."""
+    if not can_report(principal,fund):
+        raise PermissionDenied()
+    if type(closure_check) is not bool or (closure_check and fund.kind != Fund.Kind.UNIT):
+        raise ValidationError("Phạm vi kiểm tra ngừng đơn vị không hợp lệ.")
+    today = timezone.localdate()
+    warnings = []
+    if fund.start_date and fund.start_date <= today:
+        report = _fund_report(fund, fund.start_date, today)
+        balance = report["totals"]["closing"]
+        if fund.kind == Fund.Kind.SEASON and fund.state == Fund.State.ACTIVE:
+            if balance < 0:
+                warnings.append({"code": "season_deficit", "balance": balance})
+            if fund.expected_end and today > fund.expected_end:
+                warnings.append({"code": "season_overdue", "expected_end": fund.expected_end.isoformat()})
+        if today.replace(day=1) > date.min:
+            previous = today.replace(day=1) - timedelta(days=1)
+            month = previous.replace(day=1)
+            if fund.start_date <= previous and (not fund.close_date or fund.close_date >= month):
+                if not FundPeriod.objects.filter(tenant_id=fund.tenant_id, fund=fund,
+                                                 month=month, locked=True).exists():
+                    warnings.append({"code": "previous_month_unlocked", "month": month.isoformat()})
+        duplicates = FinEntry.objects.filter(tenant_id=fund.tenant_id, fund=fund,
+            status="effective", event_date__range=(fund.start_date, today)).values(
+                "event_date", "kind", "amount", "category_id", "method"
+            ).annotate(n=Count("pk")).filter(n__gt=1).count()
+        if duplicates:
+            warnings.append({"code": "possible_duplicates", "group_count": duplicates})
+        reopened = list(FundPeriod.objects.filter(tenant_id=fund.tenant_id, fund=fund,
+            locked=False, version__gt=1, month__lte=today.replace(day=1),
+            month__gte=fund.start_date.replace(day=1)).order_by("month").values_list("month", flat=True))
+        if reopened:
+            warnings.append({"code": "period_reopened", "months": [m.isoformat() for m in reopened]})
+        if closure_check and balance != 0:
+            warnings.append({"code": "unit_closure_balance", "balance": balance})
+    elif closure_check:
+        warnings.append({"code": "unit_closure_no_data"})
+    return {"fund_id": fund.pk, "as_of": today.isoformat(), "warnings": warnings}
+
+
 def fund_alerts(raw, fund_id, *, closure_check=False):
     """Current, read-only warnings, never a command or a scheduled notification.
 
@@ -348,41 +389,10 @@ def fund_alerts(raw, fund_id, *, closure_check=False):
             fund = _authorized_report_fund(principal, fund_id)
             if type(closure_check) is not bool or (closure_check and fund.kind != Fund.Kind.UNIT):
                 raise ValidationError("Phạm vi kiểm tra ngừng đơn vị không hợp lệ.")
-            today = timezone.localdate()
-            warnings = []
-            if fund.start_date and fund.start_date <= today:
-                report = _fund_report(fund, fund.start_date, today)
-                balance = report["totals"]["closing"]
-                if fund.kind == Fund.Kind.SEASON and fund.state == Fund.State.ACTIVE:
-                    if balance < 0:
-                        warnings.append({"code": "season_deficit", "balance": balance})
-                    if fund.expected_end and today > fund.expected_end:
-                        warnings.append({"code": "season_overdue", "expected_end": fund.expected_end.isoformat()})
-                if today.replace(day=1) > date.min:
-                    previous = today.replace(day=1) - timedelta(days=1)
-                    month = previous.replace(day=1)
-                    if fund.start_date <= previous and (not fund.close_date or fund.close_date >= month):
-                        if not FundPeriod.objects.filter(tenant_id=fund.tenant_id, fund=fund,
-                                                         month=month, locked=True).exists():
-                            warnings.append({"code": "previous_month_unlocked", "month": month.isoformat()})
-                duplicates = FinEntry.objects.filter(tenant_id=fund.tenant_id, fund=fund,
-                    status="effective", event_date__range=(fund.start_date, today)).values(
-                        "event_date", "kind", "amount", "category_id", "method"
-                    ).annotate(n=Count("pk")).filter(n__gt=1).count()
-                if duplicates:
-                    warnings.append({"code": "possible_duplicates", "group_count": duplicates})
-                reopened = list(FundPeriod.objects.filter(tenant_id=fund.tenant_id, fund=fund,
-                    locked=False, version__gt=1, month__lte=today.replace(day=1),
-                    month__gte=fund.start_date.replace(day=1)).order_by("month").values_list("month", flat=True))
-                if reopened:
-                    warnings.append({"code": "period_reopened", "months": [m.isoformat() for m in reopened]})
-                if closure_check and balance != 0:
-                    warnings.append({"code": "unit_closure_balance", "balance": balance})
-            elif closure_check:
-                warnings.append({"code": "unit_closure_no_data"})
+            result = _fund_alerts(principal,fund,closure_check=closure_check)
             session.last_seen = timezone.now()
             session.save(update_fields=["last_seen"])
-            return {"fund_id": fund.pk, "as_of": today.isoformat(), "warnings": warnings}
+            return result
     except PermissionDenied:
         SecurityEvent.objects.create(account_id=actor, action="access.denied", result="denied")
         raise
