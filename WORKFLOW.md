@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — #179 registration `f4d1390` CI 47767692265; 6 PASS/1 PARTIAL/4 WAIT_CI/468 NOT_RUN; kiểm CI, deny review, HT/USR; xem TA-01 |
+| Resume Task | TA-01 — #180 auth `eec8f4c` CI 47768573819; main #179 CI 47768402661; 24 PASS/5 PARTIAL/2 WAIT_CI/448 NOT_RUN; xem TA-01 |
 | Phạm vi được giao | TA-01 theo yêu cầu chủ dự án 07/12/2026 (D-113); Auto-Approval, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -449,3 +449,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - 07/12/2026: DEV-05 COMPLETED cấp development theo D-108 và DoD DP-01; #178 merge `24bae921d8e0e44009360021b0d009d68c96f5bb`, CI main [47765554555](https://github.com/laphongten/echurch/actions/runs/47765554555) completed/success, 129 tests/152.823s, không PR mở; 91/91 TC có bằng chứng development, TH-07c/FIN-11 đã đối chiếu, U01–U11 snapshot và tích hợp service/HTTP hai tenant PASS. DEV-01–05 COMPLETED (5/5); TA-01 NOT_STARTED, DEP-01 NOT_STARTED; chờ giao TA-01 riêng, chưa nghiệm thu MVP/production. [DEV-05](docs/reports/DEV-05.md).
 
 - 07/12/2026: chủ dự án giao task tiếp theo sau DEV-05 COMPLETED, mở TA-01 theo D-113. Baseline code `24bae921`, CI 47765554555 PASS 129 tests; 72 FR/NFR, 479 TC đối chiếu duy nhất; 6 PASS/1 PARTIAL/4 WAIT_CI/468 NOT_RUN. #179 head `f4d1390` CI 47767692265 in_progress; kiểm CI, deny review, HT/USR. DEP-01 NOT_STARTED, không production/chi phí. [TA-01](docs/reports/TA-01.md).
+
+- 07/12/2026: #179 head `f4d1390` CI 47767692265 completed/success, 129 tests/174.561s, squash merge `27d919be6aae0025c91fcf2f10a3903240aad824`, tenancy/tests.py blob khớp; main CI 47768402661 in_progress. HT-02e/HT-03a,b,c PASS. Rà assertions USR-01/02/03/08 trong tenancy/tests.py và accounts/tests.py tại merge: 14 TC mới PASS (USR-01 b,c,e; USR-02 a,c,d,f; USR-03 b,c,f; USR-08 a,b,c,g), 5 PARTIAL, HT-02c và USR-08h WAIT_CI. [PR #180](https://github.com/laphongten/echurch/pull/180), branch `ta/ta-01-auth-boundaries`, base `27d919b`, head `eec8f4c358b76b0a0fa625b038f24b3357b0eb8e`, 2 files +35/-0. Bổ sung deny reviewer đủ 2FA nhưng grant revoked (list/detail/service approve và không đổi registration), test biên idle 30m/2h và absolute 12h/24h chính xác. CI [47768573819](https://github.com/laphongten/echurch/actions/runs/47768573819) in_progress. 24 PASS/5 PARTIAL/2 WAIT_CI/448 NOT_RUN, không phải nghiệm thu. Tiếp theo kiểm CI main #179 và #180, sửa/tái kiểm/merge; rà USR-01 a,d, USR-02 b,e, USR-03 a,d,e,g và USR-08 d,e,f, NFR ISO/SEC. Không schema/dependency/production/chi phí. [TA-01](docs/reports/TA-01.md).
