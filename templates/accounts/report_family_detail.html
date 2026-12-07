@@ -3,10 +3,12 @@
 {% block content %}
 <section class="panel"><h1>Chi tiết gia đình — {{ detail.label }}</h1>
 <p>Ngày thống kê: {{ detail.as_of }} · {{ detail.page.paginator.count }} gia đình duy nhất.</p>
+{% if detail.metric_label %}<p>Chỉ tiêu: {{ detail.metric_label }}.</p>{% endif %}
+{% if detail.metric == "declared" %}<p>Tổng số người đã khai báo: {{ detail.declared_total }}. Không phải tổng số thực tế.</p>{% endif %}
 <p>Chỉ hiển thị Tín Hữu thuộc phạm vi và bộ lọc. Không hiển thị người thân ngoài phạm vi.</p>
 {% if not detail.complete %}<p role="status">Có dữ liệu chưa đủ để đối chiếu.</p>{% endif %}
 <p><a href="{% url 'reports' %}?{{ detail.back_query }}">Quay lại báo cáo</a></p>
-<table><thead><tr><th>Mã gia đình</th><th>Tín Hữu trong phạm vi</th></tr></thead><tbody>{% for row in detail.page.object_list %}<tr><td>{{ row.code }}</td><td>{% for member in row.members %}{{ member }}{% if not forloop.last %}; {% endif %}{% endfor %}</td></tr>{% empty %}<tr><td colspan="2">Không có gia đình trong phạm vi.</td></tr>{% endfor %}</tbody></table>
+<table><thead><tr><th>Mã gia đình</th><th>Tín Hữu trong phạm vi</th>{% if detail.metric == "declared" %}<th>Số người đã khai báo</th>{% endif %}</tr></thead><tbody>{% for row in detail.page.object_list %}<tr><td>{{ row.code }}</td><td>{% for member in row.members %}{{ member }}{% if not forloop.last %}; {% endif %}{% endfor %}</td>{% if detail.metric == "declared" %}<td>{{ row.declared }}</td>{% endif %}</tr>{% empty %}<tr><td colspan="2">Không có gia đình trong phạm vi.</td></tr>{% endfor %}</tbody></table>
 {% if detail.page.has_previous %}<a href="?{{ detail.query }}&amp;page={{ detail.page.previous_page_number }}">Trang trước</a>{% endif %} Trang {{ detail.page.number }} / {{ detail.page.paginator.num_pages }} {% if detail.page.has_next %}<a href="?{{ detail.query }}&amp;page={{ detail.page.next_page_number }}">Trang sau</a>{% endif %}
 </section>
 {% endblock %}

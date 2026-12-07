@@ -6504,6 +6504,22 @@ class RegistrationTests(TransactionTestCase):
             self.assertContains(result,"Fixture child")
             self.assertEqual(result.context["detail"]["page"].paginator.count,1)
             self.assertContains(client.get("/reports/",{"group":"Gia đình"},secure=True),report_url)
+            self.assertContains(client.get("/reports/",{"group":"Gia đình"},secure=True),"metric=yes")
+            for metric,count in (("yes",1),("no",0),("unknown",0),("missing",0),("declared",1)):
+                result=client.get(report_url,dict(params,metric=metric),secure=True)
+                self.assertEqual(result.status_code,200)
+                self.assertEqual(result.context["detail"]["page"].paginator.count,count)
+            result=client.get(report_url,dict(params,metric="declared"),secure=True)
+            self.assertEqual(result.context["detail"]["declared_total"],1)
+            self.assertEqual(result.context["detail"]["page"].object_list[0]["declared"],1)
+            self.assertNotContains(result,"Fixture family address")
+            for selected in (cp.pk,hn.pk,dn.pk,"outside"):
+                self.assertEqual(client.get(report_url,dict(params,scope=selected,metric="yes"),secure=True).status_code,403)
+            result=client.get(report_url,dict(params,scope=bn.pk,gender="male",metric="yes"),secure=True)
+            self.assertContains(result,"Fixture child")
+            self.assertNotContains(result,"Fixture mother")
+            self.assertEqual(result.context["detail"]["page"].paginator.count,1)
+
             for selected in (cp.pk,hn.pk,"outside"):
                 result=client.get(report_url,dict(params,scope=selected),secure=True)
                 self.assertEqual(result.context["detail"]["page"].paginator.count,1)
@@ -6545,6 +6561,30 @@ class RegistrationTests(TransactionTestCase):
             self.assertNotContains(client.get(f"/people/{mother}/",secure=True),"Số người chưa tin Chúa")
             self.assertEqual(client.get(f"/people/families/{pk}/",secure=True).status_code,403)
             revoke_grant(raw,scope_grant,"Scoped fixture complete")
+            # TC-STAT-08: a church export grant may not borrow the unit's
+            # family read authority, and unit export must work on that source.
+            family_read_gid=create_business_group(raw,"Family report source fixture","unit",[
+                ("org.view",""),("report.view",""),("family.view","family"),("person.view","identity"),
+                ("person.view","state"),("person.view","family")])
+            family_read_grant=create_grant(raw,member.pk,family_read_gid,scope=Scope("unit",hn.pk))
+            church_export_gid=create_business_group(raw,"Unrelated church export fixture","church",[
+                ("org.view",""),("report.view",""),("report.export",""),("report.export","identity"),
+                ("report.export","state"),("report.export","family")])
+            church_export_grant=create_grant(raw,member.pk,church_export_gid)
+            report_params={"scope":str(hn.pk),"group":"Gia đình","day":day}
+            self.assertContains(client.get("/reports/",report_params,secure=True),"Gia đình")
+            self.assertNotContains(client.get("/reports/",report_params,secure=True),"Xuất Excel nhóm đang xem")
+            self.assertEqual(client.post("/reports/export/",report_params,secure=True).status_code,403)
+            unit_export_gid=create_business_group(raw,"Exact family report export fixture","unit",[
+                ("report.export",""),("report.export","identity"),("report.export","state"),("report.export","family")])
+            unit_export_grant=create_grant(raw,member.pk,unit_export_gid,scope=Scope("unit",hn.pk))
+            self.assertContains(client.get("/reports/",report_params,secure=True),"Xuất Excel nhóm đang xem")
+            self.assertEqual(client.post("/reports/export/",report_params,secure=True).status_code,200)
+            revoke_grant(raw,unit_export_grant,"Exact export revoked")
+            self.assertEqual(client.post("/reports/export/",report_params,secure=True).status_code,403)
+            revoke_grant(raw,family_read_grant,"Family source fixture complete")
+            revoke_grant(raw,church_export_grant,"Church export fixture complete")
+
             # TC-TH-15f: verify each exact CP/HN/DN grant separately,
             # including real XLSX output, without borrowing church rights.
             from io import BytesIO
@@ -10461,12 +10501,23 @@ class RegistrationTests(TransactionTestCase):
             cp=next(row for row in data["units"] if row["id"]==unit.pk)
             self.assertEqual(cp["vacant_roles"],[])
             self.assertIsNone(cp["warnings"])
+            report_params={"group":"Nhân sự điều hành","day":today.isoformat()}
+            self.assertEqual(client.get("/reports/",dict(report_params,leadership_warning="pending"),secure=True).status_code,403)
             with tenant_transaction(tid):
                 for action,field in (("leadership.review",""),("person.view","state")):
                     GroupPermission.objects.create(tenant_id=tid,group=report,action_code=action,field_group=field)
             cp=next(row for row in leadership_summary(raw)["units"] if row["id"]==unit.pk)
             self.assertEqual(cp["warnings"],{"cases":1,"people":1})
             self.assertEqual(cp["assignments"],1)
+            pending_response=client.get("/reports/",dict(report_params,leadership_warning="pending"),secure=True)
+            self.assertContains(pending_response,"CP fixture — Cảnh báo chưa xử lý")
+            pending_rows={r["label"]:r["value"] for r in pending_response.context["dashboard"]["sections"][0]["rows"]}
+            self.assertEqual(pending_rows["CP fixture — Cảnh báo chưa xử lý"],1)
+            self.assertEqual(pending_rows["CP fixture — Chức vụ"],1)
+            resolved_response=client.get("/reports/",dict(report_params,leadership_warning="resolved"),secure=True)
+            self.assertContains(resolved_response,"CP fixture — Cảnh báo đã xử lý")
+            self.assertEqual({r["label"]:r["value"] for r in resolved_response.context["dashboard"]["sections"][0]["rows"]}["CP fixture — Cảnh báo đã xử lý"],0)
+            self.assertEqual(client.get("/reports/",dict(report_params,leadership_warning="pending",leadership_role="head"),secure=True).status_code,400)
             with tenant_transaction(tid):
                 for g in (report,scoped):
                     for action,field in (("report.detail",""),("report.detail","identity")):
@@ -10479,6 +10530,14 @@ class RegistrationTests(TransactionTestCase):
             detail=client.get(url,dict(params,kind="ministry"),secure=True)
             self.assertContains(detail,"Fixture 2")
             self.assertEqual(detail.context["detail"]["page"].paginator.count,1)
+            filtered=client.get("/reports/",dict(report_params,leadership_form="full_time"),secure=True)
+            self.assertContains(filtered,"leadership_form=full_time")
+            self.assertEqual({r["label"]:r["value"] for r in filtered.context["dashboard"]["sections"][0]["rows"]}["Người duy nhất"],1)
+            self.assertEqual(client.get(url,dict(params,kind="ministry",leadership_form="full_time"),secure=True).context["detail"]["page"].paginator.count,1)
+            self.assertEqual(client.get(url,dict(params,kind="ministry",leadership_form="unknown"),secure=True).context["detail"]["page"].paginator.count,0)
+            self.assertEqual(client.get(url,dict(params,kind="bcs",leadership_form="full_time"),secure=True).status_code,403)
+            self.assertEqual(client.get(url,dict(params,kind="bts",leadership_role="secretary"),secure=True).context["detail"]["page"].paginator.count,1)
+            self.assertEqual(client.get(url,dict(params,kind="unit",unit_id=unit.pk,leadership_role="head"),secure=True).context["detail"]["page"].paginator.count,1)
             detail=client.get(url,dict(params,kind="bts",day=day.isoformat()),secure=True)
             self.assertEqual(detail.status_code,200)
             self.assertEqual(detail.context["detail"]["page"].paginator.count,1)
@@ -10494,6 +10553,7 @@ class RegistrationTests(TransactionTestCase):
             self.assertTrue(partial["partial_scope"])
             self.assertIsNone(partial["church"])
             self.assertEqual(partial["visible_people"],1)
+            self.assertEqual(client.get("/reports/",dict(report_params,leadership_warning="pending"),secure=True).status_code,403)
             self.assertEqual(client.get(url,params,secure=True).status_code,403)
             self.assertContains(client.get(url,dict(params,kind="unit",unit_id=unit.pk),secure=True),"Fixture 0")
             self.assertEqual(client.get(url,dict(params,kind="unit",unit_id=second.pk),secure=True).status_code,403)
