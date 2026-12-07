@@ -62,3 +62,11 @@ select { display: block; width: 100%; min-height: 44px; padding: 8px; font: inhe
 .finance-fund dd { margin: 0 0 8px; }
 .finance-fund li { margin: 6px 0; }
 @media (max-width: 600px) { .finance-fund { padding: 10px; } }
+
+/* U05: long family identifiers and history must wrap, not widen the page. */
+.family-detail { min-width: 0; overflow-wrap: anywhere; }
+.family-detail dd, .family-detail li, .family-detail summary { min-width: 0; }
+@media (max-width: 600px) {
+    .family-detail dd { margin-inline-start: 16px; }
+    .family-detail ul { padding-inline-start: 24px; }
+}
