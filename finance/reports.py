@@ -83,21 +83,47 @@ def _fund_report(fund, start, end):
     if fund.close_date and any(rows.filter(event_date__gt=fund.close_date).exists()
            for rows in (entries, adjustments, incoming, outgoing)):
         raise ValidationError("Cần đối chiếu dữ liệu sau ngày quyết toán.")
-    prior = entries.filter(event_date__lt=start)
     current = entries.filter(event_date__range=(start, end))
+    in_period = Q(event_date__range=(start, end))
+    before_period = Q(event_date__lt=start)
+    has_carry = start > fund.start_date
+
+    # Aggregate each independent ledger source once. Keep tenant/fund/status
+    # predicates and the pre/post management-date validation above intact.
+    def window_totals(rows, **expressions):
+        window = rows.filter(event_date__lte=end) if has_carry else rows.filter(in_period)
+        return {key: value or 0 for key, value in window.aggregate(**expressions).items()}
+
+    entry_sums = {
+        "income": Sum("amount", filter=in_period & Q(kind="income")),
+        "expense": Sum("amount", filter=in_period & Q(kind="expense")),
+    }
+    if has_carry:
+        entry_sums.update(
+            prior_income=Sum("amount", filter=before_period & Q(kind="income")),
+            prior_expense=Sum("amount", filter=before_period & Q(kind="expense")),
+        )
+    entry_values = window_totals(entries, **entry_sums)
+
+    def movement_totals(rows):
+        expressions = {"current": Sum("amount", filter=in_period)}
+        if has_carry:
+            expressions["prior"] = Sum("amount", filter=before_period)
+        return window_totals(rows, **expressions)
+
+    adjustment_values = movement_totals(adjustments)
+    incoming_values = movement_totals(incoming)
+    outgoing_values = movement_totals(outgoing)
     carry = None
-    if start > fund.start_date:
-        carry = (fund.opening_amount + total(prior.filter(kind="income"))
-                 - total(prior.filter(kind="expense"))
-                 + total(adjustments.filter(event_date__lt=start))
-                 + total(incoming.filter(event_date__lt=start))
-                 - total(outgoing.filter(event_date__lt=start)))
+    if has_carry:
+        carry = (fund.opening_amount + entry_values["prior_income"]
+                 - entry_values["prior_expense"] + adjustment_values["prior"]
+                 + incoming_values["prior"] - outgoing_values["prior"])
     opening = fund.opening_amount if start <= fund.start_date <= end else 0
-    income = total(current.filter(kind="income"))
-    expense = total(current.filter(kind="expense"))
-    adjust = total(adjustments.filter(event_date__range=(start, end)))
-    transfer_in = total(incoming.filter(event_date__range=(start, end)))
-    transfer_out = total(outgoing.filter(event_date__range=(start, end)))
+    income, expense = entry_values["income"], entry_values["expense"]
+    adjust = adjustment_values["current"]
+    transfer_in = incoming_values["current"]
+    transfer_out = outgoing_values["current"]
     result["totals"] = {
         "carry_forward": carry, "opening_in_period": opening,
         "income": income, "expense": expense, "net_income": income - expense,

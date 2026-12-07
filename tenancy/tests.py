@@ -5480,6 +5480,21 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(BnMembership.objects.get(person_id=pk).department_id,department)
                 self.assertFalse(BnMembership.objects.filter(person_id=third).exists())
                 self.assertEqual(PersonVersion.objects.get(person_id=third).after["allocation_warning"],"missing_birth")
+                from .models import AuditEvent
+                events=list(AuditEvent.objects.filter(action="person.create").order_by("pk"))
+                self.assertEqual([event.object_id for event in events],[str(pk),str(second),str(third)])
+                for event in events:
+                    person=Person.objects.get(pk=int(event.object_id))
+                    self.assertEqual((event.tenant_id,event.actor_id,event.object_kind,event.result),
+                                     (tid,operator.pk,"person","success"))
+                    self.assertLessEqual(now,event.created_at)
+                    self.assertLessEqual(event.created_at,timezone.now())
+                    self.assertEqual(event.before,{})
+                    self.assertEqual(event.after,{"member_code":person.member_code,
+                        "allocation_warning":PersonVersion.objects.get(person=person,sequence=1).after["allocation_warning"],
+                        "different_person_confirmed":person.pk==second})
+                    for secret in (raw,digest,op_raw,op_digest,preview["token"],data["phone"],data["address"]):
+                        self.assertNotIn(secret,str(event.after))
                 with self.assertRaises(DatabaseError),transaction.atomic():
                     PersonVersion.objects.filter(person_id=pk).update(action="changed")
                 with self.assertRaises(DatabaseError),transaction.atomic():
@@ -5494,7 +5509,21 @@ class RegistrationTests(TransactionTestCase):
             self.assertNotContains(client.get("/people/",secure=True),"0900000000")
             self.assertNotContains(client.get(f"/people/{pk}/",secure=True),"0900000000")
             self.assertContains(client.get("/people/",secure=True),"All ages fixture")
-            self.assertEqual(list_people(op_raw,"","active",1,department=str(department))["page"].paginator.count,2)
+            # Church-only list scope: no CP export/search intersections are
+            # needed when the initial CP identity set is empty. No global cache.
+            from unittest.mock import patch
+            from .people import cp_scope_ids
+            with patch("tenancy.people.cp_scope_ids", wraps=cp_scope_ids) as scope_calls:
+                listing=list_people(op_raw,"","active",1,department=str(department))
+            self.assertEqual(listing["page"].paginator.count,2)
+            self.assertFalse(listing["partial_scope"])
+            self.assertFalse(listing["can_export"])
+            self.assertFalse(listing["show_contact"])
+            calls=[call.args[1:] for call in scope_calls.call_args_list]
+            self.assertIn(("person.view","identity"),calls)
+            self.assertNotIn(("person.view","state"),calls)
+            self.assertFalse(any(args[0]=="report.export" for args in calls))
+            self.assertNotIn(("person.search","identity"),calls)
             self.assertEqual(list_people(op_raw,"","active",1,gender="female",age_min="0",age_max="150")["page"].paginator.count,2)
             self.assertEqual(list_people(op_raw,"","active",1,gender="male")["page"].paginator.count,0)
             self.assertEqual(client.get("/people/?age_min=50&age_max=10",secure=True).status_code,400)
@@ -5518,12 +5547,54 @@ class RegistrationTests(TransactionTestCase):
             from .models import AuditEvent
             from .member_xlsx import member_workbook
             export_path = "/people/export/"
+            from concurrent.futures import ThreadPoolExecutor
+            from threading import Event
+            from django.db import connections
+            from contextlib import contextmanager
+
+            @contextmanager
+            def saturated_excel():
+                # Separate PostgreSQL connection holds both real transaction slots.
+                # The service under test never bypasses its authorization boundary.
+                ready, release = Event(), Event()
+                def hold():
+                    try:
+                        with self.runtime(), tenant_transaction(other):
+                            with connection.cursor() as cursor:
+                                for slot in (1, 2):
+                                    cursor.execute("SELECT pg_try_advisory_xact_lock(%s,%s)", [1162037320,slot])
+                                    self.assertTrue(cursor.fetchone()[0])
+                            ready.set()
+                            if not release.wait(20):
+                                raise AssertionError("Excel fixture release timeout")
+                    finally:
+                        connections.close_all()
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    future=pool.submit(hold)
+                    try:
+                        self.assertTrue(ready.wait(10), "Excel fixture failed to occupy slots")
+                        yield
+                    finally:
+                        release.set()
+                        future.result(timeout=10)
+
+            with saturated_excel():
+                self.assertEqual(client.post(export_path, {}, secure=True).status_code,403)
             self.assertEqual(client.post(export_path, {}, secure=True).status_code,403)
             self.assertEqual(client.get(export_path, secure=True).status_code,405)
             export_group = create_business_group(raw,"People export fixture","church",[
                 ("report.export",""),("report.export","identity"),("report.export","state"),
                 ("report.export","contact")])
             export_grant = create_grant(raw,member.pk,export_group)
+            with tenant_transaction(tid):
+                exports_before=AuditEvent.objects.filter(action="report.export").count()
+            with saturated_excel():
+                busy=client.post(export_path,{},secure=True)
+                self.assertContains(busy,"Vui lòng thử lại sau",status_code=400)
+                self.assertNotIn("Content-Disposition",busy)
+                self.assertContains(client.get("/people/",secure=True),"Fixture believer")
+            with tenant_transaction(tid):
+                self.assertEqual(AuditEvent.objects.filter(action="report.export").count(),exports_before)
             response=client.post(export_path,{"gender":"female","age_min":"0","age_max":"150"},secure=True)
             self.assertEqual(response.status_code,200)
             self.assertIn("attachment",response["Content-Disposition"])
@@ -5545,6 +5616,13 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 event=AuditEvent.objects.filter(action="report.export",object_kind="person_list").latest("pk")
                 self.assertEqual(event.after["rows"],2)
+                self.assertEqual((event.tenant_id,event.actor_id,event.object_id,event.result),
+                                 (tid,operator.pk,str(tid),"success"))
+                self.assertLessEqual(now,event.created_at)
+                self.assertEqual(set(event.after),{"format","scope","cp_ids","filters","has_query","rows","fields"})
+                self.assertEqual(event.after["format"],"xlsx")
+                for secret in (raw,digest,op_raw,op_digest,data["phone"],data["address"]):
+                    self.assertNotIn(secret,str(event.after))
                 self.assertNotIn("address",event.after["fields"])
                 self.assertNotIn("phone",event.after["fields"])
             view_group = create_business_group(raw,"Contact view for export fixture","church",[("person.view","contact")])
@@ -5645,6 +5723,10 @@ class RegistrationTests(TransactionTestCase):
             importer=create_business_group(raw,"Import fixture rights","church",[("person.import","")])
             import_grant=create_grant(raw,member.pk,importer)
             self.assertEqual(client.get(import_path+"template/",secure=True).status_code,200)
+            with saturated_excel():
+                busy=client.post(import_path,{"file":upload(blob)},secure=True)
+                self.assertContains(busy,"Vui lòng thử lại sau",status_code=400)
+                self.assertIsNone(busy.context.get("preview"))
             page=client.post(import_path,{"file":upload(blob)},secure=True)
             self.assertContains(page,"Xem trước")
             preview=page.context["preview"]
@@ -5663,6 +5745,15 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(PermissionDenied):
                 confirm_import(op_raw,blob,preview["token"],["2"],[])
             import_grant=create_grant(raw,member.pk,importer)
+            with tenant_transaction(tid):
+                imports_before=AuditEvent.objects.filter(action="person.import").count()
+            with saturated_excel():
+                busy=client.post(import_path,{"file":upload(blob),"preview":preview["token"],"selected":["2","3"]},secure=True)
+                self.assertContains(busy,"Vui lòng thử lại sau",status_code=400)
+                self.assertIsNone(busy.context.get("result"))
+            with tenant_transaction(tid):
+                self.assertEqual(Person.objects.count(),4)
+                self.assertEqual(AuditEvent.objects.filter(action="person.import").count(),imports_before)
             result=client.post(import_path,{"file":upload(blob),"preview":preview["token"],"selected":["2","3"]},secure=True)
             self.assertContains(result,"Đã nhập 2 dòng")
             with tenant_transaction(tid):
@@ -5673,7 +5764,25 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(BnMembership.objects.get(person=one).department_id,department)
                 self.assertFalse(BnMembership.objects.filter(person=outside).exists())
                 self.assertEqual(Person.objects.count(),6)
-                self.assertTrue(AuditEvent.objects.filter(action="person.import").exists())
+                from hashlib import sha256
+                from django.core import signing
+                marker=sha256(signing.loads(preview["token"],salt="person-import")["nonce"].encode("ascii")).hexdigest()
+                event=AuditEvent.objects.get(action="person.import",after__confirmation_digest=marker)
+                self.assertEqual((event.tenant_id,event.actor_id,event.object_kind,event.object_id,event.result),
+                                 (tid,operator.pk,"person_list",sha256(blob).hexdigest(),"success"))
+                self.assertLessEqual(now,event.created_at)
+                self.assertLessEqual(event.created_at,timezone.now())
+                self.assertEqual(event.before,{})
+                self.assertEqual(event.after,{"rows":len(rows),"saved":2,"skipped":len(rows)-2,"confirmation_digest":marker})
+                for secret in (raw,digest,op_raw,op_digest,preview["token"],data["phone"],data["address"],"Excel one fixture"):
+                    self.assertNotIn(secret,str(event.after))
+                created=list(AuditEvent.objects.filter(action="person.create",object_id__in=[str(one.pk),str(outside.pk)]))
+                self.assertEqual(len(created),2)
+                for record in created:
+                    self.assertEqual((record.tenant_id,record.actor_id,record.object_kind,record.result),
+                                     (tid,operator.pk,"person","success"))
+                    self.assertEqual(record.after["member_code"],Person.objects.get(pk=int(record.object_id)).member_code)
+                self.assertEqual(AuditEvent.objects.filter(action="person.import").count(),imports_before+1)
             with self.assertRaises(ValidationError):
                 confirm_import(op_raw,blob,preview["token"],["2","3"],[])
             with self.assertRaises(ValidationError):
@@ -10733,6 +10842,18 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(feb_report["totals"]["carry_forward"],150)
             self.assertEqual(feb_report["totals"]["opening_in_period"],0)
             self.assertEqual(feb_report["totals"]["closing"],125)
+            # Count the ledger queries in isolation, under the same tenant
+            # transaction. Four date guards, four source aggregates, category
+            # projection and period lock query, regardless of carry-forward.
+            from django.test.utils import CaptureQueriesContext
+            from finance.reports import _fund_report
+            with tenant_transaction(tid):
+                current_fund=Fund.objects.get(pk=main.pk)
+                for period_start, expected in ((start,report),(feb,feb_report)):
+                    with CaptureQueriesContext(connection) as captured:
+                        measured=_fund_report(current_fund,period_start,end)
+                    self.assertEqual(measured,expected)
+                    self.assertLessEqual(len(captured),10)
             from django.test import Client
             client=Client()
             client.cookies["echurch_auth"]=raw
