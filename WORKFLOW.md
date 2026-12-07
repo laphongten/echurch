@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-05 — Báo cáo, hoàn thiện giao diện và tích hợp |
 | Roadmap Task | DEV-05 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-05 — main #172 CI 47760650349 PASS; #173 `876b13b` CI 47760856478; #174 `7f3d74f` CI 47761341001; 80 A/11 W/0 P, kiểm CI/merge và U01–U11/DoD; xem DEV-05 |
+| Resume Task | DEV-05 — #173 merged `7dbb61e` CI 47761584856; #174 merged `0503501` CI 47761831454; 91 A; #175 U11 `7270711` CI 47761938791; kiểm CI/merge, E2E và UX/DoD; xem DEV-05 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | TA-01 — ngoài phạm vi D-108, chỉ khi được giao sau DEV-05 |
@@ -429,3 +429,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-05 checkpoint 07/12/2026: #172 CI 47759629720 success, merge `e6f4a293c781776920d94678c7e55985da17decb`, blob khớp, main CI 47760650349 in_progress. [PR #173](https://github.com/laphongten/echurch/pull/173) head `876b13be0f45b970c2074387decdd7621ac548fa`, 1 file +38/-1, CP-02b/d, BN-03d, STAT-06e/07f, CI 47760856478 in_progress. Ma trận 80 A/5 W/6 P; hai TC STAT-08f/i có assertion sẵn. Tiếp theo kiểm CI main/#173, tích hợp; bổ sung STAT-07g/h, STAT-09f/h/k/n, hồi quy U01–U11/DoD. [DEV-05](docs/reports/DEV-05.md). DEV-05 IN_PROGRESS; không schema/dependency/production/chi phí.
 
 - DEV-05 checkpoint 07/12/2026: main #172 CI 47760650349 success, #173 CI 47760856478 in_progress, mergeable=true. [PR #174](https://github.com/laphongten/echurch/pull/174) head `7f3d74fd577cb32d02fae48085c61148a3c6fd0f`, tenancy/tests.py +64/-2, STAT-07g/h và STAT-09f/h/k/n, CI 47761341001 in_progress. Ma trận 80 A/11 W/0 P, chưa 91 PASS. Tiếp theo kiểm CI #173/#174, sửa/retest/merge tuần tự, đối chiếu 91 TC, hồi quy U01–U11/DoD. Xem [DEV-05](docs/reports/DEV-05.md). DEV-05 IN_PROGRESS; không schema/dependency/production/chi phí.
+
+- DEV-05 checkpoint 07/12/2026: #173 CI 47760856478 success, merge `7dbb61eccd4185493e46cac1890e34538f1f34c7`; #174 CI 47761341001 success, merge `05035011728ade2403467363b4a89a81e3320046`, kiểm blob/hàm test khớp. Main CI 47761584856/47761831454 in_progress. Ma trận 91 A/0 W/0 P cấp development PR, chưa DoD. [PR #175](https://github.com/laphongten/echurch/pull/175) head `7270711b5908a33c57030ff0a64800f238bb9d1d`, tenancy/tests.py +67/-0, U11 four tabs/scope, CI 47761938791 in_progress. Tiếp theo kiểm main/#175, sửa/retest/merge, bổ sung E2E hai tenant, UX desktop/mobile/keyboard nếu có môi trường, DoD. [DEV-05](docs/reports/DEV-05.md). DEV-05 IN_PROGRESS; không schema/dependency/production/chi phí.
