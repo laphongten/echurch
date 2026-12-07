@@ -7188,7 +7188,7 @@ class RegistrationTests(TransactionTestCase):
                     return [["".join(c.itertext()) for c in row.findall("s:c",ns)]
                             for row in root.findall(".//s:row",ns)]
                 rows=sheet_rows(1)
-                meta=dict(sheet_rows(2)[1:])
+                meta=dict(sheet_rows(2))
             self.assertEqual(rows[0],["Chỉ tiêu","Giá trị"])
             self.assertEqual(dict(rows[1:]),{"Gia đình":"1","Tín Hữu liên kết":"1","Tín Hữu chưa liên kết":"0"})
             self.assertEqual((meta["Hội Thánh"],meta["Phạm vi"],meta["Nhóm"],meta["Ngày thống kê"]),
