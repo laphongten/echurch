@@ -2961,9 +2961,27 @@ class RegistrationTests(TransactionTestCase):
                 self.assertIsNotNone(old.revoked_at)
                 self.assertEqual(old.expires_at, expiry)
                 self.assertEqual(AccessGrant.objects.filter(member=member, revoked_at__isnull=True).count(), 1)
-                self.assertTrue(AuditEvent.objects.filter(action="access.account_disable").exists())
-                self.assertTrue(AuditEvent.objects.filter(action="access.account_reactivate").exists())
+                # TC-SEC-01j: reconcile durable records with confirmed transitions;
+                # rejected stale/replayed previews must not append successful transitions.
+                for action, previous, current, reason in (
+                    ("access.account_disable", User.State.ACTIVE, User.State.DISABLED, "Fixture disable"),
+                    ("access.account_reactivate", User.State.DISABLED, User.State.ACTIVE, "Explicit new rights"),
+                ):
+                    event = AuditEvent.objects.get(action=action, object_id=str(member.pk))
+                    self.assertEqual((event.tenant_id, event.actor_id, event.object_kind, event.result, event.reason),
+                        (tid, admin.pk, "tenant_account", "success", reason))
+                    self.assertEqual(event.before, {"state": previous})
+                    self.assertEqual(event.after, {"state": current})
+                    self.assertGreaterEqual(event.created_at, now)
+                revoke = AuditEvent.objects.get(action="access.revoke", object_id=str(grant_id))
+                self.assertEqual((revoke.tenant_id, revoke.actor_id, revoke.result, revoke.reason),
+                    (tid, admin.pk, "success", "Fixture disable"))
+                self.assertIsNone(revoke.before["revoked_at"])
+                self.assertEqual(revoke.after["revoked_at"], old.revoked_at.isoformat())
                 self.assertTrue(AuditEvent.objects.filter(action="access.edit").exists())
+                logs = repr(list(AuditEvent.objects.values()))
+                for credential in (raw, digest, user_raw, user_digest, csrf, stale, token, fixture_password, user.password):
+                    self.assertNotIn(credential, logs)
 
     def test_authenticated_scope_wrapper_denies_missing_tuple_and_revocation(self):
         from accounts.models import AuthSession, TotpDevice
