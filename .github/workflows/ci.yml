@@ -375,6 +375,20 @@ jobs:
           own_funds = set(Fund.objects.filter(tenant_id=own).values_list("pk", flat=True))
           foreign_funds = set(Fund.objects.filter(tenant_id=foreign).values_list("pk", flat=True))
           assert len(own_funds) == 2 and len(foreign_funds) == 1
+          # Resolve existing synthetic file identifiers before switching to
+          # the restricted role; do not print paths, identifiers or contents.
+          from django.urls import reverse
+          from tenancy.private_files import filename
+          from finance.receipts import receipt_filename
+          image = PrivateFile.objects.get(tenant_id=own, retired_at__isnull=True)
+          receipt = EntryReceipt.objects.get(tenant_id=own)
+          denied_paths = [
+              (reverse("private_image_download", kwargs={"key":image.storage_key}),403),
+              (reverse("finance_receipt_file", kwargs={"fund_id":receipt.fund_id,
+                  "entry_id":receipt.entry_id,"receipt_id":receipt.pk}),403),
+              ("/static/"+filename(image.storage_key),404),
+              ("/static/"+receipt_filename(receipt.storage_key,receipt.media_type),404),
+          ]
           role = "echurch_ci_restore_reader"
           tables = (Tenant, AccessGrant, PrivateFile, AuditEvent, Fund, FinEntry, EntryReceipt)
           with connection.cursor() as cursor:
@@ -410,8 +424,22 @@ jobs:
                   assert all(model.objects.count() == 0 for model in (AccessGrant, PrivateFile, AuditEvent, FinEntry, EntryReceipt))
               assert all(model.objects.count() == 0 for model in tables)
               print("Restored RLS verified: two tenants, missing context, reused connection, read-only write denial")
-              # Smoke-start the restored application, never the source database.
-              # The isolated process has the same read-only role just verified.
+              # Keep the verified reader read-only. Anonymous denials in the
+              # application intentionally append a global security audit event.
+              # Give a separate smoke role only that insert and its sequence,
+              # not tenant data writes. All operations use the restored DB.
+              from accounts.models import SecurityEvent
+              with connection.cursor() as cursor:
+                  cursor.execute("RESET ROLE")
+                  cursor.execute("CREATE ROLE echurch_ci_restore_smoke NOLOGIN NOSUPERUSER NOBYPASSRLS")
+                  cursor.execute("GRANT echurch_ci_restore_reader TO echurch_ci_restore_smoke")
+                  event_table = connection.ops.quote_name(SecurityEvent._meta.db_table)
+                  cursor.execute("GRANT INSERT, SELECT ON " + event_table + " TO echurch_ci_restore_smoke")
+                  cursor.execute("SELECT pg_get_serial_sequence(%s, %s)", [SecurityEvent._meta.db_table, "id"])
+                  sequence = cursor.fetchone()[0]
+                  assert sequence == "public.accounts_securityevent_id_seq"
+                  cursor.execute("GRANT USAGE ON SEQUENCE public.accounts_securityevent_id_seq TO echurch_ci_restore_smoke")
+                  cursor.execute("SET ROLE echurch_ci_restore_reader")
               # Anonymous HTTP readiness is not authenticated business readiness.
               import http.client
               import os
@@ -419,7 +447,7 @@ jobs:
               import time
               env = dict(os.environ, DJANGO_DB_NAME="echurch_ci_restore",
                   ECHURCH_PRIVATE_ROOT=os.environ["CI_RESTORED_FILES"],
-                  DJANGO_TRUST_PROXY="1", PGOPTIONS="-c role=echurch_ci_restore_reader")
+                  DJANGO_TRUST_PROXY="1", PGOPTIONS="-c role=echurch_ci_restore_smoke")
               def request(path):
                   conn = http.client.HTTPConnection("127.0.0.1", 18089, timeout=2)
                   try:
@@ -447,12 +475,21 @@ jobs:
                       status,headers,body = request("/")
                       assert status==302 and headers.get("Location")=="/auth/login/"
                       print("Restored application smoke readiness: login GET and anonymous home redirect PASS",flush=True)
+                      for index,(path,expected_status) in enumerate(denied_paths):
+                          status,headers,body = request(path)
+                          assert status==expected_status, f"Anonymous boundary case {index}: {status} != {expected_status}"
+                          assert not body.startswith(b"\x89PNG\r\n\x1a\n"), "Private image bytes exposed"
+                      print("Restored private-file boundary: anonymous image/receipt and static aliases denied PASS",flush=True)
                   finally:
                       server.terminate()
                       server.wait(timeout=10)
           finally:
               with connection.cursor() as cursor:
                   cursor.execute("RESET ROLE")
+                  cursor.execute("SELECT 1 FROM pg_roles WHERE rolname='echurch_ci_restore_smoke'")
+                  if cursor.fetchone():
+                      cursor.execute("DROP OWNED BY echurch_ci_restore_smoke")
+                      cursor.execute("DROP ROLE echurch_ci_restore_smoke")
                   cursor.execute("DROP OWNED BY echurch_ci_restore_reader")
                   cursor.execute("DROP ROLE echurch_ci_restore_reader")
           PY
