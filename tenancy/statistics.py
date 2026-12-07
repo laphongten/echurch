@@ -1096,6 +1096,15 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
             return
         sections.append({"title":title,"rows":rows,"note":note,
             "partial":data.get("partial_scope",False),"incomplete":data.get("complete") is False})
+    def membership_link(kind, selection, title, value, **extra):
+        from urllib.parse import urlencode
+        from django.urls import reverse
+        if value is None or not membership_detail_allowed(p,day,kind,str(selection),
+                new_believer=extra.get("new_believer","")):
+            return None
+        params={"kind":kind,"scope":selection,"day":day.isoformat(),**extra}
+        return {"title":title,"value":value,"url":reverse("reports_membership_detail")+"?"+
+            urlencode({k:v for k,v in params.items() if v is not None and v!=""})}
     def permitted(fn):
         try:
             return fn()
@@ -1130,6 +1139,10 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
             if not d["partial_scope"]:
                 rows += metrics(d,[("church_active","Đang sinh hoạt HT"),("outside_active","Ngoài Chi Phái"),("difference","Chênh lệch đối chiếu")])
             add("Chi Phái",d,rows,note="Đang sinh hoạt; tên đơn vị hiện tại.")
+            links=[membership_link("cp",row["id"],row["current_name"],row["active_count"]) for row in d["branches"]]
+            if not d["partial_scope"]:
+                links.append(membership_link("cp","outside","Ngoài Chi Phái",d["outside_active"]))
+            sections[-1]["membership_links"]=[link for link in links if link]
     if group in ("all","Ban Ngành và Ban con","Tiễn–Đón") and ((unit is None and church_history) or (unit and unit.kind=="bn" and unit_history)):
         d = permitted(lambda:_bn_overview(p,day,unit_id=uid,state=state,**filters)) if group!="Tiễn–Đón" else None
         if d is not None:
@@ -1142,6 +1155,17 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
             if not d["partial_scope"]:
                 rows += metrics(d,[("church_total","Tín Hữu HT đang sinh hoạt"),("primary_total","Ban chính theo tuổi"),("supplement_total","Phụ Nữ bổ sung"),("unclassified","Chưa phân Ban chính")])
             add("Ban Ngành và Ban con",d,rows)
+            links=[]
+            for row in d["departments"]:
+                for key,title in (("members","Ban viên"),("primary","Ban chính"),("supplement","Bổ sung"),("unassigned","Chưa phân Ban con")):
+                    if key=="unassigned" and historical:
+                        continue
+                    links.append(membership_link("bn",row["id"],row["current_name"]+" — "+title,
+                        row.get(key),metric=key,state=state,**filters))
+                for g in row["groups"]:
+                    links.append(membership_link("bn",row["id"],row["current_name"]+" / "+g["current_name"],
+                        g["members"],metric="subgroup",subgroup=g["id"],state=state,**filters))
+            sections[-1]["membership_links"]=[link for link in links if link]
         if not historical and group in ("all","Tiễn–Đón"):
             cycle=AgeCycle.objects.filter(tenant_id=p.tenant_id).order_by("-cutoff_date","-pk").first()
             if cycle:
