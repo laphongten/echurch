@@ -19,6 +19,7 @@ from .transfers import (FIXED, TransferForm, SettleForm, preview_transfer, confi
                         preview_transfer_change, confirm_transfer_change, ReprocessForm,
                         preview_reprocess, confirm_reprocess)
 from .reports import can_report
+from . import unit_settlement as units
 from .views import write_allowed
 
 
@@ -49,8 +50,10 @@ def transfer_choices(principal):
         transfer=transfer_allowed(principal,fund) and bool(counterpart_choices(principal,fund,"transfer"))
         settle=settlement_allowed(principal,fund)
         reprocess=reprocess_allowed(principal,fund)
-        if transfer or settle or reprocess:
-            rows.append({"id":fund.pk,"name":fund.name,"transfer":transfer,"settle":settle,"reprocess":reprocess})
+        unit_operation = unit_settlement_operation(principal, fund)
+        if transfer or settle or reprocess or unit_operation:
+            rows.append({"id":fund.pk,"name":fund.name,"transfer":transfer,"settle":settle,"reprocess":reprocess,
+                         "unit_operation":unit_operation})
     return rows
 
 
@@ -264,3 +267,66 @@ def season_reprocess(request,fund_id):
     context["form"]=form
     return render(request,"finance/season_reprocess.html",context,
                   status=400 if request.method=="POST" and form.errors else 200)
+
+
+def unit_settlement_operation(principal, fund):
+    if fund.kind != Fund.Kind.UNIT or not fund.start_date:
+        return ""
+    if not permission_tuple_exists(principal, Scope("fund", fund.pk), "finance.settle"):
+        return ""
+    if write_allowed(principal, fund, "finance.settle"):
+        return "settle"
+    if units.correction_pending(fund):
+        return "resettle"
+    if units.closed_unit(fund) and units.financial_closure_ready(fund):
+        return "reprocess"
+    return ""
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+@sensitive_post_parameters()
+@sensitive_variables("raw", "data", "form", "context")
+def unit_settlement_change(request, fund_id, operation):
+    actions = {
+        "settle": ("Quyết toán quỹ đơn vị", units.preview_unit_settlement, units.confirm_unit_settlement),
+        "reprocess": ("Xử lý lại quyết toán quỹ đơn vị", units.preview_unit_reprocess, units.confirm_unit_reprocess),
+        "resettle": ("Quyết toán lại quỹ đơn vị", units.preview_unit_resettle, units.confirm_unit_resettle),
+    }
+    if operation not in actions:
+        raise PermissionDenied()
+    title, preview_fn, confirm_fn = actions[operation]
+    raw = raw_session(request)
+    with account_access(raw) as principal:
+        fund = require_scoped_permission(principal, Scope("fund", fund_id), "finance.settle",
+            business_guard=lambda f: unit_settlement_operation(principal, f) == operation)
+        initial = {"close_date": fund.close_date or timezone.localdate()}
+        if operation == "reprocess":
+            initial = {"expected_sequence": units.latest_version(fund).sequence}
+        context = {"church": Tenant.objects.get(pk=principal.tenant_id).name, "fund_id": fund.pk,
+                   "fund_name": fund.name, "operation": operation, "title": title,
+                   "can_report": can_report(principal, fund)}
+    form = (units.UnitReprocessForm if operation == "reprocess" else units.UnitSettlementForm)(
+        request.POST if request.method == "POST" else None, initial=initial)
+    form.fields["reason"].label = "Lý do bắt buộc"
+    form.fields["reason"].widget = forms.Textarea(attrs={"rows": 3})
+    if operation == "reprocess":
+        form.fields["expected_sequence"].widget = forms.HiddenInput()
+    else:
+        form.fields["close_date"].label = "Ngày quyết toán"
+        form.fields["close_date"].widget = forms.DateInput(format="%Y-%m-%d", attrs={"type":"date"})
+        if operation == "resettle":
+            form.fields["close_date"].widget.attrs["readonly"] = True
+    valid_mutation_post(request, form)
+    if request.method == "POST" and form.is_valid():
+        data = {k: request.POST[k] for k in form.fields}
+        try:
+            if request.POST.get("preview"):
+                confirm_fn(raw, fund_id, data, request.POST["preview"])
+                return redirect("finance_transfer_funds")
+            context["preview"] = preview_fn(raw, fund_id, data)
+        except ValidationError as exc:
+            form.add_error(None, exc)
+    context["form"] = form
+    return render(request, "finance/unit_settlement.html", context,
+                  status=400 if request.method == "POST" and form.errors else 200)

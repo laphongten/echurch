@@ -240,3 +240,101 @@ class FinanceTransferHTTPTests(TransactionTestCase):
                 grant.save(update_fields=["revoked_at"])
             self.assertEqual(client.get(edit,secure=True).status_code,403)
             self.assertEqual(client.post(url,dict(fields,request_id=str(uuid.uuid4())),secure=True).status_code,400)
+
+
+    def test_unit_settlement_http_preserves_unit_and_lock(self):
+        from datetime import date
+        from tenancy.models import OrganizationUnit
+        from .periods import preview_period, confirm_period
+        owner = self.pending("unit-settlement-ui-owner")
+        day = date(2026, 1, 15)
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "Unit settlement fixture", "Fixture").request_id, owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(tid):
+                unit = OrganizationUnit.objects.create(tenant_id=tid, kind="cp", name="Unit settlement fixture")
+                fund = Fund.objects.create(tenant_id=tid, kind="unit", unit=unit, name="Unit settlement fund", start_date=day)
+                other = Fund.objects.get(kind="self_support")
+                member = TenantAccount.objects.get(account=owner)
+                group = PermissionGroup.objects.create(tenant_id=tid, name="Unit settlement rights", scope_types=["fund"])
+                for action in ("finance.settle", "finance.lock", "finance.reopen", "finance.cancel", "finance.detail"):
+                    GroupPermission.objects.create(tenant_id=tid, group=group, action_code=action, field_group="")
+                AccessGrant.objects.create(tenant_id=tid, member=member, group=group, issuer=owner,
+                    starts_at=now, scope_type="fund", scope_fund=fund)
+                inc_cat = FinCategory.objects.create(tenant_id=tid, fund=fund, kind="income", name="Income")
+                exp_cat = FinCategory.objects.create(tenant_id=tid, fund=fund, kind="expense", name="Expense")
+                inc = FinEntry.objects.create(tenant_id=tid, fund=fund, category=inc_cat, kind="income",
+                    code="UNIT-INC", event_date=day, amount=10, method="cash", content="Fixture", creator=owner)
+                exp = FinEntry.objects.create(tenant_id=tid, fund=fund, category=exp_cat, kind="expense",
+                    code="UNIT-EXP", event_date=day, amount=10, method="cash", content="Fixture", creator=owner)
+            client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+            client.cookies["echurch_auth"] = raw
+            url = reverse("finance_unit_settlement", args=[fund.pk, "settle"])
+            self.assertContains(client.get(url, secure=True), "Quyết toán quỹ đơn vị")
+            self.assertContains(client.get(reverse("finance_transfer_funds"), secure=True), fund.name)
+            self.assertEqual(client.get(reverse("finance_unit_settlement", args=[other.pk, "settle"]), secure=True).status_code, 403)
+            fields = {"close_date": day.isoformat(), "reason": "Fixture settlement",
+                      "csrfmiddlewaretoken": client.cookies["csrftoken"].value}
+            self.assertEqual(client.post(url, fields, secure=True).status_code, 400)
+            period_data = {"month": "2026-01-01"}
+            confirm_period(raw, fund.pk, "lock", period_data, preview_period(raw, fund.pk, "lock", period_data)["token"])
+            preview = client.post(url, fields, secure=True)
+            self.assertContains(preview, "Số kỳ đã khóa: 1")
+            token = preview.context["preview"]["token"]
+            self.assertEqual(client.post(url, dict(fields, reason="Tampered", preview=token), secure=True).status_code, 400)
+            self.assertEqual(client.post(url, dict(fields, preview=token), secure=True).status_code, 302)
+            with tenant_transaction(tid):
+                self.assertEqual(Fund.objects.get(pk=fund.pk).state, "closed")
+                self.assertTrue(OrganizationUnit.objects.get(pk=unit.pk).active)
+                sequence = FundVersion.objects.filter(fund=fund).latest("sequence").sequence
+            reopen = reverse("finance_unit_period_change", args=[fund.pk, "reopen"])
+            cancel_exp = reverse("finance_unit_entry_change", args=[fund.pk, exp.pk, "cancel"])
+            self.assertEqual(client.get(reopen, secure=True).status_code, 403)
+            self.assertEqual(client.get(cancel_exp, secure=True).status_code, 403)
+            reprocess = reverse("finance_unit_settlement", args=[fund.pk, "reprocess"])
+            data = {"expected_sequence": str(sequence), "reason": "Fixture correction",
+                    "csrfmiddlewaretoken": fields["csrfmiddlewaretoken"]}
+            preview = client.post(reprocess, data, secure=True)
+            self.assertEqual(preview.status_code, 200)
+            self.assertEqual(client.post(reprocess, dict(data, preview=preview.context["preview"]["token"]), secure=True).status_code, 302)
+            resettle = reverse("finance_unit_settlement", args=[fund.pk, "resettle"])
+            self.assertEqual(client.get(reverse("finance_period_change", args=[fund.pk, "reopen"]), secure=True).status_code, 403)
+            self.assertEqual(client.get(reverse("finance_entry_change", args=[fund.pk, exp.pk, "cancel"]), secure=True).status_code, 403)
+            change = {"expected_version": "1", "reason": "Fixture cancellation",
+                      "csrfmiddlewaretoken": fields["csrfmiddlewaretoken"]}
+            self.assertEqual(client.post(cancel_exp, change, secure=True).status_code, 400)
+            period = {"month": "2026-01", "reason": "Fixture reopen",
+                      "csrfmiddlewaretoken": fields["csrfmiddlewaretoken"]}
+            self.assertEqual(client.post(reopen, dict(period, month="2026-02"), secure=True).status_code, 400)
+            preview = client.post(reopen, period, secure=True)
+            self.assertEqual(preview.status_code, 200)
+            self.assertEqual(client.post(reopen, dict(period, preview=preview.context["preview"]["token"]), secure=True).status_code, 302)
+            self.assertEqual(client.post(resettle, fields, secure=True).status_code, 400)
+            for entry in (exp, inc):
+                detail = reverse("finance_entry_detail", args=[fund.pk, entry.pk])
+                url = reverse("finance_unit_entry_change", args=[fund.pk, entry.pk, "cancel"])
+                self.assertContains(client.get(detail, secure=True), url)
+                preview = client.post(url, change, secure=True)
+                self.assertEqual(preview.status_code, 200)
+                self.assertEqual(client.post(url, dict(change, preview=preview.context["preview"]["token"]), secure=True).status_code, 302)
+            lock = reverse("finance_unit_period_change", args=[fund.pk, "lock"])
+            preview = client.post(lock, period, secure=True)
+            self.assertEqual(preview.status_code, 200)
+            self.assertEqual(client.post(lock, dict(period, preview=preview.context["preview"]["token"]), secure=True).status_code, 302)
+            preview = client.post(resettle, fields, secure=True)
+            self.assertEqual(preview.status_code, 200)
+            self.assertEqual(client.post(resettle, dict(fields, preview=preview.context["preview"]["token"]), secure=True).status_code, 302)
+            with tenant_transaction(tid):
+                self.assertEqual(Fund.objects.get(pk=fund.pk).state, "closed")
+                self.assertTrue(OrganizationUnit.objects.get(pk=unit.pk).active)
+                self.assertTrue(FundPeriod.objects.get(fund=fund).locked)
+                self.assertFalse(FundTransfer.objects.exists())
+                self.assertEqual(FinEntry.objects.filter(fund=fund, status="cancelled").count(), 2)
+                self.assertEqual(FundVersion.objects.filter(fund=fund, action="unit_settle").count(), 2)
+                GroupPermission.objects.filter(group=group, action_code="finance.settle").delete()
+            self.assertEqual(client.get(reprocess, secure=True).status_code, 403)

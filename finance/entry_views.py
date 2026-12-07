@@ -21,6 +21,7 @@ from .ledger import (EntryForm, EditForm, ChangeForm, DONOR_FIELDS, entry_state,
 from .privacy import scoped_entry, donor_read, project_entry, entry_history, receipt_read_allowed
 from .services import writable
 from .views import write_allowed
+from .unit_settlement import correction_pending
 
 
 def create_allowed(principal, fund):
@@ -32,14 +33,22 @@ def can_open_entries(principal):
         tenant_id=principal.tenant_id, start_date__isnull=False))
 
 
+def correction_allowed(principal, fund, action):
+    scope = Scope("fund", fund.pk)
+    return (correction_pending(fund) and permission_tuple_exists(principal, scope, "finance.settle")
+            and permission_tuple_exists(principal, scope, action))
+
+
 def entry_actions(principal, fund, row):
     scope = Scope("fund", fund.pk)
     unlocked = row["status"] == "effective" and not FundPeriod.objects.filter(
         tenant_id=principal.tenant_id, fund=fund, locked=True,
         month=row["event_date"][:7] + "-01").exists()
-    return {"edit": unlocked and donor_read(principal, scope) and write_allowed(principal, fund, "finance.edit"),
+    correction = correction_pending(fund)
+    allowed = correction_allowed if correction else write_allowed
+    return {"edit": unlocked and donor_read(principal, scope) and allowed(principal, fund, "finance.edit"),
             "cancel": unlocked and permission_tuple_exists(principal, scope, "finance.detail")
-                      and write_allowed(principal, fund, "finance.cancel")}
+                      and allowed(principal, fund, "finance.cancel"), "correction": correction}
 
 
 def base_context(principal, fund):
@@ -215,13 +224,14 @@ def entry_saved_view(request, fund_id):
 @require_http_methods(["GET","POST"])
 @sensitive_post_parameters()
 @sensitive_variables("raw","data","form","context","initial")
-def entry_change_view(request,fund_id,entry_id,operation):
+def entry_change_view(request,fund_id,entry_id,operation,unit_correction=False):
     action = change_action(operation)
     raw = raw_session(request)
     scope = Scope("fund",fund_id)
     edit = operation=="edit"
     with account_access(raw) as principal:
-        fund = require_scoped_permission(principal,scope,action,business_guard=writable)
+        fund = require_scoped_permission(principal,scope,action,business_guard=(
+            lambda f: correction_allowed(principal, f, action)) if unit_correction else writable)
         if not permission_tuple_exists(principal,scope,"finance.detail") or (edit and not donor_read(principal,scope)):
             raise PermissionDenied()
         entry = scoped_entry(principal,fund,entry_id)
@@ -232,7 +242,7 @@ def entry_change_view(request,fund_id,entry_id,operation):
         cats = list(FinCategory.objects.filter(tenant_id=principal.tenant_id,fund=fund,kind=entry.kind)
                     .filter(Q(active=True)|Q(pk=entry.category_id)).order_by("position","pk")) if edit else []
         context = dict(base_context(principal,fund),title="Sửa giao dịch" if edit else "Hủy giao dịch",
-                       operation=operation,entry=row,
+                       operation=operation,entry=row,unit_correction=unit_correction,
                        can_report=any(permission_tuple_exists(principal,scope,a)
                                       for a in ("finance.view","finance.monitor")))
         initial = {"expected_version":entry.version}
@@ -252,9 +262,9 @@ def entry_change_view(request,fund_id,entry_id,operation):
                 data.pop(key,None)
         try:
             if request.POST.get("preview"):
-                confirm_change(raw,fund_id,entry_id,operation,data,posted["preview"])
+                confirm_change(raw,fund_id,entry_id,operation,data,posted["preview"],_unit_correction=unit_correction)
                 return redirect("finance_entry_detail",fund_id=fund_id,entry_id=entry_id)
-            result = preview_change(raw,fund_id,entry_id,operation,data)
+            result = preview_change(raw,fund_id,entry_id,operation,data,_unit_correction=unit_correction)
             context["preview"] = result
             context["changes"] = [{"label":LABELS[key],"before":result["before"][key],
                                     "after":result["after"][key]} for key in
