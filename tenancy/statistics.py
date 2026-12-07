@@ -645,7 +645,7 @@ def base_overview(raw, day=None, *, unit_id=None, state="active", capacity="", g
 
 
 def _base_overview(p, day=None, *, unit_id=None, state="active", capacity="", gender="",
-                  age_min=None, age_max=None):
+                  age_min=None, age_max=None, _detail_sets=None):
     """As-of attendance, not church membership; no detail or export grant."""
     from .models import BaseAttendance
     from .people import age_at
@@ -777,6 +777,8 @@ def _base_overview(p, day=None, *, unit_id=None, state="active", capacity="", ge
                 else:
                     ages["distribution"][age] = ages["distribution"].get(age, 0) + 1
         count = len(official) + len(external)
+        if _detail_sets is not None:
+            _detail_sets[unit.pk] = {"total":official | external,"official":official,"external":external}
         rows.append({"id": unit.pk, "kind": unit.kind, "current_name": unit.name,
                      "total": count, "official": len(official), "external": len(external),
                      "unknown": unknown, "gender": demographic, "ages": ages, "complete": unknown == 0})
@@ -926,6 +928,59 @@ def _leadership_summary(p, day=None, *, unit_id=None, service_form=None, role_ki
         "visible_people":len(unique),"visible_assignments":sum(assignments.values()),
         "visible_multi_assignment_people":sum(n>=2 for n in assignments.values()),
         "complete":not any(row["people"] is None for row in unit_rows)}
+
+
+def base_detail_allowed(p, day, unit_id, state):
+    if type(unit_id) is not int or not 0<unit_id<=9223372036854775807:
+        return False
+    unit=OrganizationUnit.objects.filter(tenant_id=p.tenant_id,pk=unit_id,kind__in=("hn","dn")).first()
+    if unit is None:
+        return False
+    church=Scope("church",p.tenant_id)
+    required=[("report.view",""),("org.view","")]
+    historical=day<timezone.localdate()
+    if historical or state=="inactive":
+        required.append(("audit.view","history"))
+    full=all(permission_tuple_exists(p,church,a,f) for a,f in required)
+    if not unit.active and (not historical or not full):
+        return False
+    authority=church if full else Scope("unit",unit.pk)
+    rights=required+[("report.detail",""),("report.detail","identity"),("report.detail","state"),
+        ("person.view","identity"),("person.view","state")]
+    return all(permission_tuple_exists(p,authority,a,f) for a,f in rights)
+
+
+def base_detail(p, day, *, unit_id, state="active", capacity="", gender="", age_min=None, age_max=None, page=None):
+    """Exact per-base membership, including external attendees; no church roster inference."""
+    from django.core.paginator import Paginator
+    if type(day) is not date or day>timezone.localdate() or state not in ("active","inactive"):
+        raise ValidationError("Ngày hoặc trạng thái cơ sở không hợp lệ.")
+    if not base_detail_allowed(p,day,unit_id,state):
+        raise PermissionDenied()
+    sets={}
+    data=_base_overview(p,day,unit_id=unit_id,state=state,capacity=capacity,gender=gender,
+        age_min=age_min,age_max=age_max,_detail_sets=sets)
+    row=next((row for row in data["units"] if row["id"]==unit_id),None)
+    if row is None or row["total"] is None or unit_id not in sets:
+        raise PermissionDenied()
+    source=sets[unit_id]
+    people=Person.objects.filter(tenant_id=p.tenant_id,pk__in=source["total"])
+    pager=Paginator(people.order_by("pk"),50)
+    if pager.count!=row["total"]:
+        raise ValidationError("Nguồn chi tiết chưa khớp tổng, cần đối chiếu.")
+    result=pager.get_page(page)
+    batch=Person.objects.filter(tenant_id=p.tenant_id,pk__in=[person.pk for person in result.object_list])
+    names=_field_values(p,batch,day,"full_name")
+    # External attendees must not be given a church member code; do not use
+    # today's code for someone who was external on the selected day.
+    codes=_field_values(p,batch.filter(pk__in=source["official"]),day,"member_code")
+    result.object_list=[{"name":names.get(person.pk) or "Không đủ dữ liệu",
+        "code":(codes.get(person.pk) or "Không đủ dữ liệu") if person.pk in source["official"] else "—",
+        "capacity":"official" if person.pk in source["official"] else "external"}
+        for person in result.object_list]
+    return {"page":result,"label":row["current_name"],"unit_id":unit_id,"as_of":day.isoformat(),
+        "state":state,"capacity":capacity,"gender":gender,"age_min":age_min,"age_max":age_max,
+        "unknown":row["unknown"]}
 
 
 def dashboard_choices(p):
