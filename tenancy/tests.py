@@ -6417,7 +6417,7 @@ class RegistrationTests(TransactionTestCase):
             self.assertContains(client.get(f"/people/{child}/",secure=True),"Fixture mother")
             self.assertContains(client.get(f"/people/{child}/",secure=True),"Fixture family")
             self.assertContains(client.get(f"/people/families/{pk}/",secure=True),"Fixture child")
-            from .families import family_list
+            from .families import family_list, family_summary
             from .models import OrganizationUnit,CpMembership,BnMembership,BaseAttendance
             from .scope_policy import Scope
             with tenant_transaction(tid):
@@ -6437,6 +6437,19 @@ class RegistrationTests(TransactionTestCase):
                     self.assertEqual(listed["stats"],{"total":1,"yes":1,"no":0,"unknown":0,"missing":0,"declared":1,"rate":100.0})
                 else:
                     self.assertIsNone(listed["stats"])
+            for selected in ("church","outside",cp.pk,bn.pk,hn.pk,dn.pk):
+                summary=family_summary(op_raw,scope=selected)
+                self.assertEqual(summary["total"],1)
+                if selected in ("church",bn.pk):
+                    self.assertEqual(summary["stats"]["declared"],1)
+                    self.assertEqual(summary["stats"]["yes"],1)
+                else:
+                    self.assertIsNone(summary["stats"])
+            self.assertEqual(family_summary(op_raw)["linked_people"],2)
+            self.assertIsNone(family_summary(op_raw,state="deceased")["stats"]["rate"])
+            self.assertEqual(family_summary(op_raw,gender="male")["total"],1)
+            with self.assertRaises(PermissionDenied):
+                family_summary(raw)
             self.assertEqual(family_list(op_raw,1,{"scope":str(cp.pk),"q":"Fixture child"})["page"].paginator.count,0)
             self.assertEqual(family_list(op_raw,1,{"scope":str(bn.pk),"q":"Fixture child"})["page"].paginator.count,1)
             self.assertIsNone(family_list(op_raw,1,{"scope":"church","q":"No match"})["stats"]["rate"])
@@ -6450,6 +6463,10 @@ class RegistrationTests(TransactionTestCase):
                 ("org.view",""),("family.view","family"),("person.view","identity"),("person.view","state"),("person.view","family")])
             scope_grant=create_grant(raw,member.pk,scope_group,scope=Scope("unit",hn.pk))
             revoke_grant(raw,grant,"Test scoped only")
+            with self.assertRaises(PermissionDenied):
+                family_summary(op_raw,scope=hn.pk)
+            with self.assertRaises(PermissionDenied):
+                family_summary(op_raw)
             self.assertEqual(family_list(op_raw,1,{"scope":str(hn.pk)})["page"].paginator.count,1)
             self.assertIsNone(family_list(op_raw,1,{"scope":str(hn.pk)})["stats"])
             self.assertEqual(client.get(f"/people/families/?scope={dn.pk}",secure=True).status_code,403)
@@ -6516,6 +6533,15 @@ class RegistrationTests(TransactionTestCase):
                 preview_transfer(op_raw,pk,transfer)
             totals=family_list(op_raw,1,{"scope":"church"})["stats"]
             self.assertEqual((totals["total"],totals["yes"],totals["missing"],totals["declared"]),(2,2,1,1))
+            summary=family_summary(op_raw)
+            self.assertEqual((summary["total"],summary["stats"]["yes"],summary["stats"]["missing"],
+                summary["stats"]["declared"]),(2,2,1,1))
+            from datetime import date, timedelta
+            with patch("django.utils.timezone.localdate",return_value=timezone.localdate()+timedelta(days=1)):
+                historical=family_summary(op_raw,day=date.fromisoformat(day))
+                self.assertEqual(historical["stats"]["declared"],1)
+                self.assertEqual(historical["stats"]["history_missing"],0)
+                self.assertEqual(historical["total"],2)
             # D-094 / TC-TH-15l: importing people must not create, merge,
             # relink or modify either existing family, even with matching
             # addresses or a confirmed different person with the same name.
@@ -6616,6 +6642,9 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(FamilyRepresentative.objects.filter(family_id=pk).count(),2)
             edit_state(child,"deceased")
             self.assertTrue(detail(op_raw,pk,1)["waiting"])
+            waiting=family_summary(op_raw,state="all")
+            self.assertEqual(waiting["total"],2)
+            self.assertEqual(waiting["stats"]["declared"],1)
             self.assertContains(client.get(f"/people/{mother}/",secure=True),"Chờ chọn Người đại diện")
             transfer_preview=preview_transfer(op_raw,pk,transfer)
             self.assertFalse(transfer_preview["closing"])
@@ -6647,6 +6676,7 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 self.assertIsNotNone(Family.objects.get(pk=pk).closed_on)
                 self.assertFalse(FamilyMember.objects.filter(family_id=pk,valid_to__isnull=True).exists())
+            self.assertEqual(family_summary(op_raw,state="all")["total"],1)
             # FR-TH-15h: split into a new household atomically, with explicit roles.
             from .families import preview_split,confirm_split
             from .models import PersonVersion
