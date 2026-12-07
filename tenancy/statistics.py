@@ -965,6 +965,10 @@ def report_dashboard(p, day, *, selection="all"):
     church = Scope("church", p.tenant_id)
     historical = day < timezone.localdate()
     church_history = not historical or permission_tuple_exists(p, church, "audit.view", "history")
+    unit_history = not historical or (unit is not None and (
+        (church_history and all(permission_tuple_exists(p,church,a) for a in ("report.view","org.view"))) or
+        (not all(permission_tuple_exists(p,church,a) for a in ("report.view","org.view")) and
+         permission_tuple_exists(p,Scope("unit",uid),"audit.view","history"))))
     sections = []
     def metric(label, value):
         return {"label":label,"value":value if value is not None else "Không đủ dữ liệu"}
@@ -980,7 +984,7 @@ def report_dashboard(p, day, *, selection="all"):
             return None
     if unit is None or unit.kind == "cp":
         branch = uid if unit else "church"
-        if unit or church_history:
+        if (unit and unit_history) or (unit is None and church_history):
             d = permitted(lambda:_population_summary(p,day,branch=branch))
             if d is not None:
                 rows = metrics(d,[("total","Tín Hữu chính thức"),("missing_state","Thiếu trạng thái")])
@@ -1005,7 +1009,7 @@ def report_dashboard(p, day, *, selection="all"):
             if not d["partial_scope"]:
                 rows += metrics(d,[("church_active","Đang sinh hoạt HT"),("outside_active","Ngoài Chi Phái"),("difference","Chênh lệch đối chiếu")])
             add("Chi Phái",d,rows,note="Đang sinh hoạt; tên đơn vị hiện tại.")
-    if (unit is None and church_history) or (unit and unit.kind=="bn"):
+    if (unit is None and church_history) or (unit and unit.kind=="bn" and unit_history):
         d = permitted(lambda:_bn_overview(p,day,unit_id=uid))
         if d is not None:
             rows=[]
