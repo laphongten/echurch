@@ -5592,6 +5592,32 @@ class RegistrationTests(TransactionTestCase):
             revoke_grant(raw,history_grant,"State history fixture complete")
             self.assertEqual(client.get(f"/people/{pk}/history/",secure=True).status_code,403)
             revoke_grant(raw,list_grant,"State list fixture complete")
+            # A returning inactive member keeps the old interval until the
+            # authorized state transition, then uses the promoted rule set.
+            from .models import AgeRule,AgeRuleVersion
+            with tenant_transaction(tid):
+                old_version=AgeRuleVersion.objects.get(state="current")
+                old_rules=list(AgeRule.objects.filter(version=old_version).order_by("pk").values())
+                old_link=BnMembership.objects.get(person_id=male_pk,valid_to__isnull=True,kind="primary")
+                self.assertEqual(old_link.department_id,adult)
+                old_version.state="retired"
+                old_version.save(update_fields=["state"])
+                number=AgeRuleVersion.objects.order_by("-number").values_list("number",flat=True).first()+1
+                promoted=AgeRuleVersion.objects.create(tenant_id=tid,number=number,state="current",
+                    effective_on=timezone.localdate(),retiring_department_ids=[adult])
+                AgeRule.objects.create(tenant_id=tid,version=promoted,department_id=child,min_age=0)
+            returning_grant=create_grant(raw,member.pk,gid)
+            returning={"effective_on":day,"state":"active"}
+            reviewed=preview_edit(op_raw,male_pk,"state",returning)
+            with tenant_transaction(tid):
+                self.assertIsNone(BnMembership.objects.get(pk=old_link.pk).valid_to)
+            confirm_edit(op_raw,male_pk,"state",returning,reviewed["token"])
+            with tenant_transaction(tid):
+                self.assertEqual(BnMembership.objects.get(person_id=male_pk,kind="primary",valid_to__isnull=True).department_id,child)
+                self.assertIsNotNone(BnMembership.objects.get(pk=old_link.pk).valid_to)
+                self.assertEqual(list(AgeRule.objects.filter(version=old_version).order_by("pk").values()),old_rules)
+                self.assertEqual(MemberState.objects.get(person_id=male_pk,valid_to__isnull=True).state,"active")
+            revoke_grant(raw,returning_grant,"Retired band return fixture complete")
             # TC-TH-13d: no dedicated care/visitation module or routes in
             # the current MVP, only the approved spiritual classification.
             from django.apps import apps
