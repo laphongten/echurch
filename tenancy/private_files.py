@@ -252,11 +252,11 @@ def storage_inventory(*, now=None):
     with private_dir() as directory:
         candidates=set()
         for name in os.listdir(directory):
-            if not name.endswith(".png"):
+            if not name.endswith((".png",".pdf")):
                 continue
             try:
                 key=uuid.UUID(hex=name[8:-4] if name.startswith("receipt-") else name[:-4])
-                if name not in (filename(key),receipt_filename(key)):
+                if name not in (filename(key),receipt_filename(key),receipt_filename(key,"application/pdf")):
                     continue
                 info=os.stat(name,dir_fd=directory,follow_symlinks=False)
             except (ValueError,FileNotFoundError):
@@ -270,8 +270,8 @@ def storage_inventory(*, now=None):
                 if not Tenant.objects.select_for_update().filter(pk=tid).exists():
                     raise PermissionDenied("Private-file inventory registry mismatch.")
                 for model,namer in ((PrivateFile,filename),(EntryReceipt,receipt_filename),(TransferReceipt,receipt_filename)):
-                    for key,size in model.objects.filter(tenant_id=tid).values_list("storage_key","size").iterator(chunk_size=1000):
-                        name=namer(key)
+                    for key,size,media_type in model.objects.filter(tenant_id=tid).values_list("storage_key","size","media_type").iterator(chunk_size=1000):
+                        name=namer(key) if model is PrivateFile else namer(key,media_type)
                         candidates.discard(name)
                         try:
                             info=os.stat(name,dir_fd=directory,follow_symlinks=False)

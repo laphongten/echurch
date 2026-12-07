@@ -1,7 +1,6 @@
 """Private image receipt attachments under exact fund/entry authorization.
 
-PDF is deliberately rejected until a safe PDF parser/validation pipeline exists.
-Images are canonicalized, and immutable bytes are written before the DB link.
+PDF is checked by the bounded static validator. Images are canonicalized, and immutable bytes are written before the DB link.
 An uncertain commit leaves a private orphan for inventory, never public media.
 """
 from contextlib import nullcontext
@@ -26,6 +25,8 @@ from .ledger import digest, entry_state, locked_fund
 from .models import EntryReceipt, FinEntry, FinEntryRevision, FundPeriod
 from .privacy import receipt_read_allowed
 from .services import writable
+from .pdf_receipt import validate_pdf, PDF_MAX_BYTES
+from pathlib import Path
 
 MAX_BYTES=999_999  # D-112: strictly below 1 decimal MB for new images.
 LEGACY_READ_MAX_BYTES=10*1024*1024  # Preserve access to previously valid receipts.
@@ -39,12 +40,33 @@ class AttachForm(forms.Form):
     remove_ids=forms.JSONField(required=False)
 
 
-def receipt_filename(key):
-    return "receipt-"+key.hex+".png"
+def receipt_filename(key, media_type="image/png"):
+    suffix={"image/png":".png","application/pdf":".pdf"}.get(media_type)
+    if suffix is None:
+        raise ValidationError("Loại chứng từ không hợp lệ.")
+    return "receipt-"+key.hex+suffix
+
+
+def receipt_media_type(blob):
+    if blob.startswith(b"%PDF-"):
+        return "application/pdf"
+    if blob.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    raise ValidationError("Loại chứng từ không hợp lệ.")
+
+
+def canonical_receipt(upload):
+    if Path(upload.name).suffix.lower()==".pdf":
+        return validate_pdf(upload)
+    return canonical_image(upload,max_bytes=MAX_BYTES)
 
 
 def receipt_metadata(blobs):
-    return [{"size":len(blob),"digest":hashlib.sha256(blob).hexdigest()} for blob in blobs]
+    # Preserve the original PNG request digest for idempotent retries across
+    # the upgrade. The digest already binds all bytes; PDF adds its new type.
+    return [dict({"size":len(blob),"digest":hashlib.sha256(blob).hexdigest()},
+                 **({"media_type":"application/pdf"} if receipt_media_type(blob)=="application/pdf" else {}))
+            for blob in blobs]
 
 
 def prepare_initial(principal,fund,uploads):
@@ -54,7 +76,7 @@ def prepare_initial(principal,fund,uploads):
         raise ValidationError("Tối đa 5 chứng từ mỗi giao dịch.")
     if not permission_tuple_exists(principal,Scope("fund",fund.pk),"finance.create","receipt"):
         raise PermissionDenied()
-    return [canonical_image(upload,max_bytes=MAX_BYTES) for upload in uploads]
+    return [canonical_receipt(upload) for upload in uploads]
 
 
 def store_receipts(principal,fund,entry,blobs):
@@ -66,7 +88,7 @@ def store_receipts(principal,fund,entry,blobs):
         for blob,meta in zip(blobs,metadata):
             key=uuid.uuid4()
             try:
-                fd=os.open(receipt_filename(key),os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=directory)
+                fd=os.open(receipt_filename(key,meta.get('media_type','image/png')),os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=directory)
                 with os.fdopen(fd,"wb") as output:
                     output.write(blob)
                     output.flush()
@@ -75,7 +97,7 @@ def store_receipts(principal,fund,entry,blobs):
             except OSError as exc:
                 raise ValidationError("Không lưu được chứng từ vào kho riêng tư.") from exc
             row=EntryReceipt.objects.create(tenant_id=fund.tenant_id,fund=fund,entry=entry,
-                storage_key=key,media_type="image/png",size=meta["size"],digest=meta["digest"],
+                storage_key=key,media_type=meta.get("media_type","image/png"),size=meta["size"],digest=meta["digest"],
                 uploader_id=principal.account_id)
             ids.append(row.pk)
     return ids
@@ -109,7 +131,7 @@ def prepare(principal,fund,entry_id,data,uploads):
     existing=current.count()-len(remove)
     if not isinstance(uploads,(list,tuple)) or len(uploads)>MAX_FILES-existing or (not uploads and not remove):
         raise ValidationError("Tối đa 5 chứng từ mỗi giao dịch.")
-    blobs=[canonical_image(upload,max_bytes=MAX_BYTES) for upload in uploads]
+    blobs=[canonical_receipt(upload) for upload in uploads]
     if blobs and quota(principal)["used"]+sum(map(len,blobs))>QUOTA_BYTES:
         raise ValidationError("Kho riêng tư đã đầy (5 GiB).")
     marker=AuditEvent.objects.filter(tenant_id=principal.tenant_id).aggregate(last=Max("pk"))["last"]
@@ -178,7 +200,7 @@ def download_receipt(raw,fund_id,entry_id,receipt_id,*,history=False):
             raise PermissionDenied()
         try:
             with private_dir() as directory:
-                fd=os.open(receipt_filename(row.storage_key),os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=directory)
+                fd=os.open(receipt_filename(row.storage_key,row.media_type),os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=directory)
                 with os.fdopen(fd,"rb") as source:
                     info=os.fstat(source.fileno())
                     if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid() or stat.S_IMODE(info.st_mode)&0o077 or info.st_size!=row.size or not 0<row.size<=LEGACY_READ_MAX_BYTES:
@@ -186,9 +208,9 @@ def download_receipt(raw,fund_id,entry_id,receipt_id,*,history=False):
                     blob=source.read(LEGACY_READ_MAX_BYTES+1)
         except (OSError,ValidationError) as exc:
             raise PermissionDenied() from exc
-        if len(blob)!=row.size or hashlib.sha256(blob).hexdigest()!=row.digest:
+        if len(blob)!=row.size or hashlib.sha256(blob).hexdigest()!=row.digest or receipt_media_type(blob)!=row.media_type:
             raise PermissionDenied()
         AuditEvent.objects.create(tenant_id=fund.tenant_id,actor_id=principal.account_id,
             action="finance.receipt_download",object_kind="entry_receipt",object_id=str(row.pk),
             result="success",after={"fund_id":fund.pk,"entry_id":entry_id})
-        return {"content":blob,"media_type":row.media_type,"filename":"chung-tu.png"}
+        return {"content":blob,"media_type":row.media_type,"filename":"chung-tu.pdf" if row.media_type=="application/pdf" else "chung-tu.png"}

@@ -293,14 +293,19 @@ class FinanceReportHTTPTests(TransactionTestCase):
                 self.assertLess(len(jpg.getvalue()),1_000_000)
                 expands=SimpleUploadedFile("fixture.jpg",jpg.getvalue(),content_type="image/jpeg")
                 self.assertEqual(client.post(url,dict(initial,receipts=[expands]),secure=True).status_code,400)
-                preview=client.post(url,dict(initial,receipts=[image_upload(),image_upload("blue")]),secure=True)
-                self.assertContains(preview,"Đã kiểm tra 2 ảnh")
+                from .test_pdf_receipt import pdf_bytes
+                pdf_blob=pdf_bytes()
+                def pdf_upload():
+                    return SimpleUploadedFile("fixture.pdf",pdf_blob,content_type="application/pdf")
+                preview=client.post(url,dict(initial,receipts=[image_upload(),pdf_upload()]),secure=True)
+                self.assertContains(preview,"Đã kiểm tra 2 tệp chứng từ")
                 token=preview.context["preview"]["token"]
                 self.assertEqual(client.post(url,dict(initial,preview=token),secure=True).status_code,400)
-                self.assertEqual(client.post(url,dict(initial,preview=token,receipts=[image_upload(),image_upload("blue")]),secure=True).status_code,302)
+                self.assertEqual(client.post(url,dict(initial,preview=token,receipts=[image_upload(),pdf_upload()]),secure=True).status_code,302)
                 with tenant_transaction(tid):
                     attached=FinEntry.objects.get(fund=fund,amount=26)
                     first=EntryReceipt.objects.filter(entry=attached).order_by("pk").first()
+                    pdf_record=EntryReceipt.objects.get(entry=attached,media_type="application/pdf")
                 listing=reverse("finance_receipts",args=[fund.pk,attached.pk])
                 change=reverse("finance_receipt_change",args=[fund.pk,attached.pk])
                 file_url=reverse("finance_receipt_file",args=[fund.pk,attached.pk,first.pk])
@@ -310,6 +315,13 @@ class FinanceReportHTTPTests(TransactionTestCase):
                 self.assertIn("attachment",download["Content-Disposition"])
                 self.assertIn("no-store",download["Cache-Control"])
                 self.assertTrue(download.content.startswith(bytes([137])+b"PNG"))
+                pdf_url=reverse("finance_receipt_file",args=[fund.pk,attached.pk,pdf_record.pk])
+                pdf_response=client.get(pdf_url,secure=True)
+                self.assertEqual(pdf_response.status_code,200)
+                self.assertEqual(pdf_response["Content-Type"],"application/pdf")
+                self.assertIn("attachment",pdf_response["Content-Disposition"])
+                self.assertEqual(pdf_response.content,pdf_blob)
+                self.assertEqual(client.post(url,dict(initial,preview=token,receipts=[image_upload(),pdf_upload()]),secure=True).status_code,302)
                 self.assertEqual(client.get(reverse("finance_receipt_file",args=[fund.pk,entry.pk,first.pk]),secure=True).status_code,403)
                 change_data={"csrfmiddlewaretoken":fields["csrfmiddlewaretoken"],"expected_version":"1","reason":"Receipt fixture","remove":[str(first.pk)]}
                 preview=client.post(change,dict(change_data,receipts=[image_upload("green")]),secure=True)
@@ -330,6 +342,7 @@ class FinanceReportHTTPTests(TransactionTestCase):
                     # Restore the original fixture permissions for subsequent tests.
                     GroupPermission.objects.filter(group=group,action_code__in=["finance.edit","finance.detail","audit.view"]).delete()
                 self.assertEqual(client.get(file_url+"?history=1",secure=True).status_code,403)
+                self.assertEqual(client.get(pdf_url,secure=True).status_code,403)
             duplicate=client.post(url,dict(fields,request_id=str(uuid.uuid4())),secure=True)
             self.assertContains(duplicate,"Có dấu hiệu trùng giao dịch")
             detail=reverse("finance_entry_detail",args=[fund.pk,entry.pk])

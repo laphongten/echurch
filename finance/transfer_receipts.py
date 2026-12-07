@@ -17,7 +17,7 @@ from tenancy.scope_policy import Scope, permission_tuple_exists, scoped_access
 from .ledger import digest, check_date_and_period
 from .models import FundTransfer, TransferReceipt
 from .privacy import receipt_read_allowed
-from .receipts import AttachForm, MAX_BYTES, MAX_FILES, receipt_filename, receipt_metadata
+from .receipts import AttachForm, MAX_BYTES, MAX_FILES, receipt_filename, receipt_metadata, canonical_receipt, receipt_media_type, PDF_MAX_BYTES
 from .services import writable
 from .transfers import pair
 
@@ -67,7 +67,7 @@ def prepare_initial(p, source, target, uploads):
         raise PermissionDenied()
     if not isinstance(uploads, (list, tuple)) or len(uploads) > MAX_FILES:
         raise ValidationError("Tối đa 5 chứng từ mỗi giao dịch.")
-    blobs = [canonical_image(upload, max_bytes=MAX_BYTES) for upload in uploads]
+    blobs = [canonical_receipt(upload) for upload in uploads]
     if quota(p)["used"] + sum(map(len, blobs)) > QUOTA_BYTES:
         raise ValidationError("Kho riêng tư đã đầy (5 GiB).")
     return blobs
@@ -94,7 +94,7 @@ def prepare(p, fund, transfer_id, data, uploads):
         raise PermissionDenied()
     if not isinstance(uploads, (list, tuple)) or len(uploads) > MAX_FILES-current.count()+len(remove) or (not uploads and not remove):
         raise ValidationError("Tối đa 5 chứng từ mỗi giao dịch.")
-    blobs = [canonical_image(upload, max_bytes=MAX_BYTES) for upload in uploads]
+    blobs = [canonical_receipt(upload) for upload in uploads]
     if blobs and quota(p)["used"] + sum(map(len, blobs)) > QUOTA_BYTES:
         raise ValidationError("Kho riêng tư đã đầy (5 GiB).")
     proof = {"tenant":p.tenant_id, "actor":p.account_id, "transfer":row.pk,
@@ -113,7 +113,7 @@ def store(p, row, blobs):
         for blob, meta in zip(blobs, receipt_metadata(blobs)):
             key = uuid.uuid4()
             try:
-                fd = os.open(receipt_filename(key), os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW, 0o600, dir_fd=directory)
+                fd = os.open(receipt_filename(key,meta.get('media_type','image/png')), os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW, 0o600, dir_fd=directory)
                 with os.fdopen(fd, "wb") as output:
                     output.write(blob)
                     output.flush()
@@ -122,7 +122,7 @@ def store(p, row, blobs):
             except OSError as exc:
                 raise ValidationError("Không lưu được chứng từ vào kho riêng tư.") from exc
             record = TransferReceipt.objects.create(tenant_id=p.tenant_id, transfer=row, storage_key=key,
-                media_type="image/png", size=meta["size"], digest=meta["digest"], uploader_id=p.account_id)
+                media_type=meta.get("media_type","image/png"), size=meta["size"], digest=meta["digest"], uploader_id=p.account_id)
             ids.append(record.pk)
     return ids
 
@@ -171,17 +171,17 @@ def download_receipt(raw, source_id, transfer_id, receipt_id, *, history=False):
             raise PermissionDenied()
         try:
             with private_dir() as directory:
-                fd = os.open(receipt_filename(record.storage_key), os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK, dir_fd=directory)
+                fd = os.open(receipt_filename(record.storage_key,record.media_type), os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK, dir_fd=directory)
                 with os.fdopen(fd, "rb") as source:
                     info = os.fstat(source.fileno())
-                    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode)&0o077 or info.st_size != record.size or not 0 < record.size <= MAX_BYTES:
+                    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or stat.S_IMODE(info.st_mode)&0o077 or info.st_size != record.size or not 0 < record.size <= (PDF_MAX_BYTES if record.media_type=='application/pdf' else MAX_BYTES):
                         raise PermissionDenied()
-                    blob = source.read(MAX_BYTES+1)
+                    blob = source.read(PDF_MAX_BYTES+1)
         except (OSError, ValidationError) as exc:
             raise PermissionDenied() from exc
-        if len(blob) != record.size or hashlib.sha256(blob).hexdigest() != record.digest:
+        if len(blob) != record.size or hashlib.sha256(blob).hexdigest() != record.digest or receipt_media_type(blob)!=record.media_type:
             raise PermissionDenied()
         AuditEvent.objects.create(tenant_id=p.tenant_id, actor_id=p.account_id, action="finance.transfer_receipt_download",
             object_kind="transfer_receipt", object_id=str(record.pk), result="success",
             after={"transfer_id":row.pk})
-        return {"content":blob,"media_type":record.media_type,"filename":"chung-tu-chuyen-quy.png"}
+        return {"content":blob,"media_type":record.media_type,"filename":"chung-tu-chuyen-quy.pdf" if record.media_type=="application/pdf" else "chung-tu-chuyen-quy.png"}

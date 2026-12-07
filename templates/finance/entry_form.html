@@ -12,9 +12,9 @@
 {% if selected_donor %}<p>Đã chọn: {{ selected_donor.name }} — {{ selected_donor.code }}</p>{% endif %}
 {% if donor_searched %}<ul>{% for person in donor_results %}<li>{{ person.full_name }} — {{ person.member_code }} <button type="submit" name="pick_donor" value="{{ person.pk }}" formnovalidate>Chọn</button></li>{% empty %}<li>Không tìm thấy Tín Hữu được phép chọn.</li>{% endfor %}</ul><p>Tối đa 30 kết quả; thu hẹp từ khóa nếu cần.</p>{% endif %}
 </fieldset>{% endif %}
-{% if can_upload_receipts %}<label for="receipts">Ảnh chứng từ (tùy chọn)</label><input type="file" id="receipts" name="receipts" accept="image/png,image/jpeg" multiple><p>Tối đa 5 ảnh PNG/JPEG, dưới 1 MB mỗi ảnh. PDF chưa hỗ trợ. Chọn người dâng trước khi chọn ảnh.</p>{% endif %}
-{% if receipt_reselect %}<p role="alert">Hãy chọn lại ảnh chứng từ sau khi tìm người dâng.</p>{% endif %}
-{% if preview %}<h2>Xác nhận giao dịch</h2>{% if receipt_count %}<p role="alert">Đã kiểm tra {{ receipt_count }} ảnh. Chọn lại đúng các ảnh này để xác nhận.</p>{% endif %}
+{% if can_upload_receipts %}<label for="receipts">Chứng từ (tùy chọn)</label><input type="file" id="receipts" name="receipts" accept="image/png,image/jpeg,application/pdf" multiple><p>Tối đa 5 chứng từ, ảnh PNG/JPEG dưới 1 MB, PDF tối đa 10 MiB/tệp. PDF tối đa 10 MiB/tệp, chỉ tải xuống. Chọn người dâng trước khi chọn tệp.</p>{% endif %}
+{% if receipt_reselect %}<p role="alert">Hãy chọn lại tệp chứng từ sau khi tìm người dâng.</p>{% endif %}
+{% if preview %}<h2>Xác nhận giao dịch</h2>{% if receipt_count %}<p role="alert">Đã kiểm tra {{ receipt_count }} tệp chứng từ. Chọn lại đúng các tệp này để xác nhận.</p>{% endif %}
 {% if preview.duplicate_warning %}<p role="alert"><strong>Cảnh báo:</strong> Có dấu hiệu trùng giao dịch. Hãy kiểm tra lại, chỉ xác nhận nếu đây là giao dịch riêng biệt.</p>{% endif %}
 {% if changes %}<dl>{% for change in changes %}<dt>{{ change.label }}</dt><dd>Trước: {{ change.before }} · Sau: {{ change.after }}</dd>{% endfor %}</dl>{% endif %}
 <p>Kiểm tra lại nội dung đã nhập. Nếu chỉnh sửa, cần xem trước lại.</p><input type="hidden" name="preview" value="{{ preview.token }}"><button type="submit">Xác nhận và lưu</button> <a href="{{ request.path }}">Hủy / xem trước lại</a>

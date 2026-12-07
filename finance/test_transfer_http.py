@@ -395,7 +395,7 @@ class FinanceTransferHTTPTests(TransactionTestCase):
             self.assertContains(client.get(url,secure=True),"Chứng từ tùy chọn")
             post = dict(data,csrfmiddlewaretoken=client.cookies["csrftoken"].value)
             initial = client.post(url,dict(post,receipts=upload()),secure=True)
-            self.assertContains(initial,"Đã kiểm tra 1 ảnh")
+            self.assertContains(initial,"Đã kiểm tra 1 tệp chứng từ")
             token = initial.context["preview"]["token"]
             self.assertEqual(client.post(url,dict(post,preview=token,receipts=upload("blue")),secure=True).status_code,400)
             self.assertEqual(client.post(url,dict(post,preview=token,receipts=upload()),secure=True).status_code,302)
@@ -407,6 +407,26 @@ class FinanceTransferHTTPTests(TransactionTestCase):
             self.assertContains(client.get(listing,secure=True),"Chứng từ "+str(first_receipt))
             self.assertEqual(client.get(file_url,secure=True).status_code,200)
             self.assertEqual(client.get(file_url,secure=True)["X-Content-Type-Options"],"nosniff")
+            from .test_pdf_receipt import pdf_bytes
+            # Use a stable PDF fixture for both preview and confirmation.
+            pdf_blob=pdf_bytes()
+            def pdf_upload():
+                return SimpleUploadedFile("fixture.pdf",pdf_blob,content_type="application/pdf")
+            pdf_fields=dict(post,request_id=str(uuid.uuid4()),amount=1)
+            pdf_preview=client.post(url,dict(pdf_fields,receipts=pdf_upload()),secure=True)
+            self.assertContains(pdf_preview,"Đã kiểm tra 1 tệp chứng từ")
+            self.assertEqual(client.post(url,dict(pdf_fields,preview=pdf_preview.context["preview"]["token"],receipts=pdf_upload()),secure=True).status_code,302)
+            with tenant_transaction(tid):
+                pdf_transfer=FundTransfer.objects.get(request_id=pdf_fields["request_id"])
+                pdf_record=TransferReceipt.objects.get(transfer=pdf_transfer)
+                self.assertEqual(pdf_record.media_type,"application/pdf")
+            pdf_url=reverse("finance_transfer_receipt_file",args=[source.pk,pdf_transfer.pk,pdf_record.pk])
+            response=client.get(pdf_url,secure=True)
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response["Content-Type"],"application/pdf")
+            self.assertIn("attachment",response["Content-Disposition"])
+            self.assertEqual(response.content,pdf_blob)
+
             attach = {"expected_version":1,"reason":"Fixture attachment"}
             with tenant_transaction(tid):
                 grant = AccessGrant.objects.get(group=group,scope_fund=target)
@@ -443,7 +463,7 @@ class FinanceTransferHTTPTests(TransactionTestCase):
                 download_receipt(raw,source.pk,transfer,ids[0])
             self.assertTrue(download_receipt(raw,source.pk,transfer,ids[0],history=True)["content"])
             with tenant_transaction(tid):
-                self.assertEqual((balance_at(source,day),balance_at(target,day)),(75,125))
+                self.assertEqual((balance_at(source,day),balance_at(target,day)),(74,126))
                 self.assertEqual(FundTransfer.objects.get(pk=transfer).version,3)
                 self.assertTrue(TransferReceipt.objects.get(pk=ids[0]).retired_at)
                 self.assertFalse(FinEntry.objects.exists())
@@ -453,18 +473,19 @@ class FinanceTransferHTTPTests(TransactionTestCase):
                       "reason":"Fixture settlement","csrfmiddlewaretoken":client.cookies["csrftoken"].value}
             self.assertContains(client.get(settlement,secure=True),"Chứng từ tùy chọn")
             self.assertEqual(client.post(zero_url,dict(fields,fixed_id="",receipts=upload()),secure=True).status_code,400)
-            preview = client.post(settlement,dict(fields,receipts=upload()),secure=True)
-            self.assertContains(preview,"Đã kiểm tra 1 ảnh")
-            self.assertEqual(client.post(settlement,dict(fields,preview=preview.context["preview"]["token"],receipts=upload()),secure=True).status_code,302)
+            preview = client.post(settlement,dict(fields,receipts=pdf_upload()),secure=True)
+            self.assertContains(preview,"Đã kiểm tra 1 tệp chứng từ")
+            self.assertEqual(client.post(settlement,dict(fields,preview=preview.context["preview"]["token"],receipts=pdf_upload()),secure=True).status_code,302)
             with tenant_transaction(tid):
                 season.refresh_from_db()
                 self.assertEqual(season.state,"closed")
                 settled=FundTransfer.objects.get(source=season,target=source)
-                self.assertEqual(TransferReceipt.objects.filter(transfer=settled).count(),1)
-                self.assertEqual((balance_at(source,day),balance_at(season,day)),(95,0))
+                self.assertEqual(TransferReceipt.objects.filter(transfer=settled,media_type="application/pdf").count(),1)
+                self.assertEqual((balance_at(source,day),balance_at(season,day)),(94,0))
                 replacement.revoked_at = timezone.now()
                 replacement.save(update_fields=["revoked_at"])
             with self.assertRaises(PermissionDenied):
                 list_receipts(raw,source.pk,transfer,history=True)
             self.assertEqual(client.get(listing,secure=True).status_code,403)
             self.assertEqual(client.get(file_url,secure=True).status_code,403)
+            self.assertEqual(client.get(pdf_url,secure=True).status_code,403)
