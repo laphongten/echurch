@@ -2953,6 +2953,28 @@ class RegistrationTests(TransactionTestCase):
                     Fund.objects.create(tenant_id=a, kind="unit", unit=foreign, name="Cross tenant")
                 with self.assertRaises(IntegrityError), transaction.atomic():
                     Fund.objects.create(tenant_id=a, kind="unit", unit=u1, name="Duplicate fund")
+                # A report accepts either full live tuple, never a field-only
+                # grant, different fund, foreign scope or revoked grant.
+                from finance.reports import can_report
+                from django.test.utils import CaptureQueriesContext
+                self.assertTrue(can_report(principal, f1))
+                with CaptureQueriesContext(connection) as denied_queries:
+                    self.assertFalse(can_report(principal, f2))
+                self.assertEqual(len(denied_queries), 2)
+                with self.assertRaises(PermissionDenied):
+                    can_report(principal, foreign_fund)
+                permission = GroupPermission.objects.get(group=group3, action_code="finance.view")
+                permission.action_code = "finance.monitor"
+                permission.save(update_fields=["action_code"])
+                self.assertTrue(can_report(principal, f1))
+                self.assertFalse(can_report(principal, f2))
+                permission.field_group = "donor"
+                permission.save(update_fields=["field_group"])
+                self.assertFalse(can_report(principal, f1))
+                permission.field_group = ""
+                permission.save(update_fields=["field_group"])
+                AccessGrant.objects.filter(group=group3).update(revoked_at=now)
+                self.assertFalse(can_report(principal, f1))
                 AccessGrant.objects.filter(group=group1).update(revoked_at=now)
                 self.assertFalse(permission_tuple_exists(principal, Scope("unit", u1.pk), "report.view", "contact"))
                 self.assertEqual(ChurchStructure.objects.count(), 3)
@@ -10956,9 +10978,6 @@ class RegistrationTests(TransactionTestCase):
                 entry_detail(raw,main.pk,row.pk)
             # Totals-only consumers must keep the exact ledger/period
             # projection while omitting only the unused category query.
-            from finance.reports import _fund_report
-            from django.db import connection
-            from django.test.utils import CaptureQueriesContext
             with tenant_transaction(tid):
                 fixture_fund=Fund.objects.get(pk=main.pk)
                 with CaptureQueriesContext(connection) as complete_queries:

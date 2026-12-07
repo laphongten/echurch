@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from accounts.models import SecurityEvent
 from tenancy.access import resolved_session
-from tenancy.scope_policy import Scope, permission_tuple_exists, scoped_access
+from tenancy.scope_policy import Scope, permission_any_action_exists, permission_tuple_exists, scoped_access
 from .models import FinCategory, FinEntry, Fund, FundAdjustment, FundPeriod, FundTransfer, FundVersion
 from .ledger import entry_state
 from .privacy import donor_read, project_entry
@@ -155,8 +155,7 @@ def _fund_report(fund, start, end, *, include_categories=True):
 
 def can_report(principal, fund):
     scope = Scope("fund", fund.pk)
-    return any(permission_tuple_exists(principal, scope, action)
-               for action in ("finance.view", "finance.monitor"))
+    return permission_any_action_exists(principal, scope, ("finance.view", "finance.monitor"))
 
 
 def selected_dates(fund, period, year=None, number=None, start=None, end=None):

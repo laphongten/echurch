@@ -44,8 +44,20 @@ def permission_tuple_exists(principal, scope, action, field_group="", *, now=Non
     return _resolved_tuple_exists(principal, scope, action, field_group, now=now)
 
 
+def permission_any_action_exists(principal, scope, actions, field_group="", *, now=None):
+    """Match any complete action tuple for one resolved scope and field group."""
+    resolve_scope(principal, scope)
+    return _resolved_permissions(principal, scope, field_group, now=now).filter(
+        action_code__in=actions).exists()
+
+
 def _resolved_tuple_exists(principal, scope, action, field_group="", *, now=None):
     """Internal only: target already resolved in the same locked transaction."""
+    return _resolved_permissions(principal, scope, field_group, now=now).filter(
+        action_code=action).exists()
+
+
+def _resolved_permissions(principal, scope, field_group, *, now=None):
     grants = effective_grants(principal.tenant_id, principal.member_id, now or timezone.now()).filter(
         scope_type=scope.kind, group__scope_types__contains=[scope.kind],
     )
@@ -54,7 +66,7 @@ def _resolved_tuple_exists(principal, scope, action, field_group="", *, now=None
     elif scope.kind == "fund":
         grants = grants.filter(scope_fund_id=scope.object_id)
     return GroupPermission.objects.filter(tenant_id=principal.tenant_id,
-        group_id__in=grants.values("group_id"), action_code=action, field_group=field_group).exists()
+        group_id__in=grants.values("group_id"), field_group=field_group)
 
 
 FINANCE_WRITE_ACTIONS = frozenset({
