@@ -1,6 +1,7 @@
 """Department and age configuration. No membership or period activation here."""
 import hashlib
 import json
+from datetime import timedelta
 
 from django import forms
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -576,6 +577,7 @@ def overview(raw, cutoff=None, page=None, *, result_cycle=None, result_page=None
             return [{"department_name": r.department.name, "subgroup_name": r.subgroup.name if r.subgroup_id else "",
                 **interval(r)} for r in AgeRule.objects.filter(version=version).select_related("department", "subgroup")
                 .order_by("department_id", "subgroup_id", "pk")] if version else []
+        primary_rows, table_proof = primary_age_table(principal)
         from .people import allowed
         can_preview = bool(draft and all(allowed(principal,"person.view",f) for f in ("identity","state")))
         impact = None
@@ -594,7 +596,9 @@ def overview(raw, cutoff=None, page=None, *, result_cycle=None, result_page=None
         cycle=AgeCycle.objects.filter(tenant_id=principal.tenant_id,state__in=["scheduled","running"]).first()
         notice=scheduled_preview(principal,page=page) if all(allowed(principal,"person.view",f) for f in ("identity","state")) else None
         return {"results":age_results(principal,cycle_id=result_cycle,page=result_page),"notice":notice,"cycle":cycle_snapshot(cycle),"cycle_editable":not cycle or (cycle.state=="scheduled" and cycle.cutoff_date>=timezone.localdate()),
-            "current": labels(current), "draft": labels(draft),
+            "current": sorted(labels(current),key=lambda r:(bool(r["subgroup_name"]),r["min_age"])), "draft": sorted(labels(draft),key=lambda r:(bool(r["subgroup_name"]),r["min_age"])),
+            "primary_rows":primary_rows,"table_proof":table_proof,
+            "execution_day":(cycle.cutoff_date+timedelta(days=1)).isoformat() if cycle else None,
             "retiring":list(OrganizationUnit.objects.filter(tenant_id=principal.tenant_id,pk__in=draft.retiring_department_ids,active=True).order_by("name").values_list("name",flat=True)) if draft else [],
             "valid": coverage(principal.tenant_id, draft), "initial": current is None, "snapshot": token,
             "can_preview":can_preview,"impact":impact,"impact_error":impact_error,
@@ -676,3 +680,59 @@ def designate_women(raw, department_id):
         unit.women_supplement=True
         unit.save(update_fields=["women_supplement"])
         audit(principal,"org.update",unit,{"women_supplement":False},{"women_supplement":True})
+
+
+def primary_age_table(principal):
+    """Current/draft source rows and a proof covering every editable band."""
+    tid=principal.tenant_id
+    current,draft=(version_for(tid,state) for state in ("current","draft"))
+    base=draft or current
+    retiring=set(base.retiring_department_ids) if base else set()
+    units=list(OrganizationUnit.objects.filter(tenant_id=tid,kind="bn",active=True,
+        department_mode="age").order_by("pk"))
+    rules={r.department_id:r for r in AgeRule.objects.filter(tenant_id=tid,
+        version=base,subgroup__isnull=True)} if base else {}
+    rows=[{"id":u.pk,"name":u.name,"min_age":rules[u.pk].min_age if u.pk in rules else None,
+           "max_age":rules[u.pk].max_age if u.pk in rules else None}
+          for u in units if u.pk not in retiring]
+    rows.sort(key=lambda row:(row["min_age"] is None,row["min_age"] or 0,row["id"]))
+    proof=hashlib.sha256(json.dumps([base.pk if base else None,version_proof_payload(tid,base),
+        [(u.pk,u.name) for u in units]],sort_keys=True).encode()).hexdigest()
+    return rows,proof
+
+
+def save_primary_age_table(raw, data):
+    """Save the whole primary band set atomically, to draft only."""
+    with authorized(raw,["org.view","age.configure"]) as (principal,_):
+        from .age_cycles import guard_age_edit
+        guard_age_edit(principal.tenant_id)
+        rows,proof=primary_age_table(principal)
+        if data.get("table_proof")!=proof:
+            raise ValidationError("Cấu hình đã thay đổi; tải lại trước khi lưu.")
+        keys={"table_proof"} | {f"{field}_{row['id']}" for row in rows for field in ("min","max")}
+        if set(data)!=keys or not rows:
+            raise ValidationError("Bảng khoảng tuổi không đầy đủ hoặc có Ban ngoài phạm vi.")
+        proposed=[]
+        for row in rows:
+            pk=row["id"]
+            form=AgeForm({"min_age":data[f"min_{pk}"],"max_age":data[f"max_{pk}"]})
+            if not form.is_valid():
+                raise ValidationError(f"Khoảng tuổi không hợp lệ: {row['name']}.")
+            proposed.append((pk,form.cleaned_data))
+        ordered=sorted(proposed,key=lambda item:item[1]["min_age"])
+        next_age=0
+        for index,(_,band) in enumerate(ordered):
+            if band["min_age"]!=next_age:
+                raise ValidationError("Khoảng tuổi Ban chính bị thiếu hoặc chồng lấn.")
+            if band["max_age"] is None:
+                if index!=len(ordered)-1:
+                    raise ValidationError("Khoảng không giới hạn phải ở cuối.")
+                break
+            next_age=band["max_age"]+1
+        else:
+            raise ValidationError("Khoảng tuổi Ban chính phải có giới hạn trên mở.")
+        for pk,band in proposed:
+            unit=OrganizationUnit.objects.get(tenant_id=principal.tenant_id,pk=pk,active=True)
+            save_draft_rule(principal,unit,None,band)
+        if not coverage(principal.tenant_id,version_for(principal.tenant_id,"draft")):
+            raise ValidationError("Cấu hình dự kiến chưa hợp lệ.")
