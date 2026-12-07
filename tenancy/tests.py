@@ -4030,6 +4030,24 @@ class RegistrationTests(TransactionTestCase):
                 preview_disable_subgroup(op_raw,bn,subgroup,closure)
             close_group=create_business_group(raw,"Closure fixture","church",[("org.disable","")])
             close_grant=create_grant(raw,member.pk,close_group)
+            from .organization import preview_disable_unit
+            with tenant_transaction(tid):
+                cp_role=UnitOfficeRole.objects.create(tenant_id=tid,unit_id=cp,kind="treasurer",
+                    name="Thủ quỹ",normalized_name="thủ quỹ",actor=operator)
+                cp_office=UnitOfficeAssignment.objects.create(tenant_id=tid,unit_id=cp,role=cp_role,
+                    kind="treasurer",person_id=pid,valid_from=today,actor=operator)
+            blocked_cp=preview_disable_unit(op_raw,cp,closure)
+            self.assertIsNone(blocked_cp["token"])
+            self.assertTrue(any("Còn Tín Hữu thuộc Chi Phái" in b for b in blocked_cp["blockers"]))
+            self.assertTrue(any("Còn chức vụ" in b for b in blocked_cp["blockers"]))
+            blocked_age=preview_disable_unit(op_raw,age_bn.pk,closure)
+            self.assertIsNone(blocked_age["token"])
+            self.assertTrue(any("Cần kiểm tra cấu hình tuổi" in b for b in blocked_age["blockers"]))
+            self.assertTrue(any("Còn quan hệ Ban viên" in b for b in blocked_age["blockers"]))
+            with tenant_transaction(tid):
+                self.assertTrue(OrganizationUnit.objects.get(pk=cp).active)
+                self.assertTrue(OrganizationUnit.objects.get(pk=age_bn.pk).active)
+                self.assertIsNone(UnitOfficeAssignment.objects.get(pk=cp_office.pk).valid_to)
             blocked=preview_disable_subgroup(op_raw,age_bn.pk,age_child.pk,closure)
             self.assertIsNone(blocked["token"])
             self.assertTrue(blocked["blockers"])
@@ -4536,7 +4554,14 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(other):
                 foreign_funds=list(Fund.objects.order_by("pk").values())
                 foreign_units=list(OrganizationUnit.objects.order_by("pk").values())
+            from .models import BnMembership,SubgroupMembership
+            with tenant_transaction(tid):
+                before_rename=[list(model.objects.order_by("pk").values()) for model in
+                    (BnMembership,SubgroupMembership,AgeRule,Subgroup,Fund)]
             update_unit(op_raw, a, {"name": "Renamed department fixture"})
+            with tenant_transaction(tid):
+                self.assertEqual([list(model.objects.order_by("pk").values()) for model in
+                    (BnMembership,SubgroupMembership,AgeRule,Subgroup,Fund)],before_rename)
             self.assertContains(client.get(f"/units/departments/{a}/", secure=True), "Renamed department fixture")
             self.assertIsNone(department_detail(op_raw,a)["notice"])
             self.assertNotContains(client.get(f"/units/departments/{a}/",secure=True),"Dự kiến Tiễn–Đón theo lịch")
@@ -8286,6 +8311,12 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(ValidationError):
                 confirm_entry(raw,fixed.pk,dict(data,amount=99),proof["token"])
             first=confirm_entry(raw,fixed.pk,data,proof["token"])
+            with tenant_transaction(tid):
+                saved=FinEntry.objects.get(pk=first)
+                self.assertEqual((saved.status,saved.kind,saved.amount,saved.method,saved.content,saved.category_id),
+                    ("effective","income",50,"cash","Receipt fixture",income.pk))
+                from finance.periods import month_snapshot
+                self.assertEqual(month_snapshot(fixed,date(2026,3,1))["closing"],150)
             self.assertEqual(confirm_entry(raw,fixed.pk,data,proof["token"]),first)
             self.assertTrue(preview_entry(raw,fixed.pk,dict(data,request_id=str(uuid.uuid4())))["duplicate_warning"])
             changed=dict(data,amount=51)
@@ -9090,6 +9121,9 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(ValidationError):
                 preview_unit_settlement(raw,fund.pk,settlement)
             payment=post("expense",expense)
+            with self.assertRaises(ValidationError):
+                preview_unit_settlement(raw,fund.pk,settlement)
+            self.assertIsNone(preview_disable_unit(raw,unit.pk,disable)["token"])
             period={"month":"2026-01-01","reason":"Reconcile fixture"}
             confirm_period(raw,fund.pk,"lock",period,preview_period(raw,fund.pk,"lock",period)["token"])
             confirm_unit_settlement(raw,fund.pk,settlement,preview_unit_settlement(raw,fund.pk,settlement)["token"])
@@ -9409,3 +9443,19 @@ class RegistrationTests(TransactionTestCase):
                 fund_report(raw,main.pk,start,end)
             with self.assertRaises(PermissionDenied):
                 export_finance(raw,main.pk,start,end)
+            with tenant_transaction(tid):
+                from .models import Subgroup
+                bn=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="manual",name="Report department fixture")
+                bn_fund=Fund.objects.create(tenant_id=tid,kind="unit",unit=bn,name=bn.name,start_date=first,opening_amount=70)
+                for label in ("Child one","Child two"):
+                    Subgroup.objects.create(tenant_id=tid,department=bn,mode="manual",name=label)
+                grant(bn_fund)
+                AccessGrant.objects.filter(scope_fund=deficit).update(revoked_at=timezone.now())
+            overview=finance_overview(raw,start,end)
+            bn_rows=[r for r in overview["units"] if r["fund_id"]==bn_fund.pk]
+            self.assertEqual(len(bn_rows),1)
+            self.assertEqual(bn_rows[0]["totals"]["closing"],70)
+            with patch("finance.reports.timezone.localdate",return_value=end):
+                for denied_fund in (deficit.pk,foreign):
+                    with self.assertRaises(PermissionDenied):
+                        fund_alerts(raw,denied_fund)
