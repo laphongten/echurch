@@ -1293,20 +1293,31 @@ def church_age_history(request):
 @never_cache
 @require_http_methods(["GET", "POST"])
 def age_overview(request):
-    from tenancy.departments import overview, confirm_initial, save_age_cycle, AgeCycleForm
+    from tenancy.departments import overview, confirm_initial, save_age_cycle, AgeCycleForm, save_primary_age_table
     raw = raw_session(request)
     error = ""
     schedule_post=request.method=="POST" and request.POST.get("operation")=="schedule"
+    table_post=request.method=="POST" and request.POST.get("operation")=="primary_table"
     data=overview(raw,request.GET.get("cutoff"),request.GET.get("page"),result_cycle=request.GET.get("result_cycle"),result_page=request.GET.get("result_page"))
     form=AgeCycleForm(request.POST if schedule_post else None,initial=data["cycle"])
     if request.method == "POST":
         try:
             if schedule_post:
                 save_age_cycle(raw,{k:v for k,v in request.POST.items() if k not in ("csrfmiddlewaretoken","operation")})
+            elif table_post:
+                if any(len(request.POST.getlist(key))!=1 for key in request.POST):
+                    raise ValidationError("Dữ liệu bảng bị lặp.")
+                save_primary_age_table(raw,{k:v for k,v in request.POST.items() if k not in ("csrfmiddlewaretoken","operation")})
+            elif request.POST.get("operation"):
+                raise ValidationError("Thao tác không hợp lệ.")
             else:
                 confirm_initial(raw, request.POST.get("snapshot", ""))
         except ValidationError as exc:
             error = exc.messages[0]
+            if table_post:
+                for row in data["primary_rows"]:
+                    for field,key in (("min_age","min"),("max_age","max")):
+                        row[field]=request.POST.get(f"{key}_{row['id']}",row[field])
         else:
             return redirect("age_overview")
     return render(request, "organization/age_overview.html", {"data":data, "cycle_form":form, "error": error})
