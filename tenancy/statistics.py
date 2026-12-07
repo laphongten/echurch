@@ -1376,16 +1376,40 @@ def dashboard_export_allowed(p, dashboard):
         required += ["spiritual"]
     if group=="Gia đình":
         required += ["family"]
-    # Explicit unit selection must use a grant on the very same scope, or
-    # a full church grant, never a mix of unrelated scopes.
-    full = all(permission_tuple_exists(p,church,a) for a in ("report.view","org.view"))
-    candidates = [church] if scope.kind=="church" or full else [scope]
-    return any(all(permission_tuple_exists(p,authority,"report.export",field)
-                   for field in required) and
-               permission_tuple_exists(p,authority,"report.view") and
-               (authority.kind=="unit" or scope.kind=="church" or
-                permission_tuple_exists(p,authority,"org.view"))
-               for authority in candidates)
+    # Match the source's authority selector, not merely report.view/org.view.
+    # A church report grant without family/leadership rights must never
+    # authorize export of a projection read using a separate unit grant.
+    day = _date_value(dashboard["as_of"])
+    if day is None:
+        return False
+    historical = day < timezone.localdate()
+    source_rights = [("report.view","")]
+    if selected!="all" or group in ("Chi Phái","Ban Ngành và Ban con","Tiễn–Đón","Hội Nhánh và Điểm Nhóm","Nhân sự điều hành"):
+        source_rights.append(("org.view",""))
+    if group=="Gia đình":
+        from .families import LIST_RIGHTS
+        source_rights.extend(LIST_RIGHTS)
+    if group in ("Nhân sự điều hành","Tiễn–Đón"):
+        source_rights.append(("person.view","identity"))
+    if group=="Tiễn–Đón":
+        source_rights.append(("person.view","state"))
+    selector_rights = list(source_rights)
+    if historical and group in ("Gia đình","Nhân sự điều hành","Hội Nhánh và Điểm Nhóm") or group=="Hội Nhánh và Điểm Nhóm" and dashboard["filters"]["state"]=="inactive":
+        selector_rights.append(("audit.view","history"))
+    def allows(authority, rights):
+        return all(permission_tuple_exists(p,authority,a,f) for a,f in rights)
+    authority = church if scope.kind=="church" or allows(church,selector_rights) else scope
+    view_rights = list(selector_rights)
+    if historical:
+        view_rights.append(("audit.view","history"))
+    filters=dashboard["filters"]
+    if filters["gender"] or filters["age_min"] is not None or filters["age_max"] is not None:
+        view_rights.append(("person.view","identity"))
+    if filters["new_believer"]:
+        view_rights.append(("person.view","spiritual"))
+    # Re-evaluate source projection before delivery in export_dashboard;
+    # all existing field export requirements remain mandatory.
+    return allows(authority,view_rights) and allows(authority,[("report.export",field) for field in required])
 
 
 def export_dashboard(p, dashboard):
@@ -1411,6 +1435,14 @@ def export_dashboard(p, dashboard):
         raise ValidationError("File vượt 20 MiB.")
     if not grants.issubset(set(effective_grants(p.tenant_id,p.member_id,timezone.now()).values_list("pk",flat=True))) or not dashboard_export_allowed(p,dashboard):
         raise PermissionDenied()
+    # Recompute the authorized projection at delivery time, so a change
+    # to optional field permissions (even within an unchanged grant)
+    # cannot leave stale sensitive metrics in the workbook.
+    latest=report_dashboard(p,_date_value(dashboard["as_of"]),selection=dashboard["selection"],
+        group=dashboard["group"],**dashboard["filters"])
+    if latest["sections"] != dashboard["sections"] or not dashboard_export_allowed(p,latest):
+        raise PermissionDenied()
+
     AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,action="report.export",
         object_kind="statistics_report",object_id=str(p.tenant_id),result="success",
         after={"scope":dashboard["selection"],"group":dashboard["group"],"as_of":dashboard["as_of"],

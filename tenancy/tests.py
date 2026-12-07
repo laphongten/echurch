@@ -6545,6 +6545,30 @@ class RegistrationTests(TransactionTestCase):
             self.assertNotContains(client.get(f"/people/{mother}/",secure=True),"Số người chưa tin Chúa")
             self.assertEqual(client.get(f"/people/families/{pk}/",secure=True).status_code,403)
             revoke_grant(raw,scope_grant,"Scoped fixture complete")
+            # TC-STAT-08: a church export grant may not borrow the unit's
+            # family read authority, and unit export must work on that source.
+            family_read_gid=create_business_group(raw,"Family report source fixture","unit",[
+                ("org.view",""),("report.view",""),("family.view","family"),("person.view","identity"),
+                ("person.view","state"),("person.view","family")])
+            family_read_grant=create_grant(raw,member.pk,family_read_gid,scope=Scope("unit",hn.pk))
+            church_export_gid=create_business_group(raw,"Unrelated church export fixture","church",[
+                ("org.view",""),("report.view",""),("report.export",""),("report.export","identity"),
+                ("report.export","state"),("report.export","family")])
+            church_export_grant=create_grant(raw,member.pk,church_export_gid)
+            report_params={"scope":str(hn.pk),"group":"Gia đình","day":day}
+            self.assertContains(client.get("/reports/",report_params,secure=True),"Gia đình")
+            self.assertNotContains(client.get("/reports/",report_params,secure=True),"Xuất Excel nhóm đang xem")
+            self.assertEqual(client.post("/reports/export/",report_params,secure=True).status_code,403)
+            unit_export_gid=create_business_group(raw,"Exact family report export fixture","unit",[
+                ("report.export",""),("report.export","identity"),("report.export","state"),("report.export","family")])
+            unit_export_grant=create_grant(raw,member.pk,unit_export_gid,scope=Scope("unit",hn.pk))
+            self.assertContains(client.get("/reports/",report_params,secure=True),"Xuất Excel nhóm đang xem")
+            self.assertEqual(client.post("/reports/export/",report_params,secure=True).status_code,200)
+            revoke_grant(raw,unit_export_grant,"Exact export revoked")
+            self.assertEqual(client.post("/reports/export/",report_params,secure=True).status_code,403)
+            revoke_grant(raw,family_read_grant,"Family source fixture complete")
+            revoke_grant(raw,church_export_grant,"Church export fixture complete")
+
             # TC-TH-15f: verify each exact CP/HN/DN grant separately,
             # including real XLSX output, without borrowing church rights.
             from io import BytesIO
