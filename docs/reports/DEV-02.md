@@ -432,3 +432,7 @@ Các kiểm chứng xuyên nhóm DEV-01 về quyền, audit, retention, file và
 ### Bàn giao DEV-04 đã xử lý — 07/12/2026
 
 - TC-CP-03h: PR #145 CI 47733728434 success, merge `9dea323`, blob test khớp. Preview ngừng CP còn quan hệ người ngưng sinh hoạt và chức vụ bị chặn, đơn vị và chức vụ giữ nguyên; kết hợp khóa/quyết toán ở DEV-04. 120/121 mã DEV-02 có bằng chứng phát triển, TH-07c còn DEV-05 (thiếu lịch sử khác Ngoài CP). Không phải nghiệm thu E2E; CI main sau #145 còn cần xác minh tại checkpoint DEV-04.
+
+### Bàn giao DEV-05 đã kiểm chứng — 07/12/2026
+
+- TC-TH-07c: test_population_as_of_intervals_and_scope tại `24bae921d8e0e44009360021b0d009d68c96f5bb` xác nhận lịch sử Ngoài CP total=3, unknown_outside=1, complete=false; CP reconciliation quá khứ outside_active=0, difference=1, cảnh báo population_mismatch. CI main #177 47763847073 và PR #178 47765028624 success; test giữ nguyên qua merge #178. 121/121 mã baseline DEV-02 có bằng chứng phát triển (bao gồm bàn giao DEV-03/04/05), không phải 121 ca E2E nghiệm thu. CI main cuối DEV-05 47765554555 đang chạy tại thời điểm rà. Xem [DEV-05](DEV-05.md).
