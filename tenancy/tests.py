@@ -10147,6 +10147,109 @@ class RegistrationTests(TransactionTestCase):
                         valid_to__isnull=True).subgroup_id,whigh.pk)
 
 
+    def test_membership_report_drilldown_scope_filters_and_history(self):
+        from datetime import timedelta
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.test import Client
+        from .models import (Person, PersonCapacity, MemberState, PersonVersion,
+            OrganizationUnit, CpMembership, BnMembership, Subgroup, SubgroupMembership)
+
+        owner, other_owner = [self.pending("membership-stats-"+k) for k in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Membership stats fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(other_owner.pk,"Foreign membership fixture","Fixture").request_id,other_owner.pk).tenant_id
+            owner.refresh_from_db()
+            today=timezone.localdate()
+            day=today-timedelta(days=2)
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(other):
+                foreign=OrganizationUnit.objects.create(tenant_id=other,kind="bn",name="Foreign BN",department_mode="manual")
+            with tenant_transaction(tid):
+                cp=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="CP fixture")
+                bn=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",name="BN fixture",department_mode="age")
+                women=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",name="Women fixture",
+                    department_mode="manual",women_supplement=True)
+                child=Subgroup.objects.create(tenant_id=tid,department=bn,name="Child fixture",mode="manual")
+                other_child=Subgroup.objects.create(tenant_id=tid,department=women,name="Other child",mode="manual")
+                people=[]
+                for code,gender,state in (("M1","female","active"),("M2","male","active"),("M3","female","inactive")):
+                    person=Person.objects.create(tenant_id=tid,member_code=code,full_name="Detail "+code,
+                        normalized_name="detail "+code,gender=gender,address="Fixture")
+                    common=dict(tenant_id=tid,person=person,actor=owner,valid_from=day)
+                    PersonCapacity.objects.create(**common,kind="official")
+                    MemberState.objects.create(**common,state=state)
+                    BnMembership.objects.create(**common,department=bn,kind="primary")
+                    PersonVersion.objects.create(tenant_id=tid,person=person,actor=owner,action="intake",
+                        effective_on=day,sequence=1,after={"full_name":"Old "+code,"member_code":code,"gender":gender})
+                    people.append(person)
+                CpMembership.objects.create(tenant_id=tid,person=people[0],branch=cp,actor=owner,valid_from=day)
+                BnMembership.objects.create(tenant_id=tid,person=people[0],department=women,
+                    kind="supplement",actor=owner,valid_from=day)
+                SubgroupMembership.objects.create(tenant_id=tid,person=people[0],department=bn,
+                    subgroup=child,actor=owner,valid_from=day)
+                member=TenantAccount.objects.get(account=owner)
+                church=PermissionGroup.objects.create(tenant_id=tid,name="Membership reports",scope_types=["church"])
+                scoped=PermissionGroup.objects.create(tenant_id=tid,name="Membership BN",scope_types=["unit"])
+                for g in (church,scoped):
+                    for action in ("report.view","org.view"):
+                        GroupPermission.objects.create(tenant_id=tid,group=g,action_code=action,field_group="")
+                grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=church,issuer=owner,starts_at=now)
+            client=Client()
+            client.cookies["echurch_auth"]=raw
+            url="/reports/membership/"
+            params={"kind":"bn","scope":str(bn.pk),"day":today.isoformat()}
+            self.assertEqual(client.get(url,params,secure=True).status_code,403)
+            self.assertNotContains(client.get("/reports/",{"group":"Ban Ngành và Ban con"},secure=True),url)
+            with tenant_transaction(tid):
+                for g in (church,scoped):
+                    for action,field in (("report.detail",""),("report.detail","identity"),("report.detail","state"),
+                        ("person.view","identity"),("person.view","state")):
+                        GroupPermission.objects.create(tenant_id=tid,group=g,action_code=action,field_group=field)
+            def check(query,count,contains=None,hidden=None):
+                response=client.get(url,query,secure=True)
+                self.assertEqual(response.status_code,200)
+                self.assertEqual(response.context["detail"]["page"].paginator.count,count)
+                if contains:
+                    self.assertContains(response,contains)
+                if hidden:
+                    self.assertNotContains(response,hidden)
+            check(params,2,"Detail M1","Detail M3")
+            check(dict(params,gender="female"),1,"Detail M1","Detail M2")
+            check(dict(params,metric="subgroup",subgroup=child.pk),1,"Detail M1","Detail M2")
+            check(dict(params,metric="unassigned"),1,"Detail M2","Detail M1")
+            check(dict(params,scope=women.pk,metric="supplement"),1,"Detail M1","Detail M2")
+            check(dict(params,state="inactive"),1,"Detail M3","Detail M1")
+            cp_params=dict(params,kind="cp",scope=cp.pk)
+            check(cp_params,1,"Detail M1","Detail M2")
+            check(dict(cp_params,scope="outside"),1,"Detail M2","Detail M1")
+            self.assertContains(client.get("/reports/",{"group":"Chi Phái"},secure=True),url)
+            self.assertEqual(client.get(url,dict(params,subgroup=other_child.pk,metric="subgroup"),secure=True).status_code,403)
+            self.assertEqual(client.get(url,dict(params,scope=foreign.pk),secure=True).status_code,403)
+            self.assertEqual(client.get(url,dict(params,new_believer="yes"),secure=True).status_code,403)
+            self.assertEqual(client.get(url,dict(params,day=day.isoformat()),secure=True).status_code,403)
+            with tenant_transaction(tid):
+                GroupPermission.objects.create(tenant_id=tid,group=church,action_code="audit.view",field_group="history")
+            check(dict(params,day=day.isoformat()),2,"Old M1","Detail M1")
+            self.assertEqual(client.get(url,dict(params,day=day.isoformat(),metric="unassigned"),secure=True).status_code,403)
+            with tenant_transaction(tid):
+                grant.revoked_at=timezone.now()
+                grant.save(update_fields=["revoked_at"])
+                limited=AccessGrant.objects.create(tenant_id=tid,member=member,group=scoped,issuer=owner,
+                    starts_at=timezone.now(),scope_type="unit",scope_unit=bn)
+            check(params,2,"Detail M1","Detail M3")
+            for denied in (dict(params,scope=women.pk),dict(params,scope=foreign.pk),cp_params,
+                           dict(cp_params,scope="outside"),dict(params,day=day.isoformat())):
+                self.assertEqual(client.get(url,denied,secure=True).status_code,403)
+            with tenant_transaction(tid):
+                limited.revoked_at=timezone.now()
+                limited.save(update_fields=["revoked_at"])
+            self.assertEqual(client.get(url,params,secure=True).status_code,403)
+
     def test_leadership_statistics_distinct_assignments_and_scope(self):
         from datetime import timedelta
         from accounts.models import AuthSession, TotpDevice
