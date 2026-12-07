@@ -69,6 +69,8 @@ def members(raw, department_id, params, *, export=False):
             raise PermissionDenied()
         has = lambda action,field="": permission_tuple_exists(principal,scope,action,field)
         if export:
+            from .context import admit_excel_work
+            admit_excel_work()
             from .access import effective_grants
             initial_grants = set(effective_grants(principal.tenant_id,principal.member_id,timezone.now()).values_list("pk",flat=True))
         relationships = current_members(principal,unit)
