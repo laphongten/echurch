@@ -7435,7 +7435,7 @@ class RegistrationTests(TransactionTestCase):
                         normalized_name=code,gender="female",address="Fixture",birth_date=birth)
                     common={"tenant_id":tid,"person":person,"valid_from":today,"actor":owner}
                     PersonCapacity.objects.create(**common,kind="official")
-                    MemberState.objects.create(**common,state=state)
+                    MemberState.objects.create(**common,state=state,reason="Fixture inactive" if state=="inactive" else "")
                     BnMembership.objects.create(**common,department=source,kind="primary")
                     return person.pk
                 ready=member("RET-READY",date(2000,1,1),"active")
