@@ -229,7 +229,7 @@ jobs:
 
           def db_snapshot():
               with connection.cursor() as cursor:
-                  cursor.execute("SELECT xact_commit, blks_read, blks_hit, temp_bytes, deadlocks FROM pg_stat_database WHERE datname=current_database()")
+                  cursor.execute("SELECT xact_commit, blks_read, blks_hit, temp_bytes, deadlocks, sessions FROM pg_stat_database WHERE datname=current_database()")
                   return cursor.fetchone()
 
           def measured_window(label, start_host, start_db):
@@ -239,7 +239,7 @@ jobs:
               print(label,"cpu_busy_pct",round(100*(total-delta[3]-delta[4])/total,2),
                   "iowait_pct",round(100*delta[4]/total,2),"steal_pct",round(100*delta[7]/total,2),
                   "available_kib_start_end",start_host[1],end_host[1],"pressure_start",start_host[2],"pressure_end",end_host[2],flush=True)
-              print(label,"DB counter deltas commit/read/hit/temp/deadlocks",tuple(b-a for a,b in zip(start_db,db_snapshot())),flush=True)
+              print(label,"DB counter deltas commit/read/hit/temp/deadlocks/sessions",tuple(b-a for a,b in zip(start_db,db_snapshot())),flush=True)
               slice_stats(label)
 
           # Sample database wait classes without SQL text, query parameters or session identities.
@@ -383,7 +383,10 @@ jobs:
                   "  reverse_proxy 127.0.0.1:18761\n}\n")
               caddy = os.environ["CADDY_BIN"]
               subprocess.run([caddy,"validate","--config",str(caddyfile),"--adapter","caddyfile"],check=True)
-              env = dict(os.environ, DJANGO_TRUST_PROXY="1", PGOPTIONS="-c role=echurch_load_runtime")
+              # Service pilot unchanged; only the WSGI subprocess reuses
+              # healthy connections for at most 60 seconds. Same RLS role.
+              env = dict(os.environ, DJANGO_TRUST_PROXY="1", PGOPTIONS="-c role=echurch_load_runtime",
+                  DJANGO_DB_CONN_MAX_AGE="60")
               with subprocess.Popen(["gunicorn","config.wsgi:application","--bind","127.0.0.1:18761",
                   "--workers","4","--threads","4","--timeout","30",
                   "--forwarded-allow-ips","127.0.0.1"],env=env) as gunicorn, subprocess.Popen(
@@ -393,7 +396,7 @@ jobs:
                   if os.environ["LOAD_PROFILE"] == "vps-cap":
                       assert "/echurchload.slice/" in Path(f"/proc/{proxy.pid}/cgroup").read_text()
                       assert "/echurchload.slice/" in Path(f"/proc/{gunicorn.pid}/cgroup").read_text()
-                  print("HTTP proxy: Caddy, same shared resource profile",flush=True)
+                  print("HTTP proxy: Caddy, same shared resource profile; WSGI DB max age 60s",flush=True)
                   def call(method,path,raw="",csrf="",data=None):
                       client = http.client.HTTPSConnection("localhost",18443,context=client_ctx,timeout=30)
                       headers = {"Cookie":f"echurch_auth={raw}; csrftoken={csrf}","Origin":origin}
@@ -426,6 +429,16 @@ jobs:
                               if k.lower()=="set-cookie":
                                   jar.load(v)
                           csrf_by_session.append(jar["csrftoken"].value)
+
+                      def check_cross_tenant():
+                          first, second = sessions[0], sessions[2]
+                          assert first[1] != second[1]
+                          for own, foreign in ((first,second),(second,first)):
+                              status,_,_ = call("GET",f"/finance/funds/{foreign[2]}/",own[0])
+                              assert status == 403, "Cross-tenant HTTP read was not denied"
+                              status,_,_ = call("GET",f"/finance/funds/{own[2]}/",own[0])
+                              assert status == 200, "Own-tenant HTTP read failed"
+                      check_cross_tenant()
 
                       # 8 GET and 2 POST per block; preview and confirm
                       # share a session and request id. Preflight requests are excluded.
@@ -567,6 +580,8 @@ jobs:
                       successful_confirms = sum(row[0]=="confirm" and row[2]==302 and not row[4] for row in mixed)
                       print("HTTP reconciliation actual/confirmed",actual,successful_confirms,flush=True)
                       assert actual == (successful_confirms,)*3, "Partial write reconciliation mismatch"
+                      check_cross_tenant()
+                      print("HTTP tenant isolation before and after timed workload PASS",flush=True)
                       if http_seconds == 60:
                           # Read-only query-plan comparison after the timed window,
                           # under the same restricted RLS role and tenant context.
