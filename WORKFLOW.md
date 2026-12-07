@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — D-115 isolated VPS acceptance; synthetic loop stopped, #219 `367f21e` short FAIL/ordinary+Excel PASS; #228 main PASS; next authenticated VPS read-only preflight (access blocker); 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — D-115 VPS owner-assisted preflight: separate dev/prod services and DBs verified from terminal; next source/route/role/backup verification before isolated deployment; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo D-113/D-115; D-114 short-first trên VPS thử nghiệm cô lập; Auto-Approval, synthetic development/test, không public |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -646,3 +646,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: D-115 APPROVED, chuyển kiểm định hiệu năng sang VPS thử nghiệm cô lập hiện có, dừng tối ưu tải CI giả lập. #219 `367f21e` short 47863434992 FAIL p95 (1200/1200 success, 15.74/s, 20 TLS connections, zero 5xx), full skipped; ordinary 47863434806 PASS 131 tests, Excel 47863434869 PASS. #228 main 47863873207 PASS. Giữ PR #219 và bằng chứng, không bypass CI. Bước kế tiếp: preflight xác thực echurch-vps, xác minh dev checkout, tài nguyên, cách ly, backup/rollback; dùng main CI-green làm baseline, triển khai chỉ môi trường thử nghiệm riêng, 60s PASS mới chạy 30 phút. BLOCKER phần VPS: phiên chat không có SSH client/key/agent/known-hosts hoặc connector xác thực đúng máy; cần chủ dự án dùng SSH Mac hiện có hoặc cấp kết nối thực thi riêng eChurch, không chia sẻ private key. Chưa deploy, không public/production/DNS/chi phí. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. [D-115](docs/DECISIONS.md), [TA-01](docs/reports/TA-01.md), commit `aabbd9136110a936221947e7d8d26be98ce135aa`.
+
+
+- 07/12/2026: D-115 owner-assisted SSH preflight confirmed separate dev/prod checkouts, services, loopback app ports, DBs/app roles and static roots; backup timers present, dev DEBUG=1/private root unset. Need source SHA/clean state, Caddy route, role/ownership and backup verification before isolated trial. No deployment, production change or direct AI SSH execution. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. [TA-01](docs/reports/TA-01.md), commit `0627387d9bfdf90d9d793387b6132dcc57a5c63e`.
