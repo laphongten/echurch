@@ -11084,10 +11084,21 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual({w["code"] for w in negative["warnings"]},
                     {"season_deficit","season_overdue","previous_month_unlocked"})
                 self.assertEqual(next(w["balance"] for w in negative["warnings"] if w["code"]=="season_deficit"),-10)
-                ordinary=fund_alerts(raw,unit_fund.pk)
+                # Normal alerts need no balance/category aggregation. The
+                # management-date validation remains mandatory.
+                from finance.reports import _fund_report, _validate_management_dates
+                with patch("finance.reports._fund_report", wraps=_fund_report) as summaries, patch(
+                        "finance.reports._validate_management_dates", wraps=_validate_management_dates) as guards:
+                    ordinary=fund_alerts(raw,unit_fund.pk)
+                    fixed=fund_alerts(raw,main.pk)
+                    summaries.assert_not_called()
+                    self.assertEqual(guards.call_count,2)
                 self.assertEqual({w["code"] for w in ordinary["warnings"]},
                     {"previous_month_unlocked","possible_duplicates","period_reopened"})
-                closure=fund_alerts(raw,unit_fund.pk,closure_check=True)
+                self.assertEqual({w["code"] for w in fixed["warnings"]},{"previous_month_unlocked"})
+                with patch("finance.reports._fund_report", wraps=_fund_report) as summaries:
+                    closure=fund_alerts(raw,unit_fund.pk,closure_check=True)
+                    summaries.assert_called_once()
                 self.assertEqual(next(w["balance"] for w in closure["warnings"] if w["code"]=="unit_closure_balance"),40)
                 self.assertNotIn("Private duplicate fixture",str(closure))
                 with self.assertRaises(ValidationError):

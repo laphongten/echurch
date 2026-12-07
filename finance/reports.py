@@ -63,6 +63,16 @@ def lock_status(fund, start, end):
                 for p in periods]}
 
 
+def _validate_management_dates(fund, ledger_sources):
+    """Keep the same fail-closed date checks for summaries and alerts."""
+    if any(rows.filter(event_date__lt=fund.start_date).exists()
+           for rows in ledger_sources):
+        raise ValidationError("Cần đối chiếu dữ liệu trước ngày quản lý quỹ.")
+    if fund.close_date and any(rows.filter(event_date__gt=fund.close_date).exists()
+           for rows in ledger_sources):
+        raise ValidationError("Cần đối chiếu dữ liệu sau ngày quyết toán.")
+
+
 def _fund_report(fund, start, end):
     """Internal only; callers must authorize the exact fund first."""
     require_known_ledger()
@@ -77,12 +87,7 @@ def _fund_report(fund, start, end):
         result["data_status"] = "no_data"
         return result
     entries, adjustments, incoming, outgoing = sources(fund)
-    if any(rows.filter(event_date__lt=fund.start_date).exists()
-           for rows in (entries, adjustments, incoming, outgoing)):
-        raise ValidationError("Cần đối chiếu dữ liệu trước ngày quản lý quỹ.")
-    if fund.close_date and any(rows.filter(event_date__gt=fund.close_date).exists()
-           for rows in (entries, adjustments, incoming, outgoing)):
-        raise ValidationError("Cần đối chiếu dữ liệu sau ngày quyết toán.")
+    _validate_management_dates(fund, (entries, adjustments, incoming, outgoing))
     current = entries.filter(event_date__range=(start, end))
     in_period = Q(event_date__range=(start, end))
     before_period = Q(event_date__lt=start)
@@ -375,9 +380,18 @@ def _fund_alerts(principal, fund, *, closure_check=False):
     today = timezone.localdate()
     warnings = []
     if fund.start_date and fund.start_date <= today:
-        report = _fund_report(fund, fund.start_date, today)
-        balance = report["totals"]["closing"]
-        if fund.kind == Fund.Kind.SEASON and fund.state == Fund.State.ACTIVE:
+        active_season = fund.kind == Fund.Kind.SEASON and fund.state == Fund.State.ACTIVE
+        if active_season or closure_check:
+            report = _fund_report(fund, fund.start_date, today)
+            balance = report["totals"]["closing"]
+        else:
+            # Ordinary alerts do not expose a balance. Avoid re-aggregating
+            # the entire ledger and categories after the selected-period report.
+            # Still fail closed on unfamiliar ledger models or invalid dates.
+            require_known_ledger()
+            _validate_management_dates(fund, sources(fund))
+            balance = None
+        if active_season:
             if balance < 0:
                 warnings.append({"code": "season_deficit", "balance": balance})
             if fund.expected_end and today > fund.expected_end:
