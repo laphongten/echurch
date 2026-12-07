@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — #224 main PASS; #219 `2709a7e` Excel PASS, Caddy/ordinary CI 47854337366/47854337357 running; #225 restore readiness `c5dba28` CI 47855004499 running; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — #219 Caddy short FAIL; bounded WSGI connection reuse `1a3dfd9` CI 47855793696/47855793707/47855793676 running; #225 47855004499 pending; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo D-113; D-114 short-first load verification; Auto-Approval, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -604,3 +604,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: #224 main CI 47853904393 PASS 131 tests/157.709s. #219 `2709a7e` Excel 47854337688 PASS p95 export/preview/confirm 2.821/49.961/69.765s, 40k/10k rows reconciled; staged 47854337366 and ordinary 47854337357 last observed in_progress, no duplicate load. Independent SEC-01r [PR #225](https://github.com/laphongten/echurch/pull/225) head `c5dba28ab1e039d77e31924ef7260e21b0d658b8`, base `c59f660`, ci.yml +45/-2, adds schema/migration check and isolated restored Gunicorn startup, anonymous login GET/home redirect under read-only role and restored private file root, measured restore timing; not authenticated readiness or offsite/actual VPS RTO. CI 47855004499 in_progress. Next verify #219 Caddy/ordinary and #225, merge eligible #225 only after PASS; full load only after short PASS. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL, DEP-01 NOT_STARTED; no production/schema/dependency/cost change. [TA-01](docs/reports/TA-01.md), commit `ecdbd44795c6c0626f14fbd91e17c8b4633055e8`.
+
+
+- 07/12/2026: #219 `2709a7e` Caddy short 47854337366 FAIL, service 19.99/s PASS; HTTP 931/1200 successful, 10.22/s, 79 writes reconciled, 260 queue deadlines + 9 dependent confirmations, zero 5xx/OOM; ordinary/Excel PASS. Updated head `1a3dfd9f964f9123db364ff76a81f6c03183282e`: bounded opt-in database connection age 0–60s/default 0 and health checks, 60s only in WSGI pilot, measure DB sessions and verify cross-tenant denial and own-tenant access before/after load. Same RLS, authorization, locks, workload and gates. CI staged 47855793696, ordinary 47855793707, Excel 47855793676 running. #225 47855004499 last observed running. Next verify actual reuse/session counters, isolation and short load, check #225 merge eligibility; full only after short PASS. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED; no production/schema/dependency/cost change. [TA-01](docs/reports/TA-01.md), commit `6e6959db84027e1861b902934e9458900b122db2`.
