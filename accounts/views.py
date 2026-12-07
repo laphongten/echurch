@@ -2550,6 +2550,7 @@ def _reports_form(data, choices):
         leadership_role = forms.ChoiceField(label="Chức vụ điều hành",required=False,choices=[("","Tất cả"),("pastor","Quản nhiệm"),("assistant","Phụ tá"),("staff","Nhân sự"),("secretary","Thư ký"),("treasurer","Thủ quỹ"),("head","Trưởng / Người phụ trách"),("additional","Chức danh bổ sung")])
         leadership_form = forms.ChoiceField(label="Hình thức phục vụ Mục vụ",required=False,choices=[("","Tất cả"),("unknown","Chưa khai báo"),("full_time","Toàn thời gian"),("part_time","Bán thời gian"),("volunteer","Tình nguyện")])
         leadership_warning = forms.ChoiceField(label="Tình trạng cảnh báo điều hành",required=False,choices=[("","Mặc định chưa xử lý"),("pending","Chưa xử lý"),("resolved","Đã xử lý")])
+        leadership_start = forms.DateField(label="Điều hành từ ngày (so sánh đầu kỳ)",required=False,widget=forms.DateInput(attrs={"type":"date"}))
         prayer_start = forms.DateField(label="Cầu nguyện từ ngày",required=False,widget=forms.DateInput(attrs={"type":"date"}))
         prayer_end = forms.DateField(label="Cầu nguyện đến ngày",required=False,widget=forms.DateInput(attrs={"type":"date"}))
     if any(key not in ReportFilter.base_fields and key!="csrfmiddlewaretoken" or len(data.getlist(key))!=1 for key in data):

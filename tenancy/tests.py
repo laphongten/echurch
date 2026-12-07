@@ -10543,6 +10543,18 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(detail.context["detail"]["page"].paginator.count,1)
             self.assertNotContains(detail,"Fixture 0")  # no name snapshot on the historical day
             self.assertContains(client.get("/reports/",{"group":"Nhân sự điều hành"},secure=True),url)
+            period=client.get("/reports/",dict(report_params,leadership_start=day.isoformat()),secure=True)
+            self.assertContains(period,"Kỳ "+day.isoformat()+" đến "+today.isoformat())
+            rows={r["label"]:r["value"] for r in period.context["dashboard"]["sections"][0]["rows"]}
+            self.assertEqual(rows["Đầu kỳ "+day.isoformat()+" — Lượt chức vụ"],3)
+            self.assertEqual(rows["Cuối kỳ "+today.isoformat()+" — Lượt chức vụ"],3)
+            self.assertEqual(rows["Đầu kỳ "+day.isoformat()+" — CP fixture — Cảnh báo chưa xử lý"],0)
+            self.assertEqual(rows["Cuối kỳ "+today.isoformat()+" — CP fixture — Cảnh báo chưa xử lý"],1)
+            self.assertContains(period,"Đầu kỳ "+day.isoformat()+" — Ban Trị Sự")
+            self.assertEqual(client.get("/reports/",dict(report_params,leadership_start=today.isoformat()),secure=True).status_code,400)
+            self.assertEqual(client.get("/reports/",dict(report_params,group="Tài chính",leadership_start=day.isoformat()),secure=True).status_code,400)
+            self.assertEqual(client.post("/reports/export/",dict(report_params,leadership_start=day.isoformat()),secure=True).status_code,403)
+
             self.assertEqual(client.get(url,dict(params,kind="unit",unit_id=foreign.pk),secure=True).status_code,403)
             with tenant_transaction(tid):
                 grant.revoked_at=timezone.now()
