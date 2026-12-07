@@ -105,3 +105,26 @@ IN_PROGRESS ngày 07/12/2026 theo D-108 sau DEV-04 COMPLETED; baseline `9dea323d
 ## Checkpoint — leadership reporting period and integration
 
 - DEV-05 checkpoint 07/12/2026: #165 head 7cd92cc CI 47754275982 completed success, squash merge `11f334e6b77c85c0909425a2381a036970a7093b`, đối chiếu 3/3 file, main CI 47756869637 in_progress. #166 head abf5ff7 CI 47752559782 completed success, squash merge `76853c76bf915d57271784114b20f79e26c3ce3f`, đối chiếu 2/2 file, main CI 47756947429 in_progress. #167 head 65e83cb CI 47754152975 completed success, squash merge `7940021b599a3d45d031992d828ccf880df6e933`, đối chiếu 6/6 file, main CI 47757023451 in_progress. #168 head cũ 97ca490 CI 47754685571 completed success; đã hợp nhất main #167 vào nhánh ngoài CP, giữ điều kiện nhóm outside trên cả finance/leadership/family và authority export. Merge commit `26722253510f36b13e9bdf9d98366290204b7a92` parents 97ca490 và 7940021, compare main đúng 3 file +36/-12, fast-forward expected SHA, mergeable=true, CI 47757141042 in_progress; chưa PASS/merge head mới. [PR #169](https://github.com/laphongten/echurch/pull/169) branch `dev/dev-05-leadership-period`, base `7940021b599a3d45d031992d828ccf880df6e933`, head `86ee17691829fa8d571c2c409bb3c8b8c2270f73`, 3 files +45/-6, 3 commits. FR-STAT-06/08: ngày đầu kỳ tùy chọn trước ngày thống kê; hai snapshot hiệu lực đầu/cuối, cùng bộ lọc, kiểm quyền từng ngày, nhãn rõ không cộng thành phát sinh; detail link đúng ngày, xuất kỳ yêu cầu quyền history. Test HTTP số lượt đầu/cuối, cảnh báo, ngày sai/nhóm sai và từ chối xuất. CI 47757318410 in_progress, mergeable=true. Cách triển khai kỳ là so sánh hai mốc, không diễn giải thành tổng số người phục vụ trong toàn khoảng. Tiếp theo kiểm #168 và #169 CI, bảo toàn các thay đổi giao nhau tại report_dashboard, main CI và regression U01–U11, đối chiếu 91 TC/DoD; nếu còn thiếu yêu cầu phải triển khai bổ sung, không coi PASS CI là 91/91 TC. DEV-05 IN_PROGRESS; không schema/dependency/production/chi phí.
+
+## Ma trận truy vết SRS — rà soát sơ bộ 07/12/2026
+
+Baseline mã nguồn đã kiểm CI: `7940021b599a3d45d031992d828ccf880df6e933`, main CI [47757023451](https://github.com/laphongten/echurch/actions/runs/47757023451) completed/success. Đã đối chiếu đủ 91 mã TC trong SRS với checkpoint DEV-05 và bằng chứng bàn giao DEV-04. Ma trận này là chỉ mục truy vết, **không phải kết luận PASS từng TC**: CANDIDATE = có nguồn bằng chứng để kiểm tra assertion cụ thể; REVIEW = chưa đủ căn cứ từ checkpoint hoặc phụ thuộc PR chưa tích hợp. Mỗi ký tự bên dưới là hậu tố của TC trong nhóm tương ứng; không tính trùng TC bàn giao.
+
+| Nhóm TC | Số | CANDIDATE | REVIEW | Nguồn bằng chứng và phần cần rà |
+|---|---:|---|---|---|
+| CP-02 | 5 | a,b,d,e | c | #146,#148,#160; DEV-04 #144 chuyển CP không đổi quỹ; #168 đang CI cho Ngoài CP không có báo cáo quỹ |
+| BN-03 | 5 | a,b,d,e | c | #149,#152,#160; DEV-04 #145 một quỹ dù nhiều Ban con; cần assertion chuyển Ban không đổi tiền |
+| STAT-01 | 6 | a,b,d,e,f | c | #146–155,#159: tập nguồn, distinct, history và deny; rà phân biệt snapshot và phát sinh trong các nhóm/kỳ |
+| STAT-02 | 8 | a,b,c,d,e,g | f,h | #146,#147,#159; rà Báp-tem không tự hết phân loại và ngày nhập khác ngày nguồn |
+| STAT-03 | 7 | a,b,c,e,f,g | d | #146,#148,#160; rà CP ngừng chỉ xuất hiện lịch sử; #168 bổ sung UI Ngoài CP |
+| STAT-04 | 11 | a,b,c,e,f,g,h,i,j | d,k | #149–152,#160; rà điều hành ngoài Ban không thành Ban viên và bảo toàn dữ liệu ngoài quan hệ sau job |
+| STAT-05 | 8 | a,b,c,d,e,f,g,h | — | #151,#161 và test_base_attendance_independent_scopes_and_death; đối chiếu assertion từng chuyển trạng thái/tư cách/đóng đơn vị |
+| STAT-06 | 8 | a,b,c,d,e,f,g,h | — | #152,#162,#165 và test_leadership_statistics_distinct_assignments_and_scope; #169 kỳ điều hành chưa tích hợp, không nâng trạng thái DoD |
+| STAT-07 | 10 | a,b,c,d,e,f,g,h,i,j | — | #154,#164; DEV-04 #138–145 và test_finance_period_reports_and_scoped_overview; rà lại công thức/phạm vi và export ở dashboard mới |
+| STAT-08 | 9 | a,b,d,e,f,g,h,i | c | #155,#156,#159–167 và DEV-04; rà khả năng suy ngược phần ẩn bằng nhiều bộ lọc/chênh lệch; cần CI tích hợp #168/#169 |
+| STAT-09 | 14 | e,f,g,h,j,k,l,m,n | a,b,c,d,i | #153,#163,#167 và test_family_roster_reverse_lookup_and_representative_lifecycle; kiểm fixture cụ thể 3 TH/1 người chưa tin Chúa, đổi đại diện, hai TH cùng Ban, ba Ban cùng hộ, người chưa tin Chúa không cộng TH |
+| Tổng | 91 | 77 | 14 | 91/91 mã đã có vị trí truy vết; 0/91 được kết luận PASS mới chỉ từ ma trận này |
+
+Không dùng việc CI xanh hoặc tên test làm bằng chứng đủ cho từng TC. Bước kế tiếp: kiểm assertion trong test tại SHA tích hợp, bổ sung ca còn thiếu, ghi kết quả từng TC (kể cả deny/scope/tenant); kiểm hồi quy U01–U11 và luồng đăng ký → thiết lập → TH → CP/BN → Tiễn–Đón → điều hành → tài chính → báo cáo. Đối chiếu D-110 và yêu cầu UX-01; phân biệt HTTP integration với browser/thiết bị và TA-01/DEP-01 ngoài D-108. TH-07c/FIN-11 dashboard là bàn giao, không tăng mẫu số 91.
+
+Checkpoint: #168 head 26722253510f36b13e9bdf9d98366290204b7a92 CI 47757141042 in_progress; #169 head 86ee17691829fa8d571c2c409bb3c8b8c2270f73 CI 47757318410 in_progress; cả hai chưa merge, kiểm tra lại ref/CI và tích hợp tuần tự khi PASS. DEV-05 vẫn IN_PROGRESS. Không thay code/schema/dependency, không phát sinh chi phí hoặc deploy.
