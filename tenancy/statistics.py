@@ -593,3 +593,153 @@ def age_cycle_statistics(raw, cycle_id, *, unit_id=None):
         if results["invalid_history"]:
             out["warning"] = "invalid_outcome_history"
         return out
+
+
+def base_overview(raw, day=None, *, unit_id=None, state="active", capacity="", gender="",
+                  age_min=None, age_max=None):
+    """As-of attendance, not church membership; no detail or export grant."""
+    from .models import BaseAttendance
+    from .people import age_at
+    day = timezone.localdate() if day is None else day
+    if type(day) is not date or day > timezone.localdate():
+        raise ValidationError("Ngày thống kê không hợp lệ.")
+    if (unit_id is not None and (type(unit_id) is not int or unit_id <= 0)) or (
+            state not in ("active", "inactive") or capacity not in ("", "official", "external") or
+            gender not in ("", "male", "female") or
+            any(v is not None and (type(v) is not int or not 0 <= v <= 9999) for v in (age_min, age_max)) or
+            (age_min is not None and age_max is not None and age_min > age_max)):
+        raise ValidationError("Bộ lọc thống kê cơ sở không hợp lệ.")
+    historical = day < timezone.localdate()
+    use_identity = bool(gender or age_min is not None or age_max is not None)
+    with authorized(raw, []) as (p, _):
+        tid = p.tenant_id
+        church = Scope("church", tid)
+        required = [("report.view", ""), ("org.view", "")]
+        if historical or state == "inactive":
+            required.append(("audit.view", "history"))
+        def allowed(scope, rights):
+            return all(permission_tuple_exists(p, scope, a, field) for a, field in rights)
+        full = allowed(church, required)
+        units = OrganizationUnit.objects.filter(tenant_id=tid, kind__in=("hn", "dn"))
+        if unit_id is not None:
+            units = units.filter(pk=unit_id)
+        if not historical or not full:
+            units = units.filter(active=True)
+        permitted = []
+        for unit in units.order_by("kind", "name", "pk"):
+            scope = church if full else Scope("unit", unit.pk)
+            if not full and not allowed(scope, required):
+                continue
+            identity = allowed(scope, [("person.view", "identity")])
+            if use_identity and not identity:
+                raise PermissionDenied()
+            permitted.append((unit, identity))
+        if not permitted and (unit_id is not None or not full):
+            raise PermissionDenied()
+        ids = {u.pk for u, _ in permitted}
+        all_relations = BaseAttendance.objects.filter(tenant_id=tid, unit_id__in=ids, valid_from__lte=day)
+        known = ids
+        unknown_units = set()
+        if historical:
+            events = AuditEvent.objects.filter(tenant_id=tid, object_kind="organization_unit",
+                object_id__in=[str(pk) for pk in ids], result="success")
+            created = set(events.filter(action="org.create", created_at__date__lte=day).values_list("object_id", flat=True))
+            linked = set(all_relations.values_list("unit_id", flat=True))
+            closed = set()
+            for ident, value in events.filter(action="org.disable").values_list("object_id", "after__effective_on"):
+                effective = _date_value(value)
+                if effective is not None and effective <= day:
+                    closed.add(ident)
+            known = {pk for pk in ids if (str(pk) in created or pk in linked) and str(pk) not in closed}
+            unknown_units = ids - known - {pk for pk in ids if str(pk) in closed}
+        active_relations = all_relations.filter(Q(valid_to__isnull=True) | Q(valid_to__gt=day))
+        relation_counts = {}
+        for unit, person in active_relations.values_list("unit_id", "person_id"):
+            key = (unit, person)
+            relation_counts[key] = relation_counts.get(key, 0) + 1
+        if state == "active":
+            chosen = set(relation_counts)
+        else:
+            chosen = set(all_relations.filter(valid_to__lte=day).values_list("unit_id", "person_id")) - set(relation_counts)
+        people_ids = {person for unit, person in chosen if unit in known}
+        capacities = {}
+        for person, kind in effective_rows(PersonCapacity, tid, day).filter(
+                person_id__in=people_ids).values_list("person_id", "kind"):
+            capacities.setdefault(person, []).append(kind)
+        states = {}
+        for person, value in effective_rows(MemberState, tid, day).filter(
+                person_id__in=people_ids).values_list("person_id", "state"):
+            states.setdefault(person, []).append(value)
+        rows, visible_official, visible_external = [], set(), set()
+        total_relations = 0
+        complete = not unknown_units
+        for unit, identity in permitted:
+            if unit.pk not in known:
+                if unit.pk in unknown_units:
+                    rows.append({"id": unit.pk, "kind": unit.kind, "current_name": unit.name,
+                        "total": None, "official": None, "external": None, "unknown": None,
+                        "gender": None, "ages": None, "complete": False})
+                continue
+            official, external = set(), set()
+            unknown = 0
+            for u, person in chosen:
+                if u != unit.pk:
+                    continue
+                kinds = capacities.get(person, [])
+                member_states = states.get(person, [])
+                if relation_counts.get((u, person), 0) > 1 or len(kinds) != 1 or len(member_states) > 1:
+                    unknown += 1
+                    continue
+                kind = kinds[0]
+                if state == "active":
+                    if member_states == ["deceased"]:
+                        continue
+                    if kind == "official" and not member_states:
+                        unknown += 1
+                        continue
+                if capacity and kind != capacity:
+                    continue
+                (official if kind == "official" else external).add(person)
+            demographic = {"male": 0, "female": 0, "missing": 0, "unknown_history": 0} if identity else None
+            ages = {"distribution": {}, "missing": 0, "unknown_history": 0} if identity else None
+            if identity:
+                people = Person.objects.filter(tenant_id=tid, pk__in=official | external)
+                genders = _field_values(p, people, day, "gender")
+                births = _field_values(p, people, day, "birth_date")
+                for person in official | external:
+                    value = genders.get(person)
+                    age = age_at(_date_value(births.get(person)), day)
+                    if (gender and value not in ("male", "female")) or (
+                            (age_min is not None or age_max is not None) and age is None):
+                        unknown += 1
+                        official.discard(person)
+                        external.discard(person)
+                        continue
+                    if (gender and value != gender) or (age_min is not None and age < age_min) or (
+                            age_max is not None and age > age_max):
+                        official.discard(person)
+                        external.discard(person)
+                        continue
+                    demographic["unknown_history" if person not in genders else
+                                value if value in ("male", "female") else "missing"] += 1
+                    if person not in births:
+                        ages["unknown_history"] += 1
+                    elif age is None:
+                        ages["missing"] += 1
+                    else:
+                        ages["distribution"][age] = ages["distribution"].get(age, 0) + 1
+            count = len(official) + len(external)
+            rows.append({"id": unit.pk, "kind": unit.kind, "current_name": unit.name,
+                         "total": count, "official": len(official), "external": len(external),
+                         "unknown": unknown, "gender": demographic, "ages": ages, "complete": unknown == 0})
+            total_relations += count
+            visible_official |= official
+            visible_external |= external
+            complete &= unknown == 0
+        return {"as_of": day.isoformat(), "state": state, "capacity": capacity,
+                "filters": {"gender": gender, "age_min": age_min, "age_max": age_max},
+                "partial_scope": not full or unit_id is not None, "units": rows,
+                "visible_unit_count": len(known), "visible_relations": total_relations,
+                "visible_unique": len(visible_official | visible_external),
+                "visible_official": len(visible_official), "visible_external": len(visible_external),
+                "complete": bool(complete)}
