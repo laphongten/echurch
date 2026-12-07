@@ -1886,10 +1886,22 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(result.tenant_id):
                 self.assertEqual(Tenant.objects.get().state, Tenant.State.ACTIVE)
                 self.assertEqual(TenantAccount.objects.count(), 1)
-                from .models import ChurchStructure, OrganizationUnit
+                self.assertEqual(TenantAccount.objects.get().account_id, user.pk)
+                from .models import (ChurchStructure, OrganizationUnit, Person, MinistryAssignment,
+                                     DeaconMembership, BtsAssignment, Subgroup, UnitOfficeAssignment)
+                from finance.models import FinEntry
+                for model in (Person, MinistryAssignment, DeaconMembership, BtsAssignment,
+                              Subgroup, UnitOfficeAssignment, FinEntry):
+                    self.assertFalse(model.objects.exists(), model.__name__)
                 self.assertSetEqual(set(ChurchStructure.objects.values_list("kind", flat=True)), {"ministry", "bcs", "bts"})
                 self.assertFalse(OrganizationUnit.objects.exists())
                 self.assertEqual(AccessGrant.objects.count(), 1)
+                grant = AccessGrant.objects.get()
+                self.assertEqual(grant.member_id, TenantAccount.objects.get().pk)
+                self.assertEqual(grant.scope_type, "church")
+                self.assertIsNone(grant.scope_unit_id)
+                self.assertIsNone(grant.scope_fund_id)
+                self.assertEqual(Fund.objects.count(), 2)
                 self.assertSetEqual(set(GroupPermission.objects.values_list("action_code", flat=True)), set(ADMIN_ACTIONS))
                 self.assertSetEqual(set(Fund.objects.values_list("name", flat=True)), {"Tự Trị", "Xây Dựng"})
                 self.assertFalse(Fund.objects.exclude(opening_amount=0).exists())
@@ -1934,6 +1946,19 @@ class RegistrationTests(TransactionTestCase):
         self.assertIsNone(verified.active_tenant_id)
         self.assertFalse(Tenant.objects.exists())
         self.assertFalse(Fund.objects.exists())
+        from .models import ChurchStructure, OrganizationUnit
+        for model in (TenantAccount, AccessGrant, PermissionGroup, GroupPermission, ChurchStructure, OrganizationUnit):
+            self.assertFalse(model.objects.exists(), model.__name__)
+        user.refresh_from_db()
+        self.assertIsNone(user.active_tenant_id)
+        with self.runtime():
+            retried = activate_registration(req2.request_id, verified.pk)
+            self.assertEqual(retried.state, Registration.State.ACTIVATED)
+            with tenant_transaction(retried.tenant_id):
+                self.assertEqual(TenantAccount.objects.count(), 1)
+                self.assertEqual(AccessGrant.objects.count(), 1)
+                self.assertEqual(Fund.objects.count(), 2)
+        self.assertEqual(Tenant.objects.count(), 1)
 
     def test_composite_fk_rejects_cross_tenant_group(self):
         a = self.pending("fixture-group-a")
@@ -2546,6 +2571,15 @@ class RegistrationTests(TransactionTestCase):
                 review_registration(raw, second.request_id, approve=True, reason="Incomplete")
             review_registration(raw, second.request_id, approve=False, reason="Fixture pending")
             self.assertEqual(RegistrationReview.objects.count(), 1)
+            self.assertEqual(RegistrationReview.objects.get().outcome, "pending")
+            self.assertEqual(RegistrationReview.objects.get().reason, "Fixture pending")
+            second.refresh_from_db()
+            applicant.refresh_from_db()
+            self.assertEqual(second.state, Registration.State.REVIEW)
+            self.assertIsNone(second.activated_tenant_id)
+            self.assertIsNone(applicant.active_tenant_id)
+            with tenant_transaction(old_id):
+                self.assertFalse(TenantAccount.objects.filter(account_id=applicant.pk).exists())
             result = review_registration(raw, second.request_id, approve=True, reason="Fixture independent HT",
                 evidence_kind="confirmation", evidence_reference="Fixture reference",
                 independent_channel="Fixture confirmation", verified=True)
