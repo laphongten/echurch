@@ -92,6 +92,7 @@ urlpatterns = [
     path("units/departments/<int:department_id>/subgroups/<int:subgroup_id>/age/", views.department_age, name="subgroup_age"),
     path("settings/age/", views.age_overview, name="age_overview"),
     path("age/history/", views.church_age_history, name="church_age_history"),
+    path("reports/membership/", views.reports_membership_detail_view, name="reports_membership_detail"),
     path("reports/", views.reports_view, name="reports"),
     path("reports/export/", views.reports_export_view, name="reports_export"),
     path("reports/population/", views.reports_population_detail_view, name="reports_population_detail"),
