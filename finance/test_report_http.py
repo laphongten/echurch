@@ -55,6 +55,9 @@ class FinanceReportHTTPTests(TransactionTestCase):
 
     def test_report_scope_and_private_post_export(self):
         from datetime import date
+        from .reports import finance_dashboard, finance_overview
+        from django.core.exceptions import PermissionDenied
+        from unittest.mock import patch
         from io import BytesIO
         from zipfile import ZipFile
         owner = self.pending("report-ui-owner")
@@ -92,6 +95,24 @@ class FinanceReportHTTPTests(TransactionTestCase):
             export = reverse("finance_fund_export",args=[fund.pk])
             self.assertContains(client.get(overview, secure=True),"Hội Thánh — phạm vi một phần")
             self.assertNotContains(client.get(overview, secure=True),build.name)
+            with patch("django.utils.timezone.localdate",return_value=date(2026,2,15)):
+                summary=finance_dashboard(raw,period="month",year=2026,number=1)
+                reference=finance_overview(raw,date(2026,1,1),date(2026,1,31))
+                self.assertFalse(summary["church"]["complete"])
+                self.assertEqual(summary["church"]["totals"],reference["church"]["totals"])
+                self.assertEqual(summary["church"]["totals"]["closing"],125)
+                self.assertEqual(summary["alerts_as_of"],"2026-02-15")
+                self.assertEqual([row["fund_id"] for row in summary["church"]["funds"]],[fund.pk])
+                self.assertIn("previous_month_unlocked",[w["code"] for w in summary["church"]["funds"][0]["alerts"]])
+                self.assertNotIn("Private fixture",str(summary))
+                default=finance_dashboard(raw)
+                self.assertEqual((default["start"],default["end"]),("2026-02-01","2026-02-15"))
+                self.assertEqual(default["church"]["totals"]["carry_forward"],125)
+                response=client.get(overview,secure=True)
+                self.assertContains(response,"Tháng trước chưa khóa sổ")
+                self.assertNotContains(response,build.name)
+            with tenant_transaction(tid):
+                self.assertFalse(FundPeriod.objects.exists())
             self.assertEqual(client.get(reverse("finance_fund_report",args=[foreign]), secure=True).status_code,403)
             self.assertEqual(client.get(reverse("finance_fund_report",args=[build.pk]), secure=True).status_code,403)
             self.assertEqual(client.get(url, secure=True).status_code,200)
@@ -163,6 +184,9 @@ class FinanceReportHTTPTests(TransactionTestCase):
             self.assertEqual(client.get(url, secure=True).status_code,403)
             self.assertEqual(client.post(export,dict(data,format="xlsx"), secure=True).status_code,403)
             self.assertEqual(client.post(export,dict(data,format="pdf"), secure=True).status_code,403)
+            with self.assertRaises(PermissionDenied):
+                finance_dashboard(raw)
+
 
     def test_entry_write_preview_confirm_and_cancel(self):
         from datetime import date
