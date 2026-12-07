@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — D-115 isolated VPS source daedc09 installed, Python/pip PASS; next fresh echurch_ta DB migration and runtime RLS guard, then HTTPS smoke; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — D-115 VPS isolated echurch_ta migration/runtime RLS PASS, static collected; next owner-assisted loopback HTTPS startup/smoke, then actual VPS load; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo D-113/D-115; D-114 short-first trên VPS thử nghiệm cô lập; Auto-Approval, synthetic development/test, không public |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -655,3 +655,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: owner screenshot confirms isolated TA-01 source `daedc09`, Python 3.12.3, pip check PASS, 167 MB under echurchadmin. Initial root venv attempt failed; retained incomplete root checkout. Next fresh DB/role setup and runtime RLS guard, then HTTPS smoke. [TA-01](docs/reports/TA-01.md), commit `25b43edb897afefb3947e4f62ea8a95e5765c835`. No existing DB/service changes.
+
+
+- 07/12/2026: owner terminal confirms isolated database setup resumed after /dev/stdin permission failure; system check zero issues, static 130 files, runtime RLS PASS, DATABASE READY. Next isolated loopback Gunicorn/Caddy HTTPS smoke via owner-assisted script; no changes to existing services. [TA-01](docs/reports/TA-01.md), commit `b91627fb27c8697db415eb867561b1728cc326c7`.
