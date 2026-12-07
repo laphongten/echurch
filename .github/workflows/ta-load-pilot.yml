@@ -60,6 +60,8 @@ jobs:
           import django
           django.setup()
           import math
+          import threading
+          from pathlib import Path
           import time
           from collections import Counter
           from concurrent.futures import ThreadPoolExecutor
@@ -139,6 +141,31 @@ jobs:
           print("Seed verified: 50 tenants / 100000 people / 500000 entries / 100 sessions", flush=True)
           print("Seed seconds:", round(time.monotonic()-start, 2), "database bytes:", db_bytes, flush=True)
 
+          # Record host pressure and database counters while work is running, not just after it stops.
+          def pressure_snapshot():
+              cpu = [int(x) for x in Path("/proc/stat").read_text().splitlines()[0].split()[1:]]
+              available = next(int(x.split()[1]) for x in Path("/proc/meminfo").read_text().splitlines() if x.startswith("MemAvailable:"))
+              pressure = {}
+              for name in ("cpu","io","memory"):
+                  path = Path("/proc/pressure") / name
+                  if path.exists():
+                      pressure[name] = path.read_text().strip().replace("\n",";")
+              return cpu, available, pressure
+
+          def db_snapshot():
+              with connection.cursor() as cursor:
+                  cursor.execute("SELECT xact_commit, blks_read, blks_hit, temp_bytes, deadlocks FROM pg_stat_database WHERE datname=current_database()")
+                  return cursor.fetchone()
+
+          def measured_window(label, start_host, start_db):
+              end_host = pressure_snapshot()
+              delta = [b-a for a,b in zip(start_host[0],end_host[0])]
+              total = max(1,sum(delta[:8]))
+              print(label,"cpu_busy_pct",round(100*(total-delta[3]-delta[4])/total,2),
+                  "iowait_pct",round(100*delta[4]/total,2),"steal_pct",round(100*delta[7]/total,2),
+                  "available_kib_start_end",start_host[1],end_host[1],"pressure_start",start_host[2],"pressure_end",end_host[2],flush=True)
+              print(label,"DB counter deltas commit/read/hit/temp/deadlocks",tuple(b-a for a,b in zip(start_db,db_snapshot())),flush=True)
+
           # Read-only service pilot: 60 seconds at 20 scheduled requests/s.
           # Not HTTP, dashboard, business writes or the D-102 30-minute acceptance test.
           def request(index, scheduled):
@@ -146,11 +173,16 @@ jobs:
               kind = "list" if (index // len(sessions) + index) % 2 == 0 else "report"
               began = time.monotonic()
               queries = 0
+              sql_seconds = 0.0
               error = ""
               def count(execute, sql, params, many, context):
-                  nonlocal queries
+                  nonlocal queries, sql_seconds
                   queries += 1
-                  return execute(sql, params, many, context)
+                  tick = time.monotonic()
+                  try:
+                      return execute(sql, params, many, context)
+                  finally:
+                      sql_seconds += time.monotonic()-tick
               try:
                   with connection.cursor() as cursor:
                       cursor.execute("SET ROLE echurch_load_runtime")
@@ -168,9 +200,10 @@ jobs:
                   with connection.cursor() as cursor:
                       cursor.execute("RESET ROLE")
               ended = time.monotonic()
-              return kind, ended-began, ended-scheduled, queries, error
+              return kind, ended-began, ended-scheduled, queries, error, sql_seconds, began-scheduled
 
           results = []
+          host_before, db_before = pressure_snapshot(), db_snapshot()
           with ThreadPoolExecutor(max_workers=20) as pool:
               started = time.monotonic()
               futures = []
@@ -188,11 +221,16 @@ jobs:
               rows = [row for row in results if row[0] == kind]
               print(kind, "count", len(rows), "service_p95_s", round(p95([r[1] for r in rows]), 4),
                   "scheduled_p95_s", round(p95([r[2] for r in rows]), 4),
-                  "median_db_queries", median([r[3] for r in rows]), flush=True)
+                  "median_db_queries", median([r[3] for r in rows]),
+                  "sql_p95_s",round(p95([r[5] for r in rows]),4),
+                  "queue_p95_s",round(p95([r[6] for r in rows]),4),flush=True)
           print("completed", len(results), "elapsed_s", round(elapsed, 2),
               "throughput", round(len(results)/elapsed, 2), "service_error_counts", dict(errors), flush=True)
-          assert not errors, "Pilot service errors"
-          assert all(p95([r[2] for r in results if r[0] == k]) <= 1 for k in ("list", "report")), "Pilot read p95 exceeds 1 second"
+          measured_window("SERVICE",host_before,db_before)
+          service_pass = not errors and all(p95([r[2] for r in results if r[0] == k]) <= 1 for k in ("list", "report"))
+          print("Service pilot gate:", "PASS" if service_pass else "FAIL", flush=True)
+          # Run independent HTTP diagnostics even if the read baseline misses its target.
+          # The original service gate remains mandatory at the end.
           
           # Mixed HTTP pilot: real Gunicorn, loopback TLS proxy, CSRF and two-step finance writes.
           import http.client
@@ -330,6 +368,7 @@ jobs:
                               error = type(exc).__name__
                           return kind,time.monotonic()-scheduled,status,slot,error,proof
 
+                      host_before, db_before = pressure_snapshot(), db_snapshot()
                       with ThreadPoolExecutor(max_workers=20) as pool:
                           started = time.monotonic()
                           futures = []
@@ -349,6 +388,7 @@ jobs:
                           print("HTTP",kind,"count",len(rows),"scheduled_p95_s",round(latency,4),flush=True)
                       print("HTTP completed",len(mixed),"elapsed_s",round(duration,2),"throughput",round(len(mixed)/duration,2),
                           "sessions",len({row[3] for row in mixed}),"5xx",sum(500<=row[2]<600 for row in mixed),"errors",dict(failures),flush=True)
+                      measured_window("HTTP",host_before,db_before)
                       assert not failures, "Mixed HTTP pilot request failure"
                       assert len({row[3] for row in mixed})==100
                       for kind,limit in (("list",1),("report",1),("home",3),("preview",2),("confirm",2)):
@@ -362,6 +402,7 @@ jobs:
                       proxy.server_close()
                       worker.join(timeout=5)
                       gunicorn.terminate()
+          assert service_pass, "Pilot service gate failed (see independent diagnostics above)"
 
           PY
       - name: Record runner resource context
