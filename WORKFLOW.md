@@ -11,8 +11,8 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — #222 main PASS; #219 baseline HTTP FAIL; optimized head `248813b` CI 47832878254/load 47832878418 in_progress; 474 PASS/5 PARTIAL |
-| Phạm vi được giao | TA-01 theo yêu cầu chủ dự án 07/12/2026 (D-113); Auto-Approval, development/test |
+| Resume Task | TA-01 — D-114 short-first; #219 `492477e` staged CI 47836997387 short running, full gated; ordinary CI 47836997312 running; 474 PASS/5 PARTIAL |
+| Phạm vi được giao | TA-01 theo D-113; D-114 short-first load verification; Auto-Approval, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
 | Mốc kiểm định | Theo [ROADMAP Development Planning](docs/ROADMAP.md#kế-hoạch-development-planning-và-implementation-mvp-d-107), [DP-01](docs/reports/DP-01.md) và AGENTS.md |
@@ -574,3 +574,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: #222 main push 47826815919 completed/success, 131 tests/214.573s OK. #219 pre-optimization head `f44383bc` load 47824674164 completed/failure: service pilot 19.99 req/s PASS, HTTP 36000 accounted/22299 successful/13701 failed (12268 queue_deadline, 1433 confirm AssertionError), 12.18 successful req/s, p95 list/report/dashboard 32.2807/32.4523/35.2892s, zero 5xx, 1405 entries/revisions/audits reconciled vs 3600 expected. Shared CPU throttled 18312/19445 cumulative periods, RAM peak 1605001216 bytes, no OOM. Integrated current main `f357708efbf6ac607835bb409c0229ee7ec94249` into existing #219 via verified two-parent merge commit `248813be8e241f9bef0a2a65e51aaeb2ecc4ab47`, no force; only workflow differs from main, exact workflow blob and 3 optimized #222 blobs verified. New ordinary CI 47832878254 and load 47832878418 in_progress. Next verify results for new head, compare identical capped workload against baseline, address remaining evidenced bottlenecks, no merge until required checks pass. 474 PASS/5 PARTIAL; TA-01 IN_PROGRESS, DEP-01 NOT_STARTED; no new runtime/schema/dependency/production/cost change. [TA-01](docs/reports/TA-01.md), commit `79b81f896a939c5cd8bdfda810628e6326664f14`.
+
+
+- 07/12/2026: D-114 APPROVED, quyết định commit `e707bc46ca7d95ce895a32626f6b67406bf43179`. Changed existing #219 workflow only, head `492477e8440a676ce24dfa1cb204663ea4a6fa75`, blob `7fcfa8428c68719c00b857a15ae24c719b065906`. Short 60s/1200 requests incl dashboard with same cap/fixture/mix/gates as full, plus worker queue/elapsed/failure telemetry. Full 1800s job depends on short PASS in same run and fresh isolated database; manual 60 only, 1800 gated; PR automatic gated full. Staged CI 47836997387 short job 146690427358 in_progress; ordinary 47836997312 in_progress. Previous #219 optimized full load 47832878418 started before D-114 and last observed running, ordinary 47832878254 PASS. No rerun old head. Next inspect short and prior run evidence, correct measured bottlenecks and rerun short only on changed head; full after short PASS, continue independent TA-01 work where feasible. 474 PASS/5 PARTIAL; TA-01 IN_PROGRESS, DEP-01 NOT_STARTED. No production/schema/dependency/cost change. [TA-01](docs/reports/TA-01.md), commit `8eb7bdf1b63ea6b04f311d95df91561be3b56c89`.
