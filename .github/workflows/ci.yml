@@ -209,6 +209,8 @@ jobs:
           tenant = Tenant.objects.get(name="CI fixture")
           owner = User.objects.get(username="ci-owner-fixture")
           fund = Fund.objects.get(tenant=tenant, kind="self_support")
+          foreign = Tenant.objects.create(name="CI foreign restore fixture", address="Synthetic", state="active")
+          Fund.objects.create(tenant=foreign, kind="self_support", name="Foreign synthetic fund", opening_amount=999)
           day = date(2026, 1, 1)
           fund.start_date = day
           fund.save(update_fields=["start_date"])
@@ -302,6 +304,58 @@ jobs:
               data = path.read_bytes()
               assert len(data) == row.size and hashlib.sha256(data).hexdigest() == row.digest
           print("Restored private files verified against database: current and retired image, linked receipt and audit")
+          PY
+          DJANGO_DB_NAME=echurch_ci_restore python manage.py shell <<'PY'
+          from django.db import connection, transaction, DatabaseError
+          from tenancy.context import tenant_transaction
+          from tenancy.models import Tenant, AccessGrant, PrivateFile, AuditEvent
+          from finance.models import Fund, FinEntry, EntryReceipt
+          assert connection.settings_dict["NAME"] == "echurch_ci_restore"
+          own = Tenant.objects.get(name="CI fixture").pk
+          foreign = Tenant.objects.get(name="CI foreign restore fixture").pk
+          own_funds = set(Fund.objects.filter(tenant_id=own).values_list("pk", flat=True))
+          foreign_funds = set(Fund.objects.filter(tenant_id=foreign).values_list("pk", flat=True))
+          assert len(own_funds) == 2 and len(foreign_funds) == 1
+          role = "echurch_ci_restore_reader"
+          tables = (Tenant, AccessGrant, PrivateFile, AuditEvent, Fund, FinEntry, EntryReceipt)
+          with connection.cursor() as cursor:
+              cursor.execute("CREATE ROLE echurch_ci_restore_reader NOLOGIN NOSUPERUSER NOBYPASSRLS")
+              cursor.execute("GRANT USAGE ON SCHEMA public TO echurch_ci_restore_reader")
+              names = ", ".join(connection.ops.quote_name(model._meta.db_table) for model in tables)
+              cursor.execute("GRANT SELECT ON " + names + " TO echurch_ci_restore_reader")
+              cursor.execute("SET ROLE echurch_ci_restore_reader")
+          try:
+              # No context: all tenant-owned tables must fail closed.
+              assert all(model.objects.count() == 0 for model in tables)
+              with tenant_transaction(own):
+                  assert set(Tenant.objects.values_list("pk", flat=True)) == {own}
+                  assert set(Fund.objects.values_list("pk", flat=True)) == own_funds
+                  assert not Fund.objects.filter(pk__in=foreign_funds).exists()
+                  assert AccessGrant.objects.exists()
+                  assert PrivateFile.objects.count() == 2
+                  assert FinEntry.objects.get(code="CI-RESTORE-ENTRY").amount == 25
+                  assert EntryReceipt.objects.count() == 1
+                  assert AuditEvent.objects.filter(action="fixture.restore").exists()
+                  try:
+                      with transaction.atomic():
+                          Fund.objects.filter(pk__in=own_funds).update(opening_amount=0)
+                  except DatabaseError as exc:
+                      assert getattr(exc.__cause__, "sqlstate", None) == "42501"
+                  else:
+                      raise AssertionError("Read-only restore role permitted a write")
+              assert all(model.objects.count() == 0 for model in tables)
+              with tenant_transaction(foreign):
+                  assert set(Tenant.objects.values_list("pk", flat=True)) == {foreign}
+                  assert set(Fund.objects.values_list("pk", flat=True)) == foreign_funds
+                  assert not Fund.objects.filter(pk__in=own_funds).exists()
+                  assert all(model.objects.count() == 0 for model in (AccessGrant, PrivateFile, AuditEvent, FinEntry, EntryReceipt))
+              assert all(model.objects.count() == 0 for model in tables)
+              print("Restored RLS verified: two tenants, missing context, reused connection, read-only write denial")
+          finally:
+              with connection.cursor() as cursor:
+                  cursor.execute("RESET ROLE")
+                  cursor.execute("DROP OWNED BY echurch_ci_restore_reader")
+                  cursor.execute("DROP ROLE echurch_ci_restore_reader")
           PY
           docker exec "$PG_CONTAINER" dropdb -U echurch_ci echurch_ci_restore
 
