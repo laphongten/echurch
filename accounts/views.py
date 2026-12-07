@@ -2330,3 +2330,34 @@ def organization_disable(request,unit_id,subgroup_id=None):
     return render(request,"organization/disable.html",{"form":form,"name":name,"is_subgroup":subgroup_id is not None,
         "blockers":blockers,"preview":preview,"unit_id":unit_id,"kind":kind},
         status=400 if request.method=="POST" and form.errors else 200)
+
+
+@never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+def department_age_retire(request,department_id,subgroup_id=None):
+    from tenancy.departments import (department_detail,RetireAgeRuleForm,
+        preview_retire_age_rule,confirm_retire_age_rule)
+    raw=raw_session(request)
+    detail=department_detail(raw,department_id)
+    if not detail["can_retire_rule"]:
+        raise PermissionDenied()
+    target=detail if subgroup_id is None else next((g for g in detail["groups"] if g["id"]==subgroup_id),None)
+    if not target or target["mode"]!="age":
+        raise PermissionDenied()
+    form=RetireAgeRuleForm(request.POST if request.method=="POST" else None)
+    preview=None
+    if request.method=="POST":
+        if set(request.POST)-set(form.fields)-{"csrfmiddlewaretoken","preview"}:
+            raise PermissionDenied()
+        if form.is_valid():
+            try:
+                if request.POST.get("preview"):
+                    confirm_retire_age_rule(raw,department_id,subgroup_id,form.cleaned_data,request.POST["preview"])
+                    return redirect("department_detail",department_id=department_id)
+                preview=preview_retire_age_rule(raw,department_id,subgroup_id,form.cleaned_data)
+            except ValidationError as exc:
+                form.add_error(None,exc)
+    return render(request,"organization/age_retire.html",{"form":form,"preview":preview,
+        "name":target["name"],"is_subgroup":subgroup_id is not None,"department_id":department_id},
+        status=400 if request.method=="POST" and form.errors else 200)

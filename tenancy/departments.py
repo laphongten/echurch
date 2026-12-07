@@ -64,8 +64,9 @@ def draft_for(tenant_id):
     if draft:
         return draft
     number = (AgeRuleVersion.objects.filter(tenant_id=tenant_id).aggregate(last=Max("number"))["last"] or 0) + 1
-    draft = AgeRuleVersion.objects.create(tenant_id=tenant_id, state="draft", number=number)
     current = version_for(tenant_id, "current")
+    draft = AgeRuleVersion.objects.create(tenant_id=tenant_id, state="draft", number=number,
+        retiring_department_ids=list(current.retiring_department_ids) if current else [])
     if current:
         AgeRule.objects.bulk_create([AgeRule(tenant_id=tenant_id, version=draft,
             department_id=r.department_id, subgroup_id=r.subgroup_id, min_age=r.min_age, max_age=r.max_age)
@@ -81,6 +82,11 @@ def save_draft_rule(principal, department, subgroup, data):
     from .age_cycles import guard_age_edit
     guard_age_edit(principal.tenant_id)
     draft = draft_for(principal.tenant_id)
+    if department.pk in draft.retiring_department_ids:
+        if subgroup:
+            raise ValidationError("Hãy cấu hình lại Ban chính trước khi cấu hình Ban con.")
+        draft.retiring_department_ids=[pk for pk in draft.retiring_department_ids if pk!=department.pk]
+        draft.save(update_fields=["retiring_department_ids"])
     old = AgeRule.objects.filter(version=draft, department=department, subgroup=subgroup).first()
     before = interval(old)
     rule, _ = AgeRule.objects.update_or_create(tenant_id=principal.tenant_id, version=draft,
@@ -166,12 +172,20 @@ def coverage(tenant_id, version):
         .select_related("department").order_by("min_age", "pk"))
     if not bands or any(r.department.kind != "bn" or not r.department.active or r.department.department_mode != "age" for r in bands):
         return False
+    excluded=version.retiring_department_ids
+    if not isinstance(excluded,list) or any(type(pk) is not int or pk<=0 for pk in excluded) or len(set(excluded))!=len(excluded):
+        return False
+    excluded=set(excluded)
+    if excluded and (OrganizationUnit.objects.filter(tenant_id=tenant_id,kind="bn",department_mode="age",
+            pk__in=excluded).count()!=len(excluded) or AgeRule.objects.filter(tenant_id=tenant_id,
+            version=version,department_id__in=excluded).exists()):
+        return False
     # A new future department must not invalidate a previously active version.
     # Draft completeness additionally requires every currently configured age department.
     if version.state == "draft":
         expected = set(OrganizationUnit.objects.filter(tenant_id=tenant_id, kind="bn", active=True,
             department_mode="age").values_list("pk", flat=True))
-        if expected != {r.department_id for r in bands}:
+        if expected-excluded != {r.department_id for r in bands}:
             return False
     next_age = 0
     for i, band in enumerate(bands):
@@ -214,6 +228,87 @@ def version_snapshot(tenant_id, version):
         return []
     return list(AgeRule.objects.filter(tenant_id=tenant_id, version=version).order_by("department_id", "subgroup_id", "pk")
         .values("department_id", "subgroup_id", "min_age", "max_age"))
+
+
+def version_proof_payload(tenant_id,version):
+    rows=version_snapshot(tenant_id,version)
+    # Existing empty-marker proofs stay byte-compatible across upgrade.
+    if version and version.retiring_department_ids:
+        return {"rules":rows,"retiring_department_ids":version.retiring_department_ids}
+    return rows
+
+
+class RetireAgeRuleForm(forms.Form):
+    reason=forms.CharField(label="Lý do",max_length=10000,widget=forms.Textarea)
+
+
+def retirement_scope(principal):
+    return all(can(principal,action) for action in ("org.view","org.update","org.disable","age.configure"))
+
+
+def prepare_retirement(principal,unit,subgroup_id,data):
+    from .age_cycles import guard_age_edit
+    from .models import AgeCycle
+    from finance.ledger import digest
+    if not retirement_scope(principal):
+        raise PermissionDenied()
+    require_department(unit)
+    guard_age_edit(principal.tenant_id)
+    if AgeCycle.objects.filter(tenant_id=principal.tenant_id,state="running").exists():
+        raise ValidationError("Cần hoàn thành kỳ Tiễn–Đón đang chạy.")
+    reason=clean_fields(RetireAgeRuleForm(data),data)["reason"]
+    current=version_for(principal.tenant_id,"current")
+    draft=version_for(principal.tenant_id,"draft")
+    version=draft or current
+    if not version:
+        raise ValidationError("Chưa có cấu hình tuổi.")
+    subgroup=None
+    if subgroup_id is not None:
+        subgroup=Subgroup.objects.filter(tenant_id=principal.tenant_id,department=unit,
+            pk=subgroup_id,active=True,mode="age").first()
+        if not subgroup:
+            raise PermissionDenied()
+    elif unit.department_mode!="age":
+        raise PermissionDenied()
+    query=AgeRule.objects.filter(tenant_id=principal.tenant_id,version=version,department=unit)
+    if subgroup:
+        query=query.filter(subgroup=subgroup)
+    rows=list(query.order_by("pk").values("department_id","subgroup_id","min_age","max_age"))
+    if not rows:
+        raise ValidationError("Không còn quy tắc tuổi dự kiến cần loại.")
+    proof={"tenant":principal.tenant_id,"actor":principal.account_id,"department":unit.pk,
+        "subgroup":subgroup_id,"reason_digest":digest(reason),"version":version.pk,
+        "current":current.pk if current else None,"draft":draft.pk if draft else None,
+        "configuration":digest(version_proof_payload(principal.tenant_id,version))}
+    return reason,rows,proof
+
+
+def preview_retire_age_rule(raw,department_id,subgroup_id,data):
+    from django.core import signing
+    with authorized(raw,["org.view","age.configure"],unit_id=department_id) as (principal,unit):
+        _,rows,proof=prepare_retirement(principal,unit,subgroup_id,data)
+        return {"rules":rows,"token":signing.dumps(proof,salt="age-retire-rule")}
+
+
+def confirm_retire_age_rule(raw,department_id,subgroup_id,data,token):
+    from .external_people import check_token
+    with authorized(raw,["org.view","age.configure"],unit_id=department_id) as (principal,unit):
+        reason,rows,proof=prepare_retirement(principal,unit,subgroup_id,data)
+        check_token(token,"age-retire-rule",proof)
+        draft=draft_for(principal.tenant_id)
+        query=AgeRule.objects.filter(tenant_id=principal.tenant_id,version=draft,department=unit)
+        if subgroup_id is not None:
+            query=query.filter(subgroup_id=subgroup_id)
+        else:
+            draft.retiring_department_ids=sorted(set(draft.retiring_department_ids)|{unit.pk})
+            draft.save(update_fields=["retiring_department_ids"])
+        # Draft rows are editable; current/retired rows and memberships never change.
+        query.delete()
+        AuditEvent.objects.create(tenant_id=principal.tenant_id,actor_id=principal.account_id,
+            action="age.configure",object_kind="age_version",object_id=str(draft.pk),result="success",
+            reason=reason,before={"rules":rows},after={"operation":"retire_rule","department_id":unit.pk,
+                "subgroup_id":subgroup_id,"version":draft.number,"retiring_department_ids":draft.retiring_department_ids})
+        return draft.pk
 
 
 def impact_preview(principal, draft, effective, page, *, unit=None):
@@ -470,7 +565,7 @@ def age_results(principal, *, unit=None, cycle_id=None, page=None):
 def overview(raw, cutoff=None, page=None, *, result_cycle=None, result_page=None):
     with authorized(raw, ["org.view", "age.configure"]) as (principal, _):
         current, draft = (version_for(principal.tenant_id, state) for state in ("current", "draft"))
-        rows = version_snapshot(principal.tenant_id, draft)
+        rows = version_proof_payload(principal.tenant_id, draft)
         token = hashlib.sha256(json.dumps([draft.pk if draft else None, rows], sort_keys=True).encode()).hexdigest()
         def labels(version):
             return [{"department_name": r.department.name, "subgroup_name": r.subgroup.name if r.subgroup_id else "",
@@ -495,6 +590,7 @@ def overview(raw, cutoff=None, page=None, *, result_cycle=None, result_page=None
         notice=scheduled_preview(principal,page=page) if all(allowed(principal,"person.view",f) for f in ("identity","state")) else None
         return {"results":age_results(principal,cycle_id=result_cycle,page=result_page),"notice":notice,"cycle":cycle_snapshot(cycle),"cycle_editable":not cycle or (cycle.state=="scheduled" and cycle.cutoff_date>=timezone.localdate()),
             "current": labels(current), "draft": labels(draft),
+            "retiring":list(OrganizationUnit.objects.filter(tenant_id=principal.tenant_id,pk__in=draft.retiring_department_ids,active=True).order_by("name").values_list("name",flat=True)) if draft else [],
             "valid": coverage(principal.tenant_id, draft), "initial": current is None, "snapshot": token,
             "can_preview":can_preview,"impact":impact,"impact_error":impact_error,
             "cutoff":cutoff if cutoff is not None else timezone.localdate().isoformat()}
@@ -509,7 +605,7 @@ def confirm_initial(raw, snapshot):
         if version_for(principal.tenant_id, "current"):
             raise ValidationError("Cấu hình kỳ sau chưa được phép áp dụng ngay.")
         draft = version_for(principal.tenant_id, "draft")
-        rows = version_snapshot(principal.tenant_id, draft)
+        rows = version_proof_payload(principal.tenant_id, draft)
         expected = hashlib.sha256(json.dumps([draft.pk if draft else None, rows], sort_keys=True).encode()).hexdigest()
         if snapshot != expected or not coverage(principal.tenant_id, draft):
             raise ValidationError("Cấu hình đã thay đổi hoặc chưa phủ đủ độ tuổi.")
@@ -543,6 +639,8 @@ def department_detail(raw, department_id, page=None, *, result_cycle=None, resul
         return {"results":age_results(principal,unit=unit,cycle_id=result_cycle,page=result_page),"notice":notice,"closure_blockers":closure_blockers(principal,unit) if can_review_closure else None,
             "can_review_closure":can_review_closure,
             "can_disable":can_review_closure and can(principal,"org.disable"),
+            "can_retire_rule":retirement_scope(principal),
+            "retiring":bool(draft and unit.pk in draft.retiring_department_ids),
             "inactive_groups":list(Subgroup.objects.filter(tenant_id=principal.tenant_id,department=unit,active=False).order_by("name","pk").values("id","name","mode")) if history_scope(principal,unit) is not None else [],
             "can_leadership":field_allowed(principal,unit,"person.view","identity"),
             "id": unit.pk, "name": unit.name, "mode": unit.department_mode,

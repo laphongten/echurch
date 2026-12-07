@@ -4170,8 +4170,51 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 self.assertEqual(list(BnMembership.objects.order_by("pk").values()),before_members)
                 self.assertEqual(list(PersonVersion.objects.order_by("pk").values()),before_history)
+            # Retirement only edits a draft and must not break coverage or
+            # change current allocation before the normal cycle.
+            from .departments import preview_retire_age_rule,confirm_retire_age_rule,coverage
+            from django.urls import reverse
+            retire_data={"reason":"Retirement fixture"}
+            with self.assertRaises(PermissionDenied):
+                preview_retire_age_rule(op_raw,b,None,retire_data)
+            retire_gid=create_business_group(raw,"Age retirement fixture","church",[("org.disable","")])
+            retire_grant=create_grant(raw,member.pk,retire_gid)
+            with tenant_transaction(tid):
+                current=AgeRuleVersion.objects.get(state="current")
+                current_before=list(AgeRule.objects.filter(version=current).order_by("pk").values())
+                self.assertFalse(AgeRuleVersion.objects.filter(state="draft").exists())
+            retire_url=reverse("department_age_retire",args=[b])
+            review=client.post(retire_url,retire_data,secure=True)
+            self.assertEqual(review.status_code,200)
+            proof=review.context["preview"]["token"]
+            with tenant_transaction(tid):
+                self.assertFalse(AgeRuleVersion.objects.filter(state="draft").exists())
+            self.assertEqual(client.post(retire_url,dict(reason="Changed fixture",preview=proof),secure=True).status_code,400)
+            self.assertEqual(client.post(retire_url,dict(retire_data,preview=proof),secure=True).status_code,302)
+            self.assertFalse(overview(op_raw)["valid"])
+            configure_age(op_raw,a,{"min_age":0})
+            self.assertTrue(overview(op_raw)["valid"])
+            with tenant_transaction(tid):
+                draft=AgeRuleVersion.objects.get(state="draft")
+                self.assertEqual(draft.retiring_department_ids,[b])
+                self.assertFalse(AgeRule.objects.filter(version=draft,department_id=b).exists())
+                self.assertEqual(list(AgeRule.objects.filter(version=current).order_by("pk").values()),current_before)
+                self.assertEqual(select_department(tid,12),b)
+                self.assertEqual(select_subgroup(tid,a,4),first_group)
+            token=preview_retire_age_rule(op_raw,a,first_group,retire_data)["token"]
+            confirm_retire_age_rule(op_raw,a,first_group,retire_data,token)
+            with tenant_transaction(tid):
+                self.assertFalse(AgeRule.objects.filter(version=draft,subgroup_id=first_group).exists())
+                self.assertEqual(select_subgroup(tid,a,4),first_group)
+            # Restore the proposed rules for the existing cycle fixture.
+            configure_age(op_raw,a,{"min_age":0,"max_age":5},first_group)
+            revoke_grant(raw,retire_grant,"Age retirement fixture complete")
             configure_age(op_raw, a, {"min_age": 0, "max_age": 12})
             configure_age(op_raw, b, {"min_age": 13})
+            with tenant_transaction(tid):
+                draft.refresh_from_db()
+                self.assertEqual(draft.retiring_department_ids,[])
+                self.assertTrue(coverage(tid,draft))
             revoke_grant(raw,person_grant,"Age fixture restrict preview")
             future = overview(op_raw)
             self.assertTrue(future["valid"])
