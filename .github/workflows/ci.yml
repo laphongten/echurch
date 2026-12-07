@@ -361,7 +361,10 @@ jobs:
               assert len(data) == row.size and hashlib.sha256(data).hexdigest() == row.digest
           print("Restored private files verified against database: current and retired image, linked receipt and audit")
           PY
-          DJANGO_DB_NAME=echurch_ci_restore python manage.py shell <<'PY'
+          # Verify the restored schema against the checked-out application.
+          DJANGO_DB_NAME=echurch_ci_restore python manage.py check
+          DJANGO_DB_NAME=echurch_ci_restore python manage.py migrate --check
+          CI_RESTORED_FILES="$work/restored-files" DJANGO_DB_NAME=echurch_ci_restore python manage.py shell <<'PY'
           from django.db import connection, transaction, DatabaseError
           from tenancy.context import tenant_transaction
           from tenancy.models import Tenant, AccessGrant, PrivateFile, AuditEvent
@@ -407,6 +410,46 @@ jobs:
                   assert all(model.objects.count() == 0 for model in (AccessGrant, PrivateFile, AuditEvent, FinEntry, EntryReceipt))
               assert all(model.objects.count() == 0 for model in tables)
               print("Restored RLS verified: two tenants, missing context, reused connection, read-only write denial")
+              # Smoke-start the restored application, never the source database.
+              # The isolated process has the same read-only role just verified.
+              # Anonymous HTTP readiness is not authenticated business readiness.
+              import http.client
+              import os
+              import subprocess
+              import time
+              env = dict(os.environ, DJANGO_DB_NAME="echurch_ci_restore",
+                  ECHURCH_PRIVATE_ROOT=os.environ["CI_RESTORED_FILES"],
+                  DJANGO_TRUST_PROXY="1", PGOPTIONS="-c role=echurch_ci_restore_reader")
+              def request(path):
+                  conn = http.client.HTTPConnection("127.0.0.1", 18089, timeout=2)
+                  try:
+                      conn.request("GET",path,headers={"Host":"localhost","X-Forwarded-Proto":"https"})
+                      response = conn.getresponse()
+                      return response.status,dict(response.getheaders()),response.read()
+                  finally:
+                      conn.close()
+              with subprocess.Popen(["gunicorn","config.wsgi:application","--bind","127.0.0.1:18089",
+                      "--workers","1","--forwarded-allow-ips","127.0.0.1"],env=env,
+                      stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL) as server:
+                  try:
+                      for _ in range(40):
+                          if server.poll() is not None:
+                              raise AssertionError("Restored application exited")
+                          try:
+                              status,headers,body = request("/auth/login/")
+                              if status==200 and b"csrfmiddlewaretoken" in body:
+                                  break
+                          except (OSError,http.client.HTTPException):
+                              pass
+                          time.sleep(.25)
+                      else:
+                          raise AssertionError("Restored application readiness failed")
+                      status,headers,body = request("/")
+                      assert status==302 and headers.get("Location")=="/auth/login/"
+                      print("Restored application smoke readiness: login GET and anonymous home redirect PASS",flush=True)
+                  finally:
+                      server.terminate()
+                      server.wait(timeout=10)
           finally:
               with connection.cursor() as cursor:
                   cursor.execute("RESET ROLE")
@@ -415,7 +458,7 @@ jobs:
           PY
           restore_elapsed=$((SECONDS - restore_started))
           snapshot_age=$((incident_epoch - snapshot_epoch))
-          echo "Synthetic fixture only: snapshot age at incident (s)=$snapshot_age; restore plus verification (s)=$restore_elapsed"
+          echo "Synthetic fixture only: snapshot age at incident (s)=$snapshot_age; restore plus verification and anonymous app smoke (s)=$restore_elapsed"
           test "$snapshot_age" -ge 0
           test "$snapshot_age" -le 86400
           test "$restore_elapsed" -le 28800
