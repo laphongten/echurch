@@ -46,7 +46,9 @@ jobs:
       DJANGO_DB_PORT: "5432"
       DJANGO_STATIC_ROOT: /tmp/echurch-load-ci-static
       DJANGO_SETTINGS_MODULE: config.settings
-      HTTP_LOAD_SECONDS: ${{ inputs.http_seconds || '60' }}
+      # PR changes to this acceptance workflow must exercise the full workload.
+      # Manual dispatch remains selectable for bounded diagnostic runs.
+      HTTP_LOAD_SECONDS: ${{ inputs.http_seconds || '1800' }}
     steps:
       - uses: actions/checkout@v4
         with:
