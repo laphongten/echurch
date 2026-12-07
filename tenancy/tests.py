@@ -9623,3 +9623,102 @@ class RegistrationTests(TransactionTestCase):
             for branch in ("church","outside",cp2.pk,foreign.pk):
                 with self.assertRaises(PermissionDenied):
                     population_summary(raw,first,branch=branch)
+
+
+    def test_bn_statistics_membership_subgroups_and_scope(self):
+        from datetime import timedelta
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .models import (Person, PersonCapacity, MemberState, OrganizationUnit,
+            BnMembership, Subgroup, SubgroupMembership)
+        from .statistics import bn_overview
+
+        owner, other_owner = [self.pending("bn-stats-" + k) for k in ("owner", "other")]
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk, "BN stats fixture", "Fixture").request_id, owner.pk).tenant_id
+            other = activate_registration(begin_registration(other_owner.pk, "Other BN fixture", "Fixture").request_id, other_owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            day = timezone.localdate() - timedelta(days=3)
+            raw, digest = new_token()
+            TotpDevice.objects.create(account=owner, encrypted_secret="fixture", confirmed_at=now)
+            AuthSession.objects.create(account=owner, digest=digest, epoch=owner.session_epoch,
+                created_at=now, last_seen=now, second_factor_at=now)
+            with tenant_transaction(other):
+                foreign = OrganizationUnit.objects.create(tenant_id=other, kind="bn",
+                    department_mode="age", name="Foreign fixture")
+            with tenant_transaction(tid):
+                bn = OrganizationUnit.objects.create(tenant_id=tid, kind="bn",
+                    department_mode="age", name="Age fixture")
+                women = OrganizationUnit.objects.create(tenant_id=tid, kind="bn",
+                    department_mode="manual", women_supplement=True, name="Women fixture")
+                group = Subgroup.objects.create(tenant_id=tid, department=bn, name="Group fixture", mode="manual")
+                empty = Subgroup.objects.create(tenant_id=tid, department=bn, name="Empty fixture", mode="manual")
+                people = []
+                for code in ("A", "B", "C", "D"):
+                    person = Person.objects.create(tenant_id=tid, member_code="BN-"+code,
+                        full_name="Fixture "+code, normalized_name="fixture "+code, gender="female", address="Fixture")
+                    common = dict(tenant_id=tid, person=person, valid_from=day, actor=owner)
+                    PersonCapacity.objects.create(**common, kind="official")
+                    MemberState.objects.create(**common, state="inactive" if code=="D" else "active",
+                        reason="Fixture" if code=="D" else "")
+                    people.append(person)
+                for person in (people[0], people[1], people[3]):
+                    BnMembership.objects.create(tenant_id=tid, person=person, department=bn,
+                        kind="primary", valid_from=day, actor=owner)
+                BnMembership.objects.create(tenant_id=tid, person=people[0], department=women,
+                    kind="supplement", valid_from=day, actor=owner)
+                SubgroupMembership.objects.create(tenant_id=tid, person=people[0], department=bn,
+                    subgroup=group, valid_from=day, actor=owner)
+                member = TenantAccount.objects.get(account=owner)
+                all_group = PermissionGroup.objects.create(tenant_id=tid, name="BN report all", scope_types=["church"])
+                unit_group = PermissionGroup.objects.create(tenant_id=tid, name="BN report scoped", scope_types=["unit"])
+                for g in (all_group, unit_group):
+                    for action in ("report.view", "org.view"):
+                        GroupPermission.objects.create(tenant_id=tid, group=g, action_code=action, field_group="")
+            with self.assertRaises(PermissionDenied):
+                bn_overview(raw)
+            with tenant_transaction(tid):
+                grant = AccessGrant.objects.create(tenant_id=tid, member=member, group=all_group,
+                    issuer=owner, starts_at=now)
+            summary = bn_overview(raw)
+            self.assertEqual(summary["church_total"], 3)
+            self.assertEqual(summary["primary_total"], 2)
+            self.assertEqual(summary["supplement_total"], 1)
+            self.assertEqual(summary["unclassified"], 1)
+            self.assertTrue(summary["complete"])
+            rows = {row["id"]: row for row in summary["departments"]}
+            self.assertNotIn(foreign.pk, rows)
+            self.assertEqual(rows[bn.pk]["members"], 2)
+            self.assertEqual(rows[bn.pk]["unassigned"], 1)
+            self.assertEqual(rows[bn.pk]["unknown_group"], 0)
+            self.assertEqual({g["id"]: g["members"] for g in rows[bn.pk]["groups"]}, {group.pk:1, empty.pk:0})
+            self.assertEqual(rows[women.pk]["members"], 1)
+            self.assertEqual(rows[women.pk]["supplement"], 1)
+            inactive = bn_overview(raw, state="inactive")
+            self.assertEqual(inactive["church_total"], 1)
+            self.assertEqual(inactive["primary_total"], 1)
+            old = bn_overview(raw, day)
+            old_bn = next(row for row in old["departments"] if row["id"] == bn.pk)
+            self.assertEqual(old_bn["members"], 2)
+            self.assertEqual(old_bn["unknown_group"], 1)
+            self.assertIsNone(next(g["members"] for g in old_bn["groups"] if g["id"] == empty.pk))
+            self.assertIsNone(old["unclassified"])
+            self.assertFalse(old["complete"])
+            with tenant_transaction(tid):
+                grant.revoked_at = timezone.now()
+                grant.save(update_fields=["revoked_at"])
+                scoped = AccessGrant.objects.create(tenant_id=tid, member=member, group=unit_group,
+                    issuer=owner, starts_at=timezone.now(), scope_type="unit", scope_unit=bn)
+            partial = bn_overview(raw)
+            self.assertTrue(partial["partial_scope"])
+            self.assertEqual([row["id"] for row in partial["departments"]], [bn.pk])
+            for key in ("church_total", "primary_total", "supplement_total", "unclassified", "complete"):
+                self.assertIsNone(partial[key])
+            with self.assertRaises(PermissionDenied):
+                bn_overview(raw, day)
+            with tenant_transaction(tid):
+                scoped.revoked_at = timezone.now()
+                scoped.save(update_fields=["revoked_at"])
+            with self.assertRaises(PermissionDenied):
+                bn_overview(raw)
