@@ -1,6 +1,6 @@
 # DEV-04 — Tài chính và vòng đời đơn vị
 
-IN_PROGRESS ngày 06/12/2026 theo D-108, sau [DEV-03](DEV-03.md) COMPLETED cấp phát triển. Baseline main `14c117678a00bc05a55d78ea717630c3d77b2406`; CI main tích hợp DEV-03 [47635842369](https://github.com/laphongten/echurch/actions/runs/47635842369) success. Nguồn [DP-01](DP-01.md), [SRS](../SRS.md), [BRD](../BRD.md), [ARCHITECTURE](../ARCHITECTURE.md), [DECISIONS](../DECISIONS.md), [UX-01](UX-01.md). D-064–071, D-078, D-099, D-108/D-110; development/test, không production/chi phí/dữ liệu thật.
+COMPLETED ngày 07/12/2026; bắt đầu ngày 06/12/2026 theo D-108, sau [DEV-03](DEV-03.md) COMPLETED cấp phát triển. Baseline main `14c117678a00bc05a55d78ea717630c3d77b2406`; CI main tích hợp DEV-03 [47635842369](https://github.com/laphongten/echurch/actions/runs/47635842369) success. Nguồn [DP-01](DP-01.md), [SRS](../SRS.md), [BRD](../BRD.md), [ARCHITECTURE](../ARCHITECTURE.md), [DECISIONS](../DECISIONS.md), [UX-01](UX-01.md). D-064–071, D-078, D-099, D-108/D-110; development/test, không production/chi phí/dữ liệu thật.
 
 ## Phạm vi và DoD
 
@@ -280,7 +280,7 @@ Snapshot mã nguồn tích hợp `5ae48dbb58948a041bb91ef72f6b715d1222d3b3`, CI 
 | FR-FIN-10 | 10 | TC-FIN-10a, TC-FIN-10b, TC-FIN-10c, TC-FIN-10d, TC-FIN-10e, TC-FIN-10f, TC-FIN-10g, TC-FIN-10h, TC-FIN-10i, TC-FIN-10j | — | finance_period_reports_and_scoped_overview; PR #124/#135/#136; finance_entry_revision_and_period_reconciliation |
 | FR-FIN-11 | 9 | TC-FIN-11a, TC-FIN-11b, TC-FIN-11c, TC-FIN-11d, TC-FIN-11e, TC-FIN-11f, TC-FIN-11g, TC-FIN-11h, TC-FIN-11i | — | finance_period_reports_and_scoped_overview; dashboard/tổng hợp DEV-05 theo DP-01; PR #142 test_independent_support_category_retirement_and_revoked_confirmation; PR #144; PR #145 |
 
-Tổng: 99/99 mã có bằng chứng development (0 CANDIDATE trong ma trận). Không đồng nhất với 99 ca E2E độc lập. FR-FIN-11 đã có bằng chứng lớp báo cáo; dashboard/tổng hợp tích hợp tiếp tục DEV-05 theo DP-01. TC bàn giao BCS-04c/d, BCS-04e, BCS-03g và CP-03h có bằng chứng #144/#145 và các hồi quy trước. Chờ xác minh CI main #145 trước kết luận DoD.
+Tổng: 99/99 mã có bằng chứng development (0 CANDIDATE trong ma trận). Không đồng nhất với 99 ca E2E độc lập. FR-FIN-11 đã có bằng chứng lớp báo cáo; dashboard/tổng hợp tích hợp tiếp tục DEV-05 theo DP-01. TC bàn giao BCS-04c/d, BCS-04e, BCS-03g và CP-03h có bằng chứng #144/#145 và các hồi quy trước. CI main #145 đã PASS; xem kết luận DoD cuối báo cáo.
 
 D-102: đã xác định ngưỡng 50 HT/2.000 TH/10.000 giao dịch mỗi HT mỗi năm, 100 session, 20 req/s/30 phút, p95 đọc <=1s/ghi <=2s/dashboard <=3s, export 20.000 dòng/20 MiB <=60s với 2 job; chưa đo load hoặc benchmark tài chính trên môi trường đại diện. Không lấy thời lượng CI làm p95; không tuyên bố đạt. DEV-04 cần rà đường truy vấn/bounds và kiểm concurrency/rollback theo DP-01; load toàn hệ thống và SLA/restore ở mốc phù hợp D-105/TA-01, không dùng production.
 
@@ -327,3 +327,9 @@ D-102: đã xác định ngưỡng 50 HT/2.000 TH/10.000 giao dịch mỗi HT m�
 ## Checkpoint — #145 merged, final development evidence
 
 - DEV-04 checkpoint 07/12/2026: main #144 CI 47733524458 completed success; #145 head 8fcc105 CI 47733728434 completed success, job 146348791189: 120 tests/178.513s, dependency/system/migration/legacy preservation PASS; squash merge `9dea323d8d9e8458f20ec8e7ad011cbfc2cbb852`, tenancy/tests.py 1/1 blob khớp. Main CI 47734386689 in_progress . #145 bổ sung bằng chứng HT-05b, BN-10a/b, FIN-06a, FIN-11e/h; ma trận 99/99 có bằng chứng development, không phải 99 E2E. FIN-11 dashboard hoàn thiện DEV-05; D-102 development baseline #145 summary p95 84.3ms/list p95 226.7ms, 10k XLSX 1.2497s/259249 bytes, không chứng minh SLA/load toàn hệ thống. Đối chiếu DP-01: thu/chi, guard Quản nhiệm, quyền quỹ, khóa/hồi tố, transfer concurrency/rollback (#140), quyết toán và lifecycle (#138–145), private file/revoke (#136), báo cáo (#141–145); scope UI/browser tích hợp tại DEV-05/TA-01. BCS-04c/d/e, BCS-03g và CP-03h có bằng chứng. Tiếp theo xác minh CI main 47734386689; nếu PASS, đồng bộ DoD, ROADMAP, WORKFLOW, DEV-02/03 và mở DEV-05 (11 FR/91 TC; TH-07c, FIN-11 dashboard, as-of thống kê, quyền/metadata xuất, U10/U11 và hồi quy). Chưa nghiệm thu MVP/production, không schema/dependency/chi phí.
+
+## Kết luận Definition of Done — 07/12/2026
+
+CI PR #145 47733728434 và CI main [47734386689](https://github.com/laphongten/echurch/actions/runs/47734386689) completed/success tại merge `9dea323d8d9e8458f20ec8e7ad011cbfc2cbb852`, blob khớp; 120 tests, migration/legacy/system check PASS. Ma trận 99/99 TC có bằng chứng cấp development; không phải 99 ca E2E độc lập. DoD DP-01 đạt: thu/chi hợp lệ và deny Quản nhiệm/quỹ ngoài phạm vi, khóa/hồi tố, atomic transfer concurrency/rollback (#140), quyết toán, vòng đời đơn vị, báo cáo web/XLSX/PDF/in và private file deny sau revoke. BCS-04c/d/e, BCS-03g, CP-03h có bằng chứng, báo cáo DEV-02/03 đã đồng bộ. D-102 baseline chỉ là đo tuần tự 10k dòng, không chứng minh tải toàn hệ thống. FR-FIN-11 dashboard, TH-07c và tích hợp U10/U11 tiếp tục DEV-05; kiểm tải đầy đủ, browser/thiết bị, vận hành và nghiệm thu tại mốc tương ứng, không production.
+
+**COMPLETED — DEV-04 đạt DoD phát triển, chuyển DEV-05 theo D-108.**
