@@ -387,7 +387,24 @@ class FinanceTransferHTTPTests(TransactionTestCase):
                         starts_at=now,scope_type="fund",scope_fund=fund)
             data = {"request_id":str(uuid.uuid4()),"target_id":target.pk,"event_date":day.isoformat(),
                     "amount":25,"reason":"Fixture transfer"}
-            transfer = confirm_transfer(raw,source.pk,data,preview_transfer(raw,source.pk,data)["token"])
+            client = Client(enforce_csrf_checks=True, HTTP_ORIGIN="https://testserver")
+            client.cookies["echurch_auth"] = raw
+            url = reverse("finance_transfer_change",args=[source.pk,"transfer"])
+            self.assertContains(client.get(url,secure=True),"Chứng từ tùy chọn")
+            post = dict(data,csrfmiddlewaretoken=client.cookies["csrftoken"].value)
+            initial = client.post(url,dict(post,receipts=upload()),secure=True)
+            self.assertContains(initial,"Đã kiểm tra 1 ảnh")
+            token = initial.context["preview"]["token"]
+            self.assertEqual(client.post(url,dict(post,preview=token,receipts=upload("blue")),secure=True).status_code,400)
+            self.assertEqual(client.post(url,dict(post,preview=token,receipts=upload()),secure=True).status_code,302)
+            with tenant_transaction(tid):
+                transfer = FundTransfer.objects.get(request_id=data["request_id"]).pk
+                first_receipt = TransferReceipt.objects.get(transfer_id=transfer).pk
+            listing = reverse("finance_transfer_receipts",args=[source.pk,transfer])
+            file_url = reverse("finance_transfer_receipt_file",args=[source.pk,transfer,first_receipt])
+            self.assertContains(client.get(listing,secure=True),"Chứng từ "+str(first_receipt))
+            self.assertEqual(client.get(file_url,secure=True).status_code,200)
+            self.assertEqual(client.get(file_url,secure=True)["X-Content-Type-Options"],"nosniff")
             attach = {"expected_version":1,"reason":"Fixture attachment"}
             with tenant_transaction(tid):
                 grant = AccessGrant.objects.get(group=group,scope_fund=target)
@@ -408,14 +425,14 @@ class FinanceTransferHTTPTests(TransactionTestCase):
                 confirm_attach(raw,source.pk,transfer,attach,[upload("blue")],token)
             ids = confirm_attach(raw,source.pk,transfer,attach,[upload()],token)
             self.assertEqual(len(ids),1)
-            self.assertEqual(list_receipts(raw,source.pk,transfer)[0]["id"],ids[0])
+            self.assertEqual([r["id"] for r in list_receipts(raw,source.pk,transfer)],[first_receipt,ids[0]])
             self.assertTrue(download_receipt(raw,source.pk,transfer,ids[0])["content"].startswith(b"\x89PNG"))
             with account_access(raw) as p:
                 self.assertGreater(quota(p)["used"],0)
             retire = {"expected_version":2,"reason":"Fixture retirement","remove_ids":[ids[0]]}
             token = preview_attach(raw,source.pk,transfer,retire,[])["token"]
             confirm_attach(raw,source.pk,transfer,retire,[],token)
-            self.assertEqual(list_receipts(raw,source.pk,transfer),[])
+            self.assertEqual([r["id"] for r in list_receipts(raw,source.pk,transfer)],[first_receipt])
             with self.assertRaises(PermissionDenied):
                 download_receipt(raw,source.pk,transfer,ids[0])
             self.assertTrue(download_receipt(raw,source.pk,transfer,ids[0],history=True)["content"])
@@ -428,3 +445,5 @@ class FinanceTransferHTTPTests(TransactionTestCase):
                 replacement.save(update_fields=["revoked_at"])
             with self.assertRaises(PermissionDenied):
                 list_receipts(raw,source.pk,transfer,history=True)
+            self.assertEqual(client.get(listing,secure=True).status_code,403)
+            self.assertEqual(client.get(file_url,secure=True).status_code,403)

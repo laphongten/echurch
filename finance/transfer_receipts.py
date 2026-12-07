@@ -47,6 +47,32 @@ def can_read(p, row, *, history=False):
     return True
 
 
+def initial_allowed(p, fund):
+    from tenancy.scope_policy import require_finance_identity
+    try:
+        require_finance_identity(p, fund, "finance.edit")
+        scope = Scope("fund", fund.pk)
+        return (writable(fund) and permission_tuple_exists(p, scope, "finance.edit")
+                and permission_tuple_exists(p, scope, "finance.edit", "receipt"))
+    except PermissionDenied:
+        return False
+
+
+def prepare_initial(p, source, target, uploads):
+    if not uploads:
+        return []
+    if source is None or target is None:
+        raise ValidationError("Không có giao dịch chuyển quỹ để đính kèm chứng từ.")
+    if not all(initial_allowed(p, fund) for fund in (source, target)):
+        raise PermissionDenied()
+    if not isinstance(uploads, (list, tuple)) or len(uploads) > MAX_FILES:
+        raise ValidationError("Tối đa 5 chứng từ mỗi giao dịch.")
+    blobs = [canonical_image(upload, max_bytes=MAX_BYTES) for upload in uploads]
+    if quota(p)["used"] + sum(map(len, blobs)) > QUOTA_BYTES:
+        raise ValidationError("Kho riêng tư đã đầy (5 GiB).")
+    return blobs
+
+
 def prepare(p, fund, transfer_id, data, uploads):
     row = resolve_transfer(p, fund, transfer_id)
     source, target = pair(p, row.source_id, row.target_id, action="finance.edit")
