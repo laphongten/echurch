@@ -420,8 +420,32 @@ jobs:
                       assert "/echurchload.slice/" in Path(f"/proc/{proxy.pid}/cgroup").read_text()
                       assert "/echurchload.slice/" in Path(f"/proc/{gunicorn.pid}/cgroup").read_text()
                   print("HTTP proxy: Caddy, same shared resource profile; WSGI DB max age 60s",flush=True)
-                  def call(method,path,raw="",csrf="",data=None):
-                      client = http.client.HTTPSConnection("localhost",18443,context=client_ctx,timeout=30)
+                  # Browser-like persistent HTTPS transport for the timed
+                  # workload. Each worker owns its connection; session cookies
+                  # and CSRF remain explicit per request, with no cookie jar.
+                  # Cold preflight/isolation probes still open new connections.
+                  transport = threading.local()
+                  transport_lock = threading.Lock()
+                  timed_clients = []
+
+                  class TimedHTTPSConnection(http.client.HTTPSConnection):
+                      def connect(self):
+                          super().connect()
+                          with transport_lock:
+                              transport_counts["tls"] += 1
+
+                  transport_counts = Counter()
+
+                  def call(method,path,raw="",csrf="",data=None,*,reuse=False):
+                      if reuse:
+                          client = getattr(transport,"client",None)
+                          if client is None:
+                              client = TimedHTTPSConnection("localhost",18443,context=client_ctx,timeout=30)
+                              transport.client = client
+                              with transport_lock:
+                                  timed_clients.append(client)
+                      else:
+                          client = http.client.HTTPSConnection("localhost",18443,context=client_ctx,timeout=30)
                       headers = {"Cookie":f"echurch_auth={raw}; csrftoken={csrf}","Origin":origin}
                       body = None
                       if data is not None:
@@ -431,8 +455,13 @@ jobs:
                           client.request(method,path,body=body,headers=headers)
                           response = client.getresponse()
                           return response.status,response.getheaders(),response.read().decode("utf-8")
-                      finally:
+                      except BaseException:
+                          # No automatic retry, especially for writes.
                           client.close()
+                          raise
+                      finally:
+                          if not reuse:
+                              client.close()
                   try:
                       for _ in range(40):
                           try:
@@ -494,7 +523,7 @@ jobs:
                               if phase < 8:
                                   path = ("/people/" if kind=="list" else f"/finance/funds/{fund_id}/"
                                       if kind=="report" else "/reports/" if kind=="dashboard" else "/")
-                                  status,headers,body = call("GET",path,raw,csrf)
+                                  status,headers,body = call("GET",path,raw,csrf,reuse=True)
                                   assert status == 200 and dict(headers).get("Strict-Transport-Security") == "max-age=3600"
                                   if kind=="list":
                                       assert f"Synthetic {slot//2:02d} 0000" in body
@@ -512,7 +541,7 @@ jobs:
                                       prior = previous.result()
                                       assert not prior[4] and prior[5] is not None
                                       data = dict(prior[5][0],preview=prior[5][1])
-                                  status,headers,body = call("POST",path,raw,csrf,data)
+                                  status,headers,body = call("POST",path,raw,csrf,data,reuse=True)
                                   if phase == 8:
                                       assert status == 200
                                       match = re.search(r'name="preview" value="([^"]+)"',body)
@@ -565,6 +594,8 @@ jobs:
                               else:
                                   mixed.append(future.result())
                       duration = time.monotonic()-started
+                      print("HTTP timed transport: persistent HTTPS, worker clients",len(timed_clients),
+                          "successful TLS connections",transport_counts["tls"],flush=True)
                       failures = Counter((row[0],row[2],row[4]) for row in mixed if row[4])
                       kinds = ("list","report","home","dashboard","preview","confirm")
                       for kind in kinds:
@@ -664,6 +695,8 @@ jobs:
                       assert actual == (expected_writes,)*3
                       print("HTTP write reconciliation:",expected_writes,"entries, revisions and audit events",flush=True)
                   finally:
+                      for client in timed_clients:
+                          client.close()
                       proxy.terminate()
                       gunicorn.terminate()
           assert service_pass, "Pilot service gate failed (see independent diagnostics above)"
