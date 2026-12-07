@@ -11,6 +11,137 @@ from .context import tenant_transaction
 from .models import Tenant, TenantAccount
 
 
+def check_browser_settings(case, pages):
+    """Render real HTTP responses in isolated Chrome, using the runner's WebDriver.
+    No live application endpoint, new package, or production credentials.
+    """
+    import json
+    import os
+    from pathlib import Path
+    import re
+    import shutil
+    import socket
+    import subprocess
+    import tempfile
+    import time
+    from urllib.request import build_opener, ProxyHandler, Request
+    from urllib.error import URLError
+    from django.conf import settings
+
+    if os.environ.get("GITHUB_ACTIONS") != "true" and os.environ.get("ECHURCH_BROWSER_CHECK") != "1":
+        return
+    driver = shutil.which("chromedriver")
+    if not driver and os.environ.get("CHROMEWEBDRIVER"):
+        driver = str(Path(os.environ["CHROMEWEBDRIVER"]) / "chromedriver")
+    case.assertTrue(driver and Path(driver).is_file(), "ChromeDriver required for CI browser regression")
+    browser = shutil.which("google-chrome") or shutil.which("chromium")
+    case.assertTrue(browser, "Chrome required for CI browser regression")
+    css = (Path(settings.BASE_DIR) / "accounts/static/accounts/site.css").read_text(encoding="utf-8")
+    opener = build_opener(ProxyHandler({}))
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    base = f"http://127.0.0.1:{port}"
+    def request(path, payload=None, method=None):
+        body = None if payload is None else json.dumps(payload).encode()
+        with opener.open(Request(base+path, data=body, method=method,
+                                 headers={"Content-Type":"application/json"}), timeout=30) as response:
+            return json.load(response)["value"]
+
+    with tempfile.TemporaryDirectory(prefix="echurch-browser-") as folder:
+        with subprocess.Popen([driver, f"--port={port}"], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL) as process:
+            session = None
+            try:
+                for _ in range(100):
+                    if process.poll() is not None:
+                        case.fail("ChromeDriver exited before startup")
+                    try:
+                        if request("/status").get("ready"):
+                            break
+                    except (URLError, OSError):
+                        pass
+                    time.sleep(.1)
+                else:
+                    case.fail("ChromeDriver did not become ready")
+                session = request("/session", {"capabilities":{"alwaysMatch":{
+                    "browserName":"chrome", "goog:chromeOptions":{"binary":browser,
+                    "args":["--headless=new","--no-first-run","--disable-background-networking",
+                            "--disable-dev-shm-usage","--no-sandbox"]}}}})["sessionId"]
+                route = "/session/" + session
+                def script(js):
+                    return request(route+"/execute/sync", {"script":js,"args":[]})
+                def tab():
+                    request(route+"/actions", {"actions":[{"type":"key","id":"keyboard","actions":[
+                        {"type":"keyDown","value":"\ue004"},{"type":"keyUp","value":"\ue004"}]}]})
+                for name, response in pages.items():
+                    html, count = re.subn(r'<link rel="stylesheet" href="[^"]*accounts/site\.css">', 
+                        lambda _: "<style>"+css+"</style>", response.content.decode("utf-8"))
+                    case.assertEqual(count,1)
+                    page = Path(folder)/f"{name}.html"
+                    page.write_text(html, encoding="utf-8")
+                    for width,height in ((1440,900),(390,844)):
+                        request(route+"/goog/cdp/execute", {"cmd":"Emulation.setDeviceMetricsOverride",
+                            "params":{"width":width,"height":height,"deviceScaleFactor":1,"mobile":width<600}})
+                        request(route+"/url", {"url":page.as_uri()})
+                        rendered = script("""
+                            const rgb = e => getComputedStyle(e).backgroundColor;
+                            const panel=document.querySelector('.panel'), header=document.querySelector('header');
+                            const nav=document.querySelector('nav[aria-label="Các mục thiết lập"]');
+                            const button=header.querySelector('button');
+                            return {width:innerWidth, overflow:document.documentElement.scrollWidth>innerWidth,
+                              background:rgb(document.body), surface:rgb(panel), header:rgb(header),
+                              padding:getComputedStyle(panel).paddingLeft,
+                              tabs:Array.from(nav.querySelectorAll('a'),a=>a.textContent),
+                              active:nav.querySelector('[aria-current="page"]').textContent,
+                              buttonHeight:button.getBoundingClientRect().height};
+                        """)
+                        case.assertEqual(rendered["width"],width)
+                        case.assertFalse(rendered["overflow"],f"{name} overflow at {width}px")
+                        case.assertEqual((rendered["background"],rendered["surface"],rendered["header"]),
+                            ("rgb(255, 255, 255)","rgb(255, 255, 255)","rgb(2, 82, 69)"))
+                        case.assertEqual(rendered["padding"],"16px" if width<600 else "24px")
+                        case.assertEqual(rendered["tabs"],["Hội Thánh","Ban Ngành","Tài Chính","Phân quyền"])
+                        case.assertEqual(rendered["active"],{"church":"Hội Thánh","departments":"Ban Ngành",
+                            "finance":"Tài Chính","access":"Phân quyền"}[name])
+                        case.assertGreaterEqual(rendered["buttonHeight"],44)
+                        tab()
+                        first=script("const e=document.activeElement;return [e.className,e.matches(':focus-visible'),getComputedStyle(e).outlineColor,getComputedStyle(e).outlineWidth];")
+                        case.assertEqual(first,["brand",True,"rgb(255, 255, 255)","3px"])
+                        tab()
+                        tab()
+                        focused=script("const e=document.activeElement;return [e.textContent.trim(),e.matches(':focus-visible'),getComputedStyle(e).outlineColor,getComputedStyle(e).outlineWidth];")
+                        case.assertEqual(focused,["Hội Thánh",True,"rgb(2, 82, 69)","3px"])
+                        contrast=script("""
+                            const lum = c => {const rgb=c.match(/\d+/g).slice(0,3).map(Number)
+                              .map(v=>v/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+                              return rgb[0]*0.2126+rgb[1]*0.7152+rgb[2]*0.0722;};
+                            const ratio=(a,b)=>{a=lum(a);b=lum(b);return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);};
+                            const root=getComputedStyle(document.documentElement);
+                            const primary=root.getPropertyValue('--color-primary'), secondary=root.getPropertyValue('--color-secondary');
+                            const probe=document.createElement('span');document.body.append(probe);
+                            const color=v=>{probe.style.color=v;return getComputedStyle(probe).color;};
+                            return [ratio(color(primary),'rgb(255,255,255)'),
+                              ratio(color(root.getPropertyValue('--color-text')),color(secondary)),
+                              ratio(color(root.getPropertyValue('--color-border')),'rgb(255,255,255)')];
+                        """)
+                        case.assertGreaterEqual(contrast[0],4.5)
+                        case.assertGreaterEqual(contrast[1],4.5)
+                        case.assertGreaterEqual(contrast[2],3)
+                print("Browser U11: four rendered tabs x desktop/mobile, keyboard focus and contrast PASS")
+            finally:
+                try:
+                    if session:
+                        request("/session/"+session, method="DELETE")
+                finally:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+
+
 class TenantRLSTests(TransactionTestCase):
     def setUp(self):
         super().setUp()
@@ -1870,8 +2001,10 @@ class RegistrationTests(TransactionTestCase):
                 fund_grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=finance_group,issuer=owner,
                     starts_at=now,scope_type="fund",scope_fund=fund)
             tabs=[("church","Hội Thánh"),("departments","Ban Ngành"),("finance","Tài Chính"),("access","Phân quyền")]
+            browser_pages={}
             for tab,label in tabs:
                 response=client.get(url,{"tab":tab},secure=True)
+                browser_pages[tab]=response
                 self.assertEqual(response.status_code,200)
                 self.assertEqual(response.context["tabs"],tabs)
                 self.assertContains(response,'aria-current="page"',count=1)
@@ -1879,6 +2012,7 @@ class RegistrationTests(TransactionTestCase):
                 self.assertContains(response,'name="viewport"')
                 self.assertContains(response,'accounts/site.css')
                 self.assertNotContains(response,"Foreign BN fixture")
+            check_browser_settings(self,browser_pages)
             departments=client.get(url,{"tab":"departments"},secure=True)
             for label in ("Ordinary BN fixture","Women BN fixture","Điều hành và nhiệm kỳ",
                     "Nhiệm kỳ Ban Chấp Sự / Ban Trị Sự","Cấu hình độ tuổi và Tiễn–Đón"):
