@@ -319,6 +319,11 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(canonical_id(tid,pastor.pk),alias.pk)
                 with self.assertRaises(PermissionDenied):
                     require_finance_identity(admin,fixed,"finance.edit")
+                AccessGrant.objects.filter(member=owner_member,scope_type="fund",scope_fund=fixed).update(revoked_at=timezone.now())
+            from finance.reports import fund_report
+            with self.assertRaises(PermissionDenied):
+                fund_report(raw,fixed.pk)
+            # The linked pastor retains identity but has no implicit read grant.
             self.assertFalse(AccountPersonLink.objects.exists())
 
     def test_ministry_warning_source_and_review(self):
@@ -1070,6 +1075,39 @@ class RegistrationTests(TransactionTestCase):
                 confirm(raw,bn.pk,"end",extra,end,token)
             with tenant_transaction(tid):
                 self.assertIsNone(UnitOfficeAssignment.objects.get(pk=extra).valid_to)
+            # FIN-01d / BCS-04c: actual treasurer replacement keeps the
+            # independent fund, entry and grant rows exactly as before.
+            from datetime import timedelta
+            from finance.models import FinCategory,FinEntry,FinEntryRevision
+            from finance.periods import month_snapshot
+            with tenant_transaction(tid):
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=unit_group,issuer=owner,
+                    scope_type="unit",scope_unit=cp,starts_at=timezone.now())
+                fund=Fund.objects.create(tenant_id=tid,kind="unit",unit=cp,name=cp.name,start_date=day,opening_amount=100)
+                category=FinCategory.objects.create(tenant_id=tid,fund=fund,kind="income",name="Treasurer fixture")
+                receipt=FinEntry.objects.create(tenant_id=tid,fund=fund,category=category,kind="income",
+                    code="TREASURER-FIXTURE",event_date=day,amount=40,method="cash",content="Fixture",creator=owner)
+                FinEntryRevision.objects.create(tenant_id=tid,fund=fund,entry=receipt,category=category,
+                    sequence=1,action="create",actor=owner)
+                prior_fund=list(Fund.objects.filter(pk=fund.pk).values())
+                prior_entries=list(FinEntry.objects.filter(fund=fund).values())
+                prior_revisions=list(FinEntryRevision.objects.filter(fund=fund).values())
+                prior_grants=list(AccessGrant.objects.order_by("pk").values())
+            run(cp,"end",changed,end)
+            treasurer=run(cp,"assign",None,assign(people[0],"treasurer"))
+            successor=run(cp,"replace",treasurer,assign(people[1],"treasurer"))
+            with tenant_transaction(tid):
+                self.assertIsNotNone(UnitOfficeAssignment.objects.get(pk=treasurer).valid_to)
+                self.assertEqual(UnitOfficeAssignment.objects.get(pk=successor).person_id,people[1].pk)
+                self.assertEqual(list(Fund.objects.filter(pk=fund.pk).values()),prior_fund)
+                self.assertEqual(list(FinEntry.objects.filter(fund=fund).values()),prior_entries)
+                self.assertEqual(list(FinEntryRevision.objects.filter(fund=fund).values()),prior_revisions)
+                self.assertEqual(list(AccessGrant.objects.order_by("pk").values()),prior_grants)
+                self.assertEqual(month_snapshot(fund,day.replace(day=1))["closing"],140)
+            from finance.ledger import preview_entry
+            with self.assertRaises(PermissionDenied):
+                preview_entry(raw,fund.pk,{"request_id":str(uuid.uuid4()),"event_date":day.isoformat(),
+                    "kind":"income","category_id":category.pk,"amount":1,"method":"cash","content":"Denied fixture"})
 
     def test_base_office_sources_scope_and_ministry_end_warning(self):
         from accounts.models import AuthSession,TotpDevice
@@ -5688,6 +5726,10 @@ class RegistrationTests(TransactionTestCase):
 
             self.assertEqual(count("outside"), 1)
             client = Client()
+            with tenant_transaction(tid):
+                self.assertEqual(Fund.objects.filter(kind="unit").count(),2)
+                self.assertEqual(set(Fund.objects.filter(kind="unit").values_list("unit_id",flat=True)),{first,second})
+                fund_before=list(Fund.objects.order_by("pk").values())
             client.cookies["echurch_auth"] = op_raw
             path = f"/people/{pk}/chi-phai/"
             self.assertContains(client.get(path, secure=True), "Branch One")
@@ -5726,6 +5768,8 @@ class RegistrationTests(TransactionTestCase):
                 self.assertFalse(CpMembership.objects.filter(person_id=pk, valid_to__isnull=True).exists())
                 self.assertEqual(PersonVersion.objects.filter(person_id=pk, action__in=["cp.allocate", "cp.transfer"]).count(), 3)
                 self.assertEqual(MemberState.objects.get(person_id=pk, valid_to__isnull=True).state, "active")
+                self.assertEqual(list(Fund.objects.order_by("pk").values()),fund_before)
+                self.assertEqual(Fund.objects.filter(kind="unit").count(),2)
             data["full_name"] = "Another member fixture"
             pk2 = confirm_intake(op_raw, data, preview_intake(op_raw, data)["token"])
             selected = [str(pk), str(pk2)]
@@ -8945,6 +8989,11 @@ class RegistrationTests(TransactionTestCase):
             settle={"request_id":str(uuid.uuid4()),"fixed_id":target.pk,"event_date":day.isoformat(),"reason":"Deficit"}
             with self.assertRaises(ValidationError):
                 preview_settlement(raw,season.pk,settle)
+            with tenant_transaction(tid):
+                self.assertEqual(Fund.objects.get(pk=season.pk).state,"active")
+                self.assertIsNone(Fund.objects.get(pk=season.pk).close_date)
+                self.assertEqual(month_snapshot(season,day.replace(day=1))["closing"],-150)
+                self.assertFalse(FundTransfer.objects.filter(target=season).exists())
             settle=dict(settle,fixed_id=source.pk)
             proof=preview_settlement(raw,season.pk,settle)
             self.assertEqual(proof["amount"],150)
@@ -9068,6 +9117,9 @@ class RegistrationTests(TransactionTestCase):
                 self.assertIsNone(AccessGrant.objects.get(pk=history_grant.pk).revoked_at)
                 grant_finance()
                 version=FundVersion.objects.filter(fund=fund).latest("sequence")
+            with self.assertRaises(PermissionDenied):
+                preview_entry(raw,fund.pk,{"request_id":str(uuid.uuid4()),"event_date":day.isoformat(),
+                    "kind":"income","category_id":income.pk,"amount":1,"method":"cash","content":"Closed fixture"})
             change={"expected_version":1,"reason":"Correction fixture","event_date":day.isoformat(),
                     "category_id":expense.pk,"amount":100,"method":"bank","content":"Correction"}
             with self.assertRaises(PermissionDenied):
@@ -9165,6 +9217,14 @@ class RegistrationTests(TransactionTestCase):
                 "transfer_in":10,"transfer_out":0,"closing":125})
             self.assertNotIn("Private donor fixture",str(report))
             self.assertEqual(sum(c["amount"] for c in report["categories"]),60)
+            self.assertTrue(all("closing" not in c and "balance" not in c for c in report["categories"]))
+            with tenant_transaction(tid):
+                self.assertNotEqual(FinEntry.objects.get(pk=row.pk).created_at.date(),row.event_date)
+            self.assertEqual(fund_report(raw,main.pk,first,first)["totals"]["income"],40)
+            with self.assertRaises(PermissionDenied):
+                from finance.ledger import preview_entry
+                preview_entry(raw,main.pk,{"request_id":str(uuid.uuid4()),"event_date":first.isoformat(),
+                    "kind":"income","category_id":row.category_id,"amount":1,"method":"cash","content":"Monitor denied fixture"})
             self.assertIsNone(fund_report(raw,main.pk,start,date(2026,1,9))["totals"])
             feb_report=fund_report(raw,main.pk,feb,end)
             self.assertEqual(feb_report["totals"]["carry_forward"],150)
