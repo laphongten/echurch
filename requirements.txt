@@ -8,3 +8,4 @@ typing_extensions==4.16.0
 cryptography==51.0.1
 pyotp==2.12.4
 Pillow==13.0.0
+reportlab==5.1.3
