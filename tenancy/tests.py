@@ -6708,7 +6708,13 @@ class RegistrationTests(TransactionTestCase):
                 fund_report(op_raw,denied_fund.pk,date.fromisoformat(day),date.fromisoformat(day))
             self.assertEqual(count(second), 1)
             self.assertEqual(list_people(op_raw, "Another", "active", 1)["page"].paginator.count, 0)
-            self.assertEqual(list_people(op_raw, "", "active", 1)["page"].paginator.count, 1)
+            from django.test.utils import CaptureQueriesContext
+            with CaptureQueriesContext(connection) as scoped_queries:
+                scoped_list = list_people(op_raw, "", "active", 1)
+            self.assertEqual(scoped_list["page"].paginator.count, 1)
+            self.assertNotIn("new_believer", scoped_list["page"].object_list[0])
+            from .models import NewBelieverPeriod
+            self.assertFalse(any(NewBelieverPeriod._meta.db_table in query["sql"] for query in scoped_queries))
             for branch in ("outside", str(first), str(foreign.pk)):
                 with self.assertRaises(PermissionDenied):
                     count(branch)
