@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — D-114 first short FAIL/full skipped; #219 `9d1e81b` alert optimization staged 47839839241/CI 47839838619 running; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — #219 alert short 1200/1200 but latency FAIL; head `8627798` scoped query optimization and lock telemetry CI 47842957169/47842957192 running; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo D-113; D-114 short-first load verification; Auto-Approval, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -583,3 +583,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: D-114 first staged 47836997387 short FAIL/full skipped, ordinary 47836997312 PASS 131 tests. Service 19.99/s, SQL median 56/26; HTTPS 1013/1200 successful (11.05/s), 179 queue deadlines and 8 dependent confirm failures, queue p95 ~29.97s, DB CPU/transactionid wait samples 226/213, no 5xx/OOM/deadlock, 99 writes reconciled vs 120 expected. Earlier optimized full 47832878418 FAIL 21063/36000 successful (11.50/s). Recovered and verified existing #219 head `9d1e81b37991f273f0338d974f242dc832d2fe57` parent `492477e`, two-file diff: finance/reports.py skips unused full-ledger aggregation for ordinary alerts while preserving exact authorization/date guards and balance for season/closure; tenancy/tests.py regression. Workflow unchanged. New staged 47839839241 short job 146700265875 and ordinary 47839838619 job 146700264889 in_progress. Next inspect new CI, use measured HTTP SQL/lock evidence for further optimization, retain authorization and D-102 gates; full only after short PASS, independent TA tasks when feasible. 474 PASS/5 PARTIAL, TA-01 IN_PROGRESS, DEP-01 NOT_STARTED. No production/schema/dependency/cost or security policy change. [TA-01](docs/reports/TA-01.md), commit `2ebadc251d921e8c518559698557f3c9ab92db2e`.
+
+
+- 07/12/2026: #219 `9d1e81b` ordinary 47839838619 PASS 131 tests; staged 47839839241 short FAIL latency, 1200/1200 successful, 13.85/s vs 11.05/s, no errors, 120 writes reconciled; p95 list/report/dashboard 25.2313/25.4875/27.2908s, queue ~24s, CPU/transactionid wait samples 211/196. Full gated. Updated existing PR #219 `86277984807652972768f163103c2d109351a978` with one scope resolution in require_scoped_permission (same exact permissions/guards/locks), regression for call count and cross-tenant/ungranted denial, fixed DB query category sampling without emitting SQL text. Diff 3 files, expected head lease and non-force update verified. Ordinary CI 47842957169 and staged CI 47842957192 in_progress. Next verify both, inspect categorized lock/CPU samples and optimize measured cost; full only after short PASS. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. No schema/dependency/production/cost or permission policy change. [TA-01](docs/reports/TA-01.md), commit `2922aee4176d50448c27749ccd4461672d1226be`.
