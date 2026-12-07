@@ -975,6 +975,8 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
         raise PermissionDenied()
     unit = None if selection == "all" else OrganizationUnit.objects.get(tenant_id=p.tenant_id, pk=int(selection), active=True)
     uid = unit.pk if unit else None
+    if group=="Gia đình" and unit and unit.kind in ("hn","dn") and state!="active":
+        raise ValidationError("Gia đình tại cơ sở dùng trạng thái đang sinh hoạt tại cơ sở.")
     church = Scope("church", p.tenant_id)
     historical = day < timezone.localdate()
     church_history = not historical or permission_tuple_exists(p, church, "audit.view", "history")
@@ -1120,7 +1122,8 @@ def dashboard_export_allowed(p, dashboard):
         required += ["family"]
     # Explicit unit selection must use a grant on the very same scope, or
     # a full church grant, never a mix of unrelated scopes.
-    candidates = [scope] if scope.kind=="church" else [scope,church]
+    full = all(permission_tuple_exists(p,church,a) for a in ("report.view","org.view"))
+    candidates = [church] if scope.kind=="church" or full else [scope]
     return any(all(permission_tuple_exists(p,authority,"report.export",field)
                    for field in required) and
                permission_tuple_exists(p,authority,"report.view") and
