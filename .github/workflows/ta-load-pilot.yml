@@ -577,6 +577,55 @@ jobs:
                       successful_confirms = sum(row[0]=="confirm" and row[2]==302 and not row[4] for row in mixed)
                       print("HTTP reconciliation actual/confirmed",actual,successful_confirms,flush=True)
                       assert actual == (successful_confirms,)*3, "Partial write reconciliation mismatch"
+                      if http_seconds == 60:
+                          # Read-only query-plan comparison after the timed window,
+                          # under the same restricted RLS role and tenant context.
+                          # Emit fixed labels and numeric plan metrics, not SQL,
+                          # predicates, relation names, raw IDs or synthetic rows.
+                          from tenancy.context import tenant_transaction
+                          from tenancy.access import Principal
+                          from tenancy.people import current_official_query
+                          import json
+                          def plan_summary(node):
+                              return {"type":node["Node Type"],
+                                  "rows":node.get("Actual Rows"),"loops":node.get("Actual Loops"),
+                                  "hit":node.get("Shared Hit Blocks",0),"read":node.get("Shared Read Blocks",0),
+                                  "children":[plan_summary(child) for child in node.get("Plans",[])]}
+                          def explain(label, queryset, *, count=False):
+                              sql, params = queryset.query.sql_with_params()
+                              if count:
+                                  sql = "SELECT count(*) FROM (" + sql + ") AS diagnostic_rows"
+                              with connection.cursor() as cursor:
+                                  cursor.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " + sql, params)
+                                  result = cursor.fetchone()[0]
+                              if isinstance(result,str):
+                                  result = json.loads(result)
+                              info = result[0]
+                              print("SQL diagnostic",label,"planning_ms",info.get("Planning Time"),
+                                  "execution_ms",info.get("Execution Time"),"plan",json.dumps(plan_summary(info["Plan"])),flush=True)
+                          with connection.cursor() as cursor:
+                              cursor.execute("SET ROLE echurch_load_runtime")
+                          try:
+                              with tenant_transaction(sessions[0][1]):
+                                  tid = sessions[0][1]
+                                  principal = Principal(0,tid,0,False)
+                                  original = Person.objects.filter(tenant_id=tid,
+                                      pk__in=PersonCapacity.objects.filter(tenant_id=tid,kind="official",
+                                          valid_to__isnull=True).values("person_id")).filter(
+                                      pk__in=MemberState.objects.filter(tenant_id=tid,state="active",
+                                          valid_to__isnull=True).values("person_id"))
+                                  updated = current_official_query(principal,"active")
+                                  fields = ("pk","member_code","full_name","gender","birth_date","address","phone")
+                                  assert original.count()==updated.count()==2000
+                                  def page(q):
+                                      return q.order_by("normalized_name","pk").values(*fields)[:50]
+                                  assert list(page(original))==list(page(updated))
+                                  for label,queryset in (("original",original),("correlated",updated)):
+                                      explain(label+"_count",queryset.order_by().values("pk"),count=True)
+                                      explain(label+"_page",page(queryset))
+                          finally:
+                              with connection.cursor() as cursor:
+                                  cursor.execute("RESET ROLE")
                       assert not failures, "Mixed HTTP pilot request failure"
                       assert len(mixed)==http_count and len({row[3] for row in mixed})==100
                       assert sum(row[0] in ("preview","confirm") for row in mixed)==2*expected_writes
