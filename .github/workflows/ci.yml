@@ -191,6 +191,56 @@ jobs:
           test "$DJANGO_DB_HOST" = 127.0.0.1
           test -n "$PG_CONTAINER"
           openssl rand -hex 32 > "$work/key"
+          mkdir -m 700 "$work/source-files" "$work/restored-files"
+          CI_PRIVATE_FIXTURE="$work/source-files" python manage.py shell <<'PY'
+          import hashlib
+          import io
+          import os
+          import uuid
+          from pathlib import Path
+          from datetime import date
+          from PIL import Image
+          from django.utils import timezone
+          from accounts.models import User
+          from tenancy.models import Tenant, PrivateFile, AuditEvent
+          from tenancy.private_files import filename
+          from finance.models import Fund, FinCategory, FinEntry, EntryReceipt
+          from finance.receipts import receipt_filename
+          tenant = Tenant.objects.get(name="CI fixture")
+          owner = User.objects.get(username="ci-owner-fixture")
+          fund = Fund.objects.get(tenant=tenant, kind="self_support")
+          day = date(2026, 1, 1)
+          fund.start_date = day
+          fund.save(update_fields=["start_date"])
+          category = FinCategory.objects.create(tenant=tenant, fund=fund, kind="income", name="CI restore fixture")
+          entry = FinEntry.objects.create(tenant=tenant, fund=fund, category=category, kind="income",
+              event_date=day, code="CI-RESTORE-ENTRY", amount=25, method="cash", content="Synthetic fixture", creator=owner)
+          root = Path(os.environ["CI_PRIVATE_FIXTURE"])
+          def image_bytes(color):
+              out = io.BytesIO()
+              Image.new("RGB", (8, 8), color).save(out, format="PNG")
+              return out.getvalue()
+          for color, retired in (("red", True), ("blue", False)):
+              data = image_bytes(color)
+              row = PrivateFile.objects.create(tenant=tenant, kind="church_logo", size=len(data),
+                  digest=hashlib.sha256(data).hexdigest(), uploader=owner,
+                  retired_at=timezone.now() if retired else None)
+              (root / filename(row.storage_key)).write_bytes(data)
+          data = image_bytes("green")
+          receipt = EntryReceipt.objects.create(tenant=tenant, fund=fund, entry=entry, storage_key=uuid.uuid4(),
+              media_type="image/png", size=len(data), digest=hashlib.sha256(data).hexdigest(), uploader=owner)
+          (root / receipt_filename(receipt.storage_key, receipt.media_type)).write_bytes(data)
+          AuditEvent.objects.create(tenant=tenant, actor=owner, action="fixture.restore", object_kind="entry_receipt",
+              object_id=str(receipt.pk), result="success")
+          assert len(list(root.iterdir())) == 3
+          PY
+          # No application writer runs during this fixture snapshot.
+          tar -C "$work/source-files" -cf - . |
+            openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass file:"$work/key" -out "$work/files.enc"
+          test "$(stat -c %a "$work/files.enc")" = 600
+          (cd "$work" && sha256sum files.enc > files.sha256 && sha256sum -c files.sha256)
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:"$work/key" -in "$work/files.enc" |
+            tar -C "$work/restored-files" -xf -
           docker exec "$PG_CONTAINER" pg_dump -U echurch_ci -d echurch_ci -Fc |
             openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass file:"$work/key" -out "$work/db.enc"
           test -s "$work/db.enc"
@@ -222,6 +272,36 @@ jobs:
           assert source[0]['finance_fund'][0] >= 2
           assert source[0]['tenancy_accessgrant'][0] >= 1
           print('Isolated database restore verified:', len(source[0]), 'tables, row counts and fingerprints, RLS flags')
+          PY
+          CI_RESTORED_FILES="$work/restored-files" DJANGO_DB_NAME=echurch_ci_restore python manage.py shell <<'PY'
+          import hashlib
+          import os
+          import stat
+          from pathlib import Path
+          from tenancy.models import PrivateFile, AuditEvent
+          from tenancy.private_files import filename
+          from finance.models import EntryReceipt
+          from finance.receipts import receipt_filename
+          root = Path(os.environ["CI_RESTORED_FILES"])
+          assert stat.S_IMODE(root.stat().st_mode) == 0o700
+          images = list(PrivateFile.objects.filter(tenant__name="CI fixture"))
+          receipts = list(EntryReceipt.objects.filter(entry__code="CI-RESTORE-ENTRY"))
+          assert len(images) == 2 and sum(r.retired_at is not None for r in images) == 1
+          assert len(receipts) == 1 and receipts[0].entry.amount == 25
+          assert receipts[0].fund_id == receipts[0].entry.fund_id
+          assert receipts[0].tenant_id == receipts[0].entry.tenant_id
+          assert AuditEvent.objects.filter(tenant_id=receipts[0].tenant_id, action="fixture.restore",
+              object_id=str(receipts[0].pk), result="success").exists()
+          expected = {filename(r.storage_key): r for r in images}
+          expected.update({receipt_filename(r.storage_key, r.media_type): r for r in receipts})
+          assert set(p.name for p in root.iterdir()) == set(expected)
+          for name, row in expected.items():
+              path = root / name
+              st = path.lstat()
+              assert stat.S_ISREG(st.st_mode) and stat.S_IMODE(st.st_mode) == 0o600
+              data = path.read_bytes()
+              assert len(data) == row.size and hashlib.sha256(data).hexdigest() == row.digest
+          print("Restored private files verified against database: current and retired image, linked receipt and audit")
           PY
           docker exec "$PG_CONTAINER" dropdb -U echurch_ci echurch_ci_restore
 
