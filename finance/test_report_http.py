@@ -554,3 +554,82 @@ class FinanceReportHTTPTests(TransactionTestCase):
                 self.assertEqual(FinEntry.objects.get(pk=received).category_id,income.pk)
                 self.assertEqual(FinEntry.objects.count(),2)
                 self.assertFalse(FundTransfer.objects.exists())
+
+    def test_women_closure_preserves_primary_membership_and_finance_authority(self):
+        from datetime import date, timedelta
+        from django.core.exceptions import PermissionDenied, ValidationError
+        from tenancy.models import OrganizationUnit, Person, PersonCapacity, MemberState, BnMembership
+        from tenancy.organization import preview_disable_unit, confirm_disable_unit
+        from tenancy.women_members import pick_women, preview_supplement, confirm_supplement
+        from .periods import preview_period, confirm_period
+        from .unit_settlement import preview_unit_settlement, confirm_unit_settlement
+        from .ledger import preview_entry
+
+        owner=self.pending("women-closure-owner")
+        today=timezone.localdate()
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Women closure fixture","Fixture").request_id,owner.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                primary=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="manual",name="Primary fixture")
+                women=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="manual",
+                    women_supplement=True,name="Women closure fixture")
+                primary_fund=Fund.objects.create(tenant_id=tid,kind="unit",unit=primary,name=primary.name,start_date=today)
+                fund=Fund.objects.create(tenant_id=tid,kind="unit",unit=women,name=women.name,start_date=today)
+                cat=FinCategory.objects.create(tenant_id=tid,fund=fund,kind="income",name="Income fixture")
+                person=Person.objects.create(tenant_id=tid,member_code="W-CLOSE",full_name="Women member fixture",
+                    normalized_name="women member fixture",gender="female",address="Fixture",birth_date=date(2000,1,1))
+                common={"tenant_id":tid,"person":person,"actor":owner,"valid_from":today-timedelta(days=1)}
+                PersonCapacity.objects.create(**common,kind="official")
+                MemberState.objects.create(**common,state="active")
+                main_link=BnMembership.objects.create(**common,department=primary,kind="primary")
+                extra_link=BnMembership.objects.create(**common,department=women,kind="supplement")
+                primary_before=list(BnMembership.objects.filter(pk=main_link.pk).values())
+                primary_fund_before=list(Fund.objects.filter(pk=primary_fund.pk).values())
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Closure only fixture",scope_types=["church"])
+                for action,field in (("org.view",""),("org.update",""),("org.disable",""),
+                    ("person.view","identity"),("person.view","state"),("person.search","identity"),("bn.supplement","")):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,starts_at=now,scope_type="church")
+                finance=PermissionGroup.objects.create(tenant_id=tid,name="Settlement only fixture",scope_types=["fund"])
+                for action in ("finance.lock","finance.settle"):
+                    GroupPermission.objects.create(tenant_id=tid,group=finance,action_code=action,field_group="")
+                grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=finance,issuer=owner,
+                    starts_at=now,scope_type="fund",scope_fund=fund)
+            disable={"effective_on":today.isoformat(),"reason":"Closure fixture"}
+            self.assertIsNone(preview_disable_unit(raw,women.pk,disable)["token"])
+            data={"request_id":str(uuid.uuid4()),"event_date":today.isoformat(),"kind":"income",
+                  "category_id":cat.pk,"amount":10,"method":"cash","content":"Denied fixture"}
+            with self.assertRaises(PermissionDenied):
+                preview_entry(raw,fund.pk,data)
+            period={"month":today.replace(day=1).isoformat(),"reason":"Lock fixture"}
+            confirm_period(raw,fund.pk,"lock",period,preview_period(raw,fund.pk,"lock",period)["token"])
+            settle={"close_date":today.isoformat(),"reason":"Settle fixture"}
+            confirm_unit_settlement(raw,fund.pk,settle,preview_unit_settlement(raw,fund.pk,settle)["token"])
+            with tenant_transaction(tid):
+                grant.revoked_at=timezone.now()
+                grant.save(update_fields=["revoked_at"])
+            blocked=preview_disable_unit(raw,women.pk,disable)
+            self.assertIsNone(blocked["token"])
+            self.assertTrue(any("Còn quan hệ Ban viên" in item for item in blocked["blockers"]))
+            selection=pick_women(raw,women.pk,"W-CLOSE")[0]["selection"]
+            leave={"operation":"leave","effective_on":today.isoformat()}
+            confirm_supplement(raw,women.pk,selection,leave,preview_supplement(raw,women.pk,selection,leave)["token"])
+            token=preview_disable_unit(raw,women.pk,disable)["token"]
+            self.assertIsNotNone(token)
+            confirm_disable_unit(raw,women.pk,disable,token)
+            with self.assertRaises(PermissionDenied):
+                pick_women(raw,women.pk,"W-CLOSE")
+            with tenant_transaction(tid):
+                self.assertFalse(OrganizationUnit.objects.get(pk=women.pk).active)
+                self.assertTrue(OrganizationUnit.objects.get(pk=primary.pk).active)
+                self.assertEqual(list(BnMembership.objects.filter(pk=main_link.pk).values()),primary_before)
+                self.assertEqual(BnMembership.objects.get(pk=extra_link.pk).valid_to,today)
+                self.assertEqual(list(Fund.objects.filter(pk=primary_fund.pk).values()),primary_fund_before)
+                self.assertFalse(FinEntry.objects.exists())
