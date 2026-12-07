@@ -1,8 +1,7 @@
 """D-070/D-080 synchronous private report delivery with live authorization.
 
 No persisted or public export URL: each invocation regenerates under the
-tenant lock and rechecks grants before returning bytes. PDF via browser print
-is not a server PDF renderer.
+tenant lock and rechecks grants before returning bytes. PDF and browser print share the same authorized projection.
 """
 from html import escape
 
@@ -72,7 +71,7 @@ def export_finance(raw, fund_id, start=None, end=None, *, format="xlsx",
                        business_guard=lambda fund: True) as (principal, fund):
         if not can_report(principal, fund):
             raise PermissionDenied()
-        if format not in ("xlsx", "print") or type(detail) is not bool:
+        if format not in ("xlsx", "pdf", "print") or type(detail) is not bool:
             raise ValidationError("Định dạng báo cáo không hợp lệ.")
         if not detail and any(v is not None for v in (category_id, kind, method, keyword)):
             raise ValidationError("Bộ lọc giao dịch chỉ dùng với sổ chi tiết.")
@@ -128,14 +127,19 @@ def export_finance(raw, fund_id, start=None, end=None, *, format="xlsx",
 
 
 def _deliver(principal, grants, format, columns, rows, metadata):
-    if format not in ("xlsx", "print"):
+    if format not in ("xlsx", "pdf", "print"):
         raise ValidationError("Định dạng báo cáo không hợp lệ.")
     if len(rows) > MAX_ROWS:
         raise ValidationError("Báo cáo vượt 20.000 dòng; hãy thu hẹp kỳ.")
     projected = [{key: _cell(row.get(key)) for key, _ in columns} for row in rows]
     metadata = [(key, _cell(value)) for key, value in metadata]
-    payload = (member_workbook(columns, projected, metadata, sheet_name="Tài chính")
-               if format == "xlsx" else _print_html(columns, projected, metadata))
+    if format == "pdf":
+        from .pdf_export import render_pdf
+        payload = render_pdf(columns, projected, metadata)
+    elif format == "xlsx":
+        payload = member_workbook(columns, projected, metadata, sheet_name="Tài chính")
+    else:
+        payload = _print_html(columns, projected, metadata)
     if len(payload) > MAX_BYTES:
         raise ValidationError("File vượt 20 MiB; hãy thu hẹp kỳ.")
     final_grants = set(effective_grants(principal.tenant_id, principal.member_id,

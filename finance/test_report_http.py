@@ -112,6 +112,7 @@ class FinanceReportHTTPTests(TransactionTestCase):
             self.assertEqual(client.post(url,dict(calendar,closure_check="1"),secure=True).status_code,403)
 
             self.assertEqual(client.post(export,dict(data,format="xlsx"), secure=True).status_code,403)
+            self.assertEqual(client.post(export,dict(data,format="pdf"), secure=True).status_code,403)
             self.assertEqual(client.post(url,dict(data,mode="entries"), secure=True).status_code,400)
             with tenant_transaction(tid):
                 GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.detail",field_group="")
@@ -130,6 +131,26 @@ class FinanceReportHTTPTests(TransactionTestCase):
             self.assertContains(printed,"125")
             self.assertIn("default-src 'none'",printed["Content-Security-Policy"])
             self.assertNotContains(printed,"Private fixture")
+            from unittest.mock import patch
+            from .pdf_export import render_pdf
+            with patch("finance.pdf_export.render_pdf", wraps=render_pdf) as renderer:
+                pdf=client.post(export,dict(calendar,format="pdf",mode="entries"),secure=True)
+                self.assertEqual(pdf.status_code,200)
+                self.assertEqual(pdf["Content-Type"],"application/pdf")
+                self.assertIn("attachment",pdf["Content-Disposition"])
+                self.assertIn("no-store",pdf["Cache-Control"])
+                self.assertEqual(pdf["X-Content-Type-Options"],"nosniff")
+                self.assertTrue(pdf.content.startswith(b"%PDF-"))
+                columns,rows,metadata=renderer.call_args.args
+                self.assertNotIn("content",[key for key,_ in columns])
+                self.assertEqual(rows[0]["amount"],25)
+                self.assertNotIn("Private fixture",str(rows))
+            overall=client.post(reverse("finance_overview_export"),{
+                "period":"month","year":"2026","number":"1","format":"pdf",
+                "csrfmiddlewaretoken":data["csrfmiddlewaretoken"]},secure=True)
+            self.assertEqual(overall.status_code,200)
+            self.assertTrue(overall.content.startswith(b"%PDF-"))
+
             with tenant_transaction(tid):
                 GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.detail",field_group="donor")
             detail=client.post(url,dict(data,mode="entries",keyword="Private"), secure=True)
@@ -141,6 +162,7 @@ class FinanceReportHTTPTests(TransactionTestCase):
                 grant.save(update_fields=["revoked_at"])
             self.assertEqual(client.get(url, secure=True).status_code,403)
             self.assertEqual(client.post(export,dict(data,format="xlsx"), secure=True).status_code,403)
+            self.assertEqual(client.post(export,dict(data,format="pdf"), secure=True).status_code,403)
 
     def test_entry_write_preview_confirm_and_cancel(self):
         from datetime import date
