@@ -9987,7 +9987,7 @@ class RegistrationTests(TransactionTestCase):
         from accounts.models import AuthSession, TotpDevice
         from accounts.security import new_token
         from .models import (Person, PersonCapacity, MemberState, OrganizationUnit,
-            BnMembership, Subgroup, SubgroupMembership)
+            BnMembership, Subgroup, SubgroupMembership, UnitOfficeRole, UnitOfficeAssignment)
         from .statistics import bn_overview
         from django.test import Client
 
@@ -10028,6 +10028,11 @@ class RegistrationTests(TransactionTestCase):
                     kind="supplement", valid_from=day, actor=owner)
                 SubgroupMembership.objects.create(tenant_id=tid, person=people[0], department=bn,
                     subgroup=group, valid_from=day, actor=owner)
+                # An official member of the church may serve a department without belonging to it.
+                role=UnitOfficeRole.objects.create(tenant_id=tid,unit=bn,kind="head",name="Head fixture",
+                    normalized_name="head fixture",actor=owner)
+                UnitOfficeAssignment.objects.create(tenant_id=tid,unit=bn,role=role,person=people[2],
+                    kind="head",valid_from=day,actor=owner)
                 member = TenantAccount.objects.get(account=owner)
                 all_group = PermissionGroup.objects.create(tenant_id=tid, name="BN report all", scope_types=["church"])
                 unit_group = PermissionGroup.objects.create(tenant_id=tid, name="BN report scoped", scope_types=["unit"])
@@ -10072,6 +10077,9 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 GroupPermission.objects.create(tenant_id=tid, group=all_group, action_code="person.view", field_group="identity")
                 Person.objects.filter(pk=people[1].pk).update(gender="male")
+            from .statistics import leadership_summary
+            leader_row=next(row for row in leadership_summary(raw,unit_id=bn.pk)["units"] if row["id"]==bn.pk)
+            self.assertEqual(leader_row["assignments"],1)
             filtered = bn_overview(raw, gender="female")
             self.assertEqual(filtered["church_total"], 2)
             self.assertEqual(filtered["primary_total"], 1)
@@ -10112,6 +10120,12 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 GroupPermission.objects.create(tenant_id=tid, group=unit_group, action_code="person.view", field_group="identity")
             filtered = bn_overview(raw, gender="female")
+            self.assertIsNone(filtered["church_total"])
+            for gender in ("male","female"):
+                limited=bn_overview(raw,gender=gender)
+                self.assertEqual([row["id"] for row in limited["departments"]],[bn.pk])
+                for key in ("church_total","primary_total","supplement_total","unclassified","complete"):
+                    self.assertIsNone(limited[key])
             params={"scope":str(bn.pk),"group":"Ban Ngành và Ban con","gender":"female"}
             filtered_web=client.get("/reports/",params,secure=True)
             self.assertContains(filtered_web,"Age fixture")
@@ -10329,6 +10343,7 @@ class RegistrationTests(TransactionTestCase):
             OrganizationUnit, Subgroup, AgeRule, AgeRuleVersion, AgeCycle)
         from .statistics import age_cycle_statistics
         from .age_cycles import run_tenant_age_day
+        from finance.models import FinCategory, FinEntry, FinEntryRevision
 
         owner = self.pending("age-stats-cutoff-owner")
         with self.runtime():
@@ -10382,6 +10397,17 @@ class RegistrationTests(TransactionTestCase):
                         ("person.view","state"),("audit.view","history")):
                     GroupPermission.objects.create(tenant_id=tid,group=report,action_code=action,field_group=field)
                 AccessGrant.objects.create(tenant_id=tid,member=member,group=report,issuer=owner,starts_at=now)
+                # Both actual department funds carry independent balances and effective receipts.
+                for unit,opening,amount in ((source,1000,300),(target,5000,700)):
+                    fund=Fund.objects.create(tenant_id=tid,unit=unit,kind="unit",name=unit.name,
+                        start_date=today,opening_amount=opening)
+                    category=FinCategory.objects.create(tenant_id=tid,fund=fund,kind="income",name="Age finance fixture")
+                    entry=FinEntry.objects.create(tenant_id=tid,fund=fund,category=category,kind="income",
+                        code="AGE-RECEIPT",event_date=today,amount=amount,method="cash",content="Fixture",creator=owner)
+                    FinEntryRevision.objects.create(tenant_id=tid,fund=fund,entry=entry,category=category,
+                        sequence=1,action="create",actor=owner)
+                finance_models=(Fund,FinCategory,FinEntry,FinEntryRevision)
+                finance_before={model:list(model.objects.order_by("pk").values()) for model in finance_models}
                 before=list(BnMembership.objects.order_by("pk").values())
                 before_groups=list(SubgroupMembership.objects.order_by("pk").values())
             with patch("django.utils.timezone.localdate",return_value=cutoff):
@@ -10392,6 +10418,8 @@ class RegistrationTests(TransactionTestCase):
                 with tenant_transaction(tid):
                     self.assertEqual(list(BnMembership.objects.order_by("pk").values()),before)
                     self.assertEqual(list(SubgroupMembership.objects.order_by("pk").values()),before_groups)
+                    for model in finance_models:
+                        self.assertEqual(list(model.objects.order_by("pk").values()),finance_before[model])
             with patch("django.utils.timezone.localdate",return_value=effective):
                 self.assertEqual(run_tenant_age_day(tid)["status"],"completed")
                 actual=age_cycle_statistics(raw,cycle.pk)["actual"]
@@ -10409,6 +10437,8 @@ class RegistrationTests(TransactionTestCase):
                         valid_to__isnull=True).subgroup_id,high.pk)
                     self.assertEqual(SubgroupMembership.objects.get(person=group_mover,department=women,
                         valid_to__isnull=True).subgroup_id,whigh.pk)
+                    for model in finance_models:
+                        self.assertEqual(list(model.objects.order_by("pk").values()),finance_before[model])
 
 
     def test_membership_report_drilldown_scope_filters_and_history(self):
