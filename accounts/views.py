@@ -223,6 +223,8 @@ def home(request):
         can_finance_settings = bool(settings_rows(principal)) or season_allowed(principal)
         from finance.report_views import can_open_reports
         can_finance_reports = can_open_reports(principal)
+        from tenancy.statistics import dashboard_choices
+        can_reports = bool(dashboard_choices(principal))
         from finance.entry_views import can_open_entries
         can_finance_entries = can_open_entries(principal)
         from finance.period_views import period_choices
@@ -236,7 +238,7 @@ def home(request):
             can_manage = True
     except PermissionDenied:
         can_manage = False
-    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit, "can_org": can_org, "can_units": can_units, "can_people": can_people, "can_ministry": can_ministry, "can_leadership": can_leadership, "cp_move_units": cp_move_units, "cp_history_units": cp_history_units, "can_age_history": can_age_history, "can_finance_settings": can_finance_settings, "can_finance_reports": can_finance_reports, "can_finance_entries": can_finance_entries, "can_finance_periods": can_finance_periods, "can_finance_adjustments": can_finance_adjustments, "can_finance_transfers": can_finance_transfers})
+    return render(request, "accounts/home.html", {"church": name, "account": account, "can_manage": can_manage, "can_audit": can_audit, "can_org": can_org, "can_units": can_units, "can_people": can_people, "can_ministry": can_ministry, "can_leadership": can_leadership, "cp_move_units": cp_move_units, "cp_history_units": cp_history_units, "can_age_history": can_age_history, "can_finance_settings": can_finance_settings, "can_finance_reports": can_finance_reports, "can_finance_entries": can_finance_entries, "can_finance_periods": can_finance_periods, "can_finance_adjustments": can_finance_adjustments, "can_finance_transfers": can_finance_transfers, "can_reports": can_reports})
 
 
 @never_cache
@@ -2397,3 +2399,33 @@ def organization_delete_unused(request,unit_id):
                 form.add_error(None,exc)
     return render(request,"organization/delete_unused.html",{"form":form,"preview":preview,"name":name,"unit_id":unit_id},
         status=400 if request.method=="POST" and form.errors else 200)
+
+
+@never_cache
+@require_http_methods(["GET"])
+def reports_view(request):
+    from django import forms
+    from tenancy.statistics import dashboard_choices, report_dashboard
+    with account_access(raw_session(request)) as principal:
+        choices = dashboard_choices(principal)
+        if not choices:
+            raise PermissionDenied()
+        if any(key not in ("scope","day") or len(request.GET.getlist(key)) != 1 for key in request.GET):
+            raise PermissionDenied()
+        selection = request.GET.get("scope","all")
+        if selection not in dict(choices):
+            raise PermissionDenied()
+        class ReportFilter(forms.Form):
+            scope = forms.ChoiceField(label="Phạm vi", choices=choices)
+            day = forms.DateField(label="Ngày thống kê",widget=forms.DateInput(attrs={"type":"date"}))
+        data={"scope":selection,"day":request.GET.get("day",timezone.localdate().isoformat())}
+        form=ReportFilter(data)
+        context={"church":Tenant.objects.get(pk=principal.tenant_id).name,"form":form}
+        if not form.is_valid():
+            return render(request,"accounts/reports.html",context,status=400)
+        try:
+            context["dashboard"]=report_dashboard(principal,form.cleaned_data["day"],selection=selection)
+        except ValidationError as exc:
+            form.add_error(None,exc)
+            return render(request,"accounts/reports.html",context,status=400)
+    return render(request,"accounts/reports.html",context)

@@ -596,6 +596,12 @@ def history_projection(p,rows):
 
 def family_summary(raw, day=None, *, scope="church", state=None, gender="", age_min=None,
                    age_max=None, new_believer=""):
+    with authorized(raw, []) as (p, _):
+        return _family_summary(p, day=day, scope=scope, state=state, gender=gender, age_min=age_min, age_max=age_max, new_believer=new_believer)
+
+
+def _family_summary(p, day=None, *, scope="church", state=None, gender="", age_min=None,
+                   age_max=None, new_believer=""):
     """As-of family aggregates. No names, codes, relatives or detail grants.
 
     Sensitive declaration totals are restricted to HT/BN and family.stats.
@@ -611,138 +617,138 @@ def family_summary(raw, day=None, *, scope="church", state=None, gender="", age_
     if scope not in ("church", "outside") and (type(scope) is not int or scope <= 0):
         raise ValidationError("Phạm vi gia đình không hợp lệ.")
     historical = day < timezone.localdate()
-    with authorized(raw, []) as (p, _):
-        tid = p.tenant_id
-        church = Scope("church", tid)
-        unit = None
-        rights = [*LIST_RIGHTS, ("report.view", "")]
-        if scope != "church":
-            rights.append(("org.view", ""))
-        if historical:
-            rights.append(("audit.view", "history"))
-        authority = church
-        if type(scope) is int:
-            unit = OrganizationUnit.objects.filter(tenant_id=tid, pk=scope).first()
-            if unit is None or (not unit.active and not historical):
-                raise PermissionDenied()
-            if not scope_has(p, church, rights):
-                authority = Scope("unit", scope)
-                if not unit.active:
-                    raise PermissionDenied()
-        if not scope_has(p, authority, rights):
+    tid = p.tenant_id
+    church = Scope("church", tid)
+    unit = None
+    rights = [*LIST_RIGHTS, ("report.view", "")]
+    if scope != "church":
+        rights.append(("org.view", ""))
+    if historical:
+        rights.append(("audit.view", "history"))
+    authority = church
+    if type(scope) is int:
+        unit = OrganizationUnit.objects.filter(tenant_id=tid, pk=scope).first()
+        if unit is None or (not unit.active and not historical):
             raise PermissionDenied()
-        base = bool(unit and unit.kind in ("hn", "dn"))
-        sensitive = scope == "church" or bool(unit and unit.kind == "bn")
-        can_stats = sensitive and scope_has(p, authority, [("family.stats", "family")])
-        state = state or ("base" if base else "active")
-        if state not in (("base",) if base else ("active", "inactive", "deceased", "all")):
-            raise ValidationError("Trạng thái thống kê gia đình không hợp lệ.")
-        if historical and unit:
-            # The unit's present name or existence is not proof of historical
-            # availability. Source intervals and audit events establish it.
-            model, field = ((BnMembership, "department_id") if unit.kind == "bn" else
-                (CpMembership, "branch_id") if unit.kind == "cp" else (BaseAttendance, "unit_id"))
-            events = AuditEvent.objects.filter(tenant_id=tid, object_kind="organization_unit",
-                object_id=str(unit.pk), result="success")
-            closed = any(d is not None and d <= day for d in
-                (_date_value(v) for v in events.filter(action="org.disable").values_list("after__effective_on", flat=True)))
-            known = events.filter(action="org.create", created_at__date__lte=day).exists() or model.objects.filter(
-                tenant_id=tid, valid_from__lte=day, **{field:unit.pk}).exists()
-            if closed or not known:
-                return {"as_of":day.isoformat(), "scope":scope, "state":state, "total":None,
-                    "stats":None, "linked_people":None, "unlinked_people":None, "complete":False,
-                    "warnings":["unit_closed" if closed else "unit_history_missing"]}
-        capacities = effective_rows(PersonCapacity, tid, day)
-        conflicting = capacities.values("person_id").annotate(n=Count("pk")).filter(n__gt=1)
-        official = capacities.filter(kind="official").exclude(person_id__in=conflicting.values("person_id"))
-        people = Person.objects.filter(tenant_id=tid, pk__in=official.values("person_id"))
-        states = effective_rows(MemberState, tid, day)
-        ambiguous = states.values("person_id").annotate(n=Count("pk")).filter(n__gt=1)
-        valid = states.exclude(person_id__in=ambiguous.values("person_id"))
-        unknown_outside = 0
-        if scope == "outside" or (unit and unit.kind == "cp"):
-            people, unknown_outside, _ = _population(p, day, scope)
-        elif unit and unit.kind == "bn":
-            membership = effective_rows(BnMembership, tid, day)
-            duplicates = membership.values("person_id","kind").annotate(n=Count("pk")).filter(n__gt=1)
-            # Distinct primary and supplement are permitted; repeated same
-            # kind at the same time is not a reliable allocation.
-            from django.db.models import Exists, OuterRef
-            memberships = membership.filter(department_id=unit.pk).annotate(conflict=Exists(
-                duplicates.filter(person_id=OuterRef("person_id"), kind=OuterRef("kind"))))
-            people = people.filter(pk__in=memberships.filter(conflict=False).values("person_id"))
-        elif base:
-            people = people.filter(pk__in=effective_rows(BaseAttendance, tid, day).filter(
-                unit_id=unit.pk).values("person_id"))
-        missing_state = people.exclude(pk__in=valid.values("person_id")).count()
-        if base:
-            people = people.filter(pk__in=valid.exclude(state="deceased").values("person_id"))
+        if not scope_has(p, church, rights):
+            authority = Scope("unit", scope)
+            if not unit.active:
+                raise PermissionDenied()
+    if not scope_has(p, authority, rights):
+        raise PermissionDenied()
+    base = bool(unit and unit.kind in ("hn", "dn"))
+    sensitive = scope == "church" or bool(unit and unit.kind == "bn")
+    can_stats = sensitive and scope_has(p, authority, [("family.stats", "family")])
+    state = state or ("base" if base else "active")
+    if state not in (("base",) if base else ("active", "inactive", "deceased", "all")):
+        raise ValidationError("Trạng thái thống kê gia đình không hợp lệ.")
+    if historical and unit:
+        # The unit's present name or existence is not proof of historical
+        # availability. Source intervals and audit events establish it.
+        model, field = ((BnMembership, "department_id") if unit.kind == "bn" else
+            (CpMembership, "branch_id") if unit.kind == "cp" else (BaseAttendance, "unit_id"))
+        events = AuditEvent.objects.filter(tenant_id=tid, object_kind="organization_unit",
+            object_id=str(unit.pk), result="success")
+        closed = any(d is not None and d <= day for d in
+            (_date_value(v) for v in events.filter(action="org.disable").values_list("after__effective_on", flat=True)))
+        known = events.filter(action="org.create", created_at__date__lte=day).exists() or model.objects.filter(
+            tenant_id=tid, valid_from__lte=day, **{field:unit.pk}).exists()
+        if closed or not known:
+            return {"as_of":day.isoformat(), "scope":scope, "state":state, "total":None,
+                "stats":None, "linked_people":None, "unlinked_people":None, "complete":False,
+                "warnings":["unit_closed" if closed else "unit_history_missing"]}
+    capacities = effective_rows(PersonCapacity, tid, day)
+    conflicting = capacities.values("person_id").annotate(n=Count("pk")).filter(n__gt=1)
+    official = capacities.filter(kind="official").exclude(person_id__in=conflicting.values("person_id"))
+    people = Person.objects.filter(tenant_id=tid, pk__in=official.values("person_id"))
+    states = effective_rows(MemberState, tid, day)
+    ambiguous = states.values("person_id").annotate(n=Count("pk")).filter(n__gt=1)
+    valid = states.exclude(person_id__in=ambiguous.values("person_id"))
+    unknown_outside = 0
+    if scope == "outside" or (unit and unit.kind == "cp"):
+        people, unknown_outside, _ = _population(p, day, scope)
+    elif unit and unit.kind == "bn":
+        membership = effective_rows(BnMembership, tid, day)
+        duplicates = membership.values("person_id","kind").annotate(n=Count("pk")).filter(n__gt=1)
+        # Distinct primary and supplement are permitted; repeated same
+        # kind at the same time is not a reliable allocation.
+        from django.db.models import Exists, OuterRef
+        memberships = membership.filter(department_id=unit.pk).annotate(conflict=Exists(
+            duplicates.filter(person_id=OuterRef("person_id"), kind=OuterRef("kind"))))
+        people = people.filter(pk__in=memberships.filter(conflict=False).values("person_id"))
+    elif base:
+        people = people.filter(pk__in=effective_rows(BaseAttendance, tid, day).filter(
+            unit_id=unit.pk).values("person_id"))
+    missing_state = people.exclude(pk__in=valid.values("person_id")).count()
+    if base:
+        people = people.filter(pk__in=valid.exclude(state="deceased").values("person_id"))
+    else:
+        people = people.filter(pk__in=valid.filter(
+            **({} if state == "all" else {"state":state})).values("person_id"))
+    people, filter_unknown = _apply_demographic_filters(p, people, day, authority,
+        gender=gender, age_min=age_min, age_max=age_max, new_believer=new_believer)
+    ids = set(people.values_list("pk", flat=True))
+    links = effective_rows(FamilyMember, tid, day).filter(person_id__in=ids).filter(
+        Q(family__closed_on__isnull=True) | Q(family__closed_on__gt=day))
+    by_person = {}
+    for person, family in links.values_list("person_id","family_id"):
+        by_person.setdefault(person, []).append(family)
+    linked = {person: values[0] for person, values in by_person.items() if len(values)==1}
+    conflicts = len(by_person)-len(linked)
+    families = Family.objects.filter(tenant_id=tid, pk__in=set(linked.values()))
+    total = families.count()
+    stats = None
+    missing_history = 0
+    if can_stats:
+        if not historical:
+            stats = family_stats(families)
+            stats["history_missing"] = 0
         else:
-            people = people.filter(pk__in=valid.filter(
-                **({} if state == "all" else {"state":state})).values("person_id"))
-        people, filter_unknown = _apply_demographic_filters(p, people, day, authority,
-            gender=gender, age_min=age_min, age_max=age_max, new_believer=new_believer)
-        ids = set(people.values_list("pk", flat=True))
-        links = effective_rows(FamilyMember, tid, day).filter(person_id__in=ids).filter(
-            Q(family__closed_on__isnull=True) | Q(family__closed_on__gt=day))
-        by_person = {}
-        for person, family in links.values_list("person_id","family_id"):
-            by_person.setdefault(person, []).append(family)
-        linked = {person: values[0] for person, values in by_person.items() if len(values)==1}
-        conflicts = len(by_person)-len(linked)
-        families = Family.objects.filter(tenant_id=tid, pk__in=set(linked.values()))
-        total = families.count()
-        stats = None
-        missing_history = 0
-        if can_stats:
-            if not historical:
-                stats = family_stats(families)
-                stats["history_missing"] = 0
-            else:
-                snapshots = {}
-                for family, value in FamilyVersion.objects.filter(tenant_id=tid, family_id__in=families.values("pk"),
-                        effective_on__lte=day).order_by("family_id","-effective_on","-pk").values_list(
-                            "family_id","after").iterator(chunk_size=1000):
-                    snapshots.setdefault(family, value)
-                stats = {"total":total, "yes":0, "no":0, "unknown":0, "missing":0, "declared":0,
-                    "rate":None, "history_missing":0}
-                for family_id in families.values_list("pk",flat=True):
-                    value = snapshots.get(family_id, {})
-                    declaration, count = value.get("declaration"), value.get("unbelieving_count")
-                    valid_value = "unbelieving_count" in value and (
-                        (declaration=="yes" and (count is None or type(count) is int and count>0)) or
-                        (declaration=="no" and type(count) is int and count==0) or
-                        (declaration=="unknown" and count is None))
-                    if not valid_value:
-                        missing_history += 1
-                        continue
-                    stats[declaration] += 1
-                    if declaration=="yes":
-                        if count is None:
-                            stats["missing"] += 1
-                        else:
-                            stats["declared"] += count
-                stats["history_missing"] = missing_history
-                if total and not missing_history:
-                    stats["rate"] = round(100*stats["yes"]/total,1)
-        # No historical negative inference from absent intervals. Distinguish
-        # recorded linkage from the unknown remainder without creating homes.
-        unlinked = len(ids)-len(by_person)
-        warnings = []
-        if missing_state or unknown_outside:
-            warnings.append("population_history_missing")
-        if filter_unknown:
-            warnings.append("filter_history_missing")
-        if conflicts:
-            warnings.append("family_link_conflict")
-        if missing_history:
-            warnings.append("declaration_history_missing")
-        if historical and unlinked:
-            warnings.append("unlinked_history_unproven")
-        return {"as_of":day.isoformat(),"scope":scope,"state":state,"total":total,
-            "stats":stats,"selected_people":len(ids),"linked_people":len(linked),
-            "unlinked_people":None if historical and unlinked else unlinked,
-            "unknown_links":conflicts+(unlinked if historical else 0),
-            "filter_unknown":filter_unknown,"partial_scope":scope!="church",
-            "complete":not warnings,"warnings":warnings,
-            "filters":{"gender":gender,"age_min":age_min,"age_max":age_max,"new_believer":new_believer}}
+            snapshots = {}
+            for family, value in FamilyVersion.objects.filter(tenant_id=tid, family_id__in=families.values("pk"),
+                    effective_on__lte=day).order_by("family_id","-effective_on","-pk").values_list(
+                        "family_id","after").iterator(chunk_size=1000):
+                snapshots.setdefault(family, value)
+            stats = {"total":total, "yes":0, "no":0, "unknown":0, "missing":0, "declared":0,
+                "rate":None, "history_missing":0}
+            for family_id in families.values_list("pk",flat=True):
+                value = snapshots.get(family_id, {})
+                declaration, count = value.get("declaration"), value.get("unbelieving_count")
+                valid_value = "unbelieving_count" in value and (
+                    (declaration=="yes" and (count is None or type(count) is int and count>0)) or
+                    (declaration=="no" and type(count) is int and count==0) or
+                    (declaration=="unknown" and count is None))
+                if not valid_value:
+                    missing_history += 1
+                    continue
+                stats[declaration] += 1
+                if declaration=="yes":
+                    if count is None:
+                        stats["missing"] += 1
+                    else:
+                        stats["declared"] += count
+            stats["history_missing"] = missing_history
+            if total and not missing_history:
+                stats["rate"] = round(100*stats["yes"]/total,1)
+    # No historical negative inference from absent intervals. Distinguish
+    # recorded linkage from the unknown remainder without creating homes.
+    unlinked = len(ids)-len(by_person)
+    warnings = []
+    if missing_state or unknown_outside:
+        warnings.append("population_history_missing")
+    if filter_unknown:
+        warnings.append("filter_history_missing")
+    if conflicts:
+        warnings.append("family_link_conflict")
+    if missing_history:
+        warnings.append("declaration_history_missing")
+    if historical and unlinked:
+        warnings.append("unlinked_history_unproven")
+    return {"as_of":day.isoformat(),"scope":scope,"state":state,"total":total,
+        "stats":stats,"selected_people":len(ids),"linked_people":len(linked),
+        "unlinked_people":None if historical and unlinked else unlinked,
+        "unknown_links":conflicts+(unlinked if historical else 0),
+        "filter_unknown":filter_unknown,"partial_scope":scope!="church",
+        "complete":not warnings,"warnings":warnings,
+        "filters":{"gender":gender,"age_min":age_min,"age_max":age_max,"new_believer":new_believer}}
+
