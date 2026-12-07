@@ -3984,6 +3984,39 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(list(SubgroupMembership.objects.order_by("pk").values()),group_before)
                 self.assertIsNone(AccessGrant.objects.get(pk=future.pk).revoked_at)
                 self.assertTrue(OrganizationUnit.objects.get(pk=age_bn.pk).active)
+            # Closure is an independent church grant, never inherited from update.
+            from .organization import preview_disable_subgroup,confirm_disable_subgroup
+            from django.urls import reverse
+            closure={"effective_on":day,"reason":"Fixture closure"}
+            with self.assertRaises(PermissionDenied):
+                preview_disable_subgroup(op_raw,bn,subgroup,closure)
+            close_group=create_business_group(raw,"Closure fixture","church",[("org.disable","")])
+            close_grant=create_grant(raw,member.pk,close_group)
+            blocked=preview_disable_subgroup(op_raw,age_bn.pk,age_child.pk,closure)
+            self.assertIsNone(blocked["token"])
+            self.assertTrue(blocked["blockers"])
+            with self.assertRaises(PermissionDenied):
+                preview_disable_subgroup(op_raw,bn,age_child.pk,closure)
+            self.assertIsNone(preview_disable_subgroup(op_raw,bn,subgroup,closure)["token"])
+            empty_child=create_subgroup(op_raw,bn,{"name":"Empty subgroup closure fixture","mode":"manual"})
+            close_url=reverse("subgroup_disable",args=[bn,empty_child])
+            self.assertContains(client.get(close_url,secure=True),"Ngừng hoạt động")
+            review=client.post(close_url,closure,secure=True)
+            self.assertEqual(review.status_code,200)
+            signed=review.context["preview"]["token"]
+            self.assertTrue(signed)
+            with tenant_transaction(tid):
+                self.assertTrue(Subgroup.objects.get(pk=empty_child).active)
+                unchanged_fund=list(Fund.objects.filter(unit_id=bn).values())
+            self.assertEqual(client.post(close_url,dict(closure,reason="Changed fixture",preview=signed),secure=True).status_code,400)
+            self.assertEqual(client.post(close_url,dict(closure,preview=signed),secure=True).status_code,302)
+            with tenant_transaction(tid):
+                self.assertFalse(Subgroup.objects.get(pk=empty_child).active)
+                self.assertEqual(list(Fund.objects.filter(unit_id=bn).values()),unchanged_fund)
+                self.assertTrue(AuditEvent.objects.filter(action="org.disable",object_kind="subgroup",object_id=str(empty_child)).exists())
+            self.assertEqual(client.get(close_url,secure=True).status_code,403)
+            self.assertNotIn(empty_child,[g["id"] for g in department_detail(op_raw,bn)["groups"]])
+            revoke_grant(raw,close_grant,"Closure fixture complete")
             revoke_grant(raw,extra_grant,"Organization person fixture complete")
             # Replace the church-scoped source with an exact CP-only grant.
             from .grants import revoke_grant
