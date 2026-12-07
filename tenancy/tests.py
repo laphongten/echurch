@@ -8486,7 +8486,7 @@ class RegistrationTests(TransactionTestCase):
         from .models import (AgeCycle,AgeRule,AgeRuleVersion,OrganizationUnit,Person,
             PersonCapacity,MemberState,BnMembership,AgeCandidate,AgeMove,PersonVersion,
             CpMembership,BaseAttendance,Family,FamilyMember,FamilyRepresentative,DeaconMembership,BtsAssignment)
-        from .age_cycles import run_tenant_age_day,execute_person,complete_cycle,next_year
+        from .age_cycles import run_tenant_age_day,execute_person,complete_cycle,next_year,begin_cycle
 
         from accounts.models import AuthSession, TotpDevice
         from accounts.security import new_token
@@ -8572,6 +8572,14 @@ class RegistrationTests(TransactionTestCase):
                     raise ValidationError("Private fixture detail")
                 return execute_person(tenant_id,cycle_id,person_id)
             with patch("django.utils.timezone.localdate",return_value=effective):
+                # TC-STAT-04g: a running cycle distinguishes projected pending rows
+                # from unmaterialized cutoff members, actual success, errors and exceptions.
+                with tenant_transaction(tid):
+                    begin_cycle(tid,cycle.pk)
+                running=age_cycle_statistics(raw,cycle.pk)
+                self.assertIsNone(running["projection"])
+                self.assertEqual(running["state"],"running")
+                self.assertEqual(tuple(running["actual"][k] for k in ("success","error","exception","pending","unprojected_pending_people")),(0,0,0,2,1))
                 with patch("tenancy.age_cycles.execute_person",side_effect=fail_one):
                     result=run_tenant_age_day(tid)
                 self.assertEqual((result["processed"],result["errors"]),(2,1))
@@ -8584,6 +8592,7 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(actual["actual"]["exception"],1)
                 self.assertEqual(actual["actual"]["primary_moves"],1)
                 self.assertEqual(actual["actual"]["unprojected_pending_people"],0)
+                self.assertEqual(actual["actual"]["pending"],0)
                 with tenant_transaction(tid):
                     self.assertEqual(AgeCycle.objects.get(pk=cycle.pk).state,"running")
                     failure=AgeMove.objects.get(candidate__person_id=late)
@@ -8603,6 +8612,8 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(final["actual"]["primary_moves"],2)
                 self.assertEqual(final["actual"]["primary_group_moves"],0)
                 self.assertEqual(final["actual"]["successful_people"],2)
+                self.assertEqual(final["actual"]["pending"],0)
+                self.assertIsNone(final["actual"]["unprojected_pending_people"])
                 self.assertEqual(age_cycle_statistics(raw,cycle.pk),final)
                 self.assertEqual(run_tenant_age_day(tid),{"status":"idle"})
                 with self.assertRaises(ValidationError):
