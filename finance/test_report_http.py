@@ -476,3 +476,81 @@ class FinanceReportHTTPTests(TransactionTestCase):
                 return sorted(values)[ceil(.95*len(values))-1]
             print(f"D102_DEVELOPMENT_SCALE rows=10000 samples=20 summary_p95_s={p95(summary_times):.4f} "
                   f"list_p95_s={p95(list_times):.4f} export_s={elapsed:.4f} export_bytes={len(payload)}",flush=True)
+
+    def test_independent_support_category_retirement_and_revoked_confirmation(self):
+        from datetime import date
+        from django.core.exceptions import PermissionDenied, ValidationError
+        from tenancy.models import OrganizationUnit
+        from .models import FundTransfer
+        from .ledger import preview_entry, confirm_entry
+        from .services import preview, confirm
+        from .reports import fund_report
+
+        owner = self.pending("independent-support-owner")
+        day = date(2026,1,10)
+        with self.runtime():
+            tid = activate_registration(begin_registration(owner.pk,"Independent support fixture","Fixture").request_id,owner.pk).tenant_id
+            owner.refresh_from_db()
+            now = timezone.now()
+            raw,digest = new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(tid):
+                ht=Fund.objects.get(kind="self_support")
+                ht.start_date=day
+                ht.opening_amount=100
+                ht.save(update_fields=["start_date","opening_amount"])
+                cp=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="Independent CP fixture")
+                bn=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="manual",name="Independent BN fixture")
+                cp_fund=Fund.objects.create(tenant_id=tid,kind="unit",unit=cp,name=cp.name,start_date=day,opening_amount=30)
+                bn_fund=Fund.objects.create(tenant_id=tid,kind="unit",unit=bn,name=bn.name,start_date=day)
+                expense=FinCategory.objects.create(tenant_id=tid,fund=ht,kind="expense",name="Support fixture")
+                income=FinCategory.objects.create(tenant_id=tid,fund=bn_fund,kind="income",name="Received fixture")
+                member=TenantAccount.objects.get(account=owner)
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Independent finance fixture",scope_types=["fund"])
+                for action in ("finance.view","finance.create","finance.category"):
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group="")
+                grants={}
+                for fund in (ht,cp_fund,bn_fund):
+                    grants[fund.pk]=AccessGrant.objects.create(tenant_id=tid,member=member,group=group,
+                        issuer=owner,starts_at=now,scope_type="fund",scope_fund=fund)
+            def data(kind,category,amount):
+                return {"request_id":str(uuid.uuid4()),"event_date":day.isoformat(),"kind":kind,
+                    "category_id":category.pk,"amount":amount,"method":"cash","content":"Support fixture"}
+            def post(fund,payload):
+                return confirm_entry(raw,fund.pk,payload,preview_entry(raw,fund.pk,payload)["token"])
+            def balance(fund):
+                return fund_report(raw,fund.pk,day,day)["totals"]["closing"]
+            post(ht,data("expense",expense,20))
+            self.assertEqual((balance(ht),balance(cp_fund),balance(bn_fund)),(80,30,0))
+            with tenant_transaction(tid):
+                self.assertFalse(FinEntry.objects.filter(fund=bn_fund).exists())
+                self.assertFalse(FundTransfer.objects.exists())
+            received=post(bn_fund,data("income",income,20))
+            self.assertEqual((balance(ht),balance(cp_fund),balance(bn_fund)),(80,30,20))
+            # Revocation after a valid preview must invalidate confirmation.
+            pending=data("income",income,7)
+            token=preview_entry(raw,bn_fund.pk,pending)["token"]
+            with tenant_transaction(tid):
+                grant=grants[bn_fund.pk]
+                grant.revoked_at=timezone.now()
+                grant.save(update_fields=["revoked_at"])
+            with self.assertRaises(PermissionDenied):
+                confirm_entry(raw,bn_fund.pk,pending,token)
+            with tenant_transaction(tid):
+                self.assertEqual(FinEntry.objects.count(),2)
+                self.assertFalse(FundTransfer.objects.exists())
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                    starts_at=timezone.now(),scope_type="fund",scope_fund=bn_fund)
+            retirement={"name":income.name,"position":"1","active":False}
+            proof=preview(raw,bn_fund.pk,"category_update",retirement,category_id=income.pk)["token"]
+            confirm(raw,bn_fund.pk,"category_update",retirement,proof,category_id=income.pk)
+            with self.assertRaises(ValidationError):
+                preview_entry(raw,bn_fund.pk,data("income",income,1))
+            self.assertEqual(balance(bn_fund),20)
+            with tenant_transaction(tid):
+                self.assertFalse(FinCategory.objects.get(pk=income.pk).active)
+                self.assertEqual(FinEntry.objects.get(pk=received).category_id,income.pk)
+                self.assertEqual(FinEntry.objects.count(),2)
+                self.assertFalse(FundTransfer.objects.exists())
