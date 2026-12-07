@@ -35,8 +35,8 @@ Khung kế hoạch: Product Discovery → Business Analysis → Requirements Spe
 | DEV-01 | Nền tảng, tài khoản, tenant và quyền | MVP — 13 mã chủ trì, 90 TC baseline; chi tiết DP-01 | COMPLETED |
 | DEV-02 | Hội Thánh, Tín Hữu, gia đình và quan hệ sinh hoạt | MVP — 22 mã chủ trì, 121 TC baseline; chi tiết DP-01 | COMPLETED |
 | DEV-03 | Điều hành và Tiễn–Đón tự động | MVP — 13 mã chủ trì, 78 TC baseline; chi tiết DP-01 | COMPLETED |
-| DEV-04 | Tài chính và vòng đời đơn vị | MVP — 13 mã chủ trì, 99 TC baseline; chi tiết DP-01 | IN_PROGRESS |
-| DEV-05 | Báo cáo, hoàn thiện giao diện và tích hợp | MVP — 11 mã chủ trì, 91 TC baseline; chi tiết DP-01 | NOT_STARTED |
+| DEV-04 | Tài chính và vòng đời đơn vị | MVP — 13 mã chủ trì, 99 TC baseline; chi tiết DP-01 | COMPLETED |
+| DEV-05 | Báo cáo, hoàn thiện giao diện và tích hợp | MVP — 11 mã chủ trì, 91 TC baseline; chi tiết DP-01 | IN_PROGRESS |
 | TA-01 | Testing & Acceptance MVP | Tích hợp, hồi quy, bảo mật, tải, phục hồi và nghiệm thu | NOT_STARTED |
 | DEP-01 | Deployment MVP | Triển khai theo phạm vi production được duyệt | NOT_STARTED |
 
@@ -309,3 +309,5 @@ DEV-01–05 là task lớn theo đầu ra tích hợp; thực thi liên tục th
 - DEV-03 checkpoint 06/12/2026: PR #101 [CI 47600345178](https://github.com/laphongten/echurch/actions/runs/47600345178) success, merge `42ea1e5`, 3/3 blob khớp; CI main #100/#101 success. [PR #102](https://github.com/laphongten/echurch/pull/102) head `583fc92`, migration 0040 proof dự kiến/phiên bản kỳ, khóa cấu hình, begin sau cutoff, test retry; [CI 47600799733](https://github.com/laphongten/echurch/actions/runs/47600799733) in_progress, chưa merge. DEV-03 IN_PROGRESS; tiếp tục CI #102, recheck nguồn và chuyển atomic/actor/job/retry/lặp năm; ngừng cuối phụ thuộc DEV-04. Không dependency/production/chi phí. [DEV-03](reports/DEV-03.md).
 
 - 06/12/2026: DEV-03 COMPLETED cấp phát triển, CI PR #113 47633651154 success (88 tests), merge `1356797`, CI main 47635842369 success; 76/78 TC có bằng chứng phát triển, 2 TC tài chính BCS-04c/d bàn giao DEV-04, không phải nghiệm thu MVP. DEV-04 IN_PROGRESS theo D-108, 13 FR/99 TC baseline, xem [DEV-03](reports/DEV-03.md) và [DP-01](reports/DP-01.md). Không production/chi phí.
+
+- 07/12/2026: DEV-04 COMPLETED cấp phát triển, #145 merge `9dea323`, CI main 47734386689 success, 99/99 TC có bằng chứng development, 120 tests; DEV-05 IN_PROGRESS theo D-108, 11 FR/91 TC baseline. [DEV-04](reports/DEV-04.md), [DP-01](reports/DP-01.md). Không nghiệm thu MVP/production.
