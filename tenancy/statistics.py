@@ -339,7 +339,7 @@ def bn_overview(raw, day=None, *, state="active", gender="", age_min=None, age_m
         return _bn_overview(p, day=day, state=state, gender=gender, age_min=age_min, age_max=age_max, new_believer=new_believer)
 
 
-def _bn_overview(p, day=None, *, state="active", gender="", age_min=None, age_max=None, new_believer=""):
+def _bn_overview(p, day=None, *, state="active", gender="", age_min=None, age_max=None, new_believer="", unit_id=None):
     """Membership aggregates, never office holders or inferred age allocation.
 
     Historical units/groups need existence evidence; absence of a historical
@@ -360,6 +360,8 @@ def _bn_overview(p, day=None, *, state="active", gender="", age_min=None, age_ma
     church = Scope("church", p.tenant_id)
     full = all(permission_tuple_exists(p, church, a) for a in ("report.view", "org.view"))
     units = OrganizationUnit.objects.filter(tenant_id=p.tenant_id, kind="bn")
+    if unit_id is not None:
+        units = units.filter(pk=unit_id)
     if not historical or not full:
         units = units.filter(active=True)
     permitted = []
@@ -368,7 +370,7 @@ def _bn_overview(p, day=None, *, state="active", gender="", age_min=None, age_ma
         if full or (all(permission_tuple_exists(p, scope, a) for a in ("report.view", "org.view"))
                     and (not historical or permission_tuple_exists(p, scope, "audit.view", "history"))):
             permitted.append(unit)
-    if not full and not permitted:
+    if (unit_id is not None or not full) and not permitted:
         raise PermissionDenied()
     def known_at(objects, kind, create_action, linked):
         if not historical:
@@ -474,12 +476,12 @@ def _bn_overview(p, day=None, *, state="active", gender="", age_min=None, age_ma
                        for g in groups if g.pk in group_known or g.pk in group_unknown],
             "unassigned": unassigned, "unknown_group": uncertain,
             "filter_unknown": local_unknown if not full else None, "complete": complete})
-    output = {"as_of": day.isoformat(), "state": state, "partial_scope": not full,
+    output = {"as_of": day.isoformat(), "state": state, "partial_scope": not full or unit_id is not None,
               "departments": rows, "filters": {"gender": gender, "age_min": age_min, "age_max": age_max,
                 "new_believer": new_believer}, "filter_unknown": filter_unknown if full else None,
               "church_total": None, "primary_total": None,
               "supplement_total": None, "unclassified": None, "complete": None}
-    if full:
+    if full and unit_id is None:
         # Only age-based primary departments participate in the HT partition.
         age_ids = {u.pk for u in permitted if u.pk in known and u.department_mode == "age"}
         age_primary = {person for person, dept in valid.filter(kind="primary",
