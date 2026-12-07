@@ -10067,9 +10067,6 @@ class RegistrationTests(TransactionTestCase):
             rows = {row["id"]: row for row in summary["departments"]}
             self.assertNotIn(foreign.pk, rows)
             self.assertEqual(rows[bn.pk]["members"], 2)
-            from .statistics import leadership_summary
-            leader_row=next(row for row in leadership_summary(raw,unit_id=bn.pk)["units"] if row["id"]==bn.pk)
-            self.assertEqual(leader_row["assignments"],1)
             self.assertEqual(rows[bn.pk]["unassigned"], 1)
             self.assertEqual(rows[bn.pk]["unknown_group"], 0)
             self.assertEqual({g["id"]: g["members"] for g in rows[bn.pk]["groups"]}, {group.pk:1, empty.pk:0})
@@ -10080,6 +10077,9 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 GroupPermission.objects.create(tenant_id=tid, group=all_group, action_code="person.view", field_group="identity")
                 Person.objects.filter(pk=people[1].pk).update(gender="male")
+            from .statistics import leadership_summary
+            leader_row=next(row for row in leadership_summary(raw,unit_id=bn.pk)["units"] if row["id"]==bn.pk)
+            self.assertEqual(leader_row["assignments"],1)
             filtered = bn_overview(raw, gender="female")
             self.assertEqual(filtered["church_total"], 2)
             self.assertEqual(filtered["primary_total"], 1)
