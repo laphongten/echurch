@@ -5755,6 +5755,9 @@ class RegistrationTests(TransactionTestCase):
         from .grants import create_business_group, create_grant, revoke_grant
         from .models import CpMembership, MemberState, OrganizationUnit, PersonVersion
         from .organization import create_unit
+        from datetime import date
+        from finance.models import FinCategory, FinEntry, FinEntryRevision
+        from finance.reports import fund_report
         from .people import confirm_intake, list_people, preview_intake
 
         owner, operator, other_owner = [self.pending("cp-move-fixture-" + x) for x in ("owner", "operator", "other")]
@@ -5799,7 +5802,19 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 self.assertEqual(Fund.objects.filter(kind="unit").count(),2)
                 self.assertEqual(set(Fund.objects.filter(kind="unit").values_list("unit_id",flat=True)),{first,second})
-                fund_before=list(Fund.objects.order_by("pk").values())
+                for unit_id,opening,amount in ((first,1000,300),(second,5000,700)):
+                    fund=Fund.objects.get(unit_id=unit_id)
+                    fund.start_date=date.fromisoformat(day)
+                    fund.opening_amount=opening
+                    fund.save(update_fields=["start_date","opening_amount"])
+                    category=FinCategory.objects.create(tenant_id=tid,fund=fund,kind="income",name="CP receipt fixture")
+                    receipt=FinEntry.objects.create(tenant_id=tid,fund=fund,category=category,kind="income",
+                        code="CP-RECEIPT",event_date=date.fromisoformat(day),amount=amount,method="cash",content="Fixture",creator=owner)
+                    FinEntryRevision.objects.create(tenant_id=tid,fund=fund,entry=receipt,category=category,
+                        sequence=1,action="create",actor=owner)
+                finance_models=(Fund,FinCategory,FinEntry,FinEntryRevision)
+                finance_before={model:list(model.objects.order_by("pk").values()) for model in finance_models}
+                fund_before=finance_before[Fund]
             client.cookies["echurch_auth"] = op_raw
             path = f"/people/{pk}/chi-phai/"
             self.assertContains(client.get(path, secure=True), "Branch One")
@@ -5839,6 +5854,8 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(PersonVersion.objects.filter(person_id=pk, action__in=["cp.allocate", "cp.transfer"]).count(), 3)
                 self.assertEqual(MemberState.objects.get(person_id=pk, valid_to__isnull=True).state, "active")
                 self.assertEqual(list(Fund.objects.order_by("pk").values()),fund_before)
+                for model in finance_models:
+                    self.assertEqual(list(model.objects.order_by("pk").values()),finance_before[model])
                 self.assertEqual(Fund.objects.filter(kind="unit").count(),2)
             data["full_name"] = "Another member fixture"
             pk2 = confirm_intake(op_raw, data, preview_intake(op_raw, data)["token"])
@@ -5899,6 +5916,16 @@ class RegistrationTests(TransactionTestCase):
             self.assertTrue(confirm_move(op_raw, pk3, choice(third), initial["token"]))
             revoke_grant(raw, fixture_grant, "Fixture setup complete")
             revoke_grant(raw, base_grant, "Keep CP scope only")
+            with tenant_transaction(tid):
+                allowed_fund=Fund.objects.get(unit_id=second)
+                denied_fund=Fund.objects.get(unit_id=third)
+                report_group=PermissionGroup.objects.create(tenant_id=tid,name="CP fund monitor fixture",scope_types=["fund"])
+                GroupPermission.objects.create(tenant_id=tid,group=report_group,action_code="finance.monitor",field_group="")
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=report_group,issuer=owner,
+                    starts_at=now,scope_type="fund",scope_fund=allowed_fund)
+            self.assertEqual(fund_report(op_raw,allowed_fund.pk,date.fromisoformat(day),date.fromisoformat(day))["totals"]["closing"],5700)
+            with self.assertRaises(PermissionDenied):
+                fund_report(op_raw,denied_fund.pk,date.fromisoformat(day),date.fromisoformat(day))
             self.assertEqual(count(second), 1)
             self.assertEqual(list_people(op_raw, "Another", "active", 1)["page"].paginator.count, 0)
             self.assertEqual(list_people(op_raw, "", "active", 1)["page"].paginator.count, 1)
@@ -9761,6 +9788,14 @@ class RegistrationTests(TransactionTestCase):
             bn_rows=[r for r in overview["units"] if r["fund_id"]==bn_fund.pk]
             self.assertEqual(len(bn_rows),1)
             self.assertEqual(bn_rows[0]["totals"]["closing"],70)
+            self.assertIsInstance(overview["units"],list)
+            self.assertEqual({r["fund_id"] for r in overview["units"]},{unit_fund.pk,bn_fund.pk})
+            self.assertEqual({r["fund_id"]:r["totals"]["closing"] for r in overview["units"]},
+                {unit_fund.pk:40,bn_fund.pk:70})
+            self.assertNotIn("unit_totals",overview)
+            with tenant_transaction(tid):
+                self.assertEqual(Fund.objects.filter(unit_id=bn.pk).count(),1)
+                self.assertEqual(Subgroup.objects.filter(department=bn).count(),2)
             with patch("finance.reports.timezone.localdate",return_value=end):
                 for denied_fund in (deficit.pk,foreign):
                     with self.assertRaises(PermissionDenied):
@@ -10638,6 +10673,8 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(leadership_summary(raw,service_form="full_time")["visible_people"],1)
             cp=next(row for row in data["units"] if row["id"]==unit.pk)
             self.assertEqual(cp["vacant_roles"],[])
+            # No configured additional office may appear as a vacant title.
+            self.assertEqual(data["church"]["vacant_roles"],["pastor","treasurer"])
             self.assertIsNone(cp["warnings"])
             report_params={"group":"Nhân sự điều hành","day":today.isoformat()}
             self.assertEqual(client.get("/reports/",dict(report_params,leadership_warning="pending"),secure=True).status_code,403)
