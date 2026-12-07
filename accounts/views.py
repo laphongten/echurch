@@ -1152,19 +1152,56 @@ def permission_denied(request, exception):
 @never_cache
 @require_http_methods(["GET", "POST"])
 def church_profile(request):
-    from tenancy.organization import ChurchProfileForm, profile
+    from tenancy.organization import ChurchProfileForm, profile, visible_units
+    from tenancy.church_leadership import can_view as can_view_leadership
+    from finance.views import settings_rows, season_allowed
+    from tenancy.grants import actor_actions
     raw = raw_session(request)
-    detail = profile(raw)
-    form = ChurchProfileForm(request.POST or None, initial=detail["fields"])
-    if request.method == "POST":
-        if not detail["can_edit"]:
+    with account_access(raw) as principal:
+        church = Scope("church", principal.tenant_id)
+        org = permission_tuple_exists(principal,church,"org.view")
+        units = list(visible_units(principal).filter(active=True).order_by("kind","name","pk"))
+        other_units = [u for u in units if u.kind!="bn"]
+        departments = [u for u in units if u.kind=="bn"]
+        age = org and permission_tuple_exists(principal,church,"age.configure")
+        create_bn = org and permission_tuple_exists(principal,church,"org.create")
+        finance = bool(settings_rows(principal)) or season_allowed(principal)
+        access = "access.view" in actor_actions(principal,timezone.now())
+        leadership = can_view_leadership(principal)
+        tabs = [(key,label) for key,label,allowed in (
+            ("church","Hội Thánh",org or bool(other_units)),
+            ("departments","Ban Ngành",bool(departments) or age or create_bn),
+            ("finance","Tài Chính",finance),
+            ("access","Phân quyền",access)) if allowed]
+        if not tabs:
             raise PermissionDenied()
-        if set(request.POST) - set(form.fields) - {"csrfmiddlewaretoken"}:
-            form.add_error(None, "Có trường ngoài phạm vi cập nhật.")
-        elif form.is_valid():
-            profile(raw, form.cleaned_data)
-            return redirect("church_profile")
-    return render(request, "organization/profile.html", {"detail": detail, "form": form})
+        if any(key!="tab" or len(request.GET.getlist(key))!=1 for key in request.GET):
+            raise PermissionDenied()
+        tab = request.GET.get("tab",tabs[0][0])
+        if tab not in dict(tabs):
+            raise PermissionDenied()
+        context={"church":Tenant.objects.get(pk=principal.tenant_id).name,
+            "tabs":tabs,"tab":tab}
+        if tab=="church":
+            context.update(can_org=org,units=other_units,can_units=bool(other_units) or org)
+        if tab=="departments":
+            context.update(departments=departments,can_age=age,can_create_bn=create_bn,
+                can_leadership=leadership)
+    if request.method=="POST" and (tab!="church" or not org):
+        raise PermissionDenied()
+    if tab=="church" and org:
+        detail=profile(raw)
+        form=ChurchProfileForm(request.POST or None,initial=detail["fields"])
+        if request.method=="POST":
+            if not detail["can_edit"]:
+                raise PermissionDenied()
+            if set(request.POST)-set(form.fields)-{"csrfmiddlewaretoken"}:
+                form.add_error(None,"Có trường ngoài phạm vi cập nhật.")
+            elif form.is_valid():
+                profile(raw,form.cleaned_data)
+                return redirect("church_profile")
+        context.update(detail=detail,form=form)
+    return render(request,"organization/profile.html",context)
 
 
 @never_cache

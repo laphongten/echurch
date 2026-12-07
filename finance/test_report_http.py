@@ -90,6 +90,19 @@ class FinanceReportHTTPTests(TransactionTestCase):
                     starts_at=now,scope_type="fund",scope_fund=fund)
             client = Client(enforce_csrf_checks=True,HTTP_ORIGIN="https://testserver")
             client.cookies["echurch_auth"] = raw
+            # Monitoring does not imply any settings tab. The owner can
+            # enter account administration but not church/finance settings.
+            settings=client.get("/settings/church/",secure=True)
+            self.assertContains(settings,"Phân quyền")
+            self.assertEqual(client.get("/settings/church/",{"tab":"finance"},secure=True).status_code,403)
+            self.assertEqual(client.get("/settings/church/",{"tab":"church"},secure=True).status_code,403)
+            with tenant_transaction(tid):
+                setup=GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.view",field_group="")
+            settings=client.get("/settings/church/",{"tab":"finance"},secure=True)
+            self.assertContains(settings,"Thiết lập Tài Chính")
+            self.assertEqual(client.get("/settings/church/",{"tab":"departments"},secure=True).status_code,403)
+            with tenant_transaction(tid):
+                setup.delete()
             overview = reverse("finance_overview")
             url = reverse("finance_fund_report",args=[fund.pk])
             export = reverse("finance_fund_export",args=[fund.pk])
