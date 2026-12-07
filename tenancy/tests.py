@@ -5997,6 +5997,11 @@ class RegistrationTests(TransactionTestCase):
             list_right=create_business_group(raw,"State list fixture","church",[
                 ("person.view","identity"),("person.view","state"),("person.search","identity")])
             list_grant=create_grant(raw,member.pk,list_right)
+            # TC-TH-05a: omitting the state filter must not expose inactive or deceased members.
+            default_list = client.get("/people/", secure=True)
+            self.assertContains(default_list, "Group member fixture")
+            self.assertNotContains(default_list, "Male supplement fixture")
+            self.assertNotContains(default_list, "Edit person fixture")
             for state,expected in (("active",group_pk),("inactive",male_pk),("deceased",pk)):
                 self.assertEqual([row["pk"] for row in list_people(op_raw,"",state,1)["page"].object_list],[expected])
                 self.assertEqual(client.get(f"/people/{expected}/history/",secure=True).status_code,403)
