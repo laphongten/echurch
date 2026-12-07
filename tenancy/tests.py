@@ -470,6 +470,39 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(PermissionDenied):
                 with scoped_access(op_raw,Scope("fund",unit_fund.pk),"finance.create",business_guard=lambda fund: True):
                     self.fail("No implicit grant")
+            # TC-BCS-04d: a linked, current church treasurer still requires exact unit fund grants.
+            from .models import MemberState, DeaconMembership, BtsAssignment
+            from finance.models import FinCategory, FinEntry
+            from finance.ledger import preview_entry, confirm_entry
+            with tenant_transaction(tid):
+                today=timezone.localdate()
+                treasurer_person=Person.objects.create(tenant_id=tid,full_name="Treasurer fixture",
+                    normalized_name="treasurer fixture",member_code="TH-TREASURER",gender="female",address="Fixture")
+                PersonCapacity.objects.create(tenant_id=tid,person=treasurer_person,kind="official",valid_from=today,actor=owner)
+                MemberState.objects.create(tenant_id=tid,person=treasurer_person,state="active",valid_from=today,actor=owner)
+                deacon=DeaconMembership.objects.create(tenant_id=tid,person=treasurer_person,valid_from=today,actor=owner)
+                BtsAssignment.objects.create(tenant_id=tid,deacon=deacon,kind="treasurer",valid_from=today,actor=owner)
+                AccountPersonLink.objects.create(tenant_id=tid,member=member,person=treasurer_person,actor=owner,reason="Fixture")
+                bn=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="manual",name="Treasurer BN fixture")
+                bn_fund=Fund.objects.create(tenant_id=tid,kind="unit",unit=bn,name=bn.name,start_date=today)
+                fixed.start_date=today
+                fixed.save(update_fields=["start_date"])
+                unit_fund.start_date=today
+                unit_fund.save(update_fields=["start_date"])
+                cats={f.pk:FinCategory.objects.create(tenant_id=tid,fund=f,kind="income",name="Treasurer receipt")
+                      for f in (fixed,unit_fund,bn_fund)}
+                before_units=list(FinEntry.objects.filter(fund__in=(unit_fund,bn_fund)).values())
+            def receipt_data(f):
+                return {"request_id":str(uuid.uuid4()),"event_date":today.isoformat(),"kind":"income",
+                    "category_id":cats[f.pk].pk,"amount":1,"method":"cash","content":"Fixture"}
+            payload=receipt_data(fixed)
+            receipt=confirm_entry(op_raw,fixed.pk,payload,preview_entry(op_raw,fixed.pk,payload)["token"])
+            for f in (unit_fund,bn_fund):
+                with self.assertRaises(PermissionDenied):
+                    preview_entry(op_raw,f.pk,receipt_data(f))
+            with tenant_transaction(tid):
+                self.assertEqual(FinEntry.objects.get(pk=receipt).fund_id,fixed.pk)
+                self.assertEqual(list(FinEntry.objects.filter(fund__in=(unit_fund,bn_fund)).values()),before_units)
             with self.assertRaises(DatabaseError),tenant_transaction(tid):
                 AccountPersonLink.objects.create(tenant_id=tid,member=member,person=foreign,actor=owner,reason="Denied fixture")
             with self.assertRaises(DatabaseError),tenant_transaction(tid):
@@ -10075,6 +10108,23 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(list(Fund.objects.filter(unit=unit).values()),fund_before)
                 self.assertEqual(list(FinEntry.objects.filter(fund=fund).values()),ledger_before)
             settlement={"close_date":day.isoformat(),"reason":"Settle fixture"}
+            # TC-FIN-09g: a real subgroup has no separate fund or settlement target.
+            from .models import Subgroup
+            with tenant_transaction(tid):
+                parent=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="manual",name="Settlement parent fixture")
+                parent_fund=Fund.objects.create(tenant_id=tid,kind="unit",unit=parent,name=parent.name,start_date=day)
+                child_id=max(Fund.objects.values_list("pk",flat=True))+100000
+                child=Subgroup.objects.create(pk=child_id,tenant_id=tid,department=parent,name="Settlement subgroup fixture",mode="manual")
+                before_settlement=list(Fund.objects.order_by("pk").values())
+                before_versions=list(FundVersion.objects.order_by("pk").values())
+            with self.assertRaises(PermissionDenied):
+                preview_unit_settlement(raw,child.pk,settlement)
+            with self.assertRaises(PermissionDenied):
+                confirm_unit_settlement(raw,child.pk,settlement,"invalid")
+            with tenant_transaction(tid):
+                self.assertEqual(list(Fund.objects.order_by("pk").values()),before_settlement)
+                self.assertEqual(list(FundVersion.objects.order_by("pk").values()),before_versions)
+                self.assertEqual(Fund.objects.filter(unit=parent).count(),1)
             with self.assertRaises(ValidationError):
                 preview_unit_settlement(raw,fund.pk,settlement)
             payment=post("expense",expense)
