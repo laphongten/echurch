@@ -4267,6 +4267,14 @@ class RegistrationTests(TransactionTestCase):
                 person_before=list(Person.objects.order_by("pk").values())
                 cp_before=list(CpMembership.objects.order_by("pk").values())
                 self.assertEqual(CpMembership.objects.get(person_id=pid,valid_to__isnull=True).branch_id,cp)
+            # TC-HT-05a: rename an occupied CP, preserving identity, membership and fund.
+            self.assertEqual(update_unit(op_raw,cp,{"name":"Occupied CP renamed fixture"}),cp)
+            with tenant_transaction(tid):
+                self.assertEqual(OrganizationUnit.objects.get(pk=cp).name,"Occupied CP renamed fixture")
+                self.assertEqual(list(CpMembership.objects.order_by("pk").values()),cp_before)
+                self.assertEqual(list(Person.objects.order_by("pk").values()),person_before)
+                self.assertEqual(list(Fund.objects.order_by("pk").values()),fund_rows)
+                unit_rows=list(OrganizationUnit.objects.order_by("pk").values())
             # Lifecycle preflight is read-only and fails closed until finance
             # settlement and lock evidence exists, even for an empty fund.
             self.assertEqual(unit_detail(op_raw,empty_hn)["closure_blockers"],
@@ -9801,7 +9809,8 @@ class RegistrationTests(TransactionTestCase):
             preview_unit_reprocess, confirm_unit_reprocess, preview_unit_resettle,
             confirm_unit_resettle, financial_closure_ready)
         from .models import OrganizationUnit, AuditEvent
-        from .organization import preview_disable_unit, confirm_disable_unit, unit_detail
+        from .organization import preview_disable_unit, confirm_disable_unit, unit_detail, update_unit
+        from finance.reports import fund_report
 
         owner=self.pending("unit-close-owner")
         with self.runtime():
@@ -9842,6 +9851,14 @@ class RegistrationTests(TransactionTestCase):
                       "category_id":cat.pk,"amount":100,"method":"cash","content":"Fixture"}
                 return confirm_entry(raw,fund.pk,data,preview_entry(raw,fund.pk,data)["token"])
             receipt=post("income",income)
+            # TC-FIN-09a: renaming a unit with actual ledger history keeps its fund and entries.
+            with tenant_transaction(tid):
+                ledger_before=list(FinEntry.objects.filter(fund=fund).values())
+                fund_before=list(Fund.objects.filter(unit=unit).values())
+            self.assertEqual(update_unit(raw,unit.pk,{"name":"Renamed unit fixture"}),unit.pk)
+            with tenant_transaction(tid):
+                self.assertEqual(list(Fund.objects.filter(unit=unit).values()),fund_before)
+                self.assertEqual(list(FinEntry.objects.filter(fund=fund).values()),ledger_before)
             settlement={"close_date":day.isoformat(),"reason":"Settle fixture"}
             with self.assertRaises(ValidationError):
                 preview_unit_settlement(raw,fund.pk,settlement)
@@ -9860,6 +9877,11 @@ class RegistrationTests(TransactionTestCase):
                 GroupPermission.objects.create(tenant_id=tid,group=history_group,action_code="finance.view",field_group="")
                 history_grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=history_group,issuer=owner,
                     starts_at=now,scope_type="fund",scope_fund=fund)
+            # TC-HT-05e: org.disable and historical read do not grant ledger mutations.
+            with self.assertRaises(PermissionDenied):
+                preview_change(raw,fund.pk,payment,"cancel",{"expected_version":1,"reason":"Fixture"})
+            with self.assertRaises(PermissionDenied):
+                preview_period(raw,fund.pk,"reopen",period)
             token=preview_disable_unit(raw,unit.pk,disable)["token"]
             self.assertIsNotNone(token)
             with self.assertRaises(ValidationError):
@@ -9906,6 +9928,14 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(PermissionDenied):
                 preview_period(raw,fund.pk,"reopen",period,_unit_correction=True)
             self.assertEqual(settlement_report(raw,fund.pk)["settlement"]["status"],"settled")
+            # TC-FIN-09f: a closed fund remains readable only while its exact history grant is valid.
+            self.assertEqual(fund_report(raw,fund.pk,day,day)["totals"]["closing"],0)
+            with tenant_transaction(tid):
+                AccessGrant.objects.filter(pk=history_grant.pk).update(revoked_at=timezone.now())
+            with self.assertRaises(PermissionDenied):
+                settlement_report(raw,fund.pk)
+            with self.assertRaises(PermissionDenied):
+                fund_report(raw,fund.pk,day,day)
 
     def test_mvp_two_tenant_business_journey(self):
         from datetime import timedelta
