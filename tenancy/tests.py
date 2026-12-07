@@ -6006,6 +6006,80 @@ class RegistrationTests(TransactionTestCase):
             # Male fixture belongs to adult and remains outside the subsequent
             # subgroup test selection; filter counts below use its active state.
             grant=create_grant(raw,member.pk,gid)
+            # TC-BN-02b: even a well-formed selection cannot link an external
+            # or foreign person as a Ban viên. The server must recheck the source.
+            from django.core import signing
+            from .women_members import PICK_SALT
+            from .models import PersonCapacity
+            foreign_owner=self.pending("women-source-other-fixture")
+            foreign_tid=activate_registration(begin_registration(foreign_owner.pk,"Foreign women fixture","Fixture").request_id,foreign_owner.pk).tenant_id
+            with tenant_transaction(foreign_tid):
+                foreign_person=Person.objects.create(tenant_id=foreign_tid,full_name="Foreign woman fixture",
+                    normalized_name="foreign woman fixture",gender="female",address="Fixture",member_code="TH-WOMEN-FOREIGN")
+                PersonCapacity.objects.create(tenant_id=foreign_tid,person=foreign_person,kind="official",
+                    valid_from=timezone.localdate(),actor=foreign_owner)
+                MemberState.objects.create(tenant_id=foreign_tid,person=foreign_person,state="active",
+                    valid_from=timezone.localdate(),actor=foreign_owner)
+            with tenant_transaction(tid):
+                external=Person.objects.create(tenant_id=tid,full_name="External woman fixture",
+                    normalized_name="external woman fixture",gender="female",address="Fixture")
+                PersonCapacity.objects.create(tenant_id=tid,person=external,kind="external",
+                    valid_from=timezone.localdate(),actor=operator)
+                bn_before=list(BnMembership.objects.order_by("pk").values())
+            for rejected in (external,foreign_person):
+                self.assertEqual(pick_women(op_raw,women2,rejected.full_name),[])
+                signed=signing.dumps({"tenant":tid,"actor":operator.pk,"unit":women2,"person":rejected.pk},salt=PICK_SALT)
+                with self.assertRaises(PermissionDenied):
+                    preview_supplement(op_raw,women2,signed,join)
+                with self.assertRaises(PermissionDenied):
+                    confirm_supplement(op_raw,women2,signed,join,"invalid")
+            with tenant_transaction(tid):
+                self.assertEqual(list(BnMembership.objects.order_by("pk").values()),bn_before)
+            with tenant_transaction(foreign_tid):
+                self.assertFalse(BnMembership.objects.exists())
+            # TC-BN-10c: close a real supplementary department after explicit
+            # membership exit and genuine finance lock/settlement, preserving primary membership.
+            from .organization import preview_disable_unit,confirm_disable_unit
+            from finance.periods import preview_period,confirm_period
+            from finance.unit_settlement import preview_unit_settlement,confirm_unit_settlement
+            disable_gid=create_business_group(raw,"Women closure fixture","church",[("org.disable","")])
+            disable_grant=create_grant(raw,member.pk,disable_gid)
+            closure={"effective_on":day,"reason":"Fixture closure"}
+            women_selection=pick_women(op_raw,women2,"Group member fixture")[0]["selection"]
+            confirm_supplement(op_raw,women2,women_selection,join,preview_supplement(op_raw,women2,women_selection,join)["token"])
+            self.assertTrue(any("Ban viên" in reason for reason in preview_disable_unit(op_raw,women2,closure)["blockers"]))
+            with tenant_transaction(tid):
+                primary_before=list(BnMembership.objects.filter(person_id=group_pk,kind="primary").values())
+            women_selection=pick_women(op_raw,women2,"Group member fixture")[0]["selection"]
+            confirm_supplement(op_raw,women2,women_selection,leave,preview_supplement(op_raw,women2,women_selection,leave)["token"])
+            stale_join=pick_women(op_raw,women2,"Group member fixture")[0]["selection"]
+            with tenant_transaction(tid):
+                fund=Fund.objects.get(unit_id=women2)
+                fund.start_date=timezone.localdate()
+                fund.save(update_fields=["start_date"])
+                finance_group=PermissionGroup.objects.create(tenant_id=tid,name="Women settlement fixture",scope_types=["fund"])
+                for action in ("finance.lock","finance.settle"):
+                    GroupPermission.objects.create(tenant_id=tid,group=finance_group,action_code=action,field_group="")
+                finance_grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=finance_group,issuer=owner,
+                    starts_at=now,scope_type="fund",scope_fund=fund)
+            period={"month":timezone.localdate().replace(day=1).isoformat()}
+            confirm_period(op_raw,fund.pk,"lock",period,preview_period(op_raw,fund.pk,"lock",period)["token"])
+            settlement={"close_date":day,"reason":"Fixture settlement"}
+            confirm_unit_settlement(op_raw,fund.pk,settlement,preview_unit_settlement(op_raw,fund.pk,settlement)["token"])
+            with tenant_transaction(tid):
+                finance_grant.revoked_at=timezone.now()
+                finance_grant.save(update_fields=["revoked_at"])
+            closure_proof=preview_disable_unit(op_raw,women2,closure)
+            self.assertTrue(closure_proof["token"],closure_proof["blockers"])
+            confirm_disable_unit(op_raw,women2,closure,closure_proof["token"])
+            with self.assertRaises(PermissionDenied):
+                preview_supplement(op_raw,women2,stale_join,join)
+            with tenant_transaction(tid):
+                self.assertFalse(OrganizationUnit.objects.get(pk=women2).active)
+                self.assertEqual(list(BnMembership.objects.filter(person_id=group_pk,kind="primary").values()),primary_before)
+                self.assertFalse(BnMembership.objects.filter(department_id=women2,valid_to__isnull=True).exists())
+                self.assertTrue(BnMembership.objects.filter(department_id=women2,person_id=group_pk,valid_to__isnull=False).exists())
+            revoke_grant(raw,disable_grant,"Women closure fixture complete")
             inactive={"effective_on":day,"state":"inactive","reason":"Fixture"}
             confirm_edit(op_raw,male_pk,"state",inactive,preview_edit(op_raw,male_pk,"state",inactive)["token"])
             revoke_grant(raw,grant,"Fixture revoke")
