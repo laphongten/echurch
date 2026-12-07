@@ -4199,6 +4199,13 @@ class RegistrationTests(TransactionTestCase):
                 profile(op_raw, {"name": "", "address": "Fixture"})
             with self.assertRaises(ValidationError):
                 profile(op_raw, {"name": "Fixture", "address": "Fixture", "tenant_id": other})
+            # TC-HT-06c: derived personnel and foreign tenant fields are not writable.
+            for forbidden in ("personnel","pastor","deacons","bts","tenant_id"):
+                with self.assertRaises(ValidationError):
+                    profile(op_raw,{"name":"Forbidden fixture","address":"Fixture",forbidden:other})
+            self.assertEqual(profile(op_raw)["fields"]["name"],"Renamed fixture")
+            with tenant_transaction(other):
+                self.assertEqual(Tenant.objects.get(pk=other).name,"Other fixture")
             cp = create_unit(op_raw, "cp", {"name": "Chi phái fixture"})
             hn = create_unit(op_raw, "hn", {"name": "Hội nhánh fixture", "address": "Fixture base"})
             with self.assertRaises(ValidationError):
@@ -4373,6 +4380,18 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(list(SubgroupMembership.objects.order_by("pk").values()),group_before)
                 self.assertIsNone(AccessGrant.objects.get(pk=future.pk).revoked_at)
                 self.assertTrue(OrganizationUnit.objects.get(pk=age_bn.pk).active)
+            # TC-BN-10a: rename a populated BN, keeping membership, subgroup and financial sources.
+            with tenant_transaction(tid):
+                Fund.objects.create(tenant_id=tid,unit=age_bn,kind="unit",name=age_bn.name,start_date=today,opening_amount=50)
+                members_before=list(BnMembership.objects.order_by("pk").values())
+                funds_before=list(Fund.objects.order_by("pk").values())
+            self.assertEqual(update_unit(op_raw,age_bn.pk,{"name":"Renamed age closure fixture"}),age_bn.pk)
+            with tenant_transaction(tid):
+                self.assertEqual(OrganizationUnit.objects.get(pk=age_bn.pk).name,"Renamed age closure fixture")
+                self.assertEqual(list(BnMembership.objects.order_by("pk").values()),members_before)
+                self.assertEqual(list(SubgroupMembership.objects.order_by("pk").values()),group_before)
+                self.assertEqual(list(AgeRule.objects.order_by("pk").values()),age_before)
+                self.assertEqual(list(Fund.objects.order_by("pk").values()),funds_before)
             # Closure is an independent church grant, never inherited from update.
             from .organization import preview_disable_subgroup,confirm_disable_subgroup
             from django.urls import reverse
@@ -6540,6 +6559,14 @@ class RegistrationTests(TransactionTestCase):
             self.assertContains(client.get(f"/people/{pk}/",secure=True),"Attendance member fixture")
             self.assertNotContains(client.get(f"/people/{pk}/",secure=True),"Private attendance address")
             self.assertEqual(client.get(f"/people/{pk}/edit/contact/",secure=True).status_code,403)
+            # TC-USR-04b: exact base rights cannot create official people or open merge.
+            with tenant_transaction(tid):
+                people_before=list(Person.objects.order_by("pk").values())
+            with self.assertRaises(PermissionDenied):
+                preview_intake(op_raw,dict(data,full_name="Denied unit intake fixture"))
+            self.assertEqual(client.get(f"/people/{pk}/merge/",secure=True).status_code,403)
+            with tenant_transaction(tid):
+                self.assertEqual(list(Person.objects.order_by("pk").values()),people_before)
             # Unit manager cannot edit official church state, even with
             # state visibility and valid attendance rights.
             state_change={"effective_on":day,"state":"inactive","reason":"Forbidden unit fixture"}
@@ -10005,6 +10032,20 @@ class RegistrationTests(TransactionTestCase):
             confirm_disable_unit(raw,unit.pk,disable,token)
             self.assertFalse(unit_detail(raw,unit.pk)["active"])
             self.assertFalse(unit_detail(raw,unit.pk)["can_edit"])
+            # TC-HT-05c: completed closure removes CP from new official allocations.
+            from .people import preview_intake
+            from .models import Person
+            with tenant_transaction(tid):
+                for action,field in (("person.create",""),("person.view","identity"),("cp.allocate","")):
+                    GroupPermission.objects.create(tenant_id=tid,group=church,action_code=action,field_group=field)
+                eligible=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="Active allocation fixture")
+                count_before=Person.objects.count()
+            intake={"full_name":"Closed CP intake fixture","gender":"male","address":"Fixture","state":"active","effective_on":disable["effective_on"]}
+            self.assertEqual(preview_intake(raw,dict(intake,branch=str(eligible.pk)))["branch_name"],eligible.name)
+            with self.assertRaises(ValidationError):
+                preview_intake(raw,dict(intake,branch=str(unit.pk)))
+            with tenant_transaction(tid):
+                self.assertEqual(Person.objects.count(),count_before)
             from finance.reports import settlement_report
             self.assertEqual(settlement_report(raw,fund.pk)["settlement"]["status"],"settled")
             with self.assertRaises(PermissionDenied):
