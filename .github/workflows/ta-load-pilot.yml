@@ -387,8 +387,13 @@ jobs:
               # healthy connections for at most 60 seconds. Same RLS role.
               env = dict(os.environ, DJANGO_TRUST_PROXY="1", PGOPTIONS="-c role=echurch_load_runtime",
                   DJANGO_DB_CONN_MAX_AGE="60")
+              # Keep the offered workload unchanged. On the two-CPU shared
+              # profile, reduce process contention while keeping threaded I/O.
+              # The same configuration is used by short and gated full jobs.
+              worker_count = "2" if os.environ["LOAD_PROFILE"] == "vps-cap" else "4"
+              print("HTTP Gunicorn workers",worker_count,"threads per worker",4,flush=True)
               with subprocess.Popen(["gunicorn","config.wsgi:application","--bind","127.0.0.1:18761",
-                  "--workers","4","--threads","4","--timeout","30",
+                  "--workers",worker_count,"--threads","4","--timeout","30",
                   "--forwarded-allow-ips","127.0.0.1"],env=env) as gunicorn, subprocess.Popen(
                       [caddy,"run","--config",str(caddyfile),"--adapter","caddyfile"],
                       stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL) as proxy:
