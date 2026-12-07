@@ -9522,6 +9522,45 @@ class RegistrationTests(TransactionTestCase):
                 population_summary(raw,first)
             with tenant_transaction(tid):
                 grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=church,issuer=owner,starts_at=now)
+            from datetime import date
+            from .statistics import demographic_summary
+            from .models import NewBelieverPeriod
+            hidden=demographic_summary(raw,first)
+            self.assertIsNone(hidden["gender"])
+            self.assertIsNone(hidden["ages"])
+            self.assertIsNone(hidden["new_believers"])
+            with self.assertRaises(PermissionDenied):
+                demographic_summary(raw,first,prayer_start=first,prayer_end=first)
+            with tenant_transaction(tid):
+                GroupPermission.objects.create(tenant_id=tid,group=church,action_code="person.view",field_group="identity")
+                GroupPermission.objects.create(tenant_id=tid,group=church,action_code="person.view",field_group="spiritual")
+                born=date(first.year-20,first.month,first.day)
+                Person.objects.filter(pk=mover.pk).update(birth_date=date(first.year-19,first.month,first.day),
+                    belief_date=first,baptism_date=moved)
+                PersonVersion.objects.create(tenant_id=tid,person=mover,actor=owner,
+                    action="person.identity",effective_on=first,sequence=2,
+                    after={"gender":"female","birth_date":born.isoformat()})
+                PersonVersion.objects.create(tenant_id=tid,person=mover,actor=owner,
+                    action="person.spiritual",effective_on=first,sequence=3,
+                    after={"belief_date":first.isoformat(),"new_believer":True})
+                PersonVersion.objects.create(tenant_id=tid,person=mover,actor=owner,
+                    action="person.spiritual",effective_on=moved,sequence=1,
+                    after={"belief_date":first.isoformat(),"new_believer":False})
+                NewBelieverPeriod.objects.create(tenant_id=tid,person=mover,actor=owner,
+                    valid_from=first,valid_to=moved,to_sequence=1)
+            old=demographic_summary(raw,first,prayer_start=first,prayer_end=first)
+            self.assertEqual(old["gender"],{"male":0,"female":1,"missing":0,"unknown_history":1})
+            self.assertEqual(old["ages"]["distribution"],{20:1})
+            self.assertEqual(old["ages"]["unknown_history"],1)
+            self.assertEqual(old["new_believers"]["count"],1)
+            self.assertEqual(old["prayer"]["count"],1)
+            later=demographic_summary(raw,moved,prayer_start=first,prayer_end=moved)
+            self.assertEqual(later["new_believers"]["count"],0)
+            self.assertEqual(later["prayer"]["count"],1)
+            current=demographic_summary(raw)
+            self.assertEqual(current["ages"]["distribution"],{19:1})
+            self.assertEqual(current["ages"]["missing"],1)
+            self.assertEqual(current["gender"]["female"],2)
             totals=population_summary(raw,first)
             self.assertEqual(totals["total"],5)
             self.assertEqual(totals["states"],{"active":2,"inactive":1,"deceased":1})
@@ -9545,6 +9584,10 @@ class RegistrationTests(TransactionTestCase):
                 AccessGrant.objects.create(tenant_id=tid,member=member,group=scoped,issuer=owner,
                     starts_at=timezone.now(),scope_type="unit",scope_unit=cp)
             self.assertEqual(population_summary(raw,first,branch=cp.pk)["total"],1)
+            scoped_summary=demographic_summary(raw,first,branch=cp.pk)
+            self.assertTrue(scoped_summary["partial_scope"])
+            self.assertIsNone(scoped_summary["gender"])
+            self.assertIsNone(scoped_summary["new_believers"])
             for branch in ("church","outside",cp2.pk,foreign.pk):
                 with self.assertRaises(PermissionDenied):
                     population_summary(raw,first,branch=branch)

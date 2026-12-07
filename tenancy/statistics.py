@@ -7,7 +7,7 @@ from datetime import date
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Count, Q
 from django.utils import timezone
-from .models import Person, PersonCapacity, MemberState, CpMembership, PersonVersion, OrganizationUnit
+from .models import Person, PersonCapacity, MemberState, CpMembership, PersonVersion, OrganizationUnit, NewBelieverPeriod
 from .organization import authorized
 from .scope_policy import Scope, permission_tuple_exists
 
@@ -41,6 +41,7 @@ def _population(p, day, branch):
                 raise PermissionDenied()
     else:
         raise ValidationError("Phạm vi thống kê không hợp lệ.")
+    authority = church if branch in ("church", "outside") or church_ok else scope
     capacities = effective_rows(PersonCapacity, p.tenant_id, day)
     official = capacities.filter(kind="official")
     ambiguous = capacities.values("person_id").annotate(n=Count("pk")).filter(n__gt=1)
@@ -69,7 +70,7 @@ def _population(p, day, branch):
     elif type(branch) is int:
         people = people.filter(pk__in=cp.filter(branch_id=branch).values("person_id")).exclude(
             pk__in=cp_ambiguous.values("person_id"))
-    return people, outside_unknown
+    return people, outside_unknown, authority
 
 
 def population_summary(raw, day=None, *, branch="church"):
@@ -78,7 +79,7 @@ def population_summary(raw, day=None, *, branch="church"):
     if type(day) is not date or day > timezone.localdate():
         raise ValidationError("Ngày thống kê không hợp lệ.")
     with authorized(raw, []) as (p, _):
-        people, outside_unknown = _population(p, day, branch)
+        people, outside_unknown, _ = _population(p, day, branch)
         states = effective_rows(MemberState, p.tenant_id, day).filter(person_id__in=people.values("pk"))
         ambiguous = states.values("person_id").annotate(n=Count("pk")).filter(n__gt=1)
         counts = dict(states.exclude(person_id__in=ambiguous.values("person_id")).values("state")
@@ -89,3 +90,94 @@ def population_summary(raw, day=None, *, branch="church"):
         return {"as_of": day.isoformat(), "scope": branch, "total": total,
                 "states": result, "missing_state": missing, "unknown_outside": outside_unknown,
                 "complete": missing == 0 and outside_unknown in (None, 0)}
+
+
+def _field_values(p, people, day, field):
+    """Latest explicit source value (including null), not a current fallback."""
+    if day == timezone.localdate():
+        return dict(people.values_list("pk", field))
+    history = PersonVersion.objects.filter(tenant_id=p.tenant_id,
+        person_id__in=people.values("pk"), effective_on__lte=day,
+        after__has_key=field).order_by("person_id", "-effective_on", "-sequence")
+    values = {}
+    for pk, value in history.values_list("person_id", "after__" + field).iterator(chunk_size=1000):
+        values.setdefault(pk, value)
+    return values
+
+
+def _date_value(value):
+    if type(value) is date:
+        return value
+    if isinstance(value, str):
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            pass
+    return None
+
+
+def demographic_summary(raw, day=None, *, branch="church", state="active", prayer_start=None, prayer_end=None):
+    """Aggregate only; demographic and spiritual field grants remain separate."""
+    from .people import age_at
+    day = timezone.localdate() if day is None else day
+    if type(day) is not date or day > timezone.localdate():
+        raise ValidationError("Ngày thống kê không hợp lệ.")
+    if state not in ("active", "inactive", "deceased", "all"):
+        raise ValidationError("Trạng thái thống kê không hợp lệ.")
+    if (prayer_start is None) != (prayer_end is None) or (prayer_start is not None and
+            (type(prayer_start) is not date or type(prayer_end) is not date or
+             not prayer_start <= prayer_end <= day)):
+        raise ValidationError("Khoảng ngày cầu nguyện không hợp lệ.")
+    with authorized(raw, []) as (p, _):
+        people, unknown_outside, authority = _population(p, day, branch)
+        states = effective_rows(MemberState, p.tenant_id, day).filter(person_id__in=people.values("pk"))
+        ambiguous = states.values("person_id").annotate(n=Count("pk")).filter(n__gt=1)
+        valid_states = states.exclude(person_id__in=ambiguous.values("person_id"))
+        selected = people.filter(pk__in=valid_states.filter(
+            **({} if state == "all" else {"state": state})).values("person_id"))
+        active = people.filter(pk__in=valid_states.filter(state="active").values("person_id"))
+        out = {"as_of": day.isoformat(), "scope": branch, "state": state,
+               "scope_kind": authority.kind, "partial_scope": branch != "church",
+               "unknown_outside": unknown_outside,
+               "missing_state": people.count() - valid_states.values("person_id").distinct().count(),
+               "gender": None, "ages": None, "new_believers": None, "prayer": None}
+        if permission_tuple_exists(p, authority, "person.view", "identity"):
+            ids = set(selected.values_list("pk", flat=True))
+            genders = _field_values(p, selected, day, "gender")
+            births = _field_values(p, selected, day, "birth_date")
+            gender = {"male": 0, "female": 0, "missing": 0, "unknown_history": 0}
+            ages = {"distribution": {}, "missing": 0, "unknown_history": 0}
+            for pk in ids:
+                if pk not in genders:
+                    gender["unknown_history"] += 1
+                else:
+                    value = genders[pk]
+                    gender[value if value in ("male", "female") else "missing"] += 1
+                if pk not in births:
+                    ages["unknown_history"] += 1
+                else:
+                    age = age_at(_date_value(births[pk]), day)
+                    if age is None:
+                        ages["missing"] += 1
+                    else:
+                        ages["distribution"][age] = ages["distribution"].get(age, 0) + 1
+            out.update(gender=gender, ages=ages)
+        if permission_tuple_exists(p, authority, "person.view", "spiritual"):
+            periods = effective_rows(NewBelieverPeriod, p.tenant_id, day)
+            active_ids = set(active.values_list("pk", flat=True))
+            believers = set(periods.filter(person_id__in=active_ids).values_list("person_id", flat=True))
+            unknown = 0
+            if day < timezone.localdate():
+                known = set(_field_values(p, active, day, "new_believer"))
+                unknown = len(active_ids - believers - known)
+            out["new_believers"] = {"count": len(believers), "unknown_history": unknown}
+            if prayer_start is not None:
+                dates = _field_values(p, people, day, "belief_date")
+                recorded = [_date_value(v) for v in dates.values()]
+                out["prayer"] = {"start": prayer_start.isoformat(), "end": prayer_end.isoformat(),
+                    "count": sum(v is not None and prayer_start <= v <= prayer_end for v in recorded),
+                    "missing": sum(v is None for v in recorded),
+                    "unknown_history": people.count() - len(dates)}
+        elif prayer_start is not None:
+            raise PermissionDenied()
+        return out
