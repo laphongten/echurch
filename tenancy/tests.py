@@ -9584,9 +9584,10 @@ class RegistrationTests(TransactionTestCase):
         if (cutoff.month,cutoff.day)==(2,29):
             cutoff+=timedelta(days=1)
         effective=cutoff+timedelta(days=1)
+        owners={label:self.pending("mvp-journey-"+label) for label in ("A","B")}
         with self.runtime():
             def setup(label,opening,amount):
-                owner=self.pending("mvp-journey-"+label)
+                owner=owners[label]
                 tid=activate_registration(begin_registration(owner.pk,"Journey "+label,"Fixture").request_id,owner.pk).tenant_id
                 owner.refresh_from_db()
                 now=timezone.now()
