@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — #220 main PASS; #221 merged `0e160cb`, main CI 47814141733 in_progress/pending; #219 load 47810312417 in_progress/pending; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — #221 main PASS; #219 service FAIL/HTTP cancelled, diagnostic head `f44383b`; eChurch CI 47824674219 in_progress/pending; TA-01 full-scale service and HTTP mixed pilot 47824674164 in_progress/pending; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo yêu cầu chủ dự án 07/12/2026 (D-113); Auto-Approval, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -562,3 +562,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: #220 main push 47812153988 completed/success. #221 head `5358bb58cfad14a039b39d0cd97bf022ca8f3980` CI 47812967003 job 146607861713 completed/success, 131 tests/237.722s OK. Reviewed assertions and verified main tests.py unchanged from PR base; squash merged `0e160cb17aa21501291476a568050a1247409f3c`, main blob `5df64eb6e5fba46c94c1c9900ab7fae0c00ae76a` verified. Main push CI: 47814141733 in_progress/pending. #219 constrained load 47810312417 in_progress/pending; last verified measurement step in progress, no final metrics assessed. No duplicate run. SEC-01j remains PARTIAL; 474 PASS/5 PARTIAL, TA-01 IN_PROGRESS, DEP-01 NOT_STARTED. Next verify #219 load logs/metrics and #221 main integration; resolve actual failures and remaining DoD gaps, no production/cost/runtime/schema/dependency change. [TA-01](docs/reports/TA-01.md), commit `f9f307c2e762282982bdffcddcd121e734d8e4de`.
+
+
+- 07/12/2026: #221 main CI 47814141733 completed/success, 131 tests/260.403s OK. #219 load 47810312417 job 146598700839 cancelled at 45-minute job limit; service gate FAIL: 1200/74.18s, 16.18 req/s, scheduled p95 list/report 14.2004/13.5984s, median SQL 65/27, no service errors; queue p95 ~12.66s. Shared CPU throttled 25175/26751 periods, memory peak 1605242880 bytes, zero OOM. HTTP submission progress but no final completion/reconciliation metrics. Updated existing #219 `f44383bc4f1fe168b090217e072054354ce81cfa` workflow blob `8503e83d91f3deb232666d3104d6836c44c639a6`, minute progress, explicit queue_deadline >30s and drain_deadline failures, 120s post-schedule wait, no skipped successful counts or weaker workload/gates; running requests retain original timeouts. CI: eChurch CI 47824674219 in_progress/pending; TA-01 full-scale service and HTTP mixed pilot 47824674164 in_progress/pending. No merge; next verify new diagnostic results, profile query/authorization/aggregation bottlenecks and optimize safely with regression tests. No target VPS conclusion, no runtime/schema/dependency/production/cost change. 474 PASS/5 PARTIAL; TA-01 IN_PROGRESS, DEP-01 NOT_STARTED. [TA-01](docs/reports/TA-01.md), commit `158a5de93c221b344120c667a947c6866b404e78`.
