@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ title }} — eChurch.space{% endblock %}
 {% block content %}<section class="panel narrow"><h1>{{ title }}</h1><p>Quỹ: {{ fund_name }} · Đơn vị: {{ unit_name }}</p>
-{% if entry %}<p>Mã: {{ entry.code }} · {% if entry.kind == 'income' %}Thu{% else %}Chi{% endif %} · {{ entry.amount }} VNĐ · {{ entry.event_date }}</p><p>Không đổi mã, quỹ hoặc loại giao dịch.</p>{% endif %}
+{% if unit_correction %}<p>Chỉ xử lý sai sót trước hoặc tại ngày quyết toán; quỹ vẫn đóng.</p>{% endif %}{% if entry %}<p>Mã: {{ entry.code }} · {% if entry.kind == 'income' %}Thu{% else %}Chi{% endif %} · {{ entry.amount }} VNĐ · {{ entry.event_date }}</p><p>Không đổi mã, quỹ hoặc loại giao dịch.</p>{% endif %}
 <form method="post" enctype="multipart/form-data">{% csrf_token %}{{ form.as_p }}
 {% if operation == 'edit' and form.replace_donor %}<p>Chỉ chọn thay đổi người dâng/nhận nếu cần; nếu không chọn, danh tính cũ được giữ nguyên.</p>{% endif %}
 {% if form.donor_kind %}
