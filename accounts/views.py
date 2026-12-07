@@ -2504,6 +2504,7 @@ def reports_family_detail_view(request):
         age_min=forms.IntegerField(required=False,min_value=0,max_value=9999)
         age_max=forms.IntegerField(required=False,min_value=0,max_value=9999)
         new_believer=forms.ChoiceField(required=False,choices=[("",""),("yes","Có"),("no","Không")])
+        metric=forms.ChoiceField(required=False,choices=[(v,v) for v in ("","yes","no","unknown","missing","declared")])
         page=forms.IntegerField(required=False,min_value=1)
     if any(key not in DetailFilter.base_fields or len(request.GET.getlist(key))!=1 for key in request.GET):
         raise PermissionDenied()

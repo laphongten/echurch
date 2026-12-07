@@ -641,6 +641,8 @@ def _family_summary(p, day=None, *, scope="church", state=None, gender="", age_m
     can_stats = sensitive and scope_has(p, authority, [("family.stats", "family")])
     if _detail_source is not None and not scope_has(p, authority, [("report.detail", ""), ("report.detail", "family")]):
         raise PermissionDenied()
+    if _detail_source is not None and new_believer and not scope_has(p, authority, [("report.detail","spiritual")]):
+        raise PermissionDenied()
     state = state or ("base" if base else "active")
     if state not in (("base",) if base else ("active", "inactive", "deceased", "all")):
         raise ValidationError("Trạng thái thống kê gia đình không hợp lệ.")
@@ -707,12 +709,15 @@ def _family_summary(p, day=None, *, scope="church", state=None, gender="", age_m
         if not historical:
             stats = family_stats(families)
             stats["history_missing"] = 0
+            if _detail_source is not None:
+                _detail_source["declarations"] = {pk:(declaration,count) for pk,declaration,count in families.values_list("pk","declaration","unbelieving_count")}
         else:
             snapshots = {}
             for family, value in FamilyVersion.objects.filter(tenant_id=tid, family_id__in=families.values("pk"),
                     effective_on__lte=day).order_by("family_id","-effective_on","-pk").values_list(
                         "family_id","after").iterator(chunk_size=1000):
                 snapshots.setdefault(family, value)
+            declarations = {}
             stats = {"total":total, "yes":0, "no":0, "unknown":0, "missing":0, "declared":0,
                 "rate":None, "history_missing":0}
             for family_id in families.values_list("pk",flat=True):
@@ -725,12 +730,16 @@ def _family_summary(p, day=None, *, scope="church", state=None, gender="", age_m
                 if not valid_value:
                     missing_history += 1
                     continue
+                if _detail_source is not None:
+                    declarations[family_id]=(declaration,count)
                 stats[declaration] += 1
                 if declaration=="yes":
                     if count is None:
                         stats["missing"] += 1
                     else:
                         stats["declared"] += count
+            if _detail_source is not None:
+                _detail_source["declarations"]=declarations
             stats["history_missing"] = missing_history
             if total and not missing_history:
                 stats["rate"] = round(100*stats["yes"]/total,1)
@@ -758,7 +767,7 @@ def _family_summary(p, day=None, *, scope="church", state=None, gender="", age_m
 
 
 
-def family_report_detail_allowed(p, day, scope):
+def family_report_detail_allowed(p, day, scope, *, metric="", new_believer=""):
     """Same source authority; never combine church and unit grants."""
     church = Scope("church", p.tenant_id)
     rights = [*LIST_RIGHTS, ("report.view", "")]
@@ -767,35 +776,60 @@ def family_report_detail_allowed(p, day, scope):
     if day < timezone.localdate():
         rights.append(("audit.view", "history"))
     authority = church
+    sensitive = scope=="church"
     if type(scope) is int and 0 < scope <= 9223372036854775807:
         unit = OrganizationUnit.objects.filter(tenant_id=p.tenant_id, pk=scope, kind__in=("cp","bn","hn","dn")).first()
         if unit is None or (not unit.active and day == timezone.localdate()):
             return False
+        sensitive = unit.kind=="bn"
         if not scope_has(p, church, rights):
             if not unit.active:
                 return False
             authority = Scope("unit", scope)
     elif scope not in ("church", "outside"):
         return False
-    return scope_has(p, authority, rights + [("report.detail", ""), ("report.detail", "family")])
+    if metric not in ("","yes","no","unknown","missing","declared"):
+        return False
+    if metric and not sensitive:
+        return False
+    required = rights + [("report.detail", ""), ("report.detail", "family")]
+    if metric:
+        required.append(("family.stats","family"))
+    if new_believer:
+        required.extend([("person.view","spiritual"),("report.detail","spiritual")])
+    return scope_has(p, authority, required)
 
 
-def family_report_detail(p, day, *, scope, state=None, gender="", age_min=None, age_max=None, new_believer="", page=None):
+def family_report_detail(p, day, *, scope, state=None, gender="", age_min=None, age_max=None, new_believer="", page=None, metric=""):
     """One row per counted household; only people selected by the report are shown."""
     from datetime import date
     from .models import Person
     from .statistics import _field_values
     if type(day) is not date or day > timezone.localdate():
         raise ValidationError("Ngày thống kê không hợp lệ.")
-    if not family_report_detail_allowed(p, day, scope):
+    if not family_report_detail_allowed(p, day, scope, metric=metric, new_believer=new_believer):
         raise PermissionDenied()
     source = {}
     summary = _family_summary(p, day, scope=scope, state=state, gender=gender, age_min=age_min,
         age_max=age_max, new_believer=new_believer, _detail_source=source)
     if summary["total"] is None or "families" not in source:
         raise PermissionDenied()
-    pager = Paginator(source["families"].order_by("pk"), 50)
-    if pager.count != summary["total"]:
+    families=source["families"]
+    declarations=source.get("declarations",{})
+    expected=summary["total"]
+    if metric:
+        if summary["stats"] is None or "declarations" not in source:
+            raise PermissionDenied()
+        matching={pk:count for pk,(value,count) in declarations.items() if (
+            (metric in ("yes","no","unknown") and value==metric) or
+            (metric=="missing" and value=="yes" and count is None) or
+            (metric=="declared" and value=="yes" and count is not None))}
+        families=families.filter(pk__in=matching)
+        expected=summary["stats"][metric] if metric!="declared" else len(matching)
+        if metric=="declared" and sum(matching.values())!=summary["stats"]["declared"]:
+            raise ValidationError("Nguồn chi tiết chưa khớp tổng đã khai báo.")
+    pager = Paginator(families.order_by("pk"), 50)
+    if pager.count != expected:
         raise ValidationError("Nguồn chi tiết chưa khớp tổng.")
     result = pager.get_page(page)
     rows = list(result.object_list)
@@ -806,10 +840,15 @@ def family_report_detail(p, day, *, scope, state=None, gender="", age_min=None, 
     by_family = {family.pk: [] for family in rows}
     for person, family in sorted(linked.items()):
         by_family[family].append(names.get(person) or "Không đủ dữ liệu")
-    # No address, declaration, representative name or unrelated roster is exposed.
-    result.object_list = [{"code": family.code, "members": by_family[family.pk]} for family in rows]
+    # Never expose address, representative or unrelated roster. Declaration
+    # counts are only projected when the explicit authorized metric needs them.
+    result.object_list = [{"code": family.code, "members": by_family[family.pk],
+        **({"declared":declarations[family.pk][1]} if metric=="declared" else {})} for family in rows]
     label = {"church": "Hội Thánh", "outside": "Ngoài Chi Phái"}.get(scope)
     if label is None:
         label = OrganizationUnit.objects.get(tenant_id=p.tenant_id, pk=scope).name
     return {"page":result,"label":label,"scope":scope,"as_of":summary["as_of"],"state":summary["state"],
-        "filters":summary["filters"],"complete":summary["complete"]}
+        "filters":summary["filters"],"complete":summary["complete"],"metric":metric,
+        "metric_label":{"yes":"Có người chưa tin Chúa","no":"Không","unknown":"Chưa khai báo",
+            "missing":"Có nhưng chưa rõ số","declared":"Số người đã khai báo"}.get(metric,""),
+        "declared_total":summary["stats"]["declared"] if metric=="declared" else None}
