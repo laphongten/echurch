@@ -6493,6 +6493,31 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(family_summary(op_raw)["linked_people"],2)
             self.assertIsNone(family_summary(op_raw,state="deceased")["stats"]["rate"])
             self.assertEqual(family_summary(op_raw,gender="male")["total"],1)
+            report_url="/reports/family/"
+            params={"scope":"church","day":day}
+            self.assertEqual(client.get(report_url,params,secure=True).status_code,403)
+            self.assertNotContains(client.get("/reports/",{"group":"Gia đình"},secure=True),report_url)
+            detail_gid=create_business_group(raw,"Family report detail fixture","church",[("report.detail",""),("report.detail","family")])
+            detail_grant=create_grant(raw,member.pk,detail_gid)
+            result=client.get(report_url,params,secure=True)
+            self.assertContains(result,"Fixture mother")
+            self.assertContains(result,"Fixture child")
+            self.assertEqual(result.context["detail"]["page"].paginator.count,1)
+            self.assertContains(client.get("/reports/",{"group":"Gia đình"},secure=True),report_url)
+            for selected in (cp.pk,hn.pk,"outside"):
+                result=client.get(report_url,dict(params,scope=selected),secure=True)
+                self.assertEqual(result.context["detail"]["page"].paginator.count,1)
+                self.assertNotContains(result,"Fixture family address")
+                self.assertNotContains(result,"Fixture child" if selected!="outside" else "Fixture mother")
+            result=client.get(report_url,dict(params,scope=bn.pk,gender="male"),secure=True)
+            self.assertContains(result,"Fixture child")
+            self.assertNotContains(result,"Fixture mother")
+            self.assertEqual(result.context["detail"]["page"].paginator.count,1)
+            result=client.get(report_url,dict(params,state="deceased"),secure=True)
+            self.assertEqual(result.context["detail"]["page"].paginator.count,0)
+            self.assertEqual(client.get(report_url,dict(params,scope=99999999),secure=True).status_code,403)
+            revoke_grant(raw,detail_grant,"Report detail revoked")
+            self.assertEqual(client.get(report_url,params,secure=True).status_code,403)
             with self.assertRaises(PermissionDenied):
                 family_summary(raw)
             self.assertEqual(family_list(op_raw,1,{"scope":str(cp.pk),"q":"Fixture child"})["page"].paginator.count,0)
@@ -9405,6 +9430,23 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(feb_report["totals"]["carry_forward"],150)
             self.assertEqual(feb_report["totals"]["opening_in_period"],0)
             self.assertEqual(feb_report["totals"]["closing"],125)
+            from django.test import Client
+            client=Client()
+            client.cookies["echurch_auth"]=raw
+            with patch("finance.reports.timezone.localdate",return_value=end):
+                params={"group":"Tài chính","day":end.isoformat()}
+                for period,expected_start in (("month","2026-03-01"),("quarter","2026-01-01"),("year","2026-01-01")):
+                    response=client.get("/reports/",dict(params,finance_period=period),secure=True)
+                    self.assertContains(response,"Kỳ "+expected_start+" đến 2026-03-31")
+                    self.assertContains(response,"Trạng thái kỳ")
+                    self.assertNotContains(response,"Closed report fixture")
+                custom=client.get("/reports/",dict(params,finance_period="range",finance_start=feb.isoformat(),finance_end=end.isoformat()),secure=True)
+                self.assertContains(custom,"Kỳ 2026-02-01 đến 2026-03-31")
+                self.assertEqual(client.get("/reports/",dict(params,finance_period="range",finance_start=end.isoformat(),finance_end=feb.isoformat()),secure=True).status_code,400)
+                self.assertEqual(client.get("/reports/",dict(params,finance_period="range",finance_start=feb.isoformat()),secure=True).status_code,400)
+                self.assertEqual(client.get("/reports/",dict(params,group="Tín Hữu",finance_period="quarter"),secure=True).status_code,400)
+                self.assertEqual(client.post("/reports/export/",dict(params,finance_period="quarter"),secure=True).status_code,403)
+
             with self.assertRaises(ValidationError):
                 fund_report(raw,main.pk,end,start)
             with self.assertRaises(PermissionDenied):
