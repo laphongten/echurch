@@ -1,4 +1,4 @@
-name: TA-01 full-scale service read pilot
+name: TA-01 full-scale service and HTTP mixed pilot
 
 on:
   pull_request:
@@ -51,7 +51,7 @@ jobs:
         run: |
           python -m pip install -r requirements.txt
           python manage.py migrate --noinput
-      - name: Seed target-scale synthetic data and measure service read pilot
+      - name: Seed target-scale synthetic data and measure service and HTTP pilots
         run: |
           set -euo pipefail
           test "$DJANGO_DB_NAME" = echurch_load_ci
@@ -60,6 +60,8 @@ jobs:
           import django
           django.setup()
           import math
+          import threading
+          from pathlib import Path
           import time
           from collections import Counter
           from concurrent.futures import ThreadPoolExecutor
@@ -89,6 +91,7 @@ jobs:
                       GroupPermission(tenant=tenant, group=church, action_code="person.view", field_group="identity"),
                       GroupPermission(tenant=tenant, group=church, action_code="person.view", field_group="state"),
                       GroupPermission(tenant=tenant, group=fund_group, action_code="finance.view"),
+                      GroupPermission(tenant=tenant, group=fund_group, action_code="finance.create"),
                   ])
                   fund = Fund.objects.create(tenant=tenant, kind="self_support", name="Synthetic fund", start_date=day, opening_amount=100)
                   Fund.objects.create(tenant=tenant, kind="construction", name="Synthetic construction")
@@ -105,7 +108,7 @@ jobs:
                           scope_type="fund", scope_fund=fund, starts_at=now)
                       raw, digest = new_token()
                       AuthSession.objects.create(account=user, digest=digest, epoch=user.session_epoch, created_at=now, last_seen=now)
-                      sessions.append((raw, tenant.pk, fund.pk))
+                      sessions.append((raw, tenant.pk, fund.pk, category.pk))
                   people = Person.objects.bulk_create([
                       Person(tenant=tenant, member_code=f"L{n:04d}", full_name=f"Synthetic {index:02d} {n:04d}",
                           normalized_name=f"synthetic {index:02d} {n:04d}", gender="male" if n % 2 else "female", address="Synthetic")
@@ -130,25 +133,92 @@ jobs:
               cursor.execute("GRANT USAGE ON SCHEMA public TO echurch_load_runtime")
               cursor.execute("GRANT SELECT ON ALL TABLES IN SCHEMA public TO echurch_load_runtime")
               cursor.execute("GRANT UPDATE ON tenancy_tenant, accounts_user, accounts_authsession TO echurch_load_runtime")
-              cursor.execute("GRANT INSERT ON accounts_securityevent TO echurch_load_runtime")
+              cursor.execute("GRANT INSERT ON accounts_securityevent, finance_finentry, finance_finentryrevision, tenancy_auditevent TO echurch_load_runtime")
+              cursor.execute("GRANT UPDATE ON finance_fund TO echurch_load_runtime")
               cursor.execute("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO echurch_load_runtime")
               cursor.execute("SELECT pg_database_size(current_database())")
               db_bytes = cursor.fetchone()[0]
           print("Seed verified: 50 tenants / 100000 people / 500000 entries / 100 sessions", flush=True)
           print("Seed seconds:", round(time.monotonic()-start, 2), "database bytes:", db_bytes, flush=True)
 
+          # Record host pressure and database counters while work is running, not just after it stops.
+          def pressure_snapshot():
+              cpu = [int(x) for x in Path("/proc/stat").read_text().splitlines()[0].split()[1:]]
+              available = next(int(x.split()[1]) for x in Path("/proc/meminfo").read_text().splitlines() if x.startswith("MemAvailable:"))
+              pressure = {}
+              for name in ("cpu","io","memory"):
+                  path = Path("/proc/pressure") / name
+                  if path.exists():
+                      pressure[name] = path.read_text().strip().replace("\n",";")
+              return cpu, available, pressure
+
+          def db_snapshot():
+              with connection.cursor() as cursor:
+                  cursor.execute("SELECT xact_commit, blks_read, blks_hit, temp_bytes, deadlocks FROM pg_stat_database WHERE datname=current_database()")
+                  return cursor.fetchone()
+
+          def measured_window(label, start_host, start_db):
+              end_host = pressure_snapshot()
+              delta = [b-a for a,b in zip(start_host[0],end_host[0])]
+              total = max(1,sum(delta[:8]))
+              print(label,"cpu_busy_pct",round(100*(total-delta[3]-delta[4])/total,2),
+                  "iowait_pct",round(100*delta[4]/total,2),"steal_pct",round(100*delta[7]/total,2),
+                  "available_kib_start_end",start_host[1],end_host[1],"pressure_start",start_host[2],"pressure_end",end_host[2],flush=True)
+              print(label,"DB counter deltas commit/read/hit/temp/deadlocks",tuple(b-a for a,b in zip(start_db,db_snapshot())),flush=True)
+
+          # Sample database wait classes without SQL text, query parameters or session identities.
+          def start_wait_sampler():
+              stop = threading.Event()
+              counts = Counter()
+              def sample():
+                  try:
+                      while not stop.is_set():
+                          with connection.cursor() as cursor:
+                              cursor.execute("""SELECT coalesce(wait_event_type,'CPU'), coalesce(wait_event,'running'), count(*)
+                                  FROM pg_stat_activity WHERE datname=current_database()
+                                  AND pid<>pg_backend_pid() AND state='active' GROUP BY 1,2""")
+                              for typ,event,count in cursor.fetchall():
+                                  counts[(typ,event)] += count
+                          stop.wait(1)
+                  except Exception as exc:
+                      counts[("sampler_error",type(exc).__name__)] += 1
+                  finally:
+                      connection.close()
+              worker = threading.Thread(target=sample,daemon=True)
+              worker.start()
+              return stop, worker, counts
+
+          def finish_wait_sampler(label, sampler):
+              stop,worker,counts = sampler
+              stop.set()
+              worker.join(timeout=5)
+              assert not worker.is_alive(), "DB wait sampler did not stop"
+              print(label,"active DB wait samples",counts.most_common(20),flush=True)
+
+          print("CPU model:", next((line.split(":",1)[1].strip() for line in
+              Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")), "unknown"),flush=True)
+          for name in ("cpu.max","cpu.stat","memory.max","cpuset.cpus.effective"):
+              path = Path("/sys/fs/cgroup") / name
+              if path.exists():
+                  print("cgroup",name,path.read_text().strip().replace("\n",";"),flush=True)
+
           # Read-only service pilot: 60 seconds at 20 scheduled requests/s.
           # Not HTTP, dashboard, business writes or the D-102 30-minute acceptance test.
           def request(index, scheduled):
-              raw, tenant_id, fund_id = sessions[index % len(sessions)]
+              raw, tenant_id, fund_id, _ = sessions[index % len(sessions)]
               kind = "list" if (index // len(sessions) + index) % 2 == 0 else "report"
               began = time.monotonic()
               queries = 0
+              sql_seconds = 0.0
               error = ""
               def count(execute, sql, params, many, context):
-                  nonlocal queries
+                  nonlocal queries, sql_seconds
                   queries += 1
-                  return execute(sql, params, many, context)
+                  tick = time.monotonic()
+                  try:
+                      return execute(sql, params, many, context)
+                  finally:
+                      sql_seconds += time.monotonic()-tick
               try:
                   with connection.cursor() as cursor:
                       cursor.execute("SET ROLE echurch_load_runtime")
@@ -166,9 +236,11 @@ jobs:
                   with connection.cursor() as cursor:
                       cursor.execute("RESET ROLE")
               ended = time.monotonic()
-              return kind, ended-began, ended-scheduled, queries, error
+              return kind, ended-began, ended-scheduled, queries, error, sql_seconds, began-scheduled
 
           results = []
+          host_before, db_before = pressure_snapshot(), db_snapshot()
+          sampler = start_wait_sampler()
           with ThreadPoolExecutor(max_workers=20) as pool:
               started = time.monotonic()
               futures = []
@@ -186,11 +258,207 @@ jobs:
               rows = [row for row in results if row[0] == kind]
               print(kind, "count", len(rows), "service_p95_s", round(p95([r[1] for r in rows]), 4),
                   "scheduled_p95_s", round(p95([r[2] for r in rows]), 4),
-                  "median_db_queries", median([r[3] for r in rows]), flush=True)
+                  "median_db_queries", median([r[3] for r in rows]),
+                  "sql_p95_s",round(p95([r[5] for r in rows]),4),
+                  "queue_p95_s",round(p95([r[6] for r in rows]),4),flush=True)
           print("completed", len(results), "elapsed_s", round(elapsed, 2),
               "throughput", round(len(results)/elapsed, 2), "service_error_counts", dict(errors), flush=True)
-          assert not errors, "Pilot service errors"
-          assert all(p95([r[2] for r in results if r[0] == k]) <= 1 for k in ("list", "report")), "Pilot read p95 exceeds 1 second"
+          finish_wait_sampler("SERVICE",sampler)
+          measured_window("SERVICE",host_before,db_before)
+          service_pass = not errors and all(p95([r[2] for r in results if r[0] == k]) <= 1 for k in ("list", "report"))
+          print("Service pilot gate:", "PASS" if service_pass else "FAIL", flush=True)
+          # Run independent HTTP diagnostics even if the read baseline misses its target.
+          # The original service gate remains mandatory at the end.
+          
+          # Mixed HTTP pilot: real Gunicorn, loopback TLS proxy, CSRF and two-step finance writes.
+          import http.client
+          import http.cookies
+          import http.server
+          import os
+          import re
+          import ssl
+          import subprocess
+          import tempfile
+          import threading
+          import uuid
+          from pathlib import Path
+          from urllib.parse import urlencode
+          from finance.models import FinEntryRevision
+          from tenancy.models import AuditEvent
+          from html import unescape
+
+          class Proxy(http.server.BaseHTTPRequestHandler):
+              def log_message(self, *args):
+                  pass
+              def forward(self):
+                  backend = http.client.HTTPConnection("127.0.0.1", 18761, timeout=30)
+                  try:
+                      body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                      headers = {k:v for k,v in self.headers.items() if k.lower() not in
+                          {"host","connection","transfer-encoding","x-forwarded-proto","x-forwarded-for","x-forwarded-host"}}
+                      headers.update({"Host":self.headers["Host"],"X-Forwarded-Proto":"https"})
+                      backend.request(self.command, self.path, body=body, headers=headers)
+                      response = backend.getresponse()
+                      content = response.read()
+                      self.send_response(response.status)
+                      for key,value in response.getheaders():
+                          if key.lower() not in {"connection","transfer-encoding","content-length","server","date"}:
+                              self.send_header(key,value)
+                      self.send_header("Content-Length", str(len(content)))
+                      self.end_headers()
+                      self.wfile.write(content)
+                  finally:
+                      backend.close()
+              do_GET = forward
+              do_POST = forward
+
+          with tempfile.TemporaryDirectory(prefix="echurch-load-tls-") as directory:
+              key, cert = Path(directory)/"tls.key", Path(directory)/"tls.crt"
+              subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=localhost",
+                  "-addext","subjectAltName=DNS:localhost","-keyout",str(key),"-out",str(cert)],
+                  check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+              server_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+              server_ctx.load_cert_chain(cert,key)
+              client_ctx = ssl.create_default_context(cafile=str(cert))
+              env = dict(os.environ, DJANGO_TRUST_PROXY="1", PGOPTIONS="-c role=echurch_load_runtime")
+              with subprocess.Popen(["gunicorn","config.wsgi:application","--bind","127.0.0.1:18761",
+                  "--workers","4","--threads","4","--timeout","30"],env=env) as gunicorn:
+                  proxy = http.server.ThreadingHTTPServer(("127.0.0.1",0), Proxy)
+                  proxy.socket = server_ctx.wrap_socket(proxy.socket,server_side=True)
+                  worker = threading.Thread(target=proxy.serve_forever,daemon=True)
+                  worker.start()
+                  origin = f"https://localhost:{proxy.server_port}"
+                  def call(method,path,raw="",csrf="",data=None):
+                      client = http.client.HTTPSConnection("localhost",proxy.server_port,context=client_ctx,timeout=30)
+                      headers = {"Cookie":f"echurch_auth={raw}; csrftoken={csrf}","Origin":origin}
+                      body = None
+                      if data is not None:
+                          body = urlencode(dict(data,csrfmiddlewaretoken=csrf)).encode()
+                          headers["Content-Type"] = "application/x-www-form-urlencoded"
+                      try:
+                          client.request(method,path,body=body,headers=headers)
+                          response = client.getresponse()
+                          return response.status,response.getheaders(),response.read().decode("utf-8")
+                      finally:
+                          client.close()
+                  try:
+                      for _ in range(40):
+                          try:
+                              if call("GET","/auth/login/")[0] == 200:
+                                  break
+                          except (OSError,http.client.HTTPException):
+                              pass
+                          time.sleep(.25)
+                      else:
+                          raise AssertionError("Loopback application not ready")
+                      csrf_by_session = []
+                      for raw,tenant_id,fund_id,category_id in sessions:
+                          status,headers,body = call("GET",f"/finance/funds/{fund_id}/entries/create/income/",raw)
+                          assert status == 200
+                          jar = http.cookies.SimpleCookie()
+                          for k,v in headers:
+                              if k.lower()=="set-cookie":
+                                  jar.load(v)
+                          csrf_by_session.append(jar["csrftoken"].value)
+
+                      # 120 blocks, 8 GET and 2 POST per block; preview and confirm
+                      # share a session and request id. Preflight requests are excluded.
+                      pending = {}
+                      def http_request(i,scheduled,previous=None):
+                          phase = i % 10
+                          block = i // 10
+                          # Round-robin tenants, then alternate their two users. Avoid consecutive
+                          # writes to one tenant in the ordinary distributed workload.
+                          slot = (2*(block % 50)+(block//50)%2) if phase >= 8 else i % 100
+                          raw,tenant_id,fund_id,category_id = sessions[slot]
+                          csrf = csrf_by_session[slot]
+                          kind = ("list" if phase < 4 else "report" if phase < 7 else
+                                  "home" if phase == 7 else "preview" if phase == 8 else "confirm")
+                          status = 0
+                          error = ""
+                          proof = None
+                          try:
+                              if phase < 8:
+                                  path = "/people/" if kind=="list" else f"/finance/funds/{fund_id}/" if kind=="report" else "/"
+                                  status,headers,body = call("GET",path,raw,csrf)
+                                  assert status == 200 and dict(headers).get("Strict-Transport-Security") == "max-age=3600"
+                                  if kind=="list":
+                                      assert f"Synthetic {slot//2:02d} 0000" in body
+                                  if kind=="home":
+                                      assert f"Load fixture {slot//2:02d}" in body
+                              else:
+                                  path = f"/finance/funds/{fund_id}/entries/create/income/"
+                                  if phase == 8:
+                                      data = {"request_id":str(uuid.uuid4()),"event_date":day.isoformat(),"kind":"income",
+                                          "category_id":category_id,"amount":11,"method":"cash","content":f"Mixed pilot {block}"}
+                                  else:
+                                      prior = previous.result()
+                                      assert not prior[4] and prior[5] is not None
+                                      data = dict(prior[5][0],preview=prior[5][1])
+                                  status,headers,body = call("POST",path,raw,csrf,data)
+                                  if phase == 8:
+                                      assert status == 200
+                                      match = re.search(r'name="preview" value="([^"]+)"',body)
+                                      assert match
+                                      proof = (data,unescape(match.group(1)))
+                                  else:
+                                      if status == 400:
+                                          # Fixed labels only: never log HTML, tokens or request data.
+                                          message = unescape(body)
+                                          error = ("stale_preview" if "Dữ liệu hoặc quyền đã thay đổi" in message else
+                                              "invalid_preview" if "Xem trước không hợp lệ hoặc hết hạn" in message else
+                                              "changed_request" if "Yêu cầu đã thay đổi" in message else "other_validation")
+                                      else:
+                                          assert status == 302 and dict(headers).get("Location")==f"/finance/funds/{fund_id}/entries/saved/"
+                          except Exception as exc:
+                              error = type(exc).__name__
+                          return kind,time.monotonic()-scheduled,status,slot,error,proof
+
+                      host_before, db_before = pressure_snapshot(), db_snapshot()
+                      sampler = start_wait_sampler()
+                      with ThreadPoolExecutor(max_workers=20) as pool:
+                          started = time.monotonic()
+                          futures = []
+                          for i in range(1200):
+                              scheduled = started+i/20
+                              time.sleep(max(0,scheduled-time.monotonic()))
+                              future = pool.submit(http_request,i,scheduled,pending.get(i//10) if i%10==9 else None)
+                              if i%10==8:
+                                  pending[i//10] = future
+                              futures.append(future)
+                          mixed = [f.result() for f in futures]
+                      duration = time.monotonic()-started
+                      failures = Counter((row[0],row[2],row[4]) for row in mixed if row[4])
+                      for kind in ("list","report","home","preview","confirm"):
+                          rows = [row for row in mixed if row[0]==kind]
+                          latency = p95([row[1] for row in rows])
+                          print("HTTP",kind,"count",len(rows),"scheduled_p95_s",round(latency,4),flush=True)
+                      print("HTTP completed",len(mixed),"elapsed_s",round(duration,2),"throughput",round(len(mixed)/duration,2),
+                          "sessions",len({row[3] for row in mixed}),"5xx",sum(500<=row[2]<600 for row in mixed),"errors",dict(failures),flush=True)
+                      finish_wait_sampler("HTTP",sampler)
+                      measured_window("HTTP",host_before,db_before)
+                      actual = (FinEntry.objects.count()-500000,
+                          FinEntryRevision.objects.filter(action="create").count(),
+                          AuditEvent.objects.filter(action="finance.entry_create",result="success").count())
+                      successful_confirms = sum(row[0]=="confirm" and row[2]==302 and not row[4] for row in mixed)
+                      print("HTTP reconciliation actual/confirmed",actual,successful_confirms,flush=True)
+                      assert actual == (successful_confirms,)*3, "Partial write reconciliation mismatch"
+                      assert not failures, "Mixed HTTP pilot request failure"
+                      assert len({row[3] for row in mixed})==100
+                      for kind,limit in (("list",1),("report",1),("home",3),("preview",2),("confirm",2)):
+                          assert p95([row[1] for row in mixed if row[0]==kind])<=limit, f"HTTP {kind} p95 exceeds target"
+                      assert FinEntry.objects.count()==500120
+                      assert FinEntryRevision.objects.filter(action="create").count()==120
+                      assert AuditEvent.objects.filter(action="finance.entry_create",result="success").count()==120
+                      print("HTTP write reconciliation: 120 entries, 120 revisions, 120 audit events",flush=True)
+                  finally:
+                      proxy.shutdown()
+                      proxy.server_close()
+                      worker.join(timeout=5)
+                      gunicorn.terminate()
+          assert service_pass, "Pilot service gate failed (see independent diagnostics above)"
+
           PY
       - name: Record runner resource context
         if: always()
