@@ -10954,6 +10954,20 @@ class RegistrationTests(TransactionTestCase):
                 fund_report(raw,build.pk,start,end)
             with self.assertRaises(PermissionDenied):
                 entry_detail(raw,main.pk,row.pk)
+            # Totals-only consumers must keep the exact ledger/period
+            # projection while omitting only the unused category query.
+            from finance.reports import _fund_report
+            from django.db import connection
+            from django.test.utils import CaptureQueriesContext
+            with tenant_transaction(tid):
+                fixture_fund=Fund.objects.get(pk=main.pk)
+                with CaptureQueriesContext(connection) as complete_queries:
+                    complete=_fund_report(fixture_fund,start,end)
+                with CaptureQueriesContext(connection) as totals_queries:
+                    totals_only=_fund_report(fixture_fund,start,end,include_categories=False)
+                self.assertTrue(complete["categories"])
+                self.assertEqual(totals_only,dict(complete,categories=[]))
+                self.assertEqual(len(complete_queries),len(totals_queries)+1)
             quarter=fund_report(raw,main.pk,period="quarter",year=2026,number=1,compare_months=True)
             self.assertEqual(quarter["totals"],report["totals"])
             self.assertEqual([m["totals"]["closing"] for m in quarter["monthly"]],[150,125,125])

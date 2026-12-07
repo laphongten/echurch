@@ -73,8 +73,12 @@ def _validate_management_dates(fund, ledger_sources):
         raise ValidationError("Cần đối chiếu dữ liệu sau ngày quyết toán.")
 
 
-def _fund_report(fund, start, end):
-    """Internal only; callers must authorize the exact fund first."""
+def _fund_report(fund, start, end, *, include_categories=True):
+    """Internal only; callers must authorize the exact fund first.
+
+    Internal totals-only consumers may omit the unused category breakdown.
+    Keep all ledger validation and balance/period calculations unchanged.
+    """
     require_known_ledger()
     result = {"fund_id": fund.pk, "fund_name": fund.name, "kind": fund.kind,
               "unit_id": fund.unit_id, "state": fund.state,
@@ -137,13 +141,14 @@ def _fund_report(fund, start, end):
                    + adjust + transfer_in - transfer_out,
     }
     result["data_status"] = "starts_in_period" if carry is None else "available"
-    result["categories"] = [
-        {"category_id": row["category_id"], "name": row["category__name"],
-         "kind": row["kind"], "amount": row["amount"], "count": row["count"]}
-        for row in current.values("category_id", "category__name", "kind")
-        .annotate(amount=Sum("amount"), count=Count("pk"))
-        .order_by("kind", "category__name", "category_id")
-    ]
+    if include_categories:
+        result["categories"] = [
+            {"category_id": row["category_id"], "name": row["category__name"],
+             "kind": row["kind"], "amount": row["amount"], "count": row["count"]}
+            for row in current.values("category_id", "category__name", "kind")
+            .annotate(amount=Sum("amount"), count=Count("pk"))
+            .order_by("kind", "category__name", "category_id")
+        ]
     result["period"] = lock_status(fund, start, end)
     return result
 
@@ -188,7 +193,7 @@ def _monthly_comparison(fund, start, end):
     for index in range(months):
         first = max(start, month)
         last = min(end, month.replace(day=monthrange(month.year, month.month)[1]))
-        report = _fund_report(fund, first, last)
+        report = _fund_report(fund, first, last, include_categories=False)
         rows.append({"month": month.isoformat(), "start": first.isoformat(),
                      "end": last.isoformat(), "data_status": report["data_status"],
                      "totals": report["totals"], "period": report["period"]})
@@ -320,7 +325,7 @@ def _entry_report(principal, fund, start=None, end=None, *, category_id=None,
     if type(page) is not int or page < 1:
         raise ValidationError("Trang không hợp lệ.")
     start, end = dates(start, end)
-    base = _fund_report(fund, start, end)
+    base = _fund_report(fund, start, end, include_categories=False)
     rows = FinEntry.objects.filter(tenant_id=principal.tenant_id, fund=fund,
         status="effective", event_date__range=(start, end))
     if category_id is not None:
@@ -382,7 +387,7 @@ def _fund_alerts(principal, fund, *, closure_check=False):
     if fund.start_date and fund.start_date <= today:
         active_season = fund.kind == Fund.Kind.SEASON and fund.state == Fund.State.ACTIVE
         if active_season or closure_check:
-            report = _fund_report(fund, fund.start_date, today)
+            report = _fund_report(fund, fund.start_date, today, include_categories=False)
             balance = report["totals"]["closing"]
         else:
             # Ordinary alerts do not expose a balance. Avoid re-aggregating
@@ -457,7 +462,7 @@ def _movement_report(principal, fund, start=None, end=None, *, movement, page=1,
     if movement not in ("adjustment", "transfer") or type(page) is not int or page < 1:
         raise ValidationError("Loại biến động hoặc trang không hợp lệ.")
     start, end = dates(start, end)
-    base = _fund_report(fund, start, end)
+    base = _fund_report(fund, start, end, include_categories=False)
     common = {"tenant_id": principal.tenant_id, "event_date__range": (start, end)}
     if movement == "adjustment":
         rows = FundAdjustment.objects.filter(**common, fund=fund)
