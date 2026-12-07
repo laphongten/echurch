@@ -110,7 +110,7 @@ jobs:
           from pathlib import Path
           import time
           from collections import Counter
-          from concurrent.futures import ThreadPoolExecutor
+          from concurrent.futures import ThreadPoolExecutor, wait
           from datetime import date, timedelta
           from statistics import median
           from django.db import connection, transaction
@@ -432,17 +432,26 @@ jobs:
                       # 8 GET and 2 POST per block; preview and confirm
                       # share a session and request id. Preflight requests are excluded.
                       pending = {}
-                      def http_request(i,scheduled,previous=None):
+                      def request_identity(i):
                           phase = i % 10
                           block = i // 10
                           # Round-robin tenants, then alternate their two users. Avoid consecutive
                           # writes to one tenant in the ordinary distributed workload.
                           slot = (2*(block % 50)+(block//50)%2) if phase >= 8 else i % 100
-                          raw,tenant_id,fund_id,category_id = sessions[slot]
-                          csrf = csrf_by_session[slot]
                           kind = ("list" if phase < 4 else "report" if phase < 7 else
                                   ("dashboard" if http_seconds == 1800 and block%2==0 else "home")
                                   if phase == 7 else "preview" if phase == 8 else "confirm")
+                          return phase, block, slot, kind
+
+                      def http_request(i,scheduled,previous=None):
+                          phase, block, slot, kind = request_identity(i)
+                          # A request that waited this long has already missed every
+                          # approved latency gate. Count it as an explicit failure,
+                          # never a successful or omitted request.
+                          if time.monotonic()-scheduled > 30:
+                              return kind,time.monotonic()-scheduled,0,slot,"queue_deadline",None,scheduled
+                          raw,tenant_id,fund_id,category_id = sessions[slot]
+                          csrf = csrf_by_session[slot]
                           status = 0
                           error = ""
                           proof = None
@@ -498,12 +507,28 @@ jobs:
                               time.sleep(max(0,scheduled-time.monotonic()))
                               if i % 1200 == 0:
                                   resource_samples.append((i, pressure_snapshot(), shutil.disk_usage(".").free))
-                                  print("HTTP scheduled",i,"of",http_count,flush=True)
+                                  finished = [f.result() for f in futures if f.done()]
+                                  print("HTTP scheduled",i,"of",http_count,"finished",len(finished),
+                                      "outstanding",len(futures)-len(finished),
+                                      "errors",sum(bool(row[4]) for row in finished),flush=True)
                               future = pool.submit(http_request,i,scheduled,pending.pop(i//10) if i%10==9 else None)
                               if i%10==8:
                                   pending[i//10] = future
                               futures.append(future)
-                          mixed = [f.result() for f in futures]
+                          # Keep the offered rate and duration unchanged. Bound
+                          # post-schedule drain so overload produces a report rather
+                          # than losing all evidence to the outer job timeout.
+                          _, unfinished = wait(futures, timeout=120)
+                          cancelled = sum(f.cancel() for f in unfinished)
+                          print("HTTP drain unfinished/cancelled",len(unfinished),cancelled,flush=True)
+                          mixed = []
+                          for i, future in enumerate(futures):
+                              if future.cancelled():
+                                  _, _, slot, kind = request_identity(i)
+                                  scheduled = started+i/20
+                                  mixed.append((kind,time.monotonic()-scheduled,0,slot,"drain_deadline",None,scheduled))
+                              else:
+                                  mixed.append(future.result())
                       duration = time.monotonic()-started
                       failures = Counter((row[0],row[2],row[4]) for row in mixed if row[4])
                       kinds = ("list","report","home","dashboard","preview","confirm") if http_seconds==1800 else ("list","report","home","preview","confirm")
@@ -511,7 +536,9 @@ jobs:
                           rows = [row for row in mixed if row[0]==kind]
                           latency = p95([row[1] for row in rows])
                           print("HTTP",kind,"count",len(rows),"scheduled_p95_s",round(latency,4),flush=True)
-                      print("HTTP completed",len(mixed),"elapsed_s",round(duration,2),"throughput",round(len(mixed)/duration,2),
+                      print("HTTP accounted",len(mixed),"attempted",sum(row[4] not in ("queue_deadline","drain_deadline") for row in mixed),
+                          "successful",sum(not row[4] for row in mixed),"elapsed_s",round(duration,2),
+                          "successful_throughput",round(sum(not row[4] for row in mixed)/duration,2),
                           "sessions",len({row[3] for row in mixed}),"5xx",sum(500<=row[2]<600 for row in mixed),"errors",dict(failures),flush=True)
                       finish_wait_sampler("HTTP",sampler)
                       measured_window("HTTP",host_before,db_before)
