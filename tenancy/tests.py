@@ -9561,6 +9561,30 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(current["ages"]["distribution"],{19:1})
             self.assertEqual(current["ages"]["missing"],1)
             self.assertEqual(current["gender"]["female"],2)
+            from .statistics import cp_overview
+            filtered=demographic_summary(raw,first,gender="female",age_min=20,age_max=20,
+                new_believer="yes",prayer_start=first,prayer_end=first)
+            self.assertEqual(filtered["selected_total"],1)
+            self.assertEqual(filtered["ages"]["distribution"],{20:1})
+            self.assertEqual(filtered["new_believers"]["count"],1)
+            self.assertEqual(filtered["prayer"]["count"],1)
+            self.assertGreater(filtered["filter_unknown"],0)
+            self.assertEqual(demographic_summary(raw,moved,new_believer="no")["selected_total"],1)
+            with self.assertRaises(ValidationError):
+                demographic_summary(raw,first,age_min=30,age_max=20)
+            historical=cp_overview(raw,first)
+            self.assertEqual(historical["church_active"],2)
+            self.assertEqual(historical["outside_active"],0)
+            self.assertEqual(historical["difference"],1)
+            self.assertFalse(historical["complete"])
+            self.assertIn("population_mismatch",historical["warnings"])
+            self.assertEqual(next(row["active_count"] for row in historical["branches"] if row["id"]==cp.pk),1)
+            current_cp=cp_overview(raw)
+            self.assertEqual(current_cp["church_active"],2)
+            self.assertEqual(current_cp["outside_active"],1)
+            self.assertTrue(current_cp["reconciled"])
+            self.assertFalse(current_cp["complete"])
+            self.assertEqual(sum(row["active_count"] for row in current_cp["branches"]),1)
             totals=population_summary(raw,first)
             self.assertEqual(totals["total"],5)
             self.assertEqual(totals["states"],{"active":2,"inactive":1,"deceased":1})
@@ -9588,6 +9612,14 @@ class RegistrationTests(TransactionTestCase):
             self.assertTrue(scoped_summary["partial_scope"])
             self.assertIsNone(scoped_summary["gender"])
             self.assertIsNone(scoped_summary["new_believers"])
+            for filters in ({"gender":"female"},{"age_min":20},{"new_believer":"yes"}):
+                with self.assertRaises(PermissionDenied):
+                    demographic_summary(raw,first,branch=cp.pk,**filters)
+            partial=cp_overview(raw,first)
+            self.assertTrue(partial["partial_scope"])
+            self.assertEqual([row["id"] for row in partial["branches"]],[cp.pk])
+            for key in ("church_active","outside_active","difference","reconciled","complete"):
+                self.assertIsNone(partial[key])
             for branch in ("church","outside",cp2.pk,foreign.pk):
                 with self.assertRaises(PermissionDenied):
                     population_summary(raw,first,branch=branch)
