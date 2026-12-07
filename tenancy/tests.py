@@ -9627,6 +9627,130 @@ class RegistrationTests(TransactionTestCase):
                 preview_period(raw,fund.pk,"reopen",period,_unit_correction=True)
             self.assertEqual(settlement_report(raw,fund.pk)["settlement"]["status"],"settled")
 
+    def test_mvp_two_tenant_business_journey(self):
+        from datetime import timedelta
+        from io import BytesIO
+        from zipfile import ZipFile
+        from unittest.mock import patch
+        from django.test import Client
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .organization import create_unit, profile
+        from .departments import create_department, overview, confirm_initial, save_age_cycle
+        from .people import preview_intake, confirm_intake
+        from .age_cycles import run_tenant_age_day
+        from .unit_offices import preview as office_preview, confirm as office_confirm
+        from .statistics import population_summary, bn_overview, cp_overview, leadership_summary, age_cycle_statistics
+        from .models import Person, BnMembership, CpMembership, UnitOfficeAssignment
+        from finance.services import preview as setup_preview, confirm as setup_confirm
+        from finance.ledger import preview_entry, confirm_entry
+        from finance.reports import fund_report
+
+        today=timezone.localdate()
+        cutoff=today+timedelta(days=1)
+        if (cutoff.month,cutoff.day)==(2,29):
+            cutoff+=timedelta(days=1)
+        effective=cutoff+timedelta(days=1)
+        owners={label:self.pending("mvp-journey-"+label.lower()) for label in ("A","B")}
+        with self.runtime():
+            def setup(label,opening,amount):
+                owner=owners[label]
+                tid=activate_registration(begin_registration(owner.pk,"Journey "+label,"Fixture").request_id,owner.pk).tenant_id
+                owner.refresh_from_db()
+                now=timezone.now()
+                raw,digest=new_token()
+                TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+                AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                    created_at=now,last_seen=now,second_factor_at=now)
+                client=Client()
+                client.cookies["echurch_auth"]=raw
+                self.assertEqual(client.get("/reports/",secure=True).status_code,403)
+                with tenant_transaction(tid):
+                    member=TenantAccount.objects.get(account=owner)
+                    group=PermissionGroup.objects.create(tenant_id=tid,name="Journey church rights",scope_types=["church"])
+                    for action,field in (("org.view",""),("org.create",""),("org.update",""),("age.configure",""),
+                        ("person.create",""),("person.view","identity"),("person.view","state"),("person.search","identity"),
+                        ("cp.allocate",""),("leadership.assign",""),("report.view",""),("report.export",""),
+                        ("report.export","identity"),("report.export","state"),("audit.view","history")):
+                        GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
+                    grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,starts_at=now)
+                    fund=Fund.objects.get(kind="self_support").pk
+                    finance=PermissionGroup.objects.create(tenant_id=tid,name="Journey fund rights",scope_types=["fund"])
+                    for action in ("finance.view","finance.opening_adjust","finance.category","finance.create","finance.monitor"):
+                        GroupPermission.objects.create(tenant_id=tid,group=finance,action_code=action,field_group="")
+                    AccessGrant.objects.create(tenant_id=tid,member=member,group=finance,issuer=owner,
+                        starts_at=now,scope_type="fund",scope_fund_id=fund)
+                profile(raw,{"name":"Journey "+label,"address":"Updated fixture"})
+                cp=create_unit(raw,"cp",{"name":"Journey CP "+label})
+                young=create_department(raw,{"name":"Journey young "+label,"mode":"age","min_age":0,"max_age":11})
+                adult=create_department(raw,{"name":"Journey older "+label,"mode":"age","min_age":12})
+                confirm_initial(raw,overview(raw)["snapshot"])
+                data={"full_name":"Journey member "+label,"gender":"female","address":"Fixture",
+                    "birth_date":cutoff.replace(year=cutoff.year-12).isoformat(),"state":"active",
+                    "effective_on":today.isoformat(),"branch":str(cp)}
+                pid=confirm_intake(raw,data,preview_intake(raw,data)["token"])
+                with tenant_transaction(tid):
+                    self.assertEqual(CpMembership.objects.get(person_id=pid,valid_to__isnull=True).branch_id,cp)
+                    self.assertEqual(BnMembership.objects.get(person_id=pid,valid_to__isnull=True).department_id,young)
+                role={"person_id":pid,"kind":"head","name":"","effective_on":today}
+                office_confirm(raw,cp,"assign",None,role,office_preview(raw,cp,"assign",None,role)["token"])
+                settings={"start_date":today.isoformat(),"opening_amount":str(opening),"opening_note":"Fixture"}
+                setup_confirm(raw,fund,"opening",settings,setup_preview(raw,fund,"opening",settings)["token"])
+                category={"kind":"income","name":"Journey income "+label,"position":"1"}
+                cid=setup_confirm(raw,fund,"category_create",category,setup_preview(raw,fund,"category_create",category)["token"])
+                receipt={"request_id":str(uuid.uuid4()),"event_date":today.isoformat(),"kind":"income",
+                    "category_id":cid,"amount":amount,"method":"cash","content":"Fixture"}
+                confirm_entry(raw,fund,receipt,preview_entry(raw,fund,receipt)["token"])
+                self.assertEqual(fund_report(raw,fund,today,today)["totals"]["closing"],opening+amount)
+                return tid,raw,client,pid,cp,young,adult,fund,grant
+            a=setup("A",100,25)
+            b=setup("B",500,75)
+            tid,raw,client,pid,cp,young,adult,fund,grant=a
+            other,other_raw,other_client,other_pid,other_cp,other_young,other_adult,other_fund,_=b
+            cycle=save_age_cycle(raw,{"notice_date":today.isoformat(),"cutoff_date":cutoff.isoformat(),"recurring":False})
+            self.assertEqual(run_tenant_age_day(tid)["status"],"preview")
+            with patch("django.utils.timezone.localdate",return_value=cutoff):
+                with tenant_transaction(tid):
+                    self.assertEqual(BnMembership.objects.get(person_id=pid,valid_to__isnull=True).department_id,young)
+            with patch("django.utils.timezone.localdate",return_value=effective):
+                self.assertEqual(run_tenant_age_day(tid)["status"],"completed")
+                self.assertEqual(run_tenant_age_day(other),{"status":"idle"})
+                self.assertEqual(age_cycle_statistics(raw,cycle)["actual"]["primary_moves"],1)
+                with tenant_transaction(tid):
+                    self.assertEqual(BnMembership.objects.get(person_id=pid,valid_to__isnull=True).department_id,adult)
+                    self.assertEqual(CpMembership.objects.get(person_id=pid,valid_to__isnull=True).branch_id,cp)
+                    self.assertEqual(UnitOfficeAssignment.objects.get(unit_id=cp,valid_to__isnull=True).person_id,pid)
+                    self.assertEqual(Person.objects.count(),1)
+                with tenant_transaction(other):
+                    self.assertEqual(BnMembership.objects.get(person_id=other_pid,valid_to__isnull=True).department_id,other_young)
+                self.assertEqual(population_summary(raw)["total"],1)
+                self.assertEqual(population_summary(other_raw)["total"],1)
+                self.assertEqual({row["id"]:row["members"] for row in bn_overview(raw)["departments"]},{young:0,adult:1})
+                self.assertEqual(next(row["active_count"] for row in cp_overview(raw)["branches"] if row["id"]==cp),1)
+                self.assertEqual(next(row["assignments"] for row in leadership_summary(raw,unit_id=cp)["units"] if row["id"]==cp),1)
+                self.assertEqual(fund_report(raw,fund,today,effective)["totals"]["closing"],125)
+                self.assertEqual(fund_report(other_raw,other_fund,today,effective)["totals"]["closing"],575)
+                for own,foreign,own_label,foreign_label in ((client,other_pid,"A","B"),(other_client,pid,"B","A")):
+                    self.assertContains(own.get("/people/",secure=True),"Journey member "+own_label)
+                    self.assertNotContains(own.get("/people/",secure=True),"Journey member "+foreign_label)
+                    self.assertEqual(own.get(f"/people/{foreign}/",secure=True).status_code,403)
+                    self.assertEqual(own.get("/reports/",secure=True).status_code,200)
+                    exported=own.post("/people/export/",{},secure=True)
+                    self.assertEqual(exported.status_code,200)
+                    with ZipFile(BytesIO(exported.content)) as archive:
+                        sheet=archive.read("xl/worksheets/sheet1.xml").decode()
+                        self.assertIn("Journey member "+own_label,sheet)
+                        self.assertNotIn("Journey member "+foreign_label,sheet)
+                with self.assertRaises(PermissionDenied):
+                    fund_report(raw,other_fund,today,effective)
+                self.assertEqual(client.get("/reports/",{"scope":other_cp},secure=True).status_code,403)
+                self.assertEqual(other_client.get("/reports/",{"scope":cp},secure=True).status_code,403)
+            with tenant_transaction(tid):
+                grant.revoked_at=timezone.now()
+                grant.save(update_fields=["revoked_at"])
+            self.assertEqual(client.post("/people/export/",{},secure=True).status_code,403)
+            self.assertEqual(other_client.post("/people/export/",{},secure=True).status_code,200)
+
     def test_finance_period_reports_and_scoped_overview(self):
         from datetime import date
         from accounts.models import AuthSession, TotpDevice
