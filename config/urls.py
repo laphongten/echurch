@@ -96,6 +96,7 @@ urlpatterns = [
     path("reports/", views.reports_view, name="reports"),
     path("reports/export/", views.reports_export_view, name="reports_export"),
     path("reports/population/", views.reports_population_detail_view, name="reports_population_detail"),
+    path("reports/base/", views.reports_base_detail_view, name="reports_base_detail"),
     path("", views.home, name="home"),
     path("settings/church/", views.church_profile, name="church_profile"),
     path("files/images/<uuid:key>/", views.private_image_download, name="private_image_download"),

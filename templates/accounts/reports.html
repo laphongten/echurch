@@ -19,6 +19,7 @@
 {% if section.incomplete %}<p role="status">Có dữ liệu chưa đủ để đối chiếu.</p>{% endif %}
 {% if section.note %}<p>{{ section.note }}</p>{% endif %}
 {% if section.rows %}<dl>{% for row in section.rows %}<dt>{{ row.label }}</dt><dd>{% if row.detail_state %}<a href="{% url 'reports_population_detail' %}?scope={{ dashboard.selection|urlencode }}&amp;day={{ dashboard.as_of|urlencode }}&amp;state={{ row.detail_state|urlencode }}">{{ row.value }}</a>{% else %}{{ row.value }}{% endif %}</dd>{% endfor %}</dl>{% else %}<p>Không có dòng dữ liệu trong phạm vi.</p>{% endif %}
+{% if section.base_links %}<details><summary>Xem chi tiết sinh hoạt cơ sở</summary><ul>{% for link in section.base_links %}<li><a href="{{ link.url }}">{{ link.title }} ({{ link.value }})</a></li>{% endfor %}</ul></details>{% endif %}
 </section>
 {% endfor %}
 {% endif %}

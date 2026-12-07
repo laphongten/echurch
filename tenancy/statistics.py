@@ -654,7 +654,7 @@ def base_overview(raw, day=None, *, unit_id=None, state="active", capacity="", g
 
 
 def _base_overview(p, day=None, *, unit_id=None, state="active", capacity="", gender="",
-                  age_min=None, age_max=None):
+                  age_min=None, age_max=None, _detail_sets=None):
     """As-of attendance, not church membership; no detail or export grant."""
     from .models import BaseAttendance
     from .people import age_at
@@ -786,6 +786,8 @@ def _base_overview(p, day=None, *, unit_id=None, state="active", capacity="", ge
                 else:
                     ages["distribution"][age] = ages["distribution"].get(age, 0) + 1
         count = len(official) + len(external)
+        if _detail_sets is not None:
+            _detail_sets[unit.pk] = {"total":official | external,"official":official,"external":external}
         rows.append({"id": unit.pk, "kind": unit.kind, "current_name": unit.name,
                      "total": count, "official": len(official), "external": len(external),
                      "unknown": unknown, "gender": demographic, "ages": ages, "complete": unknown == 0})
@@ -800,6 +802,59 @@ def _base_overview(p, day=None, *, unit_id=None, state="active", capacity="", ge
             "visible_unique": len(visible_official | visible_external),
             "visible_official": len(visible_official), "visible_external": len(visible_external),
             "complete": bool(complete)}
+
+
+def base_detail_allowed(p, day, unit_id, state):
+    if type(unit_id) is not int or not 0<unit_id<=9223372036854775807:
+        return False
+    unit=OrganizationUnit.objects.filter(tenant_id=p.tenant_id,pk=unit_id,kind__in=("hn","dn")).first()
+    if unit is None:
+        return False
+    church=Scope("church",p.tenant_id)
+    required=[("report.view",""),("org.view","")]
+    historical=day<timezone.localdate()
+    if historical or state=="inactive":
+        required.append(("audit.view","history"))
+    full=all(permission_tuple_exists(p,church,a,f) for a,f in required)
+    if not unit.active and (not historical or not full):
+        return False
+    authority=church if full else Scope("unit",unit.pk)
+    rights=required+[("report.detail",""),("report.detail","identity"),("report.detail","state"),
+        ("person.view","identity"),("person.view","state")]
+    return all(permission_tuple_exists(p,authority,a,f) for a,f in rights)
+
+
+def base_detail(p, day, *, unit_id, state="active", capacity="", gender="", age_min=None, age_max=None, page=None):
+    """Exact per-base membership, including external attendees; no church roster inference."""
+    from django.core.paginator import Paginator
+    if type(day) is not date or day>timezone.localdate() or state not in ("active","inactive"):
+        raise ValidationError("Ngày hoặc trạng thái cơ sở không hợp lệ.")
+    if not base_detail_allowed(p,day,unit_id,state):
+        raise PermissionDenied()
+    sets={}
+    data=_base_overview(p,day,unit_id=unit_id,state=state,capacity=capacity,gender=gender,
+        age_min=age_min,age_max=age_max,_detail_sets=sets)
+    row=next((row for row in data["units"] if row["id"]==unit_id),None)
+    if row is None or row["total"] is None or unit_id not in sets:
+        raise PermissionDenied()
+    source=sets[unit_id]
+    people=Person.objects.filter(tenant_id=p.tenant_id,pk__in=source["total"])
+    pager=Paginator(people.order_by("pk"),50)
+    if pager.count!=row["total"]:
+        raise ValidationError("Nguồn chi tiết chưa khớp tổng, cần đối chiếu.")
+    result=pager.get_page(page)
+    batch=Person.objects.filter(tenant_id=p.tenant_id,pk__in=[person.pk for person in result.object_list])
+    names=_field_values(p,batch,day,"full_name")
+    # External attendees must not be given a church member code; do not use
+    # today's code for someone who was external on the selected day.
+    codes=_field_values(p,batch.filter(pk__in=source["official"]),day,"member_code")
+    result.object_list=[{"name":names.get(person.pk) or "Không đủ dữ liệu",
+        "code":(codes.get(person.pk) or "Không đủ dữ liệu") if person.pk in source["official"] else "—",
+        "capacity":"official" if person.pk in source["official"] else "external"}
+        for person in result.object_list]
+    return {"page":result,"label":row["current_name"],"unit_id":unit_id,"as_of":day.isoformat(),
+        "state":state,"capacity":capacity,"gender":gender,"age_min":age_min,"age_max":age_max,
+        "unknown":row["unknown"]}
 
 
 def leadership_summary(raw, day=None, *, unit_id=None, service_form=None, role_kind=None):
@@ -1049,7 +1104,7 @@ def dashboard_choices(p):
 
 
 def report_dashboard(p, day, *, selection="all", group="all", state="active", gender="",
-                     age_min=None, age_max=None, new_believer="", prayer_start=None, prayer_end=None):
+                     age_min=None, age_max=None, new_believer="", prayer_start=None, prayer_end=None, capacity=""):
     """U10 projections under the caller's authenticated tenant transaction.
 
     Never invoke the public session wrappers inside this transaction.
@@ -1071,6 +1126,8 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
         raise ValidationError("Bộ lọc cơ sở không hợp lệ.")
     if (prayer_start is not None or prayer_end is not None) and group!="Nhân khẩu và mới tin Chúa":
         raise ValidationError("Khoảng cầu nguyện chỉ dùng cho báo cáo nhân khẩu.")
+    if capacity not in ("","official","external") or (capacity and group!="Hội Nhánh và Điểm Nhóm"):
+        raise ValidationError("Tư cách chỉ lọc cho thống kê cơ sở.")
     filters=dict(gender=gender,age_min=age_min,age_max=age_max,new_believer=new_believer)
     choices = dict(dashboard_choices(p))
     if selection not in choices:
@@ -1184,12 +1241,26 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
                         rows.append(metric("Kết quả",None))
                     add("Tiễn–Đón",d,rows,note="Dự kiến, không đổi hiện hành" if d["projection"] is not None else "Kết quả ghi nhận hoặc chưa có dữ liệu.")
     if group in ("all","Hội Nhánh và Điểm Nhóm") and (unit is None or unit.kind in ("hn","dn")):
-        d=permitted(lambda:_base_overview(p,day,unit_id=uid,state=state,gender=gender,age_min=age_min,age_max=age_max))
+        d=permitted(lambda:_base_overview(p,day,unit_id=uid,state=state,capacity=capacity,gender=gender,age_min=age_min,age_max=age_max))
         if d is not None:
             rows=metrics(d,[("visible_unique","Người duy nhất"),("visible_relations","Lượt sinh hoạt cơ sở"),("visible_official","Chính thức"),("visible_external","Bên ngoài")])
             for row in d["units"]:
                 rows += [metric(row["current_name"]+" — "+label,row[key]) for key,label in (("total","Tổng"),("official","Chính thức"),("external","Bên ngoài"))]
             add("Hội Nhánh và Điểm Nhóm",d,rows,note="Không cộng vào tổng Tín Hữu HT.")
+            from urllib.parse import urlencode
+            from django.urls import reverse
+            links=[]
+            for row in d["units"]:
+                if row["total"] is None or not base_detail_allowed(p,day,row["id"],state):
+                    continue
+                for metric,label,kind in (("total","Tổng",capacity),("official","Chính thức","official"),("external","Bên ngoài","external")):
+                    if capacity and kind!=capacity:
+                        continue
+                    params={"unit_id":row["id"],"day":day.isoformat(),"state":state,"capacity":kind,
+                            "gender":gender,"age_min":age_min,"age_max":age_max}
+                    links.append({"title":row["current_name"]+" — "+label,"value":row[metric],
+                        "url":reverse("reports_base_detail")+"?"+urlencode({k:v for k,v in params.items() if v not in ("",None)})})
+            sections[-1]["base_links"]=links
     d=permitted(lambda:_leadership_summary(p,day,unit_id=uid)) if group in ("all","Nhân sự điều hành") else None
     if d is not None:
         rows=metrics(d,[("visible_people","Người duy nhất"),("visible_assignments","Lượt chức vụ"),("visible_multi_assignment_people","Người kiêm nhiệm")])
@@ -1223,7 +1294,7 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
     if not sections:
         raise PermissionDenied()
     return {"as_of":day.isoformat(),"selection":selection,"scope_label":choices[selection],"sections":sections,
-            "group":group,"filters":{**filters,"state":state,"prayer_start":prayer_start,"prayer_end":prayer_end}}
+            "group":group,"filters":{**filters,"state":state,"prayer_start":prayer_start,"prayer_end":prayer_end,"capacity":capacity}}
 
 
 def dashboard_export_allowed(p, dashboard):

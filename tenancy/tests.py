@@ -9989,6 +9989,7 @@ class RegistrationTests(TransactionTestCase):
         from .models import (Person, PersonCapacity, MemberState, PersonVersion,
             BaseAttendance, OrganizationUnit, AuditEvent)
         from .statistics import base_overview, population_summary
+        from django.test import Client
 
         owner, other_owner = [self.pending("base-stats-" + k) for k in ("owner", "other")]
         with self.runtime():
@@ -10049,6 +10050,12 @@ class RegistrationTests(TransactionTestCase):
                 base_overview(raw)
             with tenant_transaction(tid):
                 grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=report,issuer=owner,starts_at=now)
+            client=Client()
+            client.cookies["echurch_auth"]=raw
+            url="/reports/base/"
+            params={"unit_id":dn.pk,"day":today.isoformat()}
+            self.assertEqual(client.get(url,params,secure=True).status_code,403)
+            self.assertNotContains(client.get("/reports/",{"group":"Hội Nhánh và Điểm Nhóm"},secure=True),url)
             result=base_overview(raw)
             rows={row["id"]:row for row in result["units"]}
             self.assertEqual(set(rows),{hn.pk,dn.pk})
@@ -10073,7 +10080,34 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(filtered["visible_unique"],3)
             self.assertEqual(filtered["visible_relations"],5)
             self.assertEqual(base_overview(raw,capacity="external")["visible_unique"],1)
+            with tenant_transaction(tid):
+                for g in (report,scoped):
+                    for action,field in (("report.detail",""),("report.detail","identity"),("report.detail","state"),("person.view","state")):
+                        GroupPermission.objects.create(tenant_id=tid,group=g,action_code=action,field_group=field)
+                GroupPermission.objects.create(tenant_id=tid,group=scoped,action_code="person.view",field_group="identity")
+            detail=client.get(url,params,secure=True)
+            self.assertContains(detail,"SHARED")
+            self.assertContains(detail,"CONVERTED")
+            self.assertNotContains(detail,"DECEASED")
+            self.assertEqual(detail.context["detail"]["page"].paginator.count,2)
+            detail=client.get(url,dict(params,unit_id=hn.pk,capacity="external"),secure=True)
+            self.assertContains(detail,"OUTSIDE")
+            self.assertNotContains(detail,"SHARED")
+            self.assertEqual(detail.context["detail"]["page"].paginator.count,1)
+            self.assertEqual(detail.context["detail"]["page"].object_list[0]["code"],"—")
+            detail=client.get(url,dict(params,day=first.isoformat(),capacity="external"),secure=True)
+            self.assertEqual(detail.status_code,200)
+            self.assertEqual(detail.context["detail"]["page"].paginator.count,1)
+            self.assertEqual(detail.context["detail"]["page"].object_list[0]["code"],"—")
+            self.assertNotContains(detail,"CONVERTED")
+            detail=client.get(url,dict(params,unit_id=hn.pk,state="inactive"),secure=True)
+            self.assertContains(detail,"SHARED")
+            self.assertEqual(detail.context["detail"]["page"].paginator.count,1)
+            report_page=client.get("/reports/",{"group":"Hội Nhánh và Điểm Nhóm","capacity":"external"},secure=True)
+            self.assertContains(report_page,url)
+            self.assertEqual(client.get("/reports/",{"group":"Tín Hữu","capacity":"external"},secure=True).status_code,400)
             for unit in (foreign.pk,closed.pk):
+                self.assertEqual(client.get(url,dict(params,unit_id=unit),secure=True).status_code,403)
                 with self.assertRaises(PermissionDenied):
                     base_overview(raw,unit_id=unit)
             with tenant_transaction(tid):
@@ -10081,6 +10115,8 @@ class RegistrationTests(TransactionTestCase):
                 grant.save(update_fields=["revoked_at"])
                 unit_grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=scoped,
                     issuer=owner,starts_at=timezone.now(),scope_type="unit",scope_unit=hn)
+            self.assertEqual(client.get(url,params,secure=True).status_code,403)
+            self.assertContains(client.get(url,dict(params,unit_id=hn.pk),secure=True),"OUTSIDE")
             partial=base_overview(raw,first)
             self.assertTrue(partial["partial_scope"])
             self.assertEqual([row["id"] for row in partial["units"]],[hn.pk])
@@ -10092,6 +10128,7 @@ class RegistrationTests(TransactionTestCase):
                 unit_grant.save(update_fields=["revoked_at"])
             with self.assertRaises(PermissionDenied):
                 base_overview(raw)
+            self.assertEqual(client.get(url,dict(params,unit_id=hn.pk),secure=True).status_code,403)
 
 
     def test_age_statistics_cutoff_birthday_and_distinct_group_moves(self):

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Chi tiết sinh hoạt cơ sở — eChurch.space{% endblock %}
+{% block content %}
+<section class="panel"><h1>Chi tiết sinh hoạt — {{ detail.label }}</h1>
+<p>Ngày thống kê: {{ detail.as_of }} · {{ detail.page.paginator.count }} người · {% if detail.state == "active" %}Đang sinh hoạt tại cơ sở{% else %}Ngưng sinh hoạt tại cơ sở{% endif %}.</p>
+{% if detail.unknown %}<p role="status">Có {{ detail.unknown }} trường hợp thiếu dữ liệu để phân loại.</p>{% endif %}
+<p><a href="{% url 'reports' %}?{{ detail.back_query }}">Quay lại báo cáo</a></p>
+<table><thead><tr><th>Mã Tín Hữu</th><th>Họ tên</th><th>Tư cách tại ngày thống kê</th></tr></thead><tbody>{% for row in detail.page.object_list %}<tr><td>{{ row.code }}</td><td>{{ row.name }}</td><td>{% if row.capacity == "official" %}Chính thức{% else %}Bên ngoài{% endif %}</td></tr>{% empty %}<tr><td colspan="3">Không có người trong phạm vi.</td></tr>{% endfor %}</tbody></table>
+{% if detail.page.has_previous %}<a href="?{{ detail.query }}&amp;page={{ detail.page.previous_page_number }}">Trang trước</a>{% endif %} Trang {{ detail.page.number }} / {{ detail.page.paginator.num_pages }} {% if detail.page.has_next %}<a href="?{{ detail.query }}&amp;page={{ detail.page.next_page_number }}">Trang sau</a>{% endif %}
+</section>
+{% endblock %}
