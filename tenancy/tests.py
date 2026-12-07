@@ -10346,6 +10346,13 @@ class RegistrationTests(TransactionTestCase):
                 leadership_summary(raw)
             with tenant_transaction(tid):
                 grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=report,issuer=owner,starts_at=now)
+            from django.test import Client
+            client=Client()
+            client.cookies["echurch_auth"]=raw
+            url="/reports/leadership/"
+            params={"kind":"bcs","day":today.isoformat()}
+            self.assertEqual(client.get(url,params,secure=True).status_code,403)
+            self.assertNotContains(client.get("/reports/",{"group":"Nhân sự điều hành"},secure=True),url)
             data=leadership_summary(raw)
             self.assertEqual(data["church"]["bcs_people"],2)
             self.assertEqual(data["church"]["bts_people"],1)
@@ -10365,6 +10372,24 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(cp["warnings"],{"cases":1,"people":1})
             self.assertEqual(cp["assignments"],1)
             with tenant_transaction(tid):
+                for g in (report,scoped):
+                    for action,field in (("report.detail",""),("report.detail","identity")):
+                        GroupPermission.objects.create(tenant_id=tid,group=g,action_code=action,field_group=field)
+            detail=client.get(url,params,secure=True)
+            self.assertContains(detail,"Fixture 0")
+            self.assertContains(detail,"Fixture 1")
+            self.assertNotContains(detail,"Fixture 2")
+            self.assertEqual(detail.context["detail"]["page"].paginator.count,2)
+            detail=client.get(url,dict(params,kind="ministry"),secure=True)
+            self.assertContains(detail,"Fixture 2")
+            self.assertEqual(detail.context["detail"]["page"].paginator.count,1)
+            detail=client.get(url,dict(params,kind="bts",day=day.isoformat()),secure=True)
+            self.assertEqual(detail.status_code,200)
+            self.assertEqual(detail.context["detail"]["page"].paginator.count,1)
+            self.assertNotContains(detail,"Fixture 0")  # no name snapshot on the historical day
+            self.assertContains(client.get("/reports/",{"group":"Nhân sự điều hành"},secure=True),url)
+            self.assertEqual(client.get(url,dict(params,kind="unit",unit_id=foreign.pk),secure=True).status_code,403)
+            with tenant_transaction(tid):
                 grant.revoked_at=timezone.now()
                 grant.save(update_fields=["revoked_at"])
                 unit_grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=scoped,
@@ -10373,6 +10398,9 @@ class RegistrationTests(TransactionTestCase):
             self.assertTrue(partial["partial_scope"])
             self.assertIsNone(partial["church"])
             self.assertEqual(partial["visible_people"],1)
+            self.assertEqual(client.get(url,params,secure=True).status_code,403)
+            self.assertContains(client.get(url,dict(params,kind="unit",unit_id=unit.pk),secure=True),"Fixture 0")
+            self.assertEqual(client.get(url,dict(params,kind="unit",unit_id=second.pk),secure=True).status_code,403)
             for denied in (second.pk,foreign.pk):
                 with self.assertRaises(PermissionDenied):
                     leadership_summary(raw,unit_id=denied)
@@ -10381,3 +10409,4 @@ class RegistrationTests(TransactionTestCase):
                 unit_grant.save(update_fields=["revoked_at"])
             with self.assertRaises(PermissionDenied):
                 leadership_summary(raw)
+            self.assertEqual(client.get(url,dict(params,kind="unit",unit_id=unit.pk),secure=True).status_code,403)
