@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — #226 merged, main CI 47858443390 pending; #219 `4cff376` Excel PASS, staged 47857594377/ordinary 47857594254 pending; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — #219 `d504bb8` integrated #225/#226, 4x4 restored and blocker telemetry; staged 47859157991/ordinary 47859158045/Excel 47859157984 pending; #226 main CI 47858443390 pending; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo D-113; D-114 short-first load verification; Auto-Approval, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -619,3 +619,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: #226 CI 47857056200 PASS 131 tests/160.307s; main tests.py unchanged from base, mergeable=true, squash merged `bd3bfbbea4cca040d932e0fd40bb3340d11b4659`, main blob verified. Main CI 47858443390 running. #219 `4cff376` Excel 47857594329 PASS p95 export/preview/confirm 3.552/68.354/93.687s, 40k/10k rows reconciled; staged 47857594377 and ordinary 47857594254 last observed running. Next verify both and #226 main, integrate #225/#226 into #219 preserving disjoint tests after active runs finish; full only after short PASS. SEC-01j remains PARTIAL. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED; no duplicate load, runtime/schema/dependency/production/cost change. [TA-01](docs/reports/TA-01.md), commit `1e3a2f1e1a84c01c37f78c09f2d186fbdda7bb51`.
+
+
+- 07/12/2026: #219 `4cff376` ordinary 47857594254 PASS 131 tests; short 47857594377 FAIL/full skipped, HTTP 1026/1200 success, 11.20/s, 167 queue deadlines/7 dependent confirm failures, zero 5xx, 94 writes reconciled, isolation PASS. Restored 4x4 workers; integrated main `307794d3bc32351c8652a10318f2a6f49e83e928` with #225/#226 via verified two-parent fast-forward `d504bb8952cd3bfef2328754865ebe495924889e`; retained disjoint tests, added conditional fixed-category blocker telemetry without SQL/IDs. New staged 47859157991, ordinary 47859158045, Excel 47859157984 running; #226 main CI 47858443390 last observed running. Next inspect CI and blocker categories; optimize measured costs, full only after short PASS. No workload/gate/lock/runtime policy change, production/schema/dependency/cost change. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. [TA-01](docs/reports/TA-01.md), commit `03f83dbfaeef6af95e0598b3c2a281c82b44629f`.
