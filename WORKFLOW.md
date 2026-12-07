@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — #219 `ed79118` Excel PASS, staged 47862038672/ordinary 47862038652 pending; #227 main CI 47861655607 pending; #228 Git metadata scan 47862747744 pending; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — #219 `367f21e` persistent HTTPS diagnostic, staged 47863434992/ordinary 47863434806/Excel 47863434869 pending; #227 main PASS; #228 scan PASS/final CI 47862747744 pending; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo D-113; D-114 short-first load verification; Auto-Approval, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -637,3 +637,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: #219 `ed79118` Excel 47862038777 PASS p95 export/preview/confirm 2.395/51.568/72.085s, 40k/10k rows reconciled; staged 47862038672/ordinary 47862038652 and #227 main 47861655607 still running. Independent SEC-01s PR #228 head `469c8d8650d0d115d03f3feaaf039f19f1f7eb5a` extends eight secret patterns to Git commits/annotated tags without emitting matched values, verified one-file diff, CI 47862747744 running. Next verify all results, merge #228 only if eligible, full load only after short PASS. No runtime/schema/dependency/production/cost change or duplicate load. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. [TA-01](docs/reports/TA-01.md), commit `20646e11fa26635de1d392496bd6b8dc8d9fa93e`.
+
+
+- 07/12/2026: #219 `ed79118` ordinary 47862038652 PASS 131 tests/163.098s; #227 main 47861655607 PASS 131 tests/243.811s and restored private boundary; #228 scan step PASS, final CI running. #219 short 47862038672 FAIL/full skipped, service PASS, 1176/1200 HTTP success, 12.98/s, 24 queue deadlines, p95 list/report/dashboard 30.3237/30.6238/32.2153s, zero 5xx, 119 writes reconciled, isolation PASS. Updated #219 `367f21e85aa743e89abf3e9ef3501d418f19c972` test workflow only: persistent HTTPS per worker, per-request explicit cookies/CSRF, no retry, cold preflight/isolation probes unchanged, count TLS connections, same offered workload/gates/resource cap/runtime. Staged 47863434992/ordinary 47863434806/Excel 47863434869 running; next verify measurements and #228 merge eligibility. This changes test transport, not production optimization; full only after same-config short PASS. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. No production/schema/dependency/cost change. [TA-01](docs/reports/TA-01.md), commit `e282a85edbdd7a58f773ebcec699355c123f3052`.
