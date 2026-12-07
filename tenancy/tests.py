@@ -2584,6 +2584,14 @@ class RegistrationTests(TransactionTestCase):
             self.assertNotContains(client.get("/platform/registrations/", {"q": "No match fixture"}, secure=True), "Duplicate HT")
             self.assertEqual(client.get("/platform/recovery/", {"q": "Duplicate"}, secure=True).status_code, 403)
             self.assertEqual(client.get("/settings/access/", secure=True).status_code, 403)
+            # TC-USR-03a: platform review grants never authorize church member or ledger reads.
+            from finance.reports import fund_report
+            from datetime import date
+            with tenant_transaction(old_id):
+                protected_fund=Fund.objects.get(kind="self_support").pk
+            self.assertEqual(client.get("/people/",secure=True).status_code,403)
+            with self.assertRaises(PermissionDenied):
+                fund_report(raw,protected_fund,date(2026,1,1),date(2026,1,31))
             self.assertEqual(Tenant.objects.count(), 0)
             with self.assertRaises(ValidationError):
                 review_registration(raw, second.request_id, approve=True, reason="Incomplete")
@@ -10371,6 +10379,20 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 self.assertEqual(Fund.objects.filter(unit_id=bn.pk).count(),1)
                 self.assertEqual(Subgroup.objects.filter(department=bn).count(),2)
+            # TC-CP-02d/USR-06b: retain only the CP fund grant, with create permission.
+            with tenant_transaction(tid):
+                AccessGrant.objects.filter(member=member,group=group).exclude(scope_fund=unit_fund).update(revoked_at=timezone.now())
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.create",field_group="")
+                church_before=list(FinEntry.objects.exclude(fund=unit_fund).order_by("pk").values())
+            self.assertEqual(fund_report(raw,unit_fund.pk,start,end)["totals"]["closing"],40)
+            for denied in (main.pk,build.pk,bn_fund.pk,foreign):
+                with self.assertRaises(PermissionDenied):
+                    fund_report(raw,denied,start,end)
+                with self.assertRaises(PermissionDenied):
+                    preview_entry(raw,denied,{"request_id":str(uuid.uuid4()),"event_date":feb.isoformat(),
+                        "kind":"income","category_id":row.category_id,"amount":1,"method":"cash","content":"Denied fixture"})
+            with tenant_transaction(tid):
+                self.assertEqual(list(FinEntry.objects.exclude(fund=unit_fund).order_by("pk").values()),church_before)
             with patch("finance.reports.timezone.localdate",return_value=end):
                 for denied_fund in (deficit.pk,foreign):
                     with self.assertRaises(PermissionDenied):
