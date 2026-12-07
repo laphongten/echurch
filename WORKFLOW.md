@@ -8,13 +8,13 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 |---|---|
 | Nhánh nguồn chính thức | `main` |
 | Giai đoạn ROADMAP | Source Code Development |
-| Active Task | DEV-04 — Tài chính và vòng đời đơn vị |
-| Roadmap Task | DEV-04 |
+| Active Task | DEV-05 — Báo cáo, hoàn thiện giao diện và tích hợp |
+| Roadmap Task | DEV-05 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-04 — xác minh CI main 47734386689; chốt DoD và bàn giao DEV-05; xem DEV-04 |
+| Resume Task | DEV-05 — nền truy vấn thống kê as-of, quyền và dữ liệu thiếu; FR-STAT-01/02/03, TH-07c; xem DEV-05 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
-| Task kế tiếp dự kiến | DEV-05 — sau DEV-04 đạt DoD, tự tiếp tục theo D-108 |
+| Task kế tiếp dự kiến | TA-01 — ngoài phạm vi D-108, chỉ khi được giao sau DEV-05 |
 | Mốc kiểm định | Theo [ROADMAP Development Planning](docs/ROADMAP.md#kế-hoạch-development-planning-và-implementation-mvp-d-107), [DP-01](docs/reports/DP-01.md) và AGENTS.md |
 
 ## 2. Phạm vi và căn cứ
@@ -361,3 +361,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-04 checkpoint 07/12/2026: main #143 CI 47732986934 PASS; #144 head 63b31f9 CI 47733164405 completed success; squash merge `ab6cfb97ebe5d63459be473fe3160a6702ba138e`, tenancy/tests.py blob khớp head; main CI 47733524458 in_progress. Bổ sung 8 TC PASS sơ bộ (FIN-01d/e, FIN-03c, FIN-05e, FIN-06f/h, FIN-08f, FIN-11g) từ #144; thêm bằng chứng BCS-04c chuyển Thủ quỹ giữ ledger/grants, BCS-04d quyền quỹ HT không tự ghi quỹ unit theo test_account_person_link_and_pastor_finance_guard, BCS-04e theo cùng test. 93/99 PASS sơ bộ, 6 CANDIDATE: HT-05b, BN-10a/b, FIN-06a, FIN-11e/h. [PR #145](https://github.com/laphongten/echurch/pull/145) branch `dev/dev-04-lifecycle-final-verification`, base ab6cfb97ebe5d63459be473fe3160a6702ba138e, head `8fcc1050b2f0b4fcbefdcdece3b904699dc2e426`, tenancy/tests.py +50/-0: kiểm preview ngừng CP có người ngưng sinh hoạt/chức vụ, BN có cấu hình tuổi/thành viên, đổi tên giữ nguyên membership/rule/quỹ, giao dịch có hiệu lực và số dư, BN có hai Ban con chỉ một dòng quỹ, deny cảnh báo sau revoke và chéo tenant; kiểm CP còn kỳ chưa khóa. CI 47733728434 in_progress; chưa PASS/merge, chưa nâng 6 TC. Tiếp theo kiểm #145, xử lý lỗi nếu có, xác minh đủ tiêu chí và DoD DEV-04 (FR-FIN-11 dashboard tiếp tục tại DEV-05; load đầy đủ ở mốc tích hợp/TA-01, không production). Không schema/dependency/chi phí.
 
 - DEV-04 checkpoint 07/12/2026: main #144 CI 47733524458 completed success; #145 head 8fcc105 CI 47733728434 completed success, job 146348791189: 120 tests/178.513s, dependency/system/migration/legacy preservation PASS; squash merge `9dea323d8d9e8458f20ec8e7ad011cbfc2cbb852`, tenancy/tests.py 1/1 blob khớp. Main CI 47734386689 in_progress . #145 bổ sung bằng chứng HT-05b, BN-10a/b, FIN-06a, FIN-11e/h; ma trận 99/99 có bằng chứng development, không phải 99 E2E. FIN-11 dashboard hoàn thiện DEV-05; D-102 development baseline #145 summary p95 84.3ms/list p95 226.7ms, 10k XLSX 1.2497s/259249 bytes, không chứng minh SLA/load toàn hệ thống. Đối chiếu DP-01: thu/chi, guard Quản nhiệm, quyền quỹ, khóa/hồi tố, transfer concurrency/rollback (#140), quyết toán và lifecycle (#138–145), private file/revoke (#136), báo cáo (#141–145); scope UI/browser tích hợp tại DEV-05/TA-01. BCS-04c/d/e, BCS-03g và CP-03h có bằng chứng. Tiếp theo xác minh CI main 47734386689; nếu PASS, đồng bộ DoD, ROADMAP, WORKFLOW, DEV-02/03 và mở DEV-05 (11 FR/91 TC; TH-07c, FIN-11 dashboard, as-of thống kê, quyền/metadata xuất, U10/U11 và hồi quy). Chưa nghiệm thu MVP/production, không schema/dependency/chi phí.
+
+- 07/12/2026: DEV-04 COMPLETED cấp development, CI main 47734386689 PASS, 99 TC có bằng chứng, 120 tests. DEV-05 IN_PROGRESS theo D-108; xem DEV-04/05 và DP-01, không production/chi phí.
