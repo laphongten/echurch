@@ -473,14 +473,14 @@ class FinanceTransferHTTPTests(TransactionTestCase):
                       "reason":"Fixture settlement","csrfmiddlewaretoken":client.cookies["csrftoken"].value}
             self.assertContains(client.get(settlement,secure=True),"Chứng từ tùy chọn")
             self.assertEqual(client.post(zero_url,dict(fields,fixed_id="",receipts=upload()),secure=True).status_code,400)
-            preview = client.post(settlement,dict(fields,receipts=upload()),secure=True)
+            preview = client.post(settlement,dict(fields,receipts=pdf_upload()),secure=True)
             self.assertContains(preview,"Đã kiểm tra 1 tệp chứng từ")
-            self.assertEqual(client.post(settlement,dict(fields,preview=preview.context["preview"]["token"],receipts=upload()),secure=True).status_code,302)
+            self.assertEqual(client.post(settlement,dict(fields,preview=preview.context["preview"]["token"],receipts=pdf_upload()),secure=True).status_code,302)
             with tenant_transaction(tid):
                 season.refresh_from_db()
                 self.assertEqual(season.state,"closed")
                 settled=FundTransfer.objects.get(source=season,target=source)
-                self.assertEqual(TransferReceipt.objects.filter(transfer=settled).count(),1)
+                self.assertEqual(TransferReceipt.objects.filter(transfer=settled,media_type="application/pdf").count(),1)
                 self.assertEqual((balance_at(source,day),balance_at(season,day)),(94,0))
                 replacement.revoked_at = timezone.now()
                 replacement.save(update_fields=["revoked_at"])
@@ -488,3 +488,4 @@ class FinanceTransferHTTPTests(TransactionTestCase):
                 list_receipts(raw,source.pk,transfer,history=True)
             self.assertEqual(client.get(listing,secure=True).status_code,403)
             self.assertEqual(client.get(file_url,secure=True).status_code,403)
+            self.assertEqual(client.get(pdf_url,secure=True).status_code,403)

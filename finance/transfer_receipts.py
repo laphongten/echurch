@@ -113,7 +113,7 @@ def store(p, row, blobs):
         for blob, meta in zip(blobs, receipt_metadata(blobs)):
             key = uuid.uuid4()
             try:
-                fd = os.open(receipt_filename(key,meta['media_type']), os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW, 0o600, dir_fd=directory)
+                fd = os.open(receipt_filename(key,meta.get('media_type','image/png')), os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW, 0o600, dir_fd=directory)
                 with os.fdopen(fd, "wb") as output:
                     output.write(blob)
                     output.flush()
@@ -122,7 +122,7 @@ def store(p, row, blobs):
             except OSError as exc:
                 raise ValidationError("Không lưu được chứng từ vào kho riêng tư.") from exc
             record = TransferReceipt.objects.create(tenant_id=p.tenant_id, transfer=row, storage_key=key,
-                media_type=meta["media_type"], size=meta["size"], digest=meta["digest"], uploader_id=p.account_id)
+                media_type=meta.get("media_type","image/png"), size=meta["size"], digest=meta["digest"], uploader_id=p.account_id)
             ids.append(record.pk)
     return ids
 

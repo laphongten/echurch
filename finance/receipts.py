@@ -62,8 +62,11 @@ def canonical_receipt(upload):
 
 
 def receipt_metadata(blobs):
-    return [{"size":len(blob),"digest":hashlib.sha256(blob).hexdigest(),
-             "media_type":receipt_media_type(blob)} for blob in blobs]
+    # Preserve the original PNG request digest for idempotent retries across
+    # the upgrade. The digest already binds all bytes; PDF adds its new type.
+    return [dict({"size":len(blob),"digest":hashlib.sha256(blob).hexdigest()},
+                 **({"media_type":"application/pdf"} if receipt_media_type(blob)=="application/pdf" else {}))
+            for blob in blobs]
 
 
 def prepare_initial(principal,fund,uploads):
@@ -85,7 +88,7 @@ def store_receipts(principal,fund,entry,blobs):
         for blob,meta in zip(blobs,metadata):
             key=uuid.uuid4()
             try:
-                fd=os.open(receipt_filename(key,meta['media_type']),os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=directory)
+                fd=os.open(receipt_filename(key,meta.get('media_type','image/png')),os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=directory)
                 with os.fdopen(fd,"wb") as output:
                     output.write(blob)
                     output.flush()
@@ -94,7 +97,7 @@ def store_receipts(principal,fund,entry,blobs):
             except OSError as exc:
                 raise ValidationError("Không lưu được chứng từ vào kho riêng tư.") from exc
             row=EntryReceipt.objects.create(tenant_id=fund.tenant_id,fund=fund,entry=entry,
-                storage_key=key,media_type=meta["media_type"],size=meta["size"],digest=meta["digest"],
+                storage_key=key,media_type=meta.get("media_type","image/png"),size=meta["size"],digest=meta["digest"],
                 uploader_id=principal.account_id)
             ids.append(row.pk)
     return ids
