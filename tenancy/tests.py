@@ -8950,7 +8950,7 @@ class RegistrationTests(TransactionTestCase):
                 fixed.opening_amount=100
                 fixed.save(update_fields=["start_date","opening_amount"])
                 no_grant=Fund.objects.get(kind="construction")
-                season=Fund.objects.create(tenant_id=tid,kind="season",name="Season",start_date=date(2026,1,1))
+                season=Fund.objects.create(tenant_id=tid,kind="season",name="Season",start_date=date(2026,1,1),expected_end=date(2026,2,1))
                 unit=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="Unit fixture")
                 unit_fund=Fund.objects.create(tenant_id=tid,kind="unit",unit=unit,name="Unit fixture",start_date=date(2026,1,1))
                 income=FinCategory.objects.create(tenant_id=tid,fund=fixed,kind="income",name="Income")
@@ -8958,6 +8958,7 @@ class RegistrationTests(TransactionTestCase):
                 disabled=FinCategory.objects.create(tenant_id=tid,fund=fixed,kind="income",name="Disabled",active=False)
                 season_expense=FinCategory.objects.create(tenant_id=tid,fund=season,kind="expense",name="Expense")
                 unit_income=FinCategory.objects.create(tenant_id=tid,fund=unit_fund,kind="income",name="Income")
+                unit_expense=FinCategory.objects.create(tenant_id=tid,fund=unit_fund,kind="expense",name="Expense")
                 group=PermissionGroup.objects.create(tenant_id=tid,name="Entry fixture",scope_types=["fund"])
                 GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.create",field_group="")
                 for fund in (fixed,season,unit_fund):
@@ -9000,7 +9001,16 @@ class RegistrationTests(TransactionTestCase):
             # the later daily balance negative.
             with self.assertRaises(ValidationError):
                 preview_entry(raw,fixed.pk,dict(spend,request_id=str(uuid.uuid4()),event_date="2026-02-01",amount=20))
+            # TC-FIN-04f/h: an independent unit cannot go negative; a seasonal fund can,
+            # and passing its expected end does not close it automatically.
+            with self.assertRaises(ValidationError):
+                preview_entry(raw,unit_fund.pk,dict(spend,request_id=str(uuid.uuid4()),category_id=unit_expense.pk,amount=1))
             post(season,dict(spend,request_id=str(uuid.uuid4()),category_id=season_expense.pk,amount=500))
+            with tenant_transaction(tid):
+                self.assertEqual(month_snapshot(season,date(2026,4,1))["closing"],-500)
+                self.assertEqual(Fund.objects.get(pk=season.pk).state,"active")
+                self.assertFalse(FinEntry.objects.filter(fund=unit_fund).exists())
+                self.assertFalse(FundPeriod.objects.exists())  # TC-FIN-07i: no implicit lock
             with tenant_transaction(tid):
                 FundPeriod.objects.create(tenant_id=tid,fund=fixed,month=date(2026,5,1),locked=True)
             with self.assertRaises(ValidationError):
@@ -9026,6 +9036,17 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(FinEntry.objects.get(pk=first).creator_id,owner.pk)
                 self.assertEqual(Fund.objects.get(pk=fixed.pk).opening_amount,100)
                 self.assertFalse(FinEntry.objects.filter(fund=no_grant).exists())
+            # TC-FIN-02f: a valid preview cannot outlive its exact fund grant.
+            revoked=dict(data,request_id=str(uuid.uuid4()),category_id=unit_income.pk,amount=9)
+            token=preview_entry(raw,unit_fund.pk,revoked)["token"]
+            with tenant_transaction(tid):
+                AccessGrant.objects.filter(member=member,group=group,scope_fund=unit_fund).update(revoked_at=timezone.now())
+            with self.assertRaises(PermissionDenied):
+                confirm_entry(raw,unit_fund.pk,revoked,token)
+            with tenant_transaction(tid):
+                self.assertEqual(FinEntry.objects.filter(fund=unit_fund).count(),1)
+                self.assertEqual(month_snapshot(unit_fund,date(2026,3,1))["closing"],50)
+                self.assertEqual(FinEntryRevision.objects.filter(action="create").count(),4)
             with tenant_transaction(other):
                 self.assertFalse(FinEntry.objects.exists())
 
@@ -9159,6 +9180,10 @@ class RegistrationTests(TransactionTestCase):
                 AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,starts_at=now,
                     scope_type="fund",scope_fund=unit_fund)
             post("expense",expense,25,"2026-04-02")
+            # TC-FIN-08j/11d: the paying side must not create a receiving-side entry.
+            with tenant_transaction(tid):
+                self.assertFalse(FinEntry.objects.filter(fund=unit_fund).exists())
+            self.assertEqual(fund_report(raw,fid,date(2026,4,1),date(2026,4,30))["totals"]["expense"],25)
             support={"request_id":str(uuid.uuid4()),"event_date":"2026-04-02","kind":"income",
                 "category_id":support_category.pk,"amount":25,"method":"cash","content":"Fixture support"}
             confirm_entry(raw,unit_fund.pk,support,preview_entry(raw,unit_fund.pk,support)["token"])
