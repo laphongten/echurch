@@ -8592,11 +8592,18 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 source=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="age",name="Old band fixture")
                 target=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="age",name="Receiving band fixture")
-                current=AgeRuleVersion.objects.create(tenant_id=tid,number=1,state="current",effective_on=today)
+                # TC-BN-10f: an already closed department may retain historical rules,
+                # but is never a destination for the scheduled worker.
+                closed=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="age",
+                    name="Closed historical band fixture",active=False)
+                retired_version=AgeRuleVersion.objects.create(tenant_id=tid,number=1,state="retired",
+                    effective_on=today-timedelta(days=1))
+                historical_rule=AgeRule.objects.create(tenant_id=tid,version=retired_version,department=closed,min_age=0)
+                current=AgeRuleVersion.objects.create(tenant_id=tid,number=2,state="current",effective_on=today)
                 AgeRule.objects.create(tenant_id=tid,version=current,department=source,min_age=0,max_age=40)
                 AgeRule.objects.create(tenant_id=tid,version=current,department=target,min_age=41)
-                draft=AgeRuleVersion.objects.create(tenant_id=tid,number=2,state="draft",
-                    retiring_department_ids=[source.pk])
+                draft=AgeRuleVersion.objects.create(tenant_id=tid,number=3,state="draft",
+                    retiring_department_ids=[source.pk,closed.pk])
                 AgeRule.objects.create(tenant_id=tid,version=draft,department=target,min_age=0)
                 cycle=AgeCycle.objects.create(tenant_id=tid,notice_date=today,cutoff_date=cutoff,actor=owner)
                 def member(code,birth,state):
@@ -8620,16 +8627,25 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 self.assertEqual(list(BnMembership.objects.order_by("pk").values()),original_members)
                 self.assertEqual(AgeCandidate.objects.get(person_id=ready).target_department_id,target.pk)
+                self.assertFalse(AgeCandidate.objects.filter(target_department=closed).exists())
+                # Synthetic stale projection: the worker must recalculate rather than
+                # trust a formerly suggested department that is now inactive.
+                AgeCandidate.objects.filter(person_id=ready).update(target_department=closed)
             with patch("django.utils.timezone.localdate",return_value=effective):
                 self.assertEqual(run_tenant_age_day(tid)["status"],"completed")
                 with tenant_transaction(tid):
                     self.assertEqual(AgeRuleVersion.objects.get(pk=current.pk).state,"retired")
                     self.assertEqual(list(AgeRule.objects.filter(version=current).order_by("pk").values()),original)
-                    self.assertEqual(AgeRuleVersion.objects.get(state="current").retiring_department_ids,[source.pk])
+                    self.assertEqual(AgeRuleVersion.objects.get(state="current").retiring_department_ids,[source.pk,closed.pk])
                     self.assertEqual(select_department(tid,20),target.pk)
                     self.assertEqual(BnMembership.objects.get(person_id=ready,valid_to__isnull=True).department_id,target.pk)
                     self.assertEqual(BnMembership.objects.get(person_id=ready,department=source).valid_to,effective)
                     self.assertEqual(AgeMove.objects.get(candidate__person_id=ready).result,"success")
+                    self.assertEqual(AgeCandidate.objects.get(person_id=ready).target_department_id,target.pk)
+                    self.assertFalse(AgeCandidate.objects.filter(target_department=closed).exists())
+                    self.assertFalse(BnMembership.objects.filter(department=closed).exists())
+                    self.assertFalse(OrganizationUnit.objects.get(pk=closed.pk).active)
+                    self.assertTrue(AgeRule.objects.filter(pk=historical_rule.pk,version=retired_version,department=closed).exists())
                     self.assertEqual(AgeMove.objects.get(candidate__person_id=missing).result,"exception")
                     for pid in (missing,inactive):
                         self.assertEqual(BnMembership.objects.get(person_id=pid,valid_to__isnull=True).department_id,source.pk)
@@ -8637,7 +8653,7 @@ class RegistrationTests(TransactionTestCase):
                     self.assertTrue(OrganizationUnit.objects.get(pk=source.pk).active)
                     self.assertEqual(list(Fund.objects.order_by("pk").values()),original_funds)
                     following=draft_for(tid)
-                    self.assertEqual(following.retiring_department_ids,[source.pk])
+                    self.assertEqual(following.retiring_department_ids,[source.pk,closed.pk])
                     self.assertTrue(coverage(tid,following))
                     self.assertFalse(AgeRule.objects.filter(version=following,department=source).exists())
 
