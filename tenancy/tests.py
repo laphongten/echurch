@@ -8890,6 +8890,17 @@ class RegistrationTests(TransactionTestCase):
             for fid in (fixed.pk,construction.pk):
                 with self.assertRaises(ValidationError):
                     preview(raw,fid,"opening",opening)
+            # TC-FIN-05c: deactivate a used category without changing current or historical entries.
+            with tenant_transaction(tid):
+                before=list(FinEntry.objects.order_by("pk").values())
+                revisions=list(FinEntryRevision.objects.order_by("pk").values())
+            category_edit={"name":replacement.name,"position":"0","active":False}
+            token=preview(raw,fixed.pk,"category_update",category_edit,category_id=replacement.pk)["token"]
+            confirm(raw,fixed.pk,"category_update",category_edit,token,category_id=replacement.pk)
+            with tenant_transaction(tid):
+                self.assertFalse(FinCategory.objects.get(pk=replacement.pk).active)
+                self.assertEqual(list(FinEntry.objects.order_by("pk").values()),before)
+                self.assertEqual(list(FinEntryRevision.objects.order_by("pk").values()),revisions)
             for cid in (category.pk,replacement.pk):
                 with self.assertRaises(ValidationError):
                     preview(raw,fixed.pk,"category_delete",{},category_id=cid)
@@ -9264,6 +9275,8 @@ class RegistrationTests(TransactionTestCase):
         from accounts.security import new_token
         from finance.models import FinCategory, FinEntry, FinEntryRevision
         from finance.privacy import entry_detail, entry_history, receipt_read_allowed
+        from finance.reports import fund_report
+        from finance.ledger import preview_entry, preview_change
         from tenancy.scope_policy import Scope, scoped_access
 
         owner, stranger = [self.pending("finance-privacy-"+k) for k in ("owner","other")]
@@ -9281,6 +9294,8 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(tid):
                 member=TenantAccount.objects.get(account=owner)
                 fund=Fund.objects.get(kind="self_support")
+                fund.start_date=date(2026,1,1)
+                fund.save(update_fields=["start_date"])
                 category=FinCategory.objects.create(tenant_id=tid,fund=fund,kind="income",name="Receipt")
                 entry=FinEntry.objects.create(tenant_id=tid,fund=fund,category=category,code="Fixture",
                     event_date=date(2026,1,1),kind="income",amount=10,method="cash",
@@ -9289,7 +9304,7 @@ class RegistrationTests(TransactionTestCase):
                     sequence=1,action="create",actor=owner,after={"amount":10,"content":"Sensitive fixture",
                     "note":"Sensitive note","request_digest":"internal fixture"})
                 group=PermissionGroup.objects.create(tenant_id=tid,name="Privacy fixture",scope_types=["fund"])
-                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.view",field_group="")
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.monitor",field_group="")
                 AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
                     starts_at=now,scope_type="fund",scope_fund=fund)
             def grant(action,field=""):
@@ -9301,6 +9316,18 @@ class RegistrationTests(TransactionTestCase):
                     return receipt_read_allowed(principal,scope)
             with self.assertRaises(PermissionDenied):
                 entry_detail(raw,fund.pk,entry.pk)
+            # TC-FIN-02c/11g: monitor-only may read totals but neither detail nor mutations.
+            self.assertEqual(fund_report(raw,fund.pk,date(2026,1,1),date(2026,1,31))["totals"]["income"],10)
+            with self.assertRaises(PermissionDenied):
+                preview_entry(raw,fund.pk,{})
+            with self.assertRaises(PermissionDenied):
+                preview_change(raw,fund.pk,entry.pk,"cancel",{"expected_version":1,"reason":"Fixture"})
+            with self.assertRaises(PermissionDenied):
+                entry_history(raw,fund.pk,entry.pk)
+            with tenant_transaction(tid):
+                self.assertEqual(FinEntry.objects.get(pk=entry.pk).status,"effective")
+                self.assertEqual(FinEntryRevision.objects.count(),1)
+            grant("finance.view")
             grant("finance.detail")
             with self.assertRaises(PermissionDenied):
                 entry_detail(raw,foreign.pk,entry.pk)
@@ -9645,7 +9672,7 @@ class RegistrationTests(TransactionTestCase):
             confirm_transfer_change, preview_settlement, confirm_settlement, preview_reprocess, confirm_reprocess)
         from finance.periods import month_snapshot, preview_period, confirm_period
         from finance.unit_settlement import preview_unit_settlement, confirm_unit_settlement, financial_closure_ready
-        from finance.ledger import preview_entry, confirm_entry
+        from finance.ledger import preview_entry, confirm_entry, preview_change
         from .models import OrganizationUnit
 
         owner=self.pending("finance-revise-owner")
@@ -9716,7 +9743,14 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(month_snapshot(target,day.replace(day=1))["closing"],0)
             entry={"request_id":str(uuid.uuid4()),"event_date":day.isoformat(),"kind":"expense",
                    "category_id":expense.pk,"amount":150,"method":"cash","content":"Fixture"}
-            confirm_entry(raw,season.pk,entry,preview_entry(raw,season.pk,entry)["token"])
+            eid=confirm_entry(raw,season.pk,entry,preview_entry(raw,season.pk,entry)["token"])
+            # TC-FIN-07c: payload cannot directly change the fund of an existing entry.
+            edit_entry={"expected_version":1,"reason":"Fixture","event_date":day.isoformat(),
+                "category_id":expense.pk,"amount":150,"method":"cash","content":"Fixture"}
+            with self.assertRaises(ValidationError):
+                preview_change(raw,season.pk,eid,"edit",dict(edit_entry,fund_id=source.pk))
+            with tenant_transaction(tid):
+                self.assertEqual(FinEntry.objects.get(pk=eid).fund_id,season.pk)
             settle={"request_id":str(uuid.uuid4()),"fixed_id":target.pk,"event_date":day.isoformat(),"reason":"Deficit"}
             with self.assertRaises(ValidationError):
                 preview_settlement(raw,season.pk,settle)
@@ -9749,6 +9783,14 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(Fund.objects.get(pk=season.pk).state,"closed")
                 self.assertEqual(month_snapshot(season,day.replace(day=1))["closing"],0)
                 self.assertFalse(financial_closure_ready(unit_fund))
+            # TC-FIN-06h: even an existing create/edit grant cannot write a closed season.
+            with self.assertRaises(PermissionDenied):
+                preview_entry(raw,season.pk,dict(entry,request_id=str(uuid.uuid4())))
+            with self.assertRaises(PermissionDenied):
+                preview_change(raw,season.pk,eid,"edit",edit_entry)
+            with tenant_transaction(tid):
+                self.assertEqual(FinEntry.objects.filter(fund=season).count(),1)
+                self.assertEqual(FinEntry.objects.get(pk=eid).version,1)
             unit_data={"close_date":day.isoformat(),"reason":"Unit closure fixture"}
             with self.assertRaises(ValidationError):
                 preview_unit_settlement(raw,unit_fund.pk,unit_data)
