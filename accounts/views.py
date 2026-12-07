@@ -1315,6 +1315,7 @@ def age_overview(request):
         except ValidationError as exc:
             error = exc.messages[0]
             if table_post:
+                data["table_proof"]=request.POST.get("table_proof","")
                 for row in data["primary_rows"]:
                     for field,key in (("min_age","min"),("max_age","max")):
                         row[field]=request.POST.get(f"{key}_{row['id']}",row[field])
