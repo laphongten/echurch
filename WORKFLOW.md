@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — #219 diagnostic load 47824674164 in_progress, ordinary PASS; #222 query optimization `9623e4b` CI 47825643784/Excel 47825643938 in_progress; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — #222 merged `754487e`, main CI 47826815919 in_progress; #219 baseline load 47824674164 in_progress; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo yêu cầu chủ dự án 07/12/2026 (D-113); Auto-Approval, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -568,3 +568,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: #219 diagnostic head `f44383bc4f1fe168b090217e072054354ce81cfa` ordinary CI 47824674219 completed/success; load 47824674164 job 146647778305 still in_progress. Created [PR #222](https://github.com/laphongten/echurch/pull/222), branch `ta/ta-01-report-query-reduction`, base `ba64651e5ab614653a0b13102d1c0561e3c176dc`, head `9623e4b0e71c7d3e9befc71a038139065264fda2`: finance/reports.py combines conditional ledger aggregates, tenancy/people.py short-circuits empty CP permission intersections, tenancy/tests.py asserts unchanged projection and <=10 isolated ledger queries for initial/carry periods. CI 47825643784 and Excel capacity 47825643938 in_progress, no PASS/merge/performance claim yet. Next verify both #222 CI and #219 load, merge only eligible PRs and run combined constrained test on optimized code with same gates; no duplicate load while pending. 474 PASS/5 PARTIAL, TA-01 IN_PROGRESS, DEP-01 NOT_STARTED; no schema/dependency/production/cost or business/security policy change. [TA-01](docs/reports/TA-01.md), commit `cb7b0cda099b3c7ade55887b4e18f83c0e80c5b7`.
+
+
+- 07/12/2026: #222 head `9623e4b0e71c7d3e9befc71a038139065264fda2` ordinary 47825643784 job 146651166779 PASS, 131 tests/196.687s; Excel 47825643938 job 146651166613 PASS, paired p95 export 2.559s/preview 50.841s/confirm 71.591s, 40k exported/10k imported reconciled. Main affected blobs matched base, verified mergeable, squash merged `754487e60e76aba855120e910e5a06c6b5b3d02c`; all 3 main blobs match PR head. Main push CI 47826815919 in_progress. #219 `f44383bc` load 47824674164 in_progress, ordinary PASS; no final telemetry or merge. Next verify main CI and baseline #219; after baseline completes, integrate optimized main into existing #219 without force push and run identical constrained load. No duplicate baseline while active, no performance conclusion before measured evidence. TA-01 IN_PROGRESS, 474 PASS/5 PARTIAL, DEP-01 NOT_STARTED; no new code changes/schema/dependency/production/cost. [TA-01](docs/reports/TA-01.md), commit `d1f355509d436645c6f529278adbc6674a568b24`.
