@@ -9,6 +9,7 @@
 {% if can_export %}<button name="format" value="xlsx" formaction="{% url 'finance_overview_export' %}">Xuất Excel</button><button name="format" value="pdf" formaction="{% url 'finance_overview_export' %}">Xuất PDF</button><button name="format" value="print" formaction="{% url 'finance_overview_export' %}">Bản in</button>{% endif %}
 </form>
 {% if report %}
+<p>Cảnh báo hiện tại đến {{ report.alerts_as_of }}; số liệu thu–chi theo kỳ {{ start }} đến {{ end }}. Cảnh báo không tự sửa hoặc khóa sổ.</p>
 <h2>{% if report.church.complete %}Tổng Hội Thánh{% else %}Hội Thánh — phạm vi một phần{% endif %}</h2>
 <p>Không bao gồm quỹ độc lập của các đơn vị.</p>
 {% if church_amounts %}<dl>{% for item in church_amounts %}<dt>{{ item.label }}</dt><dd>{{ item.value|default_if_none:"Chưa có dữ liệu" }} VNĐ</dd>{% endfor %}</dl>{% else %}<p>Chưa có dữ liệu được phép xem.</p>{% endif %}
