@@ -2576,23 +2576,6 @@ def reports_export_view(request):
 
 @never_cache
 @require_http_methods(["GET"])
-def reports_population_detail_view(request):
-    from django import forms
-    from tenancy.statistics import population_detail
-    if any(key not in ("scope","day","state","page") or len(request.GET.getlist(key))!=1 for key in request.GET):
-        raise PermissionDenied()
-    with account_access(raw_session(request)) as principal:
-        try:
-            day=forms.DateField().clean(request.GET.get("day",timezone.localdate().isoformat()))
-            detail=population_detail(principal,day,selection=request.GET.get("scope","all"),
-                state=request.GET.get("state","all"),page=request.GET.get("page"))
-        except ValidationError:
-            return HttpResponse("Bộ lọc chi tiết không hợp lệ.",status=400)
-    return render(request,"accounts/report_population_detail.html",{"detail":detail})
-
-
-@never_cache
-@require_http_methods(["GET"])
 def reports_leadership_detail_view(request):
     from django import forms
     from urllib.parse import urlencode
@@ -2615,3 +2598,20 @@ def reports_leadership_detail_view(request):
     detail["query"]=urlencode([(k,v) for k,v in request.GET.items() if k!="page"])
     detail["back_query"]=urlencode({"scope":detail["unit_id"] or "all","group":"Nhân sự điều hành","day":detail["as_of"]})
     return render(request,"accounts/report_leadership_detail.html",{"detail":detail})
+
+
+@never_cache
+@require_http_methods(["GET"])
+def reports_population_detail_view(request):
+    from django import forms
+    from tenancy.statistics import population_detail
+    if any(key not in ("scope","day","state","page") or len(request.GET.getlist(key))!=1 for key in request.GET):
+        raise PermissionDenied()
+    with account_access(raw_session(request)) as principal:
+        try:
+            day=forms.DateField().clean(request.GET.get("day",timezone.localdate().isoformat()))
+            detail=population_detail(principal,day,selection=request.GET.get("scope","all"),
+                state=request.GET.get("state","all"),page=request.GET.get("page"))
+        except ValidationError:
+            return HttpResponse("Bộ lọc chi tiết không hợp lệ.",status=400)
+    return render(request,"accounts/report_population_detail.html",{"detail":detail})
