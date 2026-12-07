@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — D-115 VPS preflight confirms old dev/prod source, separate routes and DBs; prepare isolated TA instance from CI-green daedc09, owner-assisted setup and HTTPS smoke pending; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — D-115 isolated VPS source daedc09 installed, Python/pip PASS; next fresh echurch_ta DB migration and runtime RLS guard, then HTTPS smoke; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo D-113/D-115; D-114 short-first trên VPS thử nghiệm cô lập; Auto-Approval, synthetic development/test, không public |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -652,3 +652,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: preflight confirms existing dev/prod baseline `c1aef413`, dev clean, dev role non-super/non-bypass, 10 tables, dev Caddy loopback, backup unit success. Preserve existing data and services; isolated TA instance preparation from CI-green `daedc09` with fresh database, role separation and separate loopback HTTPS ports; owner execution pending. [TA-01](docs/reports/TA-01.md), commit `f2d21ec406544a814eeb04a88a0157eb36dfbf25`. No production/CI load/cost change.
+
+
+- 07/12/2026: owner screenshot confirms isolated TA-01 source `daedc09`, Python 3.12.3, pip check PASS, 167 MB under echurchadmin. Initial root venv attempt failed; retained incomplete root checkout. Next fresh DB/role setup and runtime RLS guard, then HTTPS smoke. [TA-01](docs/reports/TA-01.md), commit `25b43edb897afefb3947e4f62ea8a95e5765c835`. No existing DB/service changes.
