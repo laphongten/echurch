@@ -10182,7 +10182,7 @@ class RegistrationTests(TransactionTestCase):
                         normalized_name="detail "+code,gender=gender,address="Fixture")
                     common=dict(tenant_id=tid,person=person,actor=owner,valid_from=day)
                     PersonCapacity.objects.create(**common,kind="official")
-                    MemberState.objects.create(**common,state=state)
+                    MemberState.objects.create(**common,state=state,reason="Fixture" if state=="inactive" else "")
                     BnMembership.objects.create(**common,department=bn,kind="primary")
                     PersonVersion.objects.create(tenant_id=tid,person=person,actor=owner,action="intake",
                         effective_on=day,sequence=1,after={"full_name":"Old "+code,"member_code":code,"gender":gender})
