@@ -2338,11 +2338,27 @@ class RegistrationTests(TransactionTestCase):
                 create_grant(raw, foreign_member.pk, group.pk)
             with self.assertRaises(PermissionDenied):
                 create_grant(raw, member.pk, foreign_group.pk)
-            create_grant(raw, member.pk, group.pk)
+            successor_id=create_grant(raw, member.pk, group.pk,reason="Successor transfer fixture")
             with self.assertRaises(ValidationError):
                 revoke_grant(raw, bootstrap.pk, "Successor not enrolled")
             TotpDevice.objects.create(account=other, encrypted_secret="fixture", confirmed_at=now)
             revoke_grant(raw, bootstrap.pk, "Successor enrolled")
+            # TC-USR-03d: successful handover preserves both grant records and audit evidence.
+            from .models import AuditEvent
+            with tenant_transaction(tid):
+                previous=AccessGrant.objects.get(pk=bootstrap.pk)
+                successor=AccessGrant.objects.get(pk=successor_id)
+                self.assertIsNotNone(previous.revoked_at)
+                self.assertIsNone(successor.revoked_at)
+                self.assertEqual(successor.member_id,member.pk)
+                created=AuditEvent.objects.get(action="access.grant",object_kind="access_grant",object_id=str(successor_id),result="success")
+                revoked=AuditEvent.objects.get(action="access.revoke",object_kind="access_grant",object_id=str(bootstrap.pk),result="success")
+                self.assertEqual(created.actor_id,first.pk)
+                self.assertEqual(created.after["member_id"],member.pk)
+                self.assertEqual(created.reason,"Successor transfer fixture")
+                self.assertIsNone(revoked.before["revoked_at"])
+                self.assertEqual(revoked.after["revoked_at"],previous.revoked_at.isoformat())
+                self.assertEqual(revoked.reason,"Successor enrolled")
 
     def test_invite_new_existing_replay_revocation_and_cross_tenant(self):
         from accounts.models import AuthSession, TotpDevice
@@ -5663,8 +5679,17 @@ class RegistrationTests(TransactionTestCase):
             edit("spiritual",{"belief_date":"2025-01-01","baptism_date":"2025-02-01","new_believer":True})
             with self.assertRaises(ValidationError):
                 confirm_edit(op_raw,pk,"contact",contact,token)
+            before_recorded=timezone.now()
             edit("contact",{"address":"New fixture address","phone":"0100000000"})
             with tenant_transaction(tid):
+                # TC-TH-14a: the contact version carries values before/after and both time axes.
+                event=PersonVersion.objects.filter(person_id=pk).order_by("-sequence").first()
+                self.assertEqual(event.before["address"],"Old fixture address")
+                self.assertEqual(event.after["address"],"New fixture address")
+                self.assertEqual(event.effective_on.isoformat(),day)
+                self.assertGreaterEqual(event.recorded_at,before_recorded)
+                self.assertLessEqual(event.recorded_at,timezone.now())
+                self.assertEqual(event.actor_id,operator.pk)
                 self.assertEqual(Person.objects.get(pk=pk).member_code,code)
                 self.assertEqual(BnMembership.objects.get(person_id=pk,valid_to__isnull=True).department_id,child)
                 self.assertEqual(BnMembership.objects.filter(person_id=pk).count(),2)
@@ -6851,6 +6876,14 @@ class RegistrationTests(TransactionTestCase):
             confirm(op_raw,pk,successor,preview(op_raw,pk,successor)["token"])
             self.assertFalse(detail(op_raw,pk,1)["waiting"])
             self.assertEqual(family_summary(op_raw),waiting)
+            # TC-TH-15i/j: death is recorded, no automatic successor, then explicit succession retains history.
+            from .models import PersonVersion
+            with tenant_transaction(tid):
+                self.assertTrue(MemberState.objects.filter(person_id=child1,state="deceased",valid_to__isnull=True).exists())
+                self.assertTrue(PersonVersion.objects.filter(person_id=child1,action="person.state",effective_on=timezone.localdate()).exists())
+                self.assertEqual(FamilyRepresentative.objects.filter(family_id=pk,valid_to__isnull=True).count(),1)
+                self.assertEqual(FamilyRepresentative.objects.get(family_id=pk,valid_to__isnull=True).member.person_id,mother)
+                self.assertTrue(FamilyRepresentative.objects.filter(family_id=pk,member__person_id=child1,valid_to__isnull=False).exists())
             with tenant_transaction(tid):
                 self.assertEqual(Family.objects.get(pk=pk).code,stable)
             for declaration,number,expected in (("no","",(1,0,0)),("unknown","",(0,1,0))):
