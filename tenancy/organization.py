@@ -241,6 +241,7 @@ def unit_detail(raw, unit_id):
                 "id": unit.pk, "kind": unit.kind, "kind_label": unit.get_kind_display(), "active":True,
                 "fields": values(unit, BASE_FIELDS), "can_edit": can(principal, "org.update", unit),
                 "can_attendance": attendance_scope(principal,unit) is not None,
+                "can_disable":all(can(principal,a) for a in ("org.view","org.update","org.disable")),
                 "closure_blockers": closure_blockers(principal,unit) if can(principal,"org.view") and can(principal,"org.update") else None}
 
 
@@ -334,3 +335,55 @@ def confirm_disable_unit(raw,unit_id,data,token):
             after={"active":False,"effective_on":proof["effective_on"],"fund_id":proof["fund"],
                    "settlement_sequence":proof["settlement_sequence"]})
         return unit.pk
+
+
+def prepare_disable_subgroup(principal,unit,subgroup_id,data):
+    from django.db.models import Max
+    from finance.ledger import digest
+    from .models import Subgroup, AgeCycle
+    if not all(can(principal,a) for a in ("org.view","org.update","org.disable")):
+        raise PermissionDenied()
+    cleaned=clean_fields(DisableUnitForm(data),data)
+    if cleaned["effective_on"]!=timezone.localdate():
+        raise ValidationError("Chỉ xác nhận ngừng tại ngày thực hiện.")
+    unit=OrganizationUnit.objects.select_for_update().filter(pk=unit.pk,tenant_id=principal.tenant_id,
+        kind="bn",active=True).first()
+    if not unit:
+        raise PermissionDenied()
+    subgroup=Subgroup.objects.select_for_update().filter(pk=subgroup_id,tenant_id=principal.tenant_id,
+        department=unit,active=True).first()
+    if not subgroup:
+        raise PermissionDenied()
+    blocks=closure_blockers(principal,unit,subgroup)
+    if subgroup.mode=="age" and AgeCycle.objects.filter(tenant_id=principal.tenant_id,state="running").exists():
+        blocks.append("Cần hoàn thành kỳ Tiễn–Đón đang chạy.")
+    if blocks:
+        return subgroup,cleaned,blocks,None
+    proof={"tenant":principal.tenant_id,"actor":principal.account_id,"unit":unit.pk,"subgroup":subgroup.pk,
+           "name":subgroup.name,"mode":subgroup.mode,"effective_on":cleaned["effective_on"].isoformat(),
+           "reason_digest":digest(cleaned["reason"]),
+           "audit_marker":AuditEvent.objects.filter(tenant_id=principal.tenant_id).aggregate(last=Max("pk"))["last"]}
+    return subgroup,cleaned,[],proof
+
+
+def preview_disable_subgroup(raw,unit_id,subgroup_id,data):
+    from django.core import signing
+    with authorized(raw,["org.view","org.update","org.disable"],unit_id=unit_id) as (principal,unit):
+        _,_,blocks,proof=prepare_disable_subgroup(principal,unit,subgroup_id,data)
+        return {"blockers":blocks,"token":signing.dumps(proof,salt="org-subgroup-disable") if proof else None}
+
+
+def confirm_disable_subgroup(raw,unit_id,subgroup_id,data,token):
+    from .external_people import check_token
+    with authorized(raw,["org.view","org.update","org.disable"],unit_id=unit_id) as (principal,unit):
+        subgroup,cleaned,blocks,proof=prepare_disable_subgroup(principal,unit,subgroup_id,data)
+        if blocks:
+            raise ValidationError("Ban con chưa đủ điều kiện ngừng.")
+        check_token(token,"org-subgroup-disable",proof)
+        subgroup.active=False
+        subgroup.save(update_fields=["active"])
+        AuditEvent.objects.create(tenant_id=principal.tenant_id,actor_id=principal.account_id,
+            action="org.disable",object_kind="subgroup",object_id=str(subgroup.pk),
+            result="success",reason=cleaned["reason"],before={"active":True},
+            after={"active":False,"department_id":unit.pk,"effective_on":proof["effective_on"]})
+        return subgroup.pk

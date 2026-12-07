@@ -2287,3 +2287,46 @@ def unit_leadership_view(request,unit_id):
                     pass
             return render(request,"organization/unit_leadership.html",context,status=400)
     return render(request,"organization/unit_leadership.html",context)
+
+
+@never_cache
+@require_http_methods(["GET","POST"])
+@sensitive_post_parameters()
+def organization_disable(request,unit_id,subgroup_id=None):
+    from tenancy.organization import (authorized,can,closure_blockers,DisableUnitForm,
+        preview_disable_unit,confirm_disable_unit,preview_disable_subgroup,confirm_disable_subgroup)
+    from tenancy.models import Subgroup
+    from django.utils import timezone
+    raw=raw_session(request)
+    with authorized(raw,["org.view","org.update","org.disable"],unit_id=unit_id) as (principal,unit):
+        if not all(can(principal,a) for a in ("org.view","org.update","org.disable")):
+            raise PermissionDenied()
+        group=None
+        if subgroup_id is not None:
+            group=Subgroup.objects.filter(tenant_id=principal.tenant_id,department=unit,pk=subgroup_id,active=True).first()
+            if not group:
+                raise PermissionDenied()
+        blockers=closure_blockers(principal,unit,group)
+        name=group.name if group else unit.name
+        kind=unit.kind
+    form=DisableUnitForm(request.POST if request.method=="POST" else None,initial={"effective_on":timezone.localdate()})
+    preview=None
+    if request.method=="POST":
+        if set(request.POST)-set(form.fields)-{"csrfmiddlewaretoken","preview"}:
+            raise PermissionDenied()
+        if form.is_valid():
+            data={key:request.POST[key] for key in form.fields}
+            args=(raw,unit_id,subgroup_id,data) if subgroup_id is not None else (raw,unit_id,data)
+            try:
+                if request.POST.get("preview"):
+                    (confirm_disable_subgroup if subgroup_id is not None else confirm_disable_unit)(*args,request.POST["preview"])
+                    if subgroup_id is not None:
+                        return redirect("department_detail",department_id=unit_id)
+                    return redirect("organization_unit_detail",unit_id=unit_id)
+                preview=(preview_disable_subgroup if subgroup_id is not None else preview_disable_unit)(*args)
+                blockers=preview["blockers"]
+            except ValidationError as exc:
+                form.add_error(None,exc)
+    return render(request,"organization/disable.html",{"form":form,"name":name,"is_subgroup":subgroup_id is not None,
+        "blockers":blockers,"preview":preview,"unit_id":unit_id,"kind":kind},
+        status=400 if request.method=="POST" and form.errors else 200)

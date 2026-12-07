@@ -542,6 +542,8 @@ def department_detail(raw, department_id, page=None, *, result_cycle=None, resul
         notice=scheduled_preview(principal,unit=unit,page=page) if member_scope(principal,unit) is not None else None
         return {"results":age_results(principal,unit=unit,cycle_id=result_cycle,page=result_page),"notice":notice,"closure_blockers":closure_blockers(principal,unit) if can_review_closure else None,
             "can_review_closure":can_review_closure,
+            "can_disable":can_review_closure and can(principal,"org.disable"),
+            "inactive_groups":list(Subgroup.objects.filter(tenant_id=principal.tenant_id,department=unit,active=False).order_by("name","pk").values("id","name","mode")) if history_scope(principal,unit) is not None else [],
             "can_leadership":field_allowed(principal,unit,"person.view","identity"),
             "id": unit.pk, "name": unit.name, "mode": unit.department_mode,
             "current": rows.get((current.pk if current else None, None)), "draft": rows.get((draft.pk if draft else None, None)),
