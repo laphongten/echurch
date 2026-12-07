@@ -11,8 +11,8 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — D-115 real VPS short pilot service PASS, mixed HTTPS FAIL (14.18 req/s, CPU 99.24%, p95 23–26s); targeted authorization/query diagnosis, no 30min run; 474 PASS/5 PARTIAL |
-| Phạm vi được giao | TA-01 theo D-113/D-115; D-114 short-first trên VPS thử nghiệm cô lập; Auto-Approval, synthetic development/test, không public |
+| Resume Task | TA-01 — D-116 MVP 50 tenants/50 sessions/5 req/s sustained, 20 req/s burst; query optimization branch ta/ta-01-mvp-query-efficiency pending CI; update #219 VPS harness before new short run, no 30min until short PASS; 474 PASS/5 PARTIAL |
+| Phạm vi được giao | TA-01 theo D-113/D-115/D-116; D-114 short-first trên VPS thử nghiệm cô lập; Auto-Approval, synthetic development/test, không public |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
 | Mốc kiểm định | Theo [ROADMAP Development Planning](docs/ROADMAP.md#kế-hoạch-development-planning-và-implementation-mvp-d-107), [DP-01](docs/reports/DP-01.md) và AGENTS.md |
@@ -664,3 +664,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 08/12/2026 04:39 ICT: real VPS #219 short pilot seed/service PASS; HTTP FAIL 1200/1200 successful, 14.18 req/s, scheduled p95 23–26s, CPU 99.24%, zero 5xx/deadlocks, 120 writes reconciled, tenant isolation PASS. Next targeted auth/query overhead diagnosis preserving locks/security; D-114 blocks 30min, no new CI load/paid upgrade/production. [TA-01](docs/reports/TA-01.md), commit `2d4253a92dc6f8478a2d0bf9f7181505c7a8f38f`.
+
+- 08/12/2026 — Owner requested reduced verification level to 50 and code optimization. Interpreted as 50 tenants/50 active sessions (previous 100 sessions), 5 req/s sustained and 20 req/s short burst per preceding proposal; preserve 100k people/500k entries, mix, p95/security and all 479 TC. Branch `ta/ta-01-mvp-query-efficiency`, base `3451b72d894d079647ede87a8e0691eb42f79a76`, code/test head `d4772d4aeaa7261dbde9bda28920f6f9504a1d4a`: remove redundant live fund authorization in dashboard immediately before `_fund_alerts` (which still authorizes); restrict new-believer projection query to permitted page rows, skip entirely if none; regression checks denied spiritual field absent and no corresponding SQL for scoped user. CI and performance improvement not yet verified. Next: ordinary CI, reconcile with open #219 without losing its changes or failed evidence, adjust isolated VPS harness to D-116 and validate scheduler/seed/count/mix/burst; no duplicate synthetic CI load, 60s PASS required before 30min, no direct VPS access in chat. No production/schema/dependency/cost change. TA-01 IN_PROGRESS, 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. [TA-01](docs/reports/TA-01.md).
