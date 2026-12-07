@@ -1358,10 +1358,43 @@ class RegistrationTests(TransactionTestCase):
                 prior_accounts=list(TenantAccount.objects.order_by("pk").values())
                 owner.refresh_from_db()
                 credential_before=owner.password
+            from .models import AuditEvent, PersonVersion
+            from .unit_offices import snapshot
+            with tenant_transaction(tid):
+                audit_before=set(AuditEvent.objects.filter(object_kind="unit_office_assignment").values_list("pk",flat=True))
+                versions_before=set(PersonVersion.objects.filter(action__in=("leadership.assign","leadership.end")).values_list("pk",flat=True))
+                old_snapshot=snapshot(UnitOfficeAssignment.objects.get(pk=changed))
+            started=timezone.now()
             run(cp,"end",changed,end)
             treasurer=run(cp,"assign",None,assign(people[0],"treasurer"))
             successor=run(cp,"replace",treasurer,assign(people[1],"treasurer"))
+            finished=timezone.now()
             with tenant_transaction(tid):
+                events=list(AuditEvent.objects.filter(object_kind="unit_office_assignment").exclude(pk__in=audit_before).order_by("pk"))
+                self.assertEqual([(e.action,e.object_id,e.after["operation"]) for e in events],[
+                    ("leadership.end",str(changed),"end"),("leadership.assign",str(treasurer),"assign"),
+                    ("leadership.assign",str(successor),"replace")])
+                closed=snapshot(UnitOfficeAssignment.objects.get(pk=changed))
+                replaced=snapshot(UnitOfficeAssignment.objects.get(pk=treasurer))
+                active=snapshot(UnitOfficeAssignment.objects.get(pk=successor))
+                self.assertEqual(events[0].before,{"unit_office":old_snapshot})
+                self.assertEqual(events[0].after,{"closed":closed,"new":None,"operation":"end"})
+                self.assertEqual(events[1].before,{"unit_office":None})
+                self.assertIsNone(events[1].after["closed"])
+                initial=events[1].after["new"]
+                self.assertEqual(initial,dict(replaced,valid_to=None,to_sequence=None))
+                self.assertEqual(events[2].before,{"unit_office":initial})
+                self.assertEqual(events[2].after,{"closed":replaced,"new":active,"operation":"replace"})
+                for event in events:
+                    self.assertEqual((event.tenant_id,event.actor_id,event.result),(tid,owner.pk,"success"))
+                    self.assertTrue(started<=event.created_at<=finished)
+                    for secret in (raw,digest,credential_before):
+                        self.assertNotIn(secret,str((event.before,event.after,event.reason)))
+                versions=list(PersonVersion.objects.filter(action__in=("leadership.assign","leadership.end")).exclude(pk__in=versions_before))
+                self.assertEqual(len(versions),4)
+                self.assertTrue(all(v.actor_id==owner.pk and v.tenant_id==tid and v.effective_on==day for v in versions))
+                self.assertEqual({v.person_id for v in versions if v.after.get("unit_office")==active},{people[1].pk})
+                self.assertEqual({v.person_id for v in versions if v.after.get("closed")==replaced},{people[0].pk})
                 self.assertIsNotNone(UnitOfficeAssignment.objects.get(pk=treasurer).valid_to)
                 self.assertEqual(UnitOfficeAssignment.objects.get(pk=successor).person_id,people[1].pk)
                 self.assertEqual(list(Fund.objects.filter(pk=fund.pk).values()),prior_fund)
