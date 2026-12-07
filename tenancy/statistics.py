@@ -1455,6 +1455,8 @@ def export_dashboard(p, dashboard):
     from .models import Tenant
     if not dashboard_export_allowed(p,dashboard):
         raise PermissionDenied()
+    from .context import admit_excel_work
+    admit_excel_work()
     grants=set(effective_grants(p.tenant_id,p.member_id,timezone.now()).values_list("pk",flat=True))
     section=dashboard["sections"][0]
     rows=section["rows"]
