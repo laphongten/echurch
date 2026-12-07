@@ -196,10 +196,15 @@ def fund_report(raw, fund_id, start=None, end=None, *, period=None, year=None,
         raise
 
 
-def _finance_overview(principal, start, end, *, export=False):
+def _finance_overview(principal, start, end, *, export=False, unit_id=None):
     """Filter each exact fund before any totals; export can narrow scope."""
     funds = Fund.objects.filter(tenant_id=principal.tenant_id).filter(
         Q(start_date__lte=end) | Q(start_date__isnull=True)).order_by("pk")
+    if unit_id is not None:
+        if type(unit_id) is not int or unit_id <= 0:
+            raise PermissionDenied()
+        # Restrict before any aggregation, not after computing church totals.
+        funds = funds.filter(kind=Fund.Kind.UNIT, unit_id=unit_id)
     church, units = [], []
     church_complete = True
     for fund in funds:
@@ -504,6 +509,54 @@ def settlement_report(raw, fund_id):
             session.last_seen = timezone.now()
             session.save(update_fields=["last_seen"])
             return report
+    except PermissionDenied:
+        SecurityEvent.objects.create(account_id=actor, action="access.denied", result="denied")
+        raise
+
+
+def _finance_dashboard(principal, start, end, *, unit_id=None):
+    """Shared read-only U10/U08 finance projection; exact fund authorization.
+
+    Selected-period amounts use the same ledger projection as detail/export.
+    Alerts are explicitly current, not a claim about the historical period.
+    A unit dashboard never computes or returns church or other-unit totals.
+    """
+    data = _finance_overview(principal, start, end, unit_id=unit_id)
+    data["unit_id"] = unit_id
+    data["alerts_as_of"] = timezone.localdate().isoformat()
+    visible = data["church"]["funds"] + data["units"]
+    funds = Fund.objects.filter(tenant_id=principal.tenant_id,
+        pk__in=[row["fund_id"] for row in visible]).in_bulk()
+    for row in visible:
+        fund = funds.get(row["fund_id"])
+        if fund is None or not can_report(principal, fund):
+            raise PermissionDenied()
+        row["alerts"] = _fund_alerts(principal, fund)["warnings"]
+    if unit_id is not None:
+        data["church"] = None
+    return data
+
+
+def finance_dashboard(raw, start=None, end=None, *, unit_id=None, period=None,
+                      year=None, number=None):
+    """Authorized dashboard summaries and current warnings, no detail/export."""
+    actor = None
+    try:
+        with resolved_session(raw) as (principal, session, _, _):
+            actor = principal.account_id
+            if period is None:
+                if year is not None or number is not None:
+                    raise ValidationError("Chọn kỳ báo cáo.")
+                start, end = dates(start, end)
+            else:
+                # Full-program reports remain exact-fund reports.
+                if period == "program":
+                    raise ValidationError("Chọn quỹ phát sinh để xem toàn chương trình.")
+                start, end = selected_dates(None, period, year, number, start, end)
+            data = _finance_dashboard(principal, start, end, unit_id=unit_id)
+            session.last_seen = timezone.now()
+            session.save(update_fields=["last_seen"])
+            return data
     except PermissionDenied:
         SecurityEvent.objects.create(account_id=actor, action="access.denied", result="denied")
         raise
