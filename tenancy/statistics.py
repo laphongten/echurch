@@ -1007,6 +1007,9 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
                 rows = metrics(d,[("total","Tín Hữu chính thức"),("missing_state","Thiếu trạng thái")])
                 rows += metrics(d["states"],[("active","Đang sinh hoạt"),("inactive","Ngưng sinh hoạt"),("deceased","Qua đời")])
                 add("Tín Hữu",d,rows)
+                if group in ("all","Tín Hữu") and population_detail_allowed(p,selection,day):
+                    for row,key in zip(rows,("all","missing","active","inactive","deceased")):
+                        row["detail_state"]=key
             d = permitted(lambda:_demographic_summary(p,day,branch=branch,state=state,prayer_start=prayer_start,prayer_end=prayer_end,**filters)) if group in ("all","Nhân khẩu và mới tin Chúa") else None
             if d is not None:
                 rows = metrics(d,[("selected_total","Tín Hữu theo bộ lọc"),("filter_unknown","Thiếu dữ liệu bộ lọc")])
@@ -1161,3 +1164,54 @@ def export_dashboard(p, dashboard):
                "filters":{key:str(value) if value is not None else None for key,value in dashboard["filters"].items()},
                "format":"xlsx","rows":len(rows)})
     return payload
+
+
+def population_detail_allowed(p, selection, day):
+    """A report summary is never a grant to enumerate its source people."""
+    church=Scope("church",p.tenant_id)
+    if selection=="all":
+        authority=church
+    else:
+        if not isinstance(selection,str) or not selection.isdigit():
+            return False
+        unit=OrganizationUnit.objects.filter(tenant_id=p.tenant_id,pk=int(selection),
+            kind="cp",active=True).first()
+        if not unit:
+            return False
+        authority=church if all(permission_tuple_exists(p,church,a) for a in ("report.view","org.view")) else Scope("unit",unit.pk)
+    rights=[("report.view",""),("report.detail",""),("report.detail","identity"),
+        ("report.detail","state"),("person.view","identity"),("person.view","state")]
+    if authority.kind=="unit":
+        rights.append(("org.view",""))
+    if day<timezone.localdate():
+        rights.append(("audit.view","history"))
+    return all(permission_tuple_exists(p,authority,a,f) for a,f in rights)
+
+
+def population_detail(p, day, *, selection="all", state="all", page=None):
+    """Exact same official population and effective states as summary counts."""
+    from django.core.paginator import Paginator
+    if type(day) is not date or day>timezone.localdate() or state not in ("all","active","inactive","deceased","missing"):
+        raise ValidationError("Bộ lọc chi tiết không hợp lệ.")
+    if selection not in dict(dashboard_choices(p)) or not population_detail_allowed(p,selection,day):
+        raise PermissionDenied()
+    branch="church" if selection=="all" else int(selection)
+    people,_,authority=_population(p,day,branch)
+    states=effective_rows(MemberState,p.tenant_id,day).filter(person_id__in=people.values("pk"))
+    ambiguous=states.values("person_id").annotate(n=Count("pk")).filter(n__gt=1)
+    valid=states.exclude(person_id__in=ambiguous.values("person_id"))
+    if state=="missing":
+        people=people.exclude(pk__in=valid.values("person_id"))
+    elif state!="all":
+        people=people.filter(pk__in=valid.filter(state=state).values("person_id"))
+    pager=Paginator(people.order_by("pk"),50)
+    result=pager.get_page(page)
+    batch=Person.objects.filter(tenant_id=p.tenant_id,pk__in=[person.pk for person in result.object_list])
+    names=_field_values(p,batch,day,"full_name")
+    codes=_field_values(p,batch,day,"member_code")
+    status=dict(valid.filter(person_id__in=batch.values("pk")).values_list("person_id","state"))
+    result.object_list=[{"name":names.get(person.pk) or "Không đủ dữ liệu",
+        "code":codes.get(person.pk) or "Không đủ dữ liệu","state":status.get(person.pk,"missing")}
+        for person in result.object_list]
+    return {"page":result,"as_of":day.isoformat(),"selection":selection,
+            "scope_label":dict(dashboard_choices(p))[selection],"state":state}
