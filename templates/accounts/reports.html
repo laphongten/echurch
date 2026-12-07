@@ -14,10 +14,10 @@
 {% for section in dashboard.sections %}
 <section class="panel">
 <h2>{{ section.title }}</h2>
+{% if section.membership_links %}<details><summary>Xem chi tiết theo chỉ tiêu</summary><ul>{% for link in section.membership_links %}<li><a href="{{ link.url }}">{{ link.title }} ({{ link.value }})</a></li>{% endfor %}</ul></details>{% endif %}
 {% if section.partial %}<p>Phạm vi một phần; không phải tổng đầy đủ Hội Thánh.</p>{% endif %}
 {% if section.incomplete %}<p role="status">Có dữ liệu chưa đủ để đối chiếu.</p>{% endif %}
 {% if section.note %}<p>{{ section.note }}</p>{% endif %}
-{% if section.membership_links %}<details><summary>Xem chi tiết theo chỉ tiêu</summary><ul>{% for link in section.membership_links %}<li><a href="{{ link.url }}">{{ link.title }} ({{ link.value }})</a></li>{% endfor %}</ul></details>{% endif %}
 {% if section.rows %}<dl>{% for row in section.rows %}<dt>{{ row.label }}</dt><dd>{{ row.value }}</dd>{% endfor %}</dl>{% else %}<p>Không có dòng dữ liệu trong phạm vi.</p>{% endif %}
 </section>
 {% endfor %}
