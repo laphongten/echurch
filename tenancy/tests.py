@@ -2555,6 +2555,20 @@ class RegistrationTests(TransactionTestCase):
             TotpDevice.objects.create(account=reviewer, encrypted_secret="fixture", confirmed_at=now)
             session.second_factor_at = now
             session.save(update_fields=["second_factor_at"])
+            # A confirmed second factor alone is not a platform review grant.
+            platform_grant = PlatformGrant.objects.get(account=reviewer, action_code="platform.registration.review")
+            PlatformGrant.objects.filter(pk=platform_grant.pk).update(revoked_at=now)
+            self.assertEqual(client.get("/platform/registrations/", secure=True).status_code, 403)
+            self.assertEqual(client.get(f"/platform/registrations/{second.request_id}/", secure=True).status_code, 403)
+            with self.assertRaises(PermissionDenied):
+                review_registration(raw, second.request_id, approve=True, reason="Fixture unauthorized review",
+                    evidence_kind="confirmation", evidence_reference="Fixture reference",
+                    independent_channel="Fixture confirmation", verified=True)
+            second.refresh_from_db()
+            self.assertEqual(second.state, Registration.State.REVIEW)
+            self.assertIsNone(second.activated_tenant_id)
+            self.assertFalse(RegistrationReview.objects.exists())
+            PlatformGrant.objects.filter(pk=platform_grant.pk).update(revoked_at=None)
             overview = client.get("/platform/", secure=True)
             self.assertEqual(overview.context["registration_counts"], {"activated": 1, "review": 1})
             self.assertEqual(overview.context["account_counts"], {"active": 1})

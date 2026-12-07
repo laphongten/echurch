@@ -154,6 +154,27 @@ class SessionAndTotpTests(TestCase):
         with transaction.atomic():
             self.assertIsNone(locked_session(raw, admin=False))
 
+    def test_session_idle_and_absolute_exact_boundaries(self):
+        from .sessions import valid_session
+        raw = self.login()
+        session = AuthSession.objects.get(digest=token_digest(raw))
+        now = timezone.now()
+        for admin, idle, absolute in (
+            (True, timedelta(minutes=30), timedelta(hours=12)),
+            (False, timedelta(hours=2), timedelta(hours=24)),
+        ):
+            with self.subTest(admin=admin):
+                session.created_at = now - absolute + timedelta(microseconds=1)
+                session.last_seen = now - idle + timedelta(microseconds=1)
+                self.assertTrue(valid_session(session, self.user, admin=admin, now=now))
+                session.last_seen = now - idle
+                self.assertFalse(valid_session(session, self.user, admin=admin, now=now))
+                session.last_seen = now
+                session.created_at = now - absolute
+                self.assertFalse(valid_session(session, self.user, admin=admin, now=now))
+                session.created_at = now - absolute + timedelta(microseconds=1)
+                self.assertTrue(valid_session(session, self.user, admin=admin, now=now))
+
     def test_totp_encryption_replay_and_recovery(self):
         with override_settings(ECHURCH_TOTP_KEY=Fernet.generate_key().decode()):
             raw = self.login()
