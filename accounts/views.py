@@ -2450,6 +2450,46 @@ def organization_delete_unused(request,unit_id):
         status=400 if request.method=="POST" and form.errors else 200)
 
 
+@never_cache
+@require_http_methods(["GET"])
+def reports_membership_detail_view(request):
+    from django import forms
+    from urllib.parse import urlencode
+    from tenancy.statistics import membership_detail
+    class DetailFilter(forms.Form):
+        kind=forms.ChoiceField(choices=[("cp","CP"),("bn","BN")])
+        scope=forms.CharField(max_length=19)
+        day=forms.DateField()
+        state=forms.ChoiceField(required=False,choices=[(v,v) for v in ("active","inactive","deceased","all")])
+        metric=forms.ChoiceField(required=False,choices=[(v,v) for v in ("members","primary","supplement","unassigned","subgroup")])
+        subgroup=forms.IntegerField(required=False,min_value=1,max_value=9223372036854775807)
+        gender=forms.ChoiceField(required=False,choices=[("",""),("male","Nam"),("female","Nữ")])
+        age_min=forms.IntegerField(required=False,min_value=0,max_value=9999)
+        age_max=forms.IntegerField(required=False,min_value=0,max_value=9999)
+        new_believer=forms.ChoiceField(required=False,choices=[("",""),("yes","Có"),("no","Không")])
+        page=forms.IntegerField(required=False,min_value=1)
+    if any(key not in DetailFilter.base_fields or len(request.GET.getlist(key))!=1 for key in request.GET):
+        raise PermissionDenied()
+    form=DetailFilter(request.GET)
+    if not form.is_valid():
+        return HttpResponse("Bộ lọc chi tiết không hợp lệ.",status=400)
+    with account_access(raw_session(request)) as principal:
+        values=dict(form.cleaned_data)
+        values["selection"]=values.pop("scope")
+        values["state"]=values["state"] or "active"
+        values["metric"]=values["metric"] or "members"
+        try:
+            detail=membership_detail(principal,**values)
+        except ValidationError:
+            return HttpResponse("Bộ lọc hoặc dữ liệu chi tiết không hợp lệ.",status=400)
+    detail["query"]=urlencode([(k,v) for k,v in request.GET.items() if k!="page"])
+    back={"group":"Chi Phái" if detail["kind"]=="cp" else "Ban Ngành và Ban con",
+        "scope":"all" if detail["kind"]=="cp" else detail["selection"],
+        "day":detail["as_of"],"state":detail["state"],**detail["filters"]}
+    detail["back_query"]=urlencode({k:v for k,v in back.items() if v is not None and v!=""})
+    return render(request,"accounts/report_membership_detail.html",{"detail":detail})
+
+
 def _reports_form(data, choices):
     from django import forms
     class ReportFilter(forms.Form):
