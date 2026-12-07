@@ -5111,6 +5111,31 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(list(Fund.objects.order_by("pk").values()),funds_before)
                 self.assertEqual(list(Person.objects.order_by("pk").values()),people_before)
                 self.assertEqual(list(CpMembership.objects.order_by("pk").values()),links_before)
+            # TC-BN-10f: after normal promotion, a retired band is excluded
+            # from the current rule set even for new manual and Excel intakes.
+            from .models import AgeRuleVersion
+            with tenant_transaction(tid):
+                retired=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="age",
+                    name="Retired intake band fixture",active=False)
+                version=AgeRuleVersion.objects.get(state="current")
+                version.retiring_department_ids=[retired.pk]
+                version.save(update_fields=["retiring_department_ids"])
+                existing_links=list(BnMembership.objects.order_by("pk").values())
+            manual_data={**data,"full_name":"After retirement manual fixture","phone":"",
+                "address":"After retirement manual address","new_believer":False}
+            manual_id=confirm_intake(op_raw,manual_data,preview_intake(op_raw,manual_data)["token"])
+            after_blob=excel([{"full_name":"After retirement Excel fixture","gender":"Nữ",
+                "address":"After retirement Excel address","birth_date":"2000-01-01"}])
+            after_preview=preview_import(op_raw,after_blob)
+            self.assertEqual(after_preview["count"],1)
+            self.assertEqual(confirm_import(op_raw,after_blob,after_preview["token"],["2"],[])["saved"],1)
+            with tenant_transaction(tid):
+                excel_id=Person.objects.get(full_name="After retirement Excel fixture").pk
+                for person_id in (manual_id,excel_id):
+                    self.assertEqual(BnMembership.objects.get(person_id=person_id,valid_to__isnull=True).department_id,department)
+                self.assertFalse(BnMembership.objects.filter(department=retired).exists())
+                self.assertEqual(list(BnMembership.objects.exclude(person_id__in=[manual_id,excel_id]).order_by("pk").values()),existing_links)
+                self.assertFalse(OrganizationUnit.objects.get(pk=retired.pk).active)
             revoke_grant(raw,import_grant,"Import fixture complete")
             revoke_grant(raw,cp_grant,"Intake fixture complete")
             revoke_grant(raw,grant,"Fixture revoke")
