@@ -225,5 +225,90 @@ jobs:
           PY
           docker exec "$PG_CONTAINER" dropdb -U echurch_ci echurch_ci_restore
 
+      - name: Verify real loopback HTTPS and redirect (synthetic CI only)
+        env:
+          DJANGO_TRUST_PROXY: "0"
+          DJANGO_SETTINGS_MODULE: config.settings
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+            -addext subjectAltName=DNS:localhost -keyout "$work/tls.key" -out "$work/tls.crt" >/dev/null 2>&1
+          CI_TLS_DIR="$work" python <<'PY'
+          import http.client
+          import os
+          import ssl
+          import threading
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          from wsgiref.simple_server import make_server, WSGIRequestHandler
+          from django.core.wsgi import get_wsgi_application
+          from django.conf import settings
+
+          assert not settings.DEBUG and settings.SECURE_SSL_REDIRECT
+          assert settings.SECURE_PROXY_SSL_HEADER is None
+          app = get_wsgi_application()
+          root = Path(os.environ["CI_TLS_DIR"])
+          server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+          server_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+          server_ctx.load_cert_chain(root / "tls.crt", root / "tls.key")
+          client_ctx = ssl.create_default_context(cafile=str(root / "tls.crt"))
+
+          class QuietHandler(WSGIRequestHandler):
+              def log_message(self, *args):
+                  pass
+
+          def application(environ, start_response):
+              environ["wsgi.url_scheme"] = "https"
+              return app(environ, start_response)
+
+          with make_server("127.0.0.1", 0, app, handler_class=QuietHandler) as plain_server, \
+               make_server("127.0.0.1", 0, application, handler_class=QuietHandler) as https:
+              https.socket = server_ctx.wrap_socket(https.socket, server_side=True)
+              workers = [threading.Thread(target=s.serve_forever, daemon=True) for s in (plain_server, https)]
+              for worker in workers:
+                  worker.start()
+              try:
+                  insecure = http.client.HTTPConnection("localhost", plain_server.server_port, timeout=10)
+                  # Untrusted forwarded header cannot bypass redirection.
+                  insecure.request("GET", "/auth/login/", headers={"X-Forwarded-Proto": "https"})
+                  response = insecure.getresponse()
+                  assert response.status == 301
+                  target = urlsplit(response.getheader("Location"))
+                  assert target.scheme == "https" and target.hostname == "localhost" and target.path == "/auth/login/"
+                  assert not response.getheader("Set-Cookie")
+                  response.read()
+                  insecure.close()
+
+                  secure = http.client.HTTPSConnection("localhost", https.server_port, context=client_ctx, timeout=10)
+                  secure.request("GET", "/auth/login/")
+                  response = secure.getresponse()
+                  assert response.status == 200
+                  assert response.getheader("Strict-Transport-Security") == "max-age=3600"
+                  csrf = [v for k, v in response.getheaders() if k.lower() == "set-cookie" and v.startswith("csrftoken=")]
+                  assert len(csrf) == 1 and "Secure" in csrf[0] and "SameSite=Lax" in csrf[0]
+                  assert response.read()
+                  secure.close()
+
+                  # The same endpoint must reject an untrusted certificate by default.
+                  untrusted = http.client.HTTPSConnection("localhost", https.server_port, timeout=10)
+                  try:
+                      untrusted.request("GET", "/auth/login/")
+                  except ssl.SSLCertVerificationError:
+                      pass
+                  else:
+                      raise AssertionError("Untrusted certificate accepted")
+                  finally:
+                      untrusted.close()
+                  print("Loopback TLS handshake, certificate validation, redirect, HSTS and CSRF cookie verified")
+              finally:
+                  for server in (plain_server, https):
+                      server.shutdown()
+                  for worker in workers:
+                      worker.join(timeout=5)
+          PY
+
       - name: Run tests
         run: python manage.py test --noinput
