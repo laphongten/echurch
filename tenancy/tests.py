@@ -6911,10 +6911,16 @@ class RegistrationTests(TransactionTestCase):
             from .families import preview as preview_family,confirm as confirm_family
             from .models import Family,FamilyMember,FamilyRepresentative
             family_group=create_business_group(raw,"Capacity family fixture","church",[
-                ("person.view","family"),("family.view","family"),("family.manage","family"),("person.search","identity")])
+                ("person.view","family"),("family.view","family"),("family.manage","family"),("person.search","identity"),
+                ("report.view",""),("family.stats","family")])
             family_grant=create_grant(raw,member.pk,family_group)
             family_data={"name":"Capacity family fixture","declaration":"unknown","roster":original_code+" | representative"}
             family_pk=confirm_family(op_raw,None,family_data,preview_family(op_raw,None,family_data)["token"])
+            # TC-STAT-09m: count the household while its sole official member remains eligible.
+            from .families import family_summary
+            from .models import FamilyVersion
+            before=family_summary(op_raw,state="all")
+            self.assertEqual((before["total"],before["linked_people"],before["stats"]["unknown"]),(1,1,1))
             from .models import DeaconMembership,BtsAssignment,DeaconWarning,UnitOfficeRole,UnitOfficeAssignment,UnitOfficeWarning
             with tenant_transaction(tid):
                 bn_role=UnitOfficeRole.objects.create(tenant_id=tid,unit_id=dept,kind="head",name="Trưởng Ban",normalized_name="trưởng ban",actor_id=operator.pk)
@@ -6933,6 +6939,8 @@ class RegistrationTests(TransactionTestCase):
                 current_state=MemberState.objects.get(person_id=new_pk,valid_to__isnull=True)
                 self.assertEqual((current_state.state,current_state.reason,current_state.note),("inactive","Chuyển Hội Thánh khác",""))
                 self.assertEqual(current_state.valid_from.isoformat(),day)
+            inactive_summary=family_summary(op_raw,state="all")
+            self.assertEqual((inactive_summary["total"],inactive_summary["linked_people"]),(1,1))
             preview=preview_demotion(op_raw,new_pk,demote)
             self.assertEqual(preview["bases"],2)
             self.assertTrue(preview["review_church_leadership"])
@@ -6963,12 +6971,19 @@ class RegistrationTests(TransactionTestCase):
                 self.assertIsNone(base_eligibility(tid,Person.objects.get(pk=new_pk),timezone.localdate()))
                 self.assertFalse(FamilyMember.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
                 self.assertFalse(FamilyRepresentative.objects.filter(family_id=family_pk,valid_to__isnull=True).exists())
-                self.assertIsNotNone(Family.objects.get(pk=family_pk).closed_on)
+                self.assertEqual(Family.objects.get(pk=family_pk).closed_on,timezone.localdate())
+                closure_version=FamilyVersion.objects.get(family_id=family_pk,action="family.capacity")
+                self.assertEqual(closure_version.effective_on,timezone.localdate())
+                self.assertIsNone(closure_version.before["closed_on"])
+                self.assertEqual(closure_version.after["closed_on"],day)
                 self.assertFalse(CpMembership.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
                 self.assertFalse(BnMembership.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
                 self.assertFalse(SubgroupMembership.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
                 self.assertEqual(NewBelieverPeriod.objects.filter(person_id=new_pk,valid_to__isnull=True).count(),1)
                 self.assertEqual(BaseAttendance.objects.filter(person_id=new_pk,valid_to__isnull=True).count(),2)
+            after=family_summary(op_raw,state="all")
+            self.assertEqual((after["total"],after["linked_people"],after["stats"]["unknown"]),(0,0,0))
+            self.assertIsNone(after["stats"]["rate"])
             self.assertEqual(list_people(op_raw,"","inactive",1)["page"].paginator.count,0)
             self.assertEqual(list_attendance(op_raw,dn,{"capacity":"external"})["page"].paginator.count,1)
             self.assertContains(client.get(f"/people/{new_pk}/history/",secure=True),"Hồ sơ bổ sung")
@@ -6993,6 +7008,7 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(BaseAttendance.objects.filter(person_id=new_pk,valid_to__isnull=True).count(),2)
                 self.assertEqual(PersonVersion.objects.filter(person_id=new_pk,action="person.change_capacity").count(),3)
                 self.assertFalse(FamilyMember.objects.filter(person_id=new_pk,valid_to__isnull=True).exists())
+            self.assertEqual(family_summary(op_raw,state="all")["total"],0)
             revoke_grant(raw,family_grant,"Capacity family fixture complete")
             revoke_grant(raw,promote_grant,"Promotion fixture done")
 
