@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Chi tiết Tín Hữu — eChurch.space{% endblock %}
+{% block content %}
+<section class="panel"><h1>Chi tiết Tín Hữu</h1>
+<p>Phạm vi: {{ detail.scope_label }} · Ngày thống kê: {{ detail.as_of }} · {{ detail.page.paginator.count }} người.</p>
+<p><a href="{% url 'reports' %}?scope={{ detail.selection|urlencode }}&amp;day={{ detail.as_of|urlencode }}">Quay lại báo cáo</a></p>
+<table><thead><tr><th>Mã Tín Hữu</th><th>Họ tên</th><th>Trạng thái</th></tr></thead><tbody>
+{% for row in detail.page.object_list %}<tr><td>{{ row.code }}</td><td>{{ row.name }}</td><td>{% if row.state == "active" %}Đang sinh hoạt{% elif row.state == "inactive" %}Ngưng sinh hoạt{% elif row.state == "deceased" %}Qua đời{% else %}Không đủ dữ liệu{% endif %}</td></tr>{% empty %}<tr><td colspan="3">Không có người trong phạm vi.</td></tr>{% endfor %}
+</tbody></table>
+{% if detail.page.has_previous %}<a href="?scope={{ detail.selection|urlencode }}&amp;day={{ detail.as_of }}&amp;state={{ detail.state }}&amp;page={{ detail.page.previous_page_number }}">Trang trước</a>{% endif %}
+Trang {{ detail.page.number }} / {{ detail.page.paginator.num_pages }}
+{% if detail.page.has_next %}<a href="?scope={{ detail.selection|urlencode }}&amp;day={{ detail.as_of }}&amp;state={{ detail.state }}&amp;page={{ detail.page.next_page_number }}">Trang sau</a>{% endif %}
+</section>
+{% endblock %}
