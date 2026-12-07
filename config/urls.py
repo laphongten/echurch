@@ -109,6 +109,7 @@ urlpatterns = [
     path("units/<int:unit_id>/attendance/manage/", views.base_attendance_view, name="base_attendance"),
     path("units/<int:unit_id>/attendance/external/create/", views.external_person_form, name="base_external_create"),
     path("units/<int:unit_id>/attendance/external/<int:person_id>/edit/", views.external_person_form, name="base_external_edit"),
+    path("units/<int:unit_id>/attendance/history/", views.base_closed_history_list, name="base_closed_history_list"),
     path("units/<int:unit_id>/attendance/<int:person_id>/history/", views.base_history_view, name="base_history"),
     path("platform/login/", views.login, {"platform": True}, name="platform_login"),
     path("platform/2fa/", views.factor, {"platform": True}, name="platform_factor"),

@@ -2361,3 +2361,11 @@ def department_age_retire(request,department_id,subgroup_id=None):
     return render(request,"organization/age_retire.html",{"form":form,"preview":preview,
         "name":target["name"],"is_subgroup":subgroup_id is not None,"department_id":department_id},
         status=400 if request.method=="POST" and form.errors else 200)
+
+
+@never_cache
+@require_http_methods(["GET"])
+def base_closed_history_list(request,unit_id):
+    from tenancy.base_attendance import closed_attendance_list
+    return render(request,"organization/base_closed_history.html",
+                  closed_attendance_list(raw_session(request),unit_id,request.GET.get("page")))

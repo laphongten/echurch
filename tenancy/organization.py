@@ -232,7 +232,12 @@ def closure_blockers(principal, unit, subgroup=None):
 def unit_detail(raw, unit_id):
     with authorized(raw, ["org.view"], unit_id=unit_id,include_inactive=True) as (principal, unit):
         if not unit.active:
-            return {"id":unit.pk,"kind":unit.kind,"kind_label":unit.get_kind_display(),
+            from .base_attendance import attendance_scope
+            from .people import allowed
+            return {"can_cp_history":unit.kind=="cp" and all(allowed(principal,a,f) for a,f in
+                        (("org.view",""),("person.view","identity"),("audit.view","history"))),
+                    "can_base_history":attendance_scope(principal,unit,history=True) is not None,
+                    "id":unit.pk,"kind":unit.kind,"kind_label":unit.get_kind_display(),
                     "active":False,"fields":values(unit,BASE_FIELDS),"can_edit":False,
                     "can_leadership":False,"can_attendance":False,"closure_blockers":None}
         from .base_attendance import attendance_scope
