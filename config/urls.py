@@ -101,6 +101,7 @@ urlpatterns = [
     path("units/create/<str:kind>/", views.organization_unit_create, name="organization_unit_create"),
     path("units/<int:unit_id>/", views.organization_unit_detail, name="organization_unit_detail"),
     path("units/<int:unit_id>/disable/", views.organization_disable, name="organization_unit_disable"),
+    path("units/<int:unit_id>/delete-unused/", views.organization_delete_unused, name="organization_delete_unused"),
     path("units/departments/<int:unit_id>/subgroups/<int:subgroup_id>/disable/", views.organization_disable, name="subgroup_disable"),
     path("units/<int:unit_id>/leadership/", views.unit_leadership_view, name="unit_leadership"),
     path("units/<int:unit_id>/attendance/", views.base_members_view, name="base_members"),

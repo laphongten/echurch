@@ -4054,6 +4054,39 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(client.get(cp_history_url,secure=True).status_code,403)
             self.assertEqual(client.get(reverse("base_closed_history_list",args=[closed_hn.pk]),secure=True).status_code,403)
             self.assertEqual(client.get(history_url,secure=True).status_code,403)
+            # Only unused CP/BN can be deleted; no cascade through dependencies.
+            from .organization import preview_delete_unused_unit
+            deletion={"reason":"Created by mistake fixture"}
+            fresh_cp=create_unit(op_raw,"cp",{"name":"Unused CP fixture"})
+            fresh_bn=create_department(op_raw,{"name":"Unused BN fixture","mode":"manual"})
+            with self.assertRaises(PermissionDenied):
+                preview_delete_unused_unit(op_raw,fresh_cp,deletion)
+            delete_gid=create_business_group(raw,"Unused unit delete fixture","church",[("org.delete","")])
+            delete_grant=create_grant(raw,member.pk,delete_gid)
+            for unit_id in (hn,dn):
+                with self.assertRaises(PermissionDenied):
+                    preview_delete_unused_unit(op_raw,unit_id,deletion)
+            for unit_id in (cp,bn):
+                result=preview_delete_unused_unit(op_raw,unit_id,deletion)
+                self.assertIsNone(result["token"])
+                self.assertTrue(result["blockers"])
+            for unit_id in (fresh_cp,fresh_bn):
+                delete_url=reverse("organization_delete_unused",args=[unit_id])
+                review=client.post(delete_url,deletion,secure=True)
+                self.assertEqual(review.status_code,200)
+                signed=review.context["preview"]["token"]
+                self.assertTrue(signed,review.context["preview"]["blockers"])
+                with tenant_transaction(tid):
+                    fund_id=Fund.objects.get(unit_id=unit_id).pk
+                    self.assertTrue(OrganizationUnit.objects.filter(pk=unit_id).exists())
+                self.assertEqual(client.post(delete_url,dict(reason="Different fixture",preview=signed),secure=True).status_code,400)
+                self.assertEqual(client.post(delete_url,dict(deletion,preview=signed),secure=True).status_code,302)
+                with tenant_transaction(tid):
+                    self.assertFalse(OrganizationUnit.objects.filter(pk=unit_id).exists())
+                    self.assertFalse(Fund.objects.filter(pk=fund_id).exists())
+                    self.assertTrue(AuditEvent.objects.filter(action="org.delete",object_id=str(unit_id)).exists())
+                self.assertEqual(client.get(delete_url,secure=True).status_code,403)
+            revoke_grant(raw,delete_grant,"Unused unit delete fixture complete")
             revoke_grant(raw,close_grant,"Closure fixture complete")
             revoke_grant(raw,extra_grant,"Organization person fixture complete")
             # Replace the church-scoped source with an exact CP-only grant.

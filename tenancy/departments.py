@@ -164,12 +164,14 @@ def configure_age(raw, department_id, data, subgroup_id=None):
         save_draft_rule(principal, unit, subgroup, cleaned)
 
 
-def coverage(tenant_id, version):
+def coverage(tenant_id, version, *, removing_department=None):
     """Return completeness of a specific version; never infer a gap is a match."""
     if not version:
         return False
-    bands = list(AgeRule.objects.filter(tenant_id=tenant_id, version=version, subgroup__isnull=True)
-        .select_related("department").order_by("min_age", "pk"))
+    query=AgeRule.objects.filter(tenant_id=tenant_id,version=version,subgroup__isnull=True)
+    if removing_department is not None:
+        query=query.exclude(department_id=removing_department)
+    bands=list(query.select_related("department").order_by("min_age","pk"))
     if not bands or any(r.department.kind != "bn" or not r.department.active or r.department.department_mode != "age" for r in bands):
         return False
     excluded=version.retiring_department_ids
@@ -185,6 +187,8 @@ def coverage(tenant_id, version):
     if version.state == "draft":
         expected = set(OrganizationUnit.objects.filter(tenant_id=tenant_id, kind="bn", active=True,
             department_mode="age").values_list("pk", flat=True))
+        if removing_department is not None:
+            expected.discard(removing_department)
         if expected-excluded != {r.department_id for r in bands}:
             return False
     next_age = 0
@@ -645,6 +649,7 @@ def department_detail(raw, department_id, page=None, *, result_cycle=None, resul
         return {"results":age_results(principal,unit=unit,cycle_id=result_cycle,page=result_page),"notice":notice,"closure_blockers":closure_blockers(principal,unit) if can_review_closure else None,
             "can_review_closure":can_review_closure,
             "can_disable":can_review_closure and can(principal,"org.disable"),
+            "can_delete":can(principal,"org.view") and can(principal,"org.delete"),
             "can_retire_rule":retirement_scope(principal),
             "retiring":bool(draft and unit.pk in draft.retiring_department_ids),
             "inactive_groups":list(Subgroup.objects.filter(tenant_id=principal.tenant_id,department=unit,active=False).order_by("name","pk").values("id","name","mode")) if history_scope(principal,unit) is not None else [],
