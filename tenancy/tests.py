@@ -9634,6 +9634,16 @@ class RegistrationTests(TransactionTestCase):
                 population_summary(raw,first)
             with tenant_transaction(tid):
                 grant=AccessGrant.objects.create(tenant_id=tid,member=member,group=church,issuer=owner,starts_at=now)
+            from django.test import Client
+            client=Client()
+            client.cookies["echurch_auth"]=raw
+            detail_url="/reports/population/"
+            self.assertEqual(client.get(detail_url,secure=True).status_code,403)
+            self.assertNotContains(client.get("/reports/",{"group":"Tín Hữu"},secure=True),detail_url)
+            with tenant_transaction(tid):
+                for action,field in (("report.detail",""),("report.detail","identity"),("report.detail","state"),("person.view","state")):
+                    GroupPermission.objects.create(tenant_id=tid,group=church,action_code=action,field_group=field)
+            self.assertEqual(client.get(detail_url,secure=True).status_code,403)
             from datetime import date
             from .statistics import demographic_summary
             from .models import NewBelieverPeriod
@@ -9660,6 +9670,20 @@ class RegistrationTests(TransactionTestCase):
                     after={"belief_date":first.isoformat(),"new_believer":False})
                 NewBelieverPeriod.objects.create(tenant_id=tid,person=mover,actor=owner,
                     valid_from=first,valid_to=moved,to_sequence=1)
+            current_detail=client.get(detail_url,{"state":"active"},secure=True)
+            self.assertContains(current_detail,"MOVER")
+            self.assertNotContains(current_detail,"EXTERNAL")
+            self.assertNotContains(current_detail,"DECEASED")
+            self.assertEqual(current_detail.context["detail"]["page"].paginator.count,2)
+            self.assertContains(client.get("/reports/",{"group":"Tín Hữu"},secure=True),detail_url)
+            self.assertEqual(client.get(detail_url,{"day":first.isoformat()},secure=True).status_code,403)
+            with tenant_transaction(tid):
+                GroupPermission.objects.create(tenant_id=tid,group=church,action_code="audit.view",field_group="history")
+            past_detail=client.get(detail_url,{"day":first.isoformat(),"scope":cp.pk},secure=True)
+            self.assertContains(past_detail,"Không đủ dữ liệu")
+            self.assertNotContains(past_detail,"MOVER")
+            self.assertEqual(past_detail.context["detail"]["page"].paginator.count,1)
+            self.assertEqual(client.get(detail_url,{"scope":foreign.pk},secure=True).status_code,403)
             old=demographic_summary(raw,first,prayer_start=first,prayer_end=first)
             self.assertEqual(old["gender"],{"male":0,"female":1,"missing":0,"unknown_history":1})
             self.assertEqual(old["ages"]["distribution"],{20:1})
@@ -9720,6 +9744,8 @@ class RegistrationTests(TransactionTestCase):
                 AccessGrant.objects.create(tenant_id=tid,member=member,group=scoped,issuer=owner,
                     starts_at=timezone.now(),scope_type="unit",scope_unit=cp)
             self.assertEqual(population_summary(raw,first,branch=cp.pk)["total"],1)
+            self.assertEqual(client.get(detail_url,{"scope":cp.pk},secure=True).status_code,403)
+            self.assertEqual(client.get(detail_url,secure=True).status_code,403)
             scoped_summary=demographic_summary(raw,first,branch=cp.pk)
             self.assertTrue(scoped_summary["partial_scope"])
             self.assertIsNone(scoped_summary["gender"])
@@ -9903,6 +9929,17 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(event.after["filters"]["gender"],"female")
             self.assertEqual(client.post("/reports/export/",dict(params,scope=str(women.pk)),secure=True).status_code,403)
             self.assertEqual(client.post("/reports/export/",dict(params,format="pdf"),secure=True).status_code,403)
+            from django.test import Client
+            csrf_client=Client(enforce_csrf_checks=True)
+            csrf_client.cookies["echurch_auth"]=raw
+            self.assertEqual(csrf_client.post("/reports/export/",params,secure=True).status_code,403)
+            with tenant_transaction(tid):
+                scoped.expires_at=timezone.now()
+                scoped.save(update_fields=["expires_at"])
+            self.assertEqual(client.post("/reports/export/",params,secure=True).status_code,403)
+            with tenant_transaction(tid):
+                scoped.expires_at=None
+                scoped.save(update_fields=["expires_at"])
             self.assertEqual(filtered["departments"][0]["members"],1)
             self.assertIsNone(filtered["church_total"])
             with self.assertRaises(PermissionDenied):
