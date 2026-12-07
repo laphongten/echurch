@@ -4320,12 +4320,41 @@ class RegistrationTests(TransactionTestCase):
                     self.assertEqual(PersonVersion.objects.get(person_id=pid).after["allocation_warning"],reason)
             for pid in (gap,overlap,missing):
                 self.assertTrue(person_detail(op_raw,pid)["warning"])
-            configure_age(op_raw, b, {"min_age": 12})
+            from .departments import save_primary_age_table, version_snapshot
+            table=overview(op_raw)
+            self.assertEqual([row["id"] for row in table["primary_rows"]],[a,b])
+            params={"table_proof":table["table_proof"],f"min_{a}":"0",f"max_{a}":"11",
+                f"min_{b}":"11",f"max_{b}":""}
+            with tenant_transaction(tid):
+                before=version_snapshot(tid,AgeRuleVersion.objects.get(state="draft"))
+            with self.assertRaises(ValidationError):
+                save_primary_age_table(op_raw,params)
+            with tenant_transaction(tid):
+                self.assertEqual(version_snapshot(tid,AgeRuleVersion.objects.get(state="draft")),before)
+            params[f"min_{b}"]="12"
+            with self.assertRaises(PermissionDenied):
+                save_primary_age_table(raw,params)
+            save_primary_age_table(op_raw,params)
+            with self.assertRaises(ValidationError):
+                save_primary_age_table(op_raw,params)
+            self.assertTrue(overview(op_raw)["valid"])
+            self.assertIsNone(overview(op_raw)["current"] or None)
+            with tenant_transaction(tid):
+                self.assertFalse(BnMembership.objects.exists())
             first_group = create_subgroup(op_raw, a, {"name": "Fixture group A", "mode": "age", "min_age": 0, "max_age": 5})
             second_group = create_subgroup(op_raw, a, {"name": "Fixture group B", "mode": "age", "min_age": 5, "max_age": 8})
             client = Client()
             client.cookies["echurch_auth"] = op_raw
             self.assertContains(client.get(f"/units/departments/{a}/", secure=True), "Fixture group A")
+            age_page=client.get("/settings/age/",secure=True)
+            self.assertContains(age_page,"Kiểm tra và lưu cấu hình dự kiến")
+            self.assertContains(age_page,f'name="min_{a}"')
+            self.assertNotContains(age_page,f'name="min_{manual}"')
+            stale=client.post("/settings/age/",dict(params,operation="primary_table"),secure=True)
+            self.assertContains(stale,"Cấu hình đã thay đổi")
+            self.assertEqual(stale.context["data"]["table_proof"],params["table_proof"])
+            self.assertContains(stale,'value="12"')
+
             preview = overview(op_raw)
             self.assertTrue(preview["valid"])
             with tenant_transaction(tid):
