@@ -2505,6 +2505,9 @@ def _reports_form(data, choices):
         age_max = forms.IntegerField(label="Tuổi đến",required=False,min_value=0,max_value=9999)
         new_believer = forms.ChoiceField(label="Mới tin Chúa",required=False,choices=[("","Tất cả"),("yes","Có"),("no","Không")])
         capacity = forms.ChoiceField(label="Tư cách tại cơ sở",required=False,choices=[("","Tất cả"),("official","Chính thức"),("external","Bên ngoài")])
+        leadership_role = forms.ChoiceField(label="Chức vụ điều hành",required=False,choices=[("","Tất cả"),("pastor","Quản nhiệm"),("assistant","Phụ tá"),("staff","Nhân sự"),("secretary","Thư ký"),("treasurer","Thủ quỹ"),("head","Trưởng / Người phụ trách"),("additional","Chức danh bổ sung")])
+        leadership_form = forms.ChoiceField(label="Hình thức phục vụ Mục vụ",required=False,choices=[("","Tất cả"),("unknown","Chưa khai báo"),("full_time","Toàn thời gian"),("part_time","Bán thời gian"),("volunteer","Tình nguyện")])
+        leadership_warning = forms.ChoiceField(label="Tình trạng cảnh báo điều hành",required=False,choices=[("","Mặc định chưa xử lý"),("pending","Chưa xử lý"),("resolved","Đã xử lý")])
         prayer_start = forms.DateField(label="Cầu nguyện từ ngày",required=False,widget=forms.DateInput(attrs={"type":"date"}))
         prayer_end = forms.DateField(label="Cầu nguyện đến ngày",required=False,widget=forms.DateInput(attrs={"type":"date"}))
     if any(key not in ReportFilter.base_fields and key!="csrfmiddlewaretoken" or len(data.getlist(key))!=1 for key in data):
@@ -2585,6 +2588,8 @@ def reports_leadership_detail_view(request):
         day = forms.DateField()
         kind = forms.ChoiceField(choices=[(v,v) for v in ("ministry","bcs","bts","unit")])
         unit_id = forms.IntegerField(required=False,min_value=1,max_value=9223372036854775807)
+        leadership_role = forms.ChoiceField(label="Chức vụ điều hành",required=False,choices=[("","Tất cả"),("pastor","Quản nhiệm"),("assistant","Phụ tá"),("staff","Nhân sự"),("secretary","Thư ký"),("treasurer","Thủ quỹ"),("head","Trưởng / Người phụ trách"),("additional","Chức danh bổ sung")])
+        leadership_form = forms.ChoiceField(label="Hình thức phục vụ Mục vụ",required=False,choices=[("","Tất cả"),("unknown","Chưa khai báo"),("full_time","Toàn thời gian"),("part_time","Bán thời gian"),("volunteer","Tình nguyện")])
         page = forms.IntegerField(required=False,min_value=1)
     if any(key not in DetailFilter.base_fields or len(request.GET.getlist(key))!=1 for key in request.GET):
         raise PermissionDenied()
@@ -2597,7 +2602,7 @@ def reports_leadership_detail_view(request):
         except ValidationError:
             return HttpResponse("Bộ lọc hoặc dữ liệu chi tiết không hợp lệ.",status=400)
     detail["query"]=urlencode([(k,v) for k,v in request.GET.items() if k!="page"])
-    detail["back_query"]=urlencode({"scope":detail["unit_id"] or "all","group":"Nhân sự điều hành","day":detail["as_of"]})
+    detail["back_query"]=urlencode({"scope":detail["unit_id"] or "all","group":"Nhân sự điều hành","day":detail["as_of"],"leadership_role":detail["leadership_role"],"leadership_form":detail["leadership_form"]})
     return render(request,"accounts/report_leadership_detail.html",{"detail":detail})
 
 
