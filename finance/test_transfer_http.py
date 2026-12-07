@@ -378,11 +378,13 @@ class FinanceTransferHTTPTests(TransactionTestCase):
                     fund.save(update_fields=["start_date","opening_amount"])
                 member = TenantAccount.objects.get(account=owner)
                 group = PermissionGroup.objects.create(tenant_id=tid,name="Transfer evidence fixture",scope_types=["fund"])
-                for action,field in (("finance.transfer",""),("finance.edit",""),("finance.edit","receipt"),
+                for action,field in (("finance.transfer",""),("finance.settle",""),("finance.edit",""),("finance.edit","receipt"),
                         ("finance.detail",""),("finance.detail","donor"),("finance.detail","receipt"),
                         ("file.download","receipt"),("audit.view","history"),("audit.view","receipt"),("audit.view","donor")):
                     GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
-                for fund in (source,target):
+                season = Fund.objects.create(tenant_id=tid,kind="season",name="Receipt settlement fixture",start_date=day,opening_amount=20)
+                zero = Fund.objects.create(tenant_id=tid,kind="season",name="Zero receipt fixture",start_date=day)
+                for fund in (source,target,season,zero):
                     AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
                         starts_at=now,scope_type="fund",scope_fund=fund)
             data = {"request_id":str(uuid.uuid4()),"target_id":target.pk,"event_date":day.isoformat(),
@@ -429,9 +431,13 @@ class FinanceTransferHTTPTests(TransactionTestCase):
             self.assertTrue(download_receipt(raw,source.pk,transfer,ids[0])["content"].startswith(b"\x89PNG"))
             with account_access(raw) as p:
                 self.assertGreater(quota(p)["used"],0)
-            retire = {"expected_version":2,"reason":"Fixture retirement","remove_ids":[ids[0]]}
-            token = preview_attach(raw,source.pk,transfer,retire,[])["token"]
-            confirm_attach(raw,source.pk,transfer,retire,[],token)
+            change_url = reverse("finance_transfer_receipt_change",args=[source.pk,transfer])
+            self.assertContains(client.get(change_url,secure=True),"Thêm / thay thế")
+            retire = {"expected_version":2,"reason":"Fixture retirement","remove":[str(ids[0])],
+                      "csrfmiddlewaretoken":client.cookies["csrftoken"].value}
+            preview = client.post(change_url,retire,secure=True)
+            self.assertContains(preview,"ngừng sử dụng 1 chứng từ")
+            self.assertEqual(client.post(change_url,dict(retire,preview=preview.context["preview"]["token"]),secure=True).status_code,302)
             self.assertEqual([r["id"] for r in list_receipts(raw,source.pk,transfer)],[first_receipt])
             with self.assertRaises(PermissionDenied):
                 download_receipt(raw,source.pk,transfer,ids[0])
@@ -441,6 +447,21 @@ class FinanceTransferHTTPTests(TransactionTestCase):
                 self.assertEqual(FundTransfer.objects.get(pk=transfer).version,3)
                 self.assertTrue(TransferReceipt.objects.get(pk=ids[0]).retired_at)
                 self.assertFalse(FinEntry.objects.exists())
+            settlement = reverse("finance_transfer_change",args=[season.pk,"settle"])
+            zero_url = reverse("finance_transfer_change",args=[zero.pk,"settle"])
+            fields = {"request_id":str(uuid.uuid4()),"fixed_id":str(source.pk),"event_date":day.isoformat(),
+                      "reason":"Fixture settlement","csrfmiddlewaretoken":client.cookies["csrftoken"].value}
+            self.assertContains(client.get(settlement,secure=True),"Chứng từ tùy chọn")
+            self.assertEqual(client.post(zero_url,dict(fields,fixed_id="",receipts=upload()),secure=True).status_code,400)
+            preview = client.post(settlement,dict(fields,receipts=upload()),secure=True)
+            self.assertContains(preview,"Đã kiểm tra 1 ảnh")
+            self.assertEqual(client.post(settlement,dict(fields,preview=preview.context["preview"]["token"],receipts=upload()),secure=True).status_code,302)
+            with tenant_transaction(tid):
+                season.refresh_from_db()
+                self.assertEqual(season.state,"closed")
+                settled=FundTransfer.objects.get(source=season,target=source)
+                self.assertEqual(TransferReceipt.objects.filter(transfer=settled).count(),1)
+                self.assertEqual((balance_at(source,day),balance_at(season,day)),(95,0))
                 replacement.revoked_at = timezone.now()
                 replacement.save(update_fields=["revoked_at"])
             with self.assertRaises(PermissionDenied):
