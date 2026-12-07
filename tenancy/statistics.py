@@ -927,3 +927,147 @@ def _leadership_summary(p, day=None, *, unit_id=None, service_form=None, role_ki
         "visible_multi_assignment_people":sum(n>=2 for n in assignments.values()),
         "complete":not any(row["people"] is None for row in unit_rows)}
 
+
+def dashboard_choices(p):
+    """Only choices with an effective report or exact-fund read grant."""
+    from finance.models import Fund
+    from finance.reports import can_report
+    church = Scope("church", p.tenant_id)
+    church_report = permission_tuple_exists(p, church, "report.view")
+    church_org = permission_tuple_exists(p, church, "org.view")
+    funds = [f for f in Fund.objects.filter(tenant_id=p.tenant_id) if can_report(p, f)]
+    fund_units = {f.unit_id for f in funds if f.unit_id}
+    choices = []
+    for unit in OrganizationUnit.objects.filter(tenant_id=p.tenant_id, active=True).order_by("kind","name","pk"):
+        scope = Scope("unit", unit.pk)
+        if unit.pk in fund_units or (church_report and church_org) or all(
+                permission_tuple_exists(p, scope, a) for a in ("report.view","org.view")):
+            choices.append((str(unit.pk), unit.name))
+    return ([("all","Toàn bộ phạm vi được phép")] + choices) if church_report or funds or choices else []
+
+
+def report_dashboard(p, day, *, selection="all"):
+    """U10 projections under the caller's authenticated tenant transaction.
+
+    Never invoke the public session wrappers inside this transaction.
+    Every section uses its own source permission and omits unauthorized data.
+    """
+    from .families import _family_summary
+    from .models import AgeCycle
+    from finance.reports import _finance_dashboard
+    if type(day) is not date or day > timezone.localdate():
+        raise ValidationError("Ngày báo cáo không hợp lệ.")
+    choices = dict(dashboard_choices(p))
+    if selection not in choices:
+        raise PermissionDenied()
+    unit = None if selection == "all" else OrganizationUnit.objects.get(tenant_id=p.tenant_id, pk=int(selection), active=True)
+    uid = unit.pk if unit else None
+    church = Scope("church", p.tenant_id)
+    historical = day < timezone.localdate()
+    church_history = not historical or permission_tuple_exists(p, church, "audit.view", "history")
+    sections = []
+    def metric(label, value):
+        return {"label":label,"value":value if value is not None else "Không đủ dữ liệu"}
+    def metrics(obj, pairs):
+        return [metric(label,obj.get(key)) for key,label in pairs]
+    def add(title, data, rows, *, note=""):
+        sections.append({"title":title,"rows":rows,"note":note,
+            "partial":data.get("partial_scope",False),"incomplete":data.get("complete") is False})
+    def permitted(fn):
+        try:
+            return fn()
+        except PermissionDenied:
+            return None
+    if unit is None or unit.kind == "cp":
+        branch = uid if unit else "church"
+        if unit or church_history:
+            d = permitted(lambda:_population_summary(p,day,branch=branch))
+            if d is not None:
+                rows = metrics(d,[("total","Tín Hữu chính thức"),("missing_state","Thiếu trạng thái")])
+                rows += metrics(d["states"],[("active","Đang sinh hoạt"),("inactive","Ngưng sinh hoạt"),("deceased","Qua đời")])
+                add("Tín Hữu",d,rows)
+            d = permitted(lambda:_demographic_summary(p,day,branch=branch))
+            if d is not None:
+                rows = metrics(d,[("selected_total","Đang sinh hoạt")])
+                if d["gender"] is not None:
+                    rows += metrics(d["gender"],[("male","Nam"),("female","Nữ"),("missing","Chưa khai giới tính"),("unknown_history","Thiếu lịch sử giới tính")])
+                if d["ages"] is not None:
+                    rows += metrics(d["ages"],[("missing","Thiếu ngày sinh"),("unknown_history","Thiếu lịch sử ngày sinh")])
+                    rows += [metric(str(age)+" tuổi",n) for age,n in sorted(d["ages"]["distribution"].items())]
+                if d["new_believers"] is not None:
+                    rows += metrics(d["new_believers"],[("count","Tín Hữu mới tin Chúa"),("unknown_history","Thiếu lịch sử phân loại")])
+                add("Nhân khẩu và mới tin Chúa",d,rows)
+    if unit is None:
+        # A church viewer needs the separate history grant for old totals.
+        d = permitted(lambda:_cp_overview(p,day)) if church_history else None
+        if d is not None:
+            rows = [metric(row["current_name"],row["active_count"]) for row in d["branches"]]
+            if not d["partial_scope"]:
+                rows += metrics(d,[("church_active","Đang sinh hoạt HT"),("outside_active","Ngoài Chi Phái"),("difference","Chênh lệch đối chiếu")])
+            add("Chi Phái",d,rows,note="Đang sinh hoạt; tên đơn vị hiện tại.")
+    if (unit is None and church_history) or (unit and unit.kind=="bn"):
+        d = permitted(lambda:_bn_overview(p,day,unit_id=uid))
+        if d is not None:
+            rows=[]
+            for row in d["departments"]:
+                label=row["current_name"]
+                rows += [metric(label+" — "+title,row.get(key)) for key,title in (
+                    ("members","Ban viên"),("primary","Ban chính"),("supplement","Bổ sung"),("unassigned","Chưa phân Ban con"),("unknown_group","Thiếu lịch sử Ban con"))]
+                rows += [metric(label+" / "+g["current_name"],g["members"]) for g in row["groups"]]
+            if not d["partial_scope"]:
+                rows += metrics(d,[("church_total","Tín Hữu HT đang sinh hoạt"),("primary_total","Ban chính theo tuổi"),("supplement_total","Phụ Nữ bổ sung"),("unclassified","Chưa phân Ban chính")])
+            add("Ban Ngành và Ban con",d,rows)
+        if not historical:
+            cycle=AgeCycle.objects.filter(tenant_id=p.tenant_id).order_by("-cutoff_date","-pk").first()
+            if cycle:
+                d=permitted(lambda:_age_cycle_statistics(p,cycle.pk,unit_id=uid))
+                if d is not None:
+                    data=d["projection"] or d["actual"]
+                    rows=[metric("Ngày giới hạn",d["cutoff"])]
+                    if data is not None:
+                        rows += metrics(data,[("primary_moves","Chuyển Ban chính"),("primary_out","Tiễn"),("primary_in","Đón"),("primary_group_moves","Chuyển Ban con"),("supplement_group_moves","Chuyển nhóm Phụ Nữ")])
+                        if d["actual"] is not None:
+                            rows+=metrics(data,[("success","Thành công"),("error","Lỗi"),("exception","Ngoại lệ"),("pending","Chưa xử lý")])
+                    else:
+                        rows.append(metric("Kết quả",None))
+                    add("Tiễn–Đón",d,rows,note="Dự kiến, không đổi hiện hành" if d["projection"] is not None else "Kết quả ghi nhận hoặc chưa có dữ liệu.")
+    if unit is None or unit.kind in ("hn","dn"):
+        d=permitted(lambda:_base_overview(p,day,unit_id=uid))
+        if d is not None:
+            rows=metrics(d,[("visible_unique","Người duy nhất"),("visible_relations","Lượt sinh hoạt cơ sở"),("visible_official","Chính thức"),("visible_external","Bên ngoài")])
+            for row in d["units"]:
+                rows += [metric(row["current_name"]+" — "+label,row[key]) for key,label in (("total","Tổng"),("official","Chính thức"),("external","Bên ngoài"))]
+            add("Hội Nhánh và Điểm Nhóm",d,rows,note="Không cộng vào tổng Tín Hữu HT.")
+    d=permitted(lambda:_leadership_summary(p,day,unit_id=uid))
+    if d is not None:
+        rows=metrics(d,[("visible_people","Người duy nhất"),("visible_assignments","Lượt chức vụ"),("visible_multi_assignment_people","Người kiêm nhiệm")])
+        if d["church"] is not None:
+            rows+=metrics(d["church"],[("ministry_people","Mục vụ"),("bcs_people","Ban Chấp Sự"),("bts_people","Ban Trị Sự")])
+            if d["church"]["warnings"] is not None:
+                rows+=metrics(d["church"]["warnings"],[("cases","Cảnh báo chưa xử lý"),("term_due_people","Người đến hạn nhiệm kỳ")])
+        for row in d["units"]:
+            rows+=[metric(row["current_name"]+" — "+label,row[key]) for key,label in (("people","Người"),("assignments","Chức vụ"))]
+            if row["warnings"] is not None:
+                rows.append(metric(row["current_name"]+" — Cảnh báo",row["warnings"]["cases"]))
+        add("Nhân sự điều hành",d,rows)
+    d=permitted(lambda:_family_summary(p,day,scope=uid if unit else "church"))
+    if d is not None:
+        rows=metrics(d,[("total","Gia đình"),("linked_people","Tín Hữu liên kết"),("unlinked_people","Tín Hữu chưa liên kết")])
+        if d["stats"] is not None:
+            rows+=metrics(d["stats"],[("yes","Có người chưa tin Chúa"),("no","Không"),("unknown","Chưa khai báo"),("missing","Có nhưng chưa rõ số"),("declared","Số người đã khai báo"),("rate","Tỷ lệ có (%)")])
+        add("Gia đình",d,rows)
+    d=permitted(lambda:_finance_dashboard(p,day.replace(day=1),day,unit_id=uid))
+    if d is not None:
+        rows=[]
+        money=(("carry_forward","Tồn đầu"),("opening_in_period","Khởi tạo"),("income","Thu"),("expense","Chi"),("transfer_in","Kết chuyển vào"),("transfer_out","Kết chuyển ra"),("adjustment","Điều chỉnh"),("closing","Tồn cuối"))
+        if d["church"] and d["church"]["totals"] is not None:
+            prefix="Hội Thánh" if d["church"]["complete"] else "Hội Thánh (phạm vi một phần)"
+            rows += [metric(prefix+" — "+label+" (VNĐ)",d["church"]["totals"].get(key)) for key,label in money]
+        for row in (d["church"]["funds"] if d["church"] else [])+d["units"]:
+            rows += [metric(row["fund_name"]+" — "+label+" (VNĐ)",(row["totals"] or {}).get(key)) for key,label in money]
+            rows.append(metric(row["fund_name"]+" — Cảnh báo hiện tại",len(row["alerts"])))
+        add("Tài chính",{"partial_scope":not d["church"] or not d["church"]["complete"]},rows,
+            note="Kỳ "+d["start"]+" đến "+d["end"]+"; cảnh báo ngày "+d["alerts_as_of"]+". Không cộng tiền các đơn vị.")
+    if not sections:
+        raise PermissionDenied()
+    return {"as_of":day.isoformat(),"selection":selection,"scope_label":choices[selection],"sections":sections}
