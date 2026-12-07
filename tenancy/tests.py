@@ -9783,6 +9783,7 @@ class RegistrationTests(TransactionTestCase):
             today=timezone.localdate()
             first=today-timedelta(days=4)
             moved=today-timedelta(days=2)
+            baptized=first+timedelta(days=1)
             now=timezone.now()
             raw,digest=new_token()
             TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
@@ -9852,13 +9853,16 @@ class RegistrationTests(TransactionTestCase):
                 GroupPermission.objects.create(tenant_id=tid,group=church,action_code="person.view",field_group="spiritual")
                 born=date(first.year-20,first.month,first.day)
                 Person.objects.filter(pk=mover.pk).update(birth_date=date(first.year-19,first.month,first.day),
-                    belief_date=first,baptism_date=moved)
+                    belief_date=first,baptism_date=baptized)
                 PersonVersion.objects.create(tenant_id=tid,person=mover,actor=owner,
                     action="person.identity",effective_on=first,sequence=2,
                     after={"gender":"female","birth_date":born.isoformat()})
                 PersonVersion.objects.create(tenant_id=tid,person=mover,actor=owner,
                     action="person.spiritual",effective_on=first,sequence=3,
                     after={"belief_date":first.isoformat(),"new_believer":True})
+                PersonVersion.objects.create(tenant_id=tid,person=mover,actor=owner,
+                    action="person.spiritual",effective_on=baptized,sequence=1,
+                    after={"belief_date":first.isoformat(),"baptism_date":baptized.isoformat(),"new_believer":True})
                 PersonVersion.objects.create(tenant_id=tid,person=mover,actor=owner,
                     action="person.spiritual",effective_on=moved,sequence=1,
                     after={"belief_date":first.isoformat(),"new_believer":False})
@@ -9884,6 +9888,14 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(old["ages"]["unknown_history"],1)
             self.assertEqual(old["new_believers"]["count"],1)
             self.assertEqual(old["prayer"]["count"],1)
+            # Baptism and recording date are independent of the classification interval and prayer date.
+            at_baptism=demographic_summary(raw,baptized,prayer_start=baptized,prayer_end=baptized)
+            self.assertEqual(at_baptism["new_believers"]["count"],1)
+            self.assertEqual(at_baptism["prayer"]["count"],0)
+            self.assertEqual(demographic_summary(raw,baptized,prayer_start=first,prayer_end=first)["prayer"]["count"],1)
+            recorded_today=demographic_summary(raw,today,prayer_start=today,prayer_end=today)
+            self.assertEqual(recorded_today["prayer"]["count"],0)
+            self.assertEqual(demographic_summary(raw,today,prayer_start=first,prayer_end=first)["prayer"]["count"],1)
             later=demographic_summary(raw,moved,prayer_start=first,prayer_end=moved)
             self.assertEqual(later["new_believers"]["count"],0)
             self.assertEqual(later["prayer"]["count"],1)
@@ -9955,6 +9967,19 @@ class RegistrationTests(TransactionTestCase):
             for branch in ("church","outside",cp2.pk,foreign.pk):
                 with self.assertRaises(PermissionDenied):
                     population_summary(raw,first,branch=branch)
+            # The CP no longer has an active assignment after the transfer. Its historical row survives closure.
+            from .models import AuditEvent
+            with tenant_transaction(tid):
+                OrganizationUnit.objects.filter(pk=cp.pk).update(active=False)
+                AuditEvent.objects.create(tenant_id=tid,actor=owner,action="org.disable",
+                    object_kind="organization_unit",object_id=str(cp.pk),result="success",
+                    after={"effective_on":moved.isoformat()})
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=church,issuer=owner,starts_at=timezone.now())
+            self.assertEqual(next(row["active_count"] for row in cp_overview(raw,first)["branches"] if row["id"]==cp.pk),1)
+            self.assertNotIn(cp.pk,{row["id"] for row in cp_overview(raw,moved)["branches"]})
+            self.assertNotIn(cp.pk,{row["id"] for row in cp_overview(raw)["branches"]})
+            with self.assertRaises(PermissionDenied):
+                population_summary(raw,branch=cp.pk)
 
 
     def test_bn_statistics_membership_subgroups_and_scope(self):
