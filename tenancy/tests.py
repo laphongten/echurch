@@ -7171,7 +7171,53 @@ class RegistrationTests(TransactionTestCase):
                 ("report.export",""),("report.export","identity"),("report.export","state"),("report.export","family")])
             unit_export_grant=create_grant(raw,member.pk,unit_export_gid,scope=Scope("unit",hn.pk))
             self.assertContains(client.get("/reports/",report_params,secure=True),"Xuất Excel nhóm đang xem")
-            self.assertEqual(client.post("/reports/export/",report_params,secure=True).status_code,200)
+            # TC-STAT-08e/g: exact scoped workbook rows, metadata and audit record.
+            from io import BytesIO
+            from zipfile import ZipFile
+            from xml.etree import ElementTree as ET
+            from .models import AuditEvent
+            with tenant_transaction(tid):
+                exports_before=AuditEvent.objects.filter(action="report.export",object_kind="statistics_report").count()
+            exported=client.post("/reports/export/",report_params,secure=True)
+            self.assertEqual(exported.status_code,200)
+            self.assertIn("spreadsheetml",exported["Content-Type"])
+            ns={"s":"http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+            with ZipFile(BytesIO(exported.content)) as book:
+                def sheet_rows(index):
+                    root=ET.fromstring(book.read(f"xl/worksheets/sheet{index}.xml"))
+                    return [["".join(c.itertext()) for c in row.findall("s:c",ns)]
+                            for row in root.findall(".//s:row",ns)]
+                rows=sheet_rows(1)
+                meta=dict(sheet_rows(2)[1:])
+            self.assertEqual(rows[0],["Chỉ tiêu","Giá trị"])
+            self.assertEqual(dict(rows[1:]),{"Gia đình":"1","Tín Hữu liên kết":"1","Tín Hữu chưa liên kết":"0"})
+            self.assertEqual((meta["Hội Thánh"],meta["Phạm vi"],meta["Nhóm"],meta["Ngày thống kê"]),
+                ("Family fixture",hn.name,"Gia đình",day))
+            self.assertTrue(meta["Thời điểm xuất"])
+            for hidden in ("Fixture child","Fixture family address",code_c,"Số người đã khai báo"):
+                self.assertNotIn(hidden,str(rows))
+            with tenant_transaction(tid):
+                events=AuditEvent.objects.filter(action="report.export",object_kind="statistics_report")
+                self.assertEqual(events.count(),exports_before+1)
+                event=events.latest("pk")
+                self.assertEqual((event.actor_id,event.result),(operator.pk,"success"))
+                self.assertEqual({k:event.after[k] for k in ("scope","group","as_of","format","rows")},
+                    {"scope":str(hn.pk),"group":"Gia đình","as_of":day,"format":"xlsx","rows":3})
+            # TC-STAT-08i: bootstrap administrator has no implicit report export.
+            admin_client=Client()
+            admin_client.cookies["echurch_auth"]=raw
+            self.assertEqual(admin_client.post("/reports/export/",report_params,secure=True).status_code,403)
+            # TC-STAT-08f: expiry denies delivery even with still-valid read permission.
+            with tenant_transaction(tid):
+                active_grant=AccessGrant.objects.get(pk=unit_export_grant)
+                active_grant.expires_at=timezone.now()
+                active_grant.save(update_fields=["expires_at"])
+            self.assertContains(client.get("/reports/",report_params,secure=True),"Gia đình")
+            self.assertEqual(client.post("/reports/export/",report_params,secure=True).status_code,403)
+            with tenant_transaction(tid):
+                self.assertEqual(AuditEvent.objects.filter(action="report.export",object_kind="statistics_report",result="success").count(),exports_before+1)
+                active_grant.expires_at=None
+                active_grant.save(update_fields=["expires_at"])
             revoke_grant(raw,unit_export_grant,"Exact export revoked")
             self.assertEqual(client.post("/reports/export/",report_params,secure=True).status_code,403)
             revoke_grant(raw,family_read_grant,"Family source fixture complete")
