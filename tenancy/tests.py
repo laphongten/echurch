@@ -7723,6 +7723,10 @@ class RegistrationTests(TransactionTestCase):
             CpMembership,BaseAttendance,Family,FamilyMember,FamilyRepresentative,DeaconMembership,BtsAssignment)
         from .age_cycles import run_tenant_age_day,execute_person,complete_cycle,next_year
 
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .statistics import age_cycle_statistics
+
         owner=self.pending("age-job-owner")
         other_owner=self.pending("age-job-other")
         today=timezone.localdate()
@@ -7731,6 +7735,12 @@ class RegistrationTests(TransactionTestCase):
         with self.runtime():
             tid=activate_registration(begin_registration(owner.pk,"Age job fixture","Fixture").request_id,owner.pk).tenant_id
             other=activate_registration(begin_registration(other_owner.pk,"Age job other","Fixture").request_id,other_owner.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                created_at=now,last_seen=now,second_factor_at=now)
             def person_at(code,day):
                 person=Person.objects.create(tenant_id=tid,member_code=code,full_name=code,
                     normalized_name=code,gender="female",address="Fixture",birth_date=date(2000,1,1))
@@ -7755,21 +7765,43 @@ class RegistrationTests(TransactionTestCase):
                 FamilyRepresentative.objects.create(tenant_id=tid,family=family,member=member,valid_from=today,actor=owner)
                 deacon=DeaconMembership.objects.create(tenant_id=tid,person_id=first,valid_from=today,actor=owner)
                 BtsAssignment.objects.create(tenant_id=tid,deacon=deacon,kind="treasurer",valid_from=today,actor=owner)
+                owner_member=TenantAccount.objects.get(account=owner)
+                report_group=PermissionGroup.objects.create(tenant_id=tid,name="Age stats all",scope_types=["church"])
+                unit_group=PermissionGroup.objects.create(tenant_id=tid,name="Age stats unit",scope_types=["unit"])
+                for group in (report_group,unit_group):
+                    for action,field in (("report.view",""),("org.view",""),("person.view","identity"),
+                            ("person.view","state"),("audit.view","history")):
+                        GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
+                report_grant=AccessGrant.objects.create(tenant_id=tid,member=owner_member,group=report_group,
+                    issuer=owner,starts_at=now)
                 preserved_models=(CpMembership,BaseAttendance,Family,FamilyMember,FamilyRepresentative,Fund,AccessGrant,
                     DeaconMembership,BtsAssignment)
                 preserved={model: list(model.objects.order_by("pk").values()) for model in preserved_models}
             with patch("django.utils.timezone.localdate",return_value=today-timedelta(days=1)):
                 self.assertEqual(run_tenant_age_day(tid),{"status":"idle"})
+                self.assertIsNone(age_cycle_statistics(raw,cycle.pk)["projection"])
             with patch("django.utils.timezone.localdate",return_value=today):
                 self.assertEqual(run_tenant_age_day(tid)["status"],"preview")
                 self.assertEqual(run_tenant_age_day(other),{"status":"idle"})
+                preview=age_cycle_statistics(raw,cycle.pk)
+                self.assertEqual(preview["projection"]["primary_moves"],2)
+                self.assertEqual(preview["projection"]["primary_in"],2)
+                self.assertEqual(preview["projection"]["primary_out"],0)
+                self.assertTrue(preview["projection"]["assumed"])
+                self.assertIsNone(preview["actual"])
             with tenant_transaction(tid):
                 self.assertEqual(set(AgeCandidate.objects.values_list("person_id",flat=True)),{first,dead})
                 self.assertFalse(BnMembership.objects.exists())
                 late=person_at("JOB-02",cutoff)
-                after=person_at("JOB-03",effective)
                 # The deceased person was in the original preview; recheck must refuse transfer.
                 MemberState.objects.filter(person_id=dead,valid_to__isnull=True).update(state="deceased")
+            with patch("django.utils.timezone.localdate",return_value=cutoff):
+                refreshed=age_cycle_statistics(raw,cycle.pk)
+                self.assertEqual(refreshed["projection"]["affected_people"],2)
+                self.assertIsNone(refreshed["actual"])
+                with tenant_transaction(tid):
+                    self.assertFalse(BnMembership.objects.exists())
+                    after=person_at("JOB-03",effective)
             def fail_one(tenant_id,cycle_id,person_id):
                 if person_id==late:
                     raise ValidationError("Private fixture detail")
@@ -7780,6 +7812,13 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual((result["processed"],result["errors"]),(2,1))
                 self.assertEqual(result["status"],"running")
                 self.assertFalse(complete_cycle(tid,cycle.pk))
+                actual=age_cycle_statistics(raw,cycle.pk)
+                self.assertIsNone(actual["projection"])
+                self.assertEqual(actual["actual"]["success"],1)
+                self.assertEqual(actual["actual"]["error"],1)
+                self.assertEqual(actual["actual"]["exception"],1)
+                self.assertEqual(actual["actual"]["primary_moves"],1)
+                self.assertEqual(actual["actual"]["unprojected_pending_people"],0)
                 with tenant_transaction(tid):
                     self.assertEqual(AgeCycle.objects.get(pk=cycle.pk).state,"running")
                     failure=AgeMove.objects.get(candidate__person_id=late)
@@ -7792,6 +7831,14 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual((result["processed"],result["errors"]),(1,0))
                 self.assertEqual(result["status"],"completed")
                 self.assertTrue(complete_cycle(tid,cycle.pk))
+                final=age_cycle_statistics(raw,cycle.pk)
+                self.assertEqual(final["actual"]["success"],2)
+                self.assertEqual(final["actual"]["error"],0)
+                self.assertEqual(final["actual"]["exception"],1)
+                self.assertEqual(final["actual"]["primary_moves"],2)
+                self.assertEqual(final["actual"]["primary_group_moves"],0)
+                self.assertEqual(final["actual"]["successful_people"],2)
+                self.assertEqual(age_cycle_statistics(raw,cycle.pk),final)
                 self.assertEqual(run_tenant_age_day(tid),{"status":"idle"})
                 with self.assertRaises(ValidationError):
                     complete_cycle(other,cycle.pk)
@@ -7815,6 +7862,25 @@ class RegistrationTests(TransactionTestCase):
                 from .models import AuditEvent
                 self.assertEqual(AuditEvent.objects.filter(action="age.complete",object_id=str(cycle.pk)).count(),1)
                 self.assertEqual(AuditEvent.objects.filter(action="age.schedule_next",object_id=str(following.pk)).count(),1)
+            with tenant_transaction(tid):
+                report_grant.revoked_at=timezone.now()
+                report_grant.save(update_fields=["revoked_at"])
+                scoped=AccessGrant.objects.create(tenant_id=tid,member=owner_member,group=unit_group,
+                    issuer=owner,starts_at=timezone.now(),scope_type="unit",scope_unit=unit)
+            with self.assertRaises(PermissionDenied):
+                age_cycle_statistics(raw,cycle.pk)
+            partial=age_cycle_statistics(raw,cycle.pk,unit_id=unit.pk)
+            self.assertTrue(partial["partial_scope"])
+            self.assertEqual(partial["actual"]["primary_in"],2)
+            self.assertEqual(partial["actual"]["primary_out"],0)
+            self.assertIsNone(partial["actual"]["unprojected_pending_people"])
+            with self.assertRaises(PermissionDenied):
+                age_cycle_statistics(raw,cycle.pk,unit_id=hn.pk)
+            with tenant_transaction(tid):
+                scoped.revoked_at=timezone.now()
+                scoped.save(update_fields=["revoked_at"])
+            with self.assertRaises(PermissionDenied):
+                age_cycle_statistics(raw,cycle.pk,unit_id=unit.pk)
             self.assertEqual(next_year(date(2028,2,29)),date(2029,2,28))
             with tenant_transaction(other):
                 self.assertFalse(AgeCandidate.objects.exists())
