@@ -504,7 +504,8 @@ def can_view_age_results(principal, *, unit=None):
     scopes=[Scope("church",principal.tenant_id)]
     if unit is not None:
         require_department(unit)
-        scopes.append(Scope("unit",unit.pk))
+        if unit.active:
+            scopes.append(Scope("unit",unit.pk))
     return any(all(permission_tuple_exists(principal,scope,a,f) for a,f in required) for scope in scopes)
 
 
@@ -621,8 +622,13 @@ def department_detail(raw, department_id, page=None, *, result_cycle=None, resul
     from .women_members import supplement_scope
     from .unit_offices import field_allowed
     from .organization import closure_blockers
-    with authorized(raw, ["org.view"], unit_id=department_id) as (principal, unit):
+    with authorized(raw, ["org.view"], unit_id=department_id,include_inactive=True) as (principal, unit):
         require_department(unit)
+        if not unit.active:
+            return {"id":unit.pk,"name":unit.name,"mode":unit.department_mode,"active":False,
+                "women_supplement":unit.women_supplement,"can_history":history_scope(principal,unit) is not None,
+                "results":age_results(principal,unit=unit,cycle_id=result_cycle,page=result_page),
+                "inactive_groups":list(Subgroup.objects.filter(tenant_id=principal.tenant_id,department=unit,active=False).order_by("name","pk").values("id","name","mode")) if history_scope(principal,unit) is not None else []}
         current, draft = (version_for(principal.tenant_id, state) for state in ("current", "draft"))
         rules = AgeRule.objects.filter(department=unit, version__in=[v.pk for v in (current, draft) if v])
         rows = {(r.version_id, r.subgroup_id): interval(r) for r in rules}
@@ -643,7 +649,7 @@ def department_detail(raw, department_id, page=None, *, result_cycle=None, resul
             "retiring":bool(draft and unit.pk in draft.retiring_department_ids),
             "inactive_groups":list(Subgroup.objects.filter(tenant_id=principal.tenant_id,department=unit,active=False).order_by("name","pk").values("id","name","mode")) if history_scope(principal,unit) is not None else [],
             "can_leadership":field_allowed(principal,unit,"person.view","identity"),
-            "id": unit.pk, "name": unit.name, "mode": unit.department_mode,
+            "id": unit.pk, "name": unit.name, "mode": unit.department_mode,"active":True,
             "current": rows.get((current.pk if current else None, None)), "draft": rows.get((draft.pk if draft else None, None)),
             "groups": groups, "can_manage": can(principal, "org.update", unit), "can_configure": can(principal, "age.configure"),
             "can_members": member_scope(principal, unit) is not None,

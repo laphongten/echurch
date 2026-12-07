@@ -4016,6 +4016,23 @@ class RegistrationTests(TransactionTestCase):
                 self.assertTrue(AuditEvent.objects.filter(action="org.disable",object_kind="subgroup",object_id=str(empty_child)).exists())
             self.assertEqual(client.get(close_url,secure=True).status_code,403)
             self.assertNotIn(empty_child,[g["id"] for g in department_detail(op_raw,bn)["groups"]])
+            # Closed BN is visible to church org.view but history needs
+            # all three church-scoped tuples; mutations remain denied.
+            with tenant_transaction(tid):
+                closed_bn=OrganizationUnit.objects.create(tenant_id=tid,kind="bn",department_mode="manual",
+                    name="Closed history fixture",active=False)
+            closed_url=reverse("department_detail",args=[closed_bn.pk])
+            history_url=reverse("department_history_list",args=[closed_bn.pk])
+            self.assertContains(client.get(closed_url,secure=True),"Đã ngừng hoạt động")
+            self.assertEqual(client.get(history_url,secure=True).status_code,403)
+            self.assertEqual(client.get(reverse("department_members",args=[closed_bn.pk]),secure=True).status_code,403)
+            hist_gid=create_business_group(raw,"Closed history fixture","church",[
+                ("org.view",""),("person.view","identity"),("audit.view","history")])
+            hist_grant=create_grant(raw,member.pk,hist_gid)
+            self.assertContains(client.get(closed_url,secure=True),"Lịch sử thành viên")
+            self.assertContains(client.get(history_url,secure=True),"Chưa có lịch sử.")
+            revoke_grant(raw,hist_grant,"Closed history fixture complete")
+            self.assertEqual(client.get(history_url,secure=True).status_code,403)
             revoke_grant(raw,close_grant,"Closure fixture complete")
             revoke_grant(raw,extra_grant,"Organization person fixture complete")
             # Replace the church-scoped source with an exact CP-only grant.
