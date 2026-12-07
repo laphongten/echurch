@@ -576,12 +576,21 @@ jobs:
               "Cookie":csrf,"Content-Type":"application/x-www-form-urlencoded"},
               body=urlencode({"csrfmiddlewaretoken":csrf.split("=",1)[1]}))
           assert status==403, "Foreign origin CSRF request accepted"
-          status,_,body=request("POST","/auth/login/",headers={"Origin":"https://localhost:18443",
+          status,_,_=request("POST","/auth/login/",headers={"Origin":"null","Cookie":csrf,
+              "Content-Type":"application/x-www-form-urlencoded"},
+              body=urlencode({"csrfmiddlewaretoken":csrf.split("=",1)[1]}))
+          assert status==403, "Opaque origin CSRF request accepted"
+          status,_,_=request("POST","/auth/login/",headers={"Origin":"https://localhost:18443","Cookie":csrf,
+              "Content-Type":"application/x-www-form-urlencoded"},body="email=invalid")
+          assert status==403, "Missing CSRF token accepted"
+          status,headers,body=request("POST","/auth/login/",headers={"Origin":"https://localhost:18443",
               "Cookie":csrf,"Content-Type":"application/x-www-form-urlencoded"},
               body=urlencode({"csrfmiddlewaretoken":csrf.split("=",1)[1],
                   "email":"invalid-fixture-email","password":"synthetic fixture only"}))
           print("Same-origin HTTP validation",status,"errorlist",b"errorlist" in body,flush=True)
           assert status==200 and b"errorlist" in body, "Same-origin validation POST failed"
+          assert any(k.lower()=="referrer-policy" and v=="same-origin" for k,v in headers)
+          assert b'name="referrer" content="same-origin"' in body
           assert b"synthetic fixture only" not in body
           try:
               request("GET","/auth/login/",context=ssl.create_default_context())
@@ -708,6 +717,7 @@ jobs:
                               break
                           time.sleep(.1)
                       print("Live Chrome validation state",width,state,flush=True)
+                      assert state["status"]==200 and state["secure"], "Live same-origin POST rejected"
                       assert state["newDocument"] and state["error"] and state["emailInvalid"], "Live form validation did not render"
                       assert state["passwordAttributeEmpty"] and state["passwordEmpty"], "Password retained after invalid submission"
                       assert wd(route+"/url")=="https://localhost:18443/auth/login/"
