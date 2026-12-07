@@ -216,6 +216,55 @@ class TenantRLSTests(TransactionTestCase):
             with connection.cursor() as cursor:
                 cursor.execute("RESET ROLE")
 
+    def test_excel_admission_bounds_workers_and_releases_on_commit_rollback(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier, Event
+        from django.core.exceptions import ValidationError
+        from django.db import connections
+        from .context import admit_excel_work
+
+        ready = Barrier(3, timeout=10)
+        release_commit, release_rollback = Event(), Event()
+        def hold(tenant, release, rollback):
+            try:
+                with self.runtime():
+                    try:
+                        with tenant_transaction(tenant):
+                            admit_excel_work()
+                            ready.wait()
+                            if not release.wait(15):
+                                raise RuntimeError("Fixture release timeout")
+                            if rollback:
+                                raise ValueError("Fixture rollback")
+                    except ValueError:
+                        if not rollback:
+                            raise
+            finally:
+                connections.close_all()
+
+        with self.assertRaises(PermissionDenied):
+            admit_excel_work()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            a = pool.submit(hold, 101, release_commit, False)
+            b = pool.submit(hold, 102, release_rollback, True)
+            try:
+                ready.wait()
+                with self.runtime():
+                    with self.assertRaisesMessage(ValidationError, "Vui lòng thử lại sau"):
+                        with tenant_transaction(101):
+                            admit_excel_work()
+                    release_commit.set()
+                    a.result(timeout=10)
+                    with tenant_transaction(101):
+                        admit_excel_work()
+                    release_rollback.set()
+                    b.result(timeout=10)
+                    with tenant_transaction(102):
+                        admit_excel_work()
+            finally:
+                release_commit.set()
+                release_rollback.set()
+
     def test_scope_reads_and_reused_connection(self):
         with self.runtime():
             self.assertEqual(Tenant.objects.count(), 0)

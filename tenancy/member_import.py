@@ -258,6 +258,8 @@ def prepare(principal, data):
 
 def preview_import(raw,data):
     with authorized(raw,ACTIONS) as (principal,_):
+        from .context import admit_excel_work
+        admit_excel_work()
         plans,rows,proof = prepare(principal,data)
         # Each preview is a distinct operation, even with identical file bytes.
         proof["nonce"]=secrets.token_hex(16)
@@ -266,6 +268,8 @@ def preview_import(raw,data):
 
 def confirm_import(raw,data,token,selected,verified):
     with authorized(raw,ACTIONS) as (principal,_):
+        from .context import admit_excel_work
+        admit_excel_work()
         plans,rows,proof = prepare(principal,data)
         try:
             signed = signing.loads(token,salt=SALT,max_age=1800)

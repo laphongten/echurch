@@ -5,7 +5,7 @@ authorized bootstrap service. Never take tenant_id from raw client input.
 """
 from contextlib import contextmanager
 
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection, transaction
 
 TENANT_TABLES = (
@@ -55,3 +55,23 @@ def tenant_transaction(tenant_id):
                 raise PermissionDenied("Unexpected ambient tenant context")
             cursor.execute("SELECT set_config('echurch.tenant_id', %s, true)", [str(tenant_id)])
         yield
+
+
+def admit_excel_work():
+    """Bound expensive synchronous Excel work across workers and tenants.
+
+    Call once after authorization inside the owning transaction, before work.
+    PostgreSQL releases the slot on commit/rollback/disconnect. No waiting
+    at admission, persisted job, raw token, or tenant-specific capacity signal.
+    The two-slot cap is a conservative technical guard based on D-102's
+    concurrent workload, not the asynchronous queue or a throughput guarantee.
+    """
+    if connection.vendor != "postgresql" or not connection.in_atomic_block:
+        raise PermissionDenied("Excel admission requires a PostgreSQL transaction")
+    with connection.cursor() as cursor:
+        # Reserved two-int advisory namespace for eChurch Excel only.
+        for slot in (1, 2):
+            cursor.execute("SELECT pg_try_advisory_xact_lock(%s, %s)", [1162037320, slot])
+            if cursor.fetchone()[0]:
+                return
+    raise ValidationError("Hệ thống đang xử lý các tác vụ Excel. Vui lòng thử lại sau.")

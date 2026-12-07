@@ -327,6 +327,8 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
         if _export:
             if not can_export:
                 raise PermissionDenied()
+            from .context import admit_excel_work
+            admit_excel_work()
             # Restrict the base row set before any filters or counts.
             church_list, scoped = export_church, export_units
             initial_grants = set(effective_grants(principal.tenant_id, principal.member_id, timezone.now()).values_list("pk", flat=True))

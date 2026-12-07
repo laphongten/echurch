@@ -5,6 +5,12 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/ta-excel-capacity.yml'
+      - 'tenancy/context.py'
+      - 'tenancy/member_import.py'
+      - 'tenancy/people.py'
+      - 'tenancy/department_members.py'
+      - 'tenancy/base_attendance.py'
+      - 'tenancy/statistics.py'
   workflow_dispatch:
 
 permissions:
