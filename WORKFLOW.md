@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEV-05 — Báo cáo, hoàn thiện giao diện và tích hợp |
 | Roadmap Task | DEV-05 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEV-05 — main #174 CI 47761831454 PASS (91 A); #175 U11 `7270711` CI 47761938791; #176 E2E `b999374` CI 47762432060; kiểm CI/merge, browser UX/DoD; xem DEV-05 |
+| Resume Task | DEV-05 — #175 merged `dcad31e` CI 47762699645; #176 fixed `7643ab9` CI 47763208386; #177 browser U11 `945df57` CI 47763073406; kiểm CI/merge, browser U01–U10/DoD; xem DEV-05 |
 | Phạm vi được giao | DEV-01–05 theo D-108; Auto-Approval, End-to-End Execution, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, TA-01/DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | TA-01 — ngoài phạm vi D-108, chỉ khi được giao sau DEV-05 |
@@ -433,3 +433,5 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - DEV-05 checkpoint 07/12/2026: #173 CI 47760856478 success, merge `7dbb61eccd4185493e46cac1890e34538f1f34c7`; #174 CI 47761341001 success, merge `05035011728ade2403467363b4a89a81e3320046`, kiểm blob/hàm test khớp. Main CI 47761584856/47761831454 in_progress. Ma trận 91 A/0 W/0 P cấp development PR, chưa DoD. [PR #175](https://github.com/laphongten/echurch/pull/175) head `7270711b5908a33c57030ff0a64800f238bb9d1d`, tenancy/tests.py +67/-0, U11 four tabs/scope, CI 47761938791 in_progress. Tiếp theo kiểm main/#175, sửa/retest/merge, bổ sung E2E hai tenant, UX desktop/mobile/keyboard nếu có môi trường, DoD. [DEV-05](docs/reports/DEV-05.md). DEV-05 IN_PROGRESS; không schema/dependency/production/chi phí.
 
 - DEV-05 checkpoint 07/12/2026: main #173 CI 47761584856 và main #174 CI 47761831454 completed/success; 91 A cấp development tích hợp. #175 CI 47761938791 in_progress. [PR #176](https://github.com/laphongten/echurch/pull/176) head `b9993748ffed8c5822a51e8afe2d8802ae526eee`, tenancy/tests.py +123/-0, E2E service/HTTP hai tenant, CI 47762432060 in_progress. Tiếp theo kiểm CI #175/#176, sửa/retest/merge tuần tự, browser desktop/mobile/keyboard/contrast và DoD. Xem [DEV-05](docs/reports/DEV-05.md). DEV-05 IN_PROGRESS; không schema/dependency/production/chi phí.
+
+- DEV-05 checkpoint 07/12/2026: #175 CI 47761938791 success, merge `dcad31e1879a7616b83c1a7ec6bc393bbda1fd43`, main CI 47762699645 in_progress. #176 CI 47762432060 failure tại email fixture chưa chuẩn hóa; sửa fixture, head `7643ab9fa7b8c9197c54071d361d34fa8be01ed1`, CI 47763208386 in_progress. [PR #177](https://github.com/laphongten/echurch/pull/177) head `945df57ccd3b7cf80f4d647a1d1943650c5a14a5`, tenancy/tests.py +134/-0, Chrome snapshot U11 desktop/mobile/keyboard/contrast, CI 47763073406 in_progress. Tiếp theo kiểm CI main/#176/#177, sửa/retest/merge, browser U01–U10/DoD. [DEV-05](docs/reports/DEV-05.md). DEV-05 IN_PROGRESS; không schema/dependency/production/chi phí.
