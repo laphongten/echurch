@@ -8784,6 +8784,82 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(other):
                 self.assertFalse(FundTransfer.objects.exists())
 
+    def test_concurrent_finance_transfer_cannot_overspend_and_rolls_back(self):
+        from datetime import date
+        from unittest.mock import patch
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.core.exceptions import ValidationError
+        from finance.models import FinEntry, FundTransfer
+        from finance.transfers import preview_transfer, confirm_transfer
+        from finance.periods import month_snapshot
+        from .models import AuditEvent
+
+        owner=self.pending("finance-concurrent-owner")
+        day=date(2026,1,10)
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Concurrent transfer fixture","Fixture").request_id,owner.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            sessions=[]
+            for _ in range(2):
+                raw,digest=new_token()
+                AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,
+                    created_at=now,last_seen=now,second_factor_at=now)
+                sessions.append(raw)
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                source=Fund.objects.get(kind="self_support")
+                target=Fund.objects.get(kind="construction")
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Concurrent transfer fixture",scope_types=["fund"])
+                GroupPermission.objects.create(tenant_id=tid,group=group,action_code="finance.transfer",field_group="")
+                for fund,amount in ((source,100),(target,0)):
+                    fund.start_date=day
+                    fund.opening_amount=amount
+                    fund.save(update_fields=["start_date","opening_amount"])
+                    AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,
+                        starts_at=now,scope_type="fund",scope_fund=fund)
+            payloads=[{"request_id":str(uuid.uuid4()),"target_id":target.pk,"event_date":day.isoformat(),
+                "amount":80,"reason":"Concurrent fixture"} for _ in sessions]
+            proofs=[preview_transfer(raw,source.pk,data)["token"] for raw,data in zip(sessions,payloads)]
+
+        def submit(i):
+            try:
+                return (i,confirm_transfer(sessions[i],source.pk,payloads[i],proofs[i]))
+            except ValidationError:
+                return (i,None)
+        results=self._race_runtime(lambda:submit(0),lambda:submit(1))
+        winners=[(i,pk) for i,pk in results if pk is not None]
+        self.assertEqual(len(winners),1,results)
+        winner,transfer=winners[0]
+        with self.runtime():
+            self.assertEqual(confirm_transfer(sessions[winner],source.pk,payloads[winner],proofs[winner]),transfer)
+            with tenant_transaction(tid):
+                self.assertEqual(FundTransfer.objects.count(),1)
+                self.assertFalse(FinEntry.objects.exists())
+                self.assertEqual(AuditEvent.objects.filter(action="finance.transfer").count(),1)
+                a=month_snapshot(source,day.replace(day=1))
+                b=month_snapshot(target,day.replace(day=1))
+                self.assertEqual((a["closing"],b["closing"],a["transfer_out"],b["transfer_in"]),(20,80,80,80))
+            # An exception after writing the transfer must roll back the entire
+            # operation, including the idempotency record and both balances.
+            retry=dict(payloads[winner],request_id=str(uuid.uuid4()),amount=10)
+            proof=preview_transfer(sessions[winner],source.pk,retry)["token"]
+            with patch("finance.transfers.AuditEvent.objects.create",side_effect=RuntimeError("fixture rollback")):
+                with self.assertRaises(RuntimeError):
+                    confirm_transfer(sessions[winner],source.pk,retry,proof)
+            with tenant_transaction(tid):
+                self.assertEqual(FundTransfer.objects.count(),1)
+                self.assertEqual(month_snapshot(source,day.replace(day=1))["closing"],20)
+                self.assertEqual(month_snapshot(target,day.replace(day=1))["closing"],80)
+            confirm_transfer(sessions[winner],source.pk,retry,proof)
+            with tenant_transaction(tid):
+                self.assertEqual(FundTransfer.objects.count(),2)
+                self.assertEqual(AuditEvent.objects.filter(action="finance.transfer").count(),2)
+                self.assertEqual(month_snapshot(source,day.replace(day=1))["closing"],10)
+                self.assertEqual(month_snapshot(target,day.replace(day=1))["closing"],90)
+
     def test_finance_transfer_revision_reprocess_deficit_and_unit_readiness(self):
         from datetime import date
         from accounts.models import AuthSession, TotpDevice
