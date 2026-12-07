@@ -1308,11 +1308,17 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
         if d["stats"] is not None:
             rows+=metrics(d["stats"],[("yes","Có người chưa tin Chúa"),("no","Không"),("unknown","Chưa khai báo"),("missing","Có nhưng chưa rõ số"),("declared","Số người đã khai báo"),("rate","Tỷ lệ có (%)")])
         add("Gia đình",d,rows)
-        if d["total"] is not None and family_report_detail_allowed(p,day,d["scope"]):
+        if d["total"] is not None and family_report_detail_allowed(p,day,d["scope"],new_believer=new_believer):
             from urllib.parse import urlencode
             from django.urls import reverse
             query = {"scope":d["scope"],"day":day.isoformat(),"state":d["state"],**filters}
             sections[-1]["family_link"] = reverse("reports_family_detail")+"?"+urlencode({k:v for k,v in query.items() if v is not None and v!=""})
+            if d["stats"] is not None and family_report_detail_allowed(p,day,d["scope"],metric="yes",new_believer=new_believer):
+                sections[-1]["family_metric_links"]=[
+                    {"title":label,"value":d["stats"][key],"url":reverse("reports_family_detail")+"?"+
+                        urlencode({**{k:v for k,v in query.items() if v is not None and v!=""},"metric":key})}
+                    for key,label in (("yes","Có người chưa tin Chúa"),("no","Không"),("unknown","Chưa khai báo"),
+                                      ("missing","Có nhưng chưa rõ số"),("declared","Số người đã khai báo"))]
     d=permitted(lambda:_finance_dashboard(p,day.replace(day=1),day,unit_id=uid)) if group in ("all","Tài chính") else None
     if d is not None:
         rows=[]
