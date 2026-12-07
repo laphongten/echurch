@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — #224 merged `ebe6aaa`; #219 SQL plans equal, Caddy + main integration `2709a7e` CI 47854337366/47854337357/47854337688 running; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — #224 main PASS; #219 `2709a7e` Excel PASS, Caddy/ordinary CI 47854337366/47854337357 running; #225 restore readiness `c5dba28` CI 47855004499 running; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo D-113; D-114 short-first load verification; Auto-Approval, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -601,3 +601,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: #219 `2cb8994` ordinary/Excel PASS, short FAIL 999/1200 successful, 10.98/s, 89 writes reconciled; EXPLAIN original/correlated count 6.664/6.768ms (12029 hits each), page 8.060/8.035ms (12028 hits each), no material plan improvement. #223 main 47844822793 PASS. #224 47845106394 PASS 131 tests, squash merged `ebe6aaaf30f45de2fa6f92b0763d32603cd2edd6`, main tests blob verified, main CI 47853904393 running. Integrated main into #219 via two-parent commit `2709a7e28a6d32b0acd23f671fa5ddd7f15a5c52`, 0 behind, disjoint test functions preserved and #223 CI blob verified; changed test proxy from Python TLS to approved Caddy (extracted package, no service install), both proxy and Gunicorn in same resource slice, workload/CSRF/reconciliation/gates unchanged. CI 47854337366/47854337357/47854337688 in_progress. Next verify Caddy diagnostic and main CI, distinguish harness change from app improvement, investigate measured HTTP/lock holding if still failing, full only after short PASS. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL, DEP-01 NOT_STARTED; no production/schema/dependency/cost or security policy change. [TA-01](docs/reports/TA-01.md), commit `16d3c004bb957ccc56a3eec9488d5a852d7cb9e8`.
+
+
+- 07/12/2026: #224 main CI 47853904393 PASS 131 tests/157.709s. #219 `2709a7e` Excel 47854337688 PASS p95 export/preview/confirm 2.821/49.961/69.765s, 40k/10k rows reconciled; staged 47854337366 and ordinary 47854337357 last observed in_progress, no duplicate load. Independent SEC-01r [PR #225](https://github.com/laphongten/echurch/pull/225) head `c5dba28ab1e039d77e31924ef7260e21b0d658b8`, base `c59f660`, ci.yml +45/-2, adds schema/migration check and isolated restored Gunicorn startup, anonymous login GET/home redirect under read-only role and restored private file root, measured restore timing; not authenticated readiness or offsite/actual VPS RTO. CI 47855004499 in_progress. Next verify #219 Caddy/ordinary and #225, merge eligible #225 only after PASS; full load only after short PASS. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL, DEP-01 NOT_STARTED; no production/schema/dependency/cost change. [TA-01](docs/reports/TA-01.md), commit `ecdbd44795c6c0626f14fbd91e17c8b4633055e8`.
