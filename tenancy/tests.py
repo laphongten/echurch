@@ -6460,7 +6460,7 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual((same_department["total"],same_department["linked_people"]),(1,3))
             with tenant_transaction(tid):
                 stable=Family.objects.get(pk=pk).code
-            changed={**data,"roster":codes[child1]+" | representative\n"+codes[mother]+" | mother\n"+codes[child2]+" | sibling"}
+            changed={**data,"roster":codes[child1]+" | representative\n"+codes[mother]+" | mother\n"+codes[child2]+" | other"}
             confirm(op_raw,pk,changed,preview(op_raw,pk,changed)["token"])
             self.assertEqual(family_summary(op_raw),summary)
             with tenant_transaction(tid):
