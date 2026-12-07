@@ -317,3 +317,5 @@ DEV-01–05 là task lớn theo đầu ra tích hợp; thực thi liên tục th
 - 07/12/2026: chủ dự án giao task tiếp theo sau DEV-05 COMPLETED, mở TA-01 theo D-113. Baseline code `24bae921`, CI 47765554555 PASS 129 tests; 72 FR/NFR, 479 TC đối chiếu duy nhất; 6 PASS/1 PARTIAL/4 WAIT_CI/468 NOT_RUN. #179 head `f4d1390` CI 47767692265 in_progress; kiểm CI, deny review, HT/USR. DEP-01 NOT_STARTED, không production/chi phí. [TA-01](reports/TA-01.md).
 
 - 07/12/2026: D-115 APPROVED — TA-01 chuyển kiểm định tải sang VPS thử nghiệm cô lập hiện có, dừng vòng lặp tải CI giả lập; giữ nguyên D-102/D-103/D-104, D-114 short-first, DoD và 479 TC. 474 PASS/5 PARTIAL; TA-01 IN_PROGRESS, DEP-01 NOT_STARTED. Phần truy cập VPS đang thiếu kết nối thực thi xác thực đúng máy, chưa triển khai. Không public/production/chi phí. [TA-01](reports/TA-01.md), [D-115](DECISIONS.md).
+
+- 08/12/2026: D-116 điều chỉnh profile kiểm định MVP 50 HT/50 session/5 req/s liên tục, 20 req/s burst riêng; giữ dữ liệu mục tiêu và tiêu chí an toàn, hiệu năng MVP, 479 TC. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. [D-116](DECISIONS.md), [TA-01](reports/TA-01.md).
