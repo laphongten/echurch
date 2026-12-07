@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | TA-01 — Testing & Acceptance MVP |
 | Roadmap Task | TA-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | TA-01 — #219 alert short 1200/1200 but latency FAIL; head `8627798` scoped query optimization and lock telemetry CI 47842957169/47842957192 running; 474 PASS/5 PARTIAL |
+| Resume Task | TA-01 — #219 `8627798` CI 47842957169/47842957192 pending; independent SEC-01s #223 `9687f37` CI 47843524489 running; 474 PASS/5 PARTIAL |
 | Phạm vi được giao | TA-01 theo D-113; D-114 short-first load verification; Auto-Approval, development/test |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, DEP-01, production, chi phí |
 | Task kế tiếp dự kiến | DEP-01 — chỉ sau nghiệm thu TA-01 và giao production riêng |
@@ -586,3 +586,6 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 
 - 07/12/2026: #219 `9d1e81b` ordinary 47839838619 PASS 131 tests; staged 47839839241 short FAIL latency, 1200/1200 successful, 13.85/s vs 11.05/s, no errors, 120 writes reconciled; p95 list/report/dashboard 25.2313/25.4875/27.2908s, queue ~24s, CPU/transactionid wait samples 211/196. Full gated. Updated existing PR #219 `86277984807652972768f163103c2d109351a978` with one scope resolution in require_scoped_permission (same exact permissions/guards/locks), regression for call count and cross-tenant/ungranted denial, fixed DB query category sampling without emitting SQL text. Diff 3 files, expected head lease and non-force update verified. Ordinary CI 47842957169 and staged CI 47842957192 in_progress. Next verify both, inspect categorized lock/CPU samples and optimize measured cost; full only after short PASS. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. No schema/dependency/production/cost or permission policy change. [TA-01](docs/reports/TA-01.md), commit `2922aee4176d50448c27749ccd4461672d1226be`.
+
+
+- 07/12/2026: #219 ordinary 47842957169 job 146711146787 and staged 47842957192 short job 146711148097 observed in_progress; no final metrics, no duplicate run. While pending, independent SEC-01s [PR #223](https://github.com/laphongten/echurch/pull/223) from `d6dc3dcae5b108ef6b768ec229425870b8a8ada9`, head `9687f370ddb796cd3dc719d75bc3a3886eb31209`, ci.yml +22/-1: five additional sensitive file extensions, five additional credential families (eight total), runtime synthetic matcher self-tests and no matched data output; no overlap #219. CI 47843524489 in_progress; SEC-01s stays PARTIAL, not proof of arbitrary secret/PII absence. Next verify #219 short/ordinary and #223 CI; merge eligible #223, optimize only evidenced bottleneck, full only after short PASS. 474 PASS/5 PARTIAL; TA-01 IN_PROGRESS, DEP-01 NOT_STARTED; no runtime/schema/dependency/production/cost change. [TA-01](docs/reports/TA-01.md), commit `dcbe4902dc8a044c4cdc300e5d6763d00d313a7a`.
