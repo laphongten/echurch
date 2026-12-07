@@ -216,6 +216,9 @@ def response_for(payload,format):
     if format=="xlsx":
         response=HttpResponse(payload,content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         response["Content-Disposition"]='attachment; filename="bao-cao-tai-chinh.xlsx"'
+    elif format=="pdf":
+        response=HttpResponse(payload,content_type="application/pdf")
+        response["Content-Disposition"]='attachment; filename="bao-cao-tai-chinh.pdf"'
     else:
         response=HttpResponse(payload,content_type="text/html; charset=utf-8")
         response["Content-Security-Policy"]="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
@@ -231,7 +234,7 @@ def overview_export_view(request):
     validate_post(request,set(PeriodForm.base_fields)|{"csrfmiddlewaretoken","format"})
     form=PeriodForm(request.POST)
     format=request.POST.get("format")
-    if not form.is_valid() or format not in ("xlsx","print"):
+    if not form.is_valid() or format not in ("xlsx","pdf","print"):
         return HttpResponse("Yêu cầu xuất không hợp lệ.",status=400)
     try:
         data=export_overview(raw_session(request),form.cleaned_data["start"],form.cleaned_data["end"],format=format)
@@ -254,7 +257,7 @@ def fund_export_view(request,fund_id):
     form=ReportForm(request.POST,fund=fund,**options)
     validate_post(request,set(form.fields)|{"csrfmiddlewaretoken","format"})
     format=request.POST.get("format")
-    if not form.is_valid() or format not in ("xlsx","print"):
+    if not form.is_valid() or format not in ("xlsx","pdf","print"):
         return HttpResponse("Yêu cầu xuất không hợp lệ.",status=400)
     data=form.cleaned_data
     mode=data["mode"]
