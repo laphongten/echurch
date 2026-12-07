@@ -389,3 +389,7 @@ CI main sau merge #113 [47635842369](https://github.com/laphongten/echurch/actio
 Bàn giao DEV-04: TC-BCS-04c/d (thay Thủ quỹ giữ số dư/lịch sử, không mặc nhiên ghi quỹ khác); hồi quy TC-BCS-04e với ghi sổ thật trong test, ngừng đơn vị cuối (BCS-03g/CP-03h/FR-HT-05/BN-10), quỹ độc lập và chuyển giao số dư, HN/DN. DEV-05: tổng hợp số liệu từ nguồn, hoàn thiện điều hướng Thiết lập U11 và tích hợp UI. TA-01/DEP-01: kiểm browser/thiết bị, scheduler thực tế, tích hợp/hiệu năng/backup/restore và triển khai khi được giao; thiếu proof thật phải fail-closed, không tạo proof lùi ngày. Không mở rộng nghiệp vụ/chi phí/production.
 
 **COMPLETED — DEV-03 đạt DoD phát triển theo DP-01 và AGENTS.md.** Chuyển DEV-04 theo D-108, không cần phê duyệt lại nghiệp vụ đã duyệt; không phải nghiệm thu toàn MVP.
+
+### Bàn giao tài chính DEV-04 đã xử lý — 07/12/2026
+
+- TC-BCS-04c/d: #144 CI 47733164405 success, merge `ab6cfb9`, CI main 47733524458 success. Thay Thủ quỹ giữ Fund/FinEntry/revision/grant và tồn 140; grant quỹ HT không tự ghi quỹ unit. BCS-04e giữ guard Quản nhiệm khi mở sổ; BCS-03g #145 CI 47733728434 success, merge `9dea323`, còn chức vụ chặn ngừng, không tự chấm dứt. Kiểm thêm HN/DN/quỹ độc lập theo DEV-04. 78/78 mã baseline DEV-03 có bằng chứng development; chưa đồng nghĩa nghiệm thu E2E. Xem DEV-04; CI main #145 còn cần xác minh.
