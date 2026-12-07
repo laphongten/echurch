@@ -181,7 +181,7 @@ class EntryReceipt(models.Model):
 
     class Meta:
         constraints = [
-            models.CheckConstraint(condition=models.Q(size__gt=0,size__lte=10485760,media_type="image/png"),name="entry_receipt_valid"),
+            models.CheckConstraint(condition=models.Q(size__gt=0) & (models.Q(size__lte=10485760,media_type="image/png") | models.Q(size__lte=10485760,media_type="application/pdf")),name="entry_receipt_valid"),
         ]
 
 class FundTransfer(models.Model):
@@ -226,5 +226,5 @@ class TransferReceipt(models.Model):
 
     class Meta:
         constraints = [
-            models.CheckConstraint(condition=models.Q(size__gt=0,size__lte=999999,media_type="image/png"),name="transfer_receipt_valid"),
+            models.CheckConstraint(condition=models.Q(size__gt=0) & (models.Q(size__lte=999999,media_type="image/png") | models.Q(size__lte=10485760,media_type="application/pdf")),name="transfer_receipt_valid"),
         ]

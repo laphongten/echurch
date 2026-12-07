@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Thay đổi chứng từ — eChurch.space{% endblock %}
 {% block content %}<section class="panel narrow"><h1>Thêm / thay thế chứng từ</h1><p>Quỹ: {{ fund_name }} · {{ unit_name }} · Mã: {{ entry_code }}</p>
-<p>Tối đa 5 chứng từ hiện hành, PNG/JPEG dưới 1 MB mỗi ảnh. PDF chưa hỗ trợ. Chứng từ ngừng sử dụng vẫn giữ lịch sử và chiếm dung lượng kho.</p>
+<p>Tối đa 5 chứng từ hiện hành, PNG/JPEG dưới 1 MB mỗi ảnh. PDF tối đa 10 MiB/tệp, chỉ tải xuống. Chứng từ ngừng sử dụng vẫn giữ lịch sử và chiếm dung lượng kho.</p>
 <form method="post" enctype="multipart/form-data">{% csrf_token %}{{ form.as_p }}
-<label for="receipts">Ảnh chứng từ mới</label><input type="file" id="receipts" name="receipts" accept="image/png,image/jpeg" multiple>
-{% if preview %}<h2>Xác nhận thay đổi</h2><p>Thêm {{ preview.count }} ảnh, ngừng sử dụng {{ remove_count }} chứng từ.</p>{% if preview.count %}<p role="alert">Chọn lại đúng các ảnh đã xem trước để xác nhận. Hệ thống kiểm tra nội dung ảnh khớp bản xem trước; không lưu tạm công khai.</p>{% endif %}
+<label for="receipts">Chứng từ mới</label><input type="file" id="receipts" name="receipts" accept="image/png,image/jpeg,application/pdf" multiple>
+{% if preview %}<h2>Xác nhận thay đổi</h2><p>Thêm {{ preview.count }} tệp chứng từ, ngừng sử dụng {{ remove_count }} chứng từ.</p>{% if preview.count %}<p role="alert">Chọn lại đúng các tệp đã xem trước để xác nhận. Hệ thống kiểm tra nội dung tệp khớp bản xem trước; không lưu tạm công khai.</p>{% endif %}
 <input type="hidden" name="preview" value="{{ preview.token }}"><button type="submit">Xác nhận</button> <a href="{{ request.path }}">Xem trước lại</a>{% else %}<button type="submit">Xem trước</button>{% endif %}</form>
 <p><a href="{% url 'finance_entry_detail' fund_id entry_id %}">Chi tiết giao dịch</a></p>{% if can_read %}<p><a href="{% url 'finance_receipts' fund_id entry_id %}">Chứng từ hiện hành</a></p>{% endif %}
 </section>{% endblock %}

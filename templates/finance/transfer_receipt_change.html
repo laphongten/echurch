@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Thay đổi chứng từ chuyển quỹ — eChurch.space{% endblock %}
-{% block content %}<section class="panel narrow"><h1>Thêm / thay thế chứng từ chuyển quỹ</h1><p>Mã chuyển quỹ: {{ transfer_id }}</p><p>Tối đa 5 ảnh PNG/JPEG dưới 1 MB mỗi ảnh. Chứng từ ngừng sử dụng vẫn giữ lịch sử. Không đổi số dư.</p>
+{% block content %}<section class="panel narrow"><h1>Thêm / thay thế chứng từ chuyển quỹ</h1><p>Mã chuyển quỹ: {{ transfer_id }}</p><p>Tối đa 5 chứng từ, ảnh PNG/JPEG dưới 1 MB, PDF tối đa 10 MiB/tệp. Chứng từ ngừng sử dụng vẫn giữ lịch sử. Không đổi số dư.</p>
 <form method="post" enctype="multipart/form-data">{% csrf_token %}{{ form.as_p }}
-<label for="receipts">Ảnh mới</label><input type="file" id="receipts" name="receipts" accept="image/png,image/jpeg" multiple>
-{% if preview %}<h2>Xác nhận thay đổi</h2><p>Thêm {{ preview.count }} ảnh, ngừng sử dụng {{ remove_count }} chứng từ.</p>{% if preview.count %}<p role="alert">Chọn lại đúng các ảnh đã xem trước.</p>{% endif %}<input type="hidden" name="preview" value="{{ preview.token }}"><button type="submit">Xác nhận</button> <a href="{{ request.path }}">Xem trước lại</a>{% else %}<button type="submit">Xem trước</button>{% endif %}</form>
+<label for="receipts">Chứng từ mới</label><input type="file" id="receipts" name="receipts" accept="image/png,image/jpeg,application/pdf" multiple>
+{% if preview %}<h2>Xác nhận thay đổi</h2><p>Thêm {{ preview.count }} tệp chứng từ, ngừng sử dụng {{ remove_count }} chứng từ.</p>{% if preview.count %}<p role="alert">Chọn lại đúng các tệp đã xem trước.</p>{% endif %}<input type="hidden" name="preview" value="{{ preview.token }}"><button type="submit">Xác nhận</button> <a href="{{ request.path }}">Xem trước lại</a>{% else %}<button type="submit">Xem trước</button>{% endif %}</form>
 {% if can_read %}<p><a href="{% url 'finance_transfer_receipts' fund_id transfer_id %}">Chứng từ hiện hành</a></p>{% endif %}<p><a href="{% url 'home' %}">Tổng quan Hội Thánh</a></p></section>{% endblock %}

@@ -54,11 +54,11 @@ def file_view(request,fund_id,transfer_id,receipt_id):
         raise PermissionDenied()
     raw=raw_session(request)
     result=download_receipt(raw,fund_id,transfer_id,receipt_id,history=request.GET.get("history")=="1")
-    if result["media_type"]!="image/png":
+    if result["media_type"] not in ("image/png","application/pdf"):
         raise PermissionDenied()
-    response=HttpResponse(result["content"],content_type="image/png")
-    disposition="attachment" if request.GET.get("download")=="1" else "inline"
-    response["Content-Disposition"]=disposition+'; filename="chung-tu-chuyen-quy.png"'
+    response=HttpResponse(result["content"],content_type=result["media_type"])
+    disposition="attachment" if result["media_type"]=="application/pdf" or request.GET.get("download")=="1" else "inline"
+    response["Content-Disposition"]=disposition+'; filename="'+result["filename"]+'"'
     response["X-Content-Type-Options"]="nosniff"
     response["Content-Security-Policy"]="default-src 'none'; sandbox; frame-ancestors 'none'"
     response["Referrer-Policy"]="no-referrer"

@@ -294,7 +294,7 @@ class FinanceReportHTTPTests(TransactionTestCase):
                 expands=SimpleUploadedFile("fixture.jpg",jpg.getvalue(),content_type="image/jpeg")
                 self.assertEqual(client.post(url,dict(initial,receipts=[expands]),secure=True).status_code,400)
                 preview=client.post(url,dict(initial,receipts=[image_upload(),image_upload("blue")]),secure=True)
-                self.assertContains(preview,"Đã kiểm tra 2 ảnh")
+                self.assertContains(preview,"Đã kiểm tra 2 tệp chứng từ")
                 token=preview.context["preview"]["token"]
                 self.assertEqual(client.post(url,dict(initial,preview=token),secure=True).status_code,400)
                 self.assertEqual(client.post(url,dict(initial,preview=token,receipts=[image_upload(),image_upload("blue")]),secure=True).status_code,302)
