@@ -9728,6 +9728,7 @@ class RegistrationTests(TransactionTestCase):
         from .models import (Person, PersonCapacity, MemberState, OrganizationUnit,
             BnMembership, Subgroup, SubgroupMembership)
         from .statistics import bn_overview
+        from django.test import Client
 
         owner, other_owner = [self.pending("bn-stats-" + k) for k in ("owner", "other")]
         with self.runtime():
@@ -9772,11 +9773,25 @@ class RegistrationTests(TransactionTestCase):
                 for g in (all_group, unit_group):
                     for action in ("report.view", "org.view"):
                         GroupPermission.objects.create(tenant_id=tid, group=g, action_code=action, field_group="")
+            client=Client()
+            client.cookies['echurch_auth']=raw
+            self.assertEqual(client.get('/reports/',secure=True).status_code,403)
+            self.assertNotContains(client.get('/',secure=True),'Tổng quan và báo cáo')
             with self.assertRaises(PermissionDenied):
                 bn_overview(raw)
             with tenant_transaction(tid):
                 grant = AccessGrant.objects.create(tenant_id=tid, member=member, group=all_group,
                     issuer=owner, starts_at=now)
+            report=client.get("/reports/",secure=True)
+            self.assertContains(report,"Tổng quan và báo cáo")
+            self.assertContains(report,"Ban Ngành và Ban con")
+            self.assertContains(report,"Women fixture")
+            self.assertNotContains(report,"Foreign fixture")
+            self.assertNotContains(report,"Fixture A")
+            self.assertNotContains(report,"Số người đã khai báo")
+            self.assertContains(client.get("/",secure=True),"Tổng quan và báo cáo")
+            self.assertEqual(client.get("/reports/",{"scope":foreign.pk},secure=True).status_code,403)
+            self.assertEqual(client.get("/reports/",{"day":"not-a-date"},secure=True).status_code,400)
             summary = bn_overview(raw)
             self.assertEqual(summary["church_total"], 3)
             self.assertEqual(summary["primary_total"], 2)
@@ -9817,6 +9832,15 @@ class RegistrationTests(TransactionTestCase):
                 grant.save(update_fields=["revoked_at"])
                 scoped = AccessGrant.objects.create(tenant_id=tid, member=member, group=unit_group,
                     issuer=owner, starts_at=timezone.now(), scope_type="unit", scope_unit=bn)
+            report=client.get("/reports/",secure=True)
+            self.assertContains(report,"Age fixture")
+            self.assertNotContains(report,"Women fixture")
+            self.assertNotContains(report,"Tín Hữu HT đang sinh hoạt")
+            self.assertContains(report,"Phạm vi một phần")
+            exact=client.get("/reports/",{"scope":bn.pk},secure=True)
+            self.assertContains(exact,"Age fixture")
+            self.assertNotContains(exact,"Women fixture")
+            self.assertEqual(client.get("/reports/",{"scope":women.pk},secure=True).status_code,403)
             partial = bn_overview(raw)
             self.assertTrue(partial["partial_scope"])
             self.assertEqual([row["id"] for row in partial["departments"]], [bn.pk])
@@ -9836,6 +9860,7 @@ class RegistrationTests(TransactionTestCase):
                 scoped.save(update_fields=["revoked_at"])
             with self.assertRaises(PermissionDenied):
                 bn_overview(raw)
+            self.assertEqual(client.get("/reports/",secure=True).status_code,403)
 
 
     def test_base_statistics_as_of_capacity_and_scope(self):
