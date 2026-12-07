@@ -339,7 +339,7 @@ def bn_overview(raw, day=None, *, state="active", gender="", age_min=None, age_m
         return _bn_overview(p, day=day, state=state, gender=gender, age_min=age_min, age_max=age_max, new_believer=new_believer)
 
 
-def _bn_overview(p, day=None, *, state="active", gender="", age_min=None, age_max=None, new_believer="", unit_id=None):
+def _bn_overview(p, day=None, *, state="active", gender="", age_min=None, age_max=None, new_believer="", unit_id=None, _detail_sets=None):
     """Membership aggregates, never office holders or inferred age allocation.
 
     Historical units/groups need existence evidence; absence of a historical
@@ -454,15 +454,24 @@ def _bn_overview(p, day=None, *, state="active", gender="", age_min=None, age_ma
         for person, group in grouped.values_list("person_id", "subgroup_id"):
             assignments.setdefault(person, []).append(group)
         counts = {pk: 0 for pk in group_known}
+        detail_groups = {pk:set() for pk in group_known} if _detail_sets is not None else None
+        unassigned_ids = set()
         unassigned = uncertain = 0
         for person in people:
             ids = assignments.get(person, [])
             if len(ids) == 1 and ids[0] in group_known:
                 counts[ids[0]] += 1
+                if detail_groups is not None:
+                    detail_groups[ids[0]].add(person)
             elif not ids and not historical:
                 unassigned += 1
+                if _detail_sets is not None:
+                    unassigned_ids.add(person)
             else:
                 uncertain += 1
+        if _detail_sets is not None:
+            _detail_sets[unit.pk] = {"members":people,"primary":primary,"supplement":supplement,
+                "unassigned":unassigned_ids,"groups":detail_groups}
         # Do not report complete if source membership or state is missing.
         missing_state = memberships.filter(department_id=unit.pk,
             person_id__in=official.values("person_id")).exclude(
@@ -926,6 +935,99 @@ def _leadership_summary(p, day=None, *, unit_id=None, service_form=None, role_ki
         "visible_people":len(unique),"visible_assignments":sum(assignments.values()),
         "visible_multi_assignment_people":sum(n>=2 for n in assignments.values()),
         "complete":not any(row["people"] is None for row in unit_rows)}
+
+
+def membership_detail_allowed(p, day, kind, selection, *, new_believer=""):
+    church=Scope("church",p.tenant_id)
+    full=all(permission_tuple_exists(p,church,a) for a in ("report.view","org.view"))
+    if kind=="cp" and selection=="outside":
+        if not full:
+            return False
+        authority=church
+    else:
+        if kind not in ("cp","bn") or not isinstance(selection,str) or not selection.isascii() or not selection.isdigit() or len(selection)>19:
+            return False
+        unit=OrganizationUnit.objects.filter(tenant_id=p.tenant_id,pk=int(selection),kind=kind).first()
+        if not unit or (not unit.active and (day==timezone.localdate() or not full)):
+            return False
+        authority=church if full else Scope("unit",unit.pk)
+    rights=[("report.view",""),("org.view",""),("report.detail",""),
+        ("report.detail","identity"),("report.detail","state"),("person.view","identity"),("person.view","state")]
+    if day<timezone.localdate():
+        rights.append(("audit.view","history"))
+    if new_believer:
+        rights.extend([("person.view","spiritual"),("report.detail","spiritual")])
+    return all(permission_tuple_exists(p,authority,a,f) for a,f in rights)
+
+
+def membership_detail(p, day, *, kind, selection, state="active", metric="members",
+                      subgroup=None, gender="", age_min=None, age_max=None, new_believer="", page=None):
+    """Use the exact counted membership set; never infer missing historical assignments."""
+    from django.core.paginator import Paginator
+    if type(day) is not date or day>timezone.localdate():
+        raise ValidationError("Ngày thống kê không hợp lệ.")
+    if not membership_detail_allowed(p,day,kind,selection,new_believer=new_believer):
+        raise PermissionDenied()
+    filters=dict(gender=gender,age_min=age_min,age_max=age_max,new_believer=new_believer)
+    if kind=="cp":
+        if metric!="members" or subgroup is not None or state!="active" or gender or age_min is not None or age_max is not None or new_believer:
+            raise ValidationError("Chi tiết Chi Phái dùng số đang sinh hoạt.")
+        data=_cp_overview(p,day)
+        branch="outside" if selection=="outside" else int(selection)
+        if branch=="outside":
+            count=data["outside_active"]
+            label="Ngoài Chi Phái"
+        else:
+            row=next((row for row in data["branches"] if row["id"]==branch),None)
+            if not row:
+                raise PermissionDenied()
+            count=row["active_count"]
+            label=row["current_name"]
+        if count is None:
+            raise PermissionDenied()
+        people,_,_=_population(p,day,branch)
+        states=effective_rows(MemberState,p.tenant_id,day)
+        ambiguous=states.values("person_id").annotate(n=Count("pk")).filter(n__gt=1)
+        people=people.filter(pk__in=states.filter(state="active").exclude(person_id__in=ambiguous.values("person_id")).values("person_id"))
+    elif kind=="bn":
+        if metric not in ("members","primary","supplement","unassigned","subgroup") or (metric=="subgroup")!=(subgroup is not None):
+            raise ValidationError("Chỉ tiêu Ban Ngành không hợp lệ.")
+        unit_id=int(selection)
+        sets={}
+        data=_bn_overview(p,day,state=state,unit_id=unit_id,_detail_sets=sets,**filters)
+        row=next((row for row in data["departments"] if row["id"]==unit_id),None)
+        if not row or row["members"] is None or unit_id not in sets:
+            raise PermissionDenied()
+        source=sets[unit_id]
+        label=row["current_name"]
+        if metric=="subgroup":
+            child=next((g for g in row["groups"] if g["id"]==subgroup and g["members"] is not None),None)
+            if child is None or subgroup not in source["groups"]:
+                raise PermissionDenied()
+            ids=source["groups"][subgroup]
+            count=child["members"]
+            label+=" / "+child["current_name"]
+        else:
+            if metric=="unassigned" and day<timezone.localdate():
+                raise PermissionDenied()
+            ids=source[metric]
+            count=row[metric]
+            label+=" — "+{"members":"Ban viên","primary":"Ban chính","supplement":"Bổ sung","unassigned":"Chưa phân Ban con"}[metric]
+        people=Person.objects.filter(tenant_id=p.tenant_id,pk__in=ids)
+    else:
+        raise PermissionDenied()
+    pager=Paginator(people.order_by("pk"),50)
+    if pager.count!=count:
+        raise ValidationError("Nguồn chi tiết chưa khớp tổng, cần đối chiếu.")
+    result=pager.get_page(page)
+    batch=Person.objects.filter(tenant_id=p.tenant_id,pk__in=[person.pk for person in result.object_list])
+    names=_field_values(p,batch,day,"full_name")
+    codes=_field_values(p,batch,day,"member_code")
+    statuses=dict(effective_rows(MemberState,p.tenant_id,day).filter(person_id__in=batch.values("pk")).values_list("person_id","state"))
+    result.object_list=[{"name":names.get(person.pk) or "Không đủ dữ liệu","code":codes.get(person.pk) or "Không đủ dữ liệu",
+        "state":statuses.get(person.pk)} for person in result.object_list]
+    return {"page":result,"label":label,"as_of":day.isoformat(),"kind":kind,"selection":selection,
+        "state":state,"metric":metric,"subgroup":subgroup,"filters":filters}
 
 
 def dashboard_choices(p):
