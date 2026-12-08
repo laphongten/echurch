@@ -268,16 +268,87 @@ jobs:
               object_id=str(receipt.pk), result="success")
           assert len(list(root.iterdir())) == 3
           PY
+          # Verify D-103 capture on the existing synthetic fixture.
+          mkdir -m 700 "$work/evidence-fixture"
+          CI_SNAPSHOT_WORK="$work" python <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import psycopg
+          from ops.backup_snapshot import capture_snapshot
+
+          work = Path(os.environ["CI_SNAPSHOT_WORK"])
+          source = work / "source-files"
+          evidence = work / "evidence-fixture"
+          commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          env = os.environ
+          with psycopg.connect(dbname="echurch_ci", host="127.0.0.1", port=5432,
+                  user="echurch_ci", password=env["DJANGO_DB_PASSWORD"], autocommit=True) as conn:
+              def dump(snapshot, path):
+                  with path.open("xb") as output:
+                      subprocess.run(["docker", "exec", env["PG_CONTAINER"], "pg_dump",
+                          "-U", "echurch_ci", "-d", "echurch_ci", "-Fc", "--snapshot="+snapshot],
+                          stdout=output, check=True)
+              def capture(name):
+                  return capture_snapshot(conn, private_root=source, evidence_root=evidence,
+                      destination=work/name, source_commit=commit, dump_database=dump)
+              assert capture("snapshot-capture") == 3
+              captured = work/"snapshot-capture"
+              metadata = json.loads((captured/"metadata.json").read_text())
+              assert metadata["source_commit"] == commit
+              assert len(metadata["files"]) == 3
+              for item in metadata["files"]:
+                  path = captured/item["path"]
+                  assert path.read_bytes() == (source/path.name).read_bytes()
+                  assert hashlib.sha256(path.read_bytes()).hexdigest() == item["sha256"]
+                  assert path.stat().st_mode & 0o777 == 0o600
+              # Reject corrupt, missing and symlinked bytes without a partial tree.
+              path = next(source.iterdir())
+              original = path.read_bytes()
+              try:
+                  path.write_bytes(b"x"*len(original))
+                  try:
+                      capture("snapshot-invalid")
+                  except ValueError:
+                      assert not (work/"snapshot-invalid").exists()
+                  else:
+                      raise AssertionError("Changed linked bytes accepted")
+              finally:
+                  path.write_bytes(original)
+              path.unlink()
+              try:
+                  try:
+                      capture("snapshot-missing")
+                  except FileNotFoundError:
+                      assert not (work/"snapshot-missing").exists()
+                  else:
+                      raise AssertionError("Missing linked bytes accepted")
+                  path.symlink_to(captured/"private"/path.name)
+                  try:
+                      capture("snapshot-symlink")
+                  except OSError:
+                      assert not (work/"snapshot-symlink").exists()
+                  else:
+                      raise AssertionError("Symlink accepted")
+              finally:
+                  if path.is_symlink():
+                      path.unlink()
+                  path.write_bytes(original)
+                  path.chmod(0o600)
+          print("Consistent snapshot capture: 3 linked files; digest/missing/symlink rejection PASS")
+          PY
           # No application writer runs during this fixture snapshot.
-          snapshot_epoch=$(date +%s)
+          snapshot_epoch=$(python -c 'import json,sys,datetime; print(int(datetime.datetime.fromisoformat(json.load(open(sys.argv[1]))["snapshot_utc"]).timestamp()))' "$work/snapshot-capture/metadata.json")
           mkdir -m 700 "$work/backup-copy"
           # Only allowlisted metadata; no environment dump or credentials.
-          printf 'source_commit=%s\nsnapshot_epoch=%s\n' "$(git rev-parse HEAD)" "$snapshot_epoch" > "$work/metadata"
-          tar -C "$work/source-files" -cf - . |
+          cp "$work/snapshot-capture/metadata.json" "$work/metadata"
+          tar -C "$work/snapshot-capture/private" -cf - . |
             openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass file:"$work/key" -out "$work/files.enc"
           test "$(stat -c %a "$work/files.enc")" = 600
           (cd "$work" && sha256sum files.enc > files.sha256 && sha256sum -c files.sha256)
-          docker exec "$PG_CONTAINER" pg_dump -U echurch_ci -d echurch_ci -Fc |
+          cat "$work/snapshot-capture/db.dump" |
             openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass file:"$work/key" -out "$work/db.enc"
           test -s "$work/db.enc"
           test "$(stat -c %a "$work/db.enc")" = 600
