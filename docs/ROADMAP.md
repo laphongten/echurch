@@ -42,6 +42,10 @@ Khung kế hoạch: Product Discovery → Business Analysis → Requirements Spe
 
 AWAITING_APPROVAL: đã rà soát và trình nghiệm thu, chưa được chủ dự án nghiệm thu task. PARTIAL: đã có một số quy tắc, chưa nghiệm thu task. NOT_STARTED: chưa mở task chính thức, có thể đã thảo luận. Product Discovery đã có định hướng, chưa đánh dấu nghiệm thu riêng. Kế hoạch SRS-01–11 đã duyệt theo D-093; thực hiện liên tục theo phạm vi/điều kiện phụ thuộc, kiểm định task lớn theo AGENTS.md, trình nghiệm thu giai đoạn ở SRS-11. Thiết kế MVP được giao theo D-097; lập trình chưa giao. SETUP-01 là mã khởi tạo quản trị tài liệu, không thay đổi thứ tự BA.
 
+## Hạng mục cải tiến sau MVP
+
+- 09/12/2026 — Rà soát lại module Tiễn–Đón sau MVP theo yêu cầu chủ dự án. Tạm giữ nghiệp vụ và cơ chế kiểm tra lịch hằng ngày hiện tại; nội dung thay đổi cụ thể, thời điểm và tiêu chí nghiệm thu sẽ xác định khi mở lại phân tích nghiệp vụ. OPEN — chưa giao thực thi cải tiến, không chặn DEP-01, không thay đổi D-050/FR-BN-06 hiện hành.
+
 ## Thứ tự ưu tiên và phụ thuộc MVP
 
 Căn cứ [BRD](BRD.md#phạm-vi-sản-phẩm-và-mvp), D-014/D-015/D-016/D-022/D-034. Giai đoạn 1 tập trung Tín Hữu và tài chính, giai đoạn 2 mở rộng theo BRD. Thứ tự dưới đây là ưu tiên phát triển tổng thể, không tự đổi trạng thái hoặc thứ tự tiếp quản task BA đang mở.
