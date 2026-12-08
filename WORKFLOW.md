@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEP-01 — Deployment MVP (chưa public) |
 | Roadmap Task | DEP-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEP-01 — Internal HTTPS probe returned 200 but combined DynamicUser service failed reading systemd state. Separate HTTPS-only probe from daily-job health check in existing privileged resource monitor; owner-assisted corrected installation pending. D-104 and authorized rollout remain. See [DEP-01](docs/reports/DEP-01.md). |
+| Resume Task | DEP-01 — HTTPS-only probe and daily timers active; daily-job health script stopped before drop-in due to empty ExecMainExitTimestamp on inactive oneshot. Use recent systemd journal terminal outcome for freshness and existing root monitor hook; verify actual logs. D-104/rollout remain. See [DEP-01](docs/reports/DEP-01.md). |
 | Phạm vi được giao | DEP-01 theo D-118: triển khai có kiểm soát trên VPS hiện có, chưa public; hoàn tất backup vận hành và các cổng trước mở public |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, chi phí, thao tác phá hủy/restore rủi ro, mở public trước đủ điều kiện |
 | Task kế tiếp dự kiến | Trong DEP-01: kiểm tra và kích hoạt release, backup đầy đủ, nghiệm thu vận hành trước public |
