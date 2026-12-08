@@ -6577,7 +6577,7 @@ class RegistrationTests(TransactionTestCase):
         from accounts.security import new_token
         from .chi_phai import confirm_bulk, confirm_move, preview_bulk, preview_move
         from .grants import create_business_group, create_grant, revoke_grant
-        from .models import CpMembership, MemberState, OrganizationUnit, PersonVersion
+        from .models import CpMembership, MemberState, OrganizationUnit, PersonVersion, AuditEvent
         from .organization import create_unit
         from datetime import date
         from finance.models import FinCategory, FinEntry, FinEntryRevision
@@ -6677,6 +6677,15 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(CpMembership.objects.filter(person_id=pk).count(), 2)
                 self.assertFalse(CpMembership.objects.filter(person_id=pk, valid_to__isnull=True).exists())
                 self.assertEqual(PersonVersion.objects.filter(person_id=pk, action__in=["cp.allocate", "cp.transfer"]).count(), 3)
+                events=list(AuditEvent.objects.filter(object_kind="person", object_id=str(pk),
+                    action__in=["cp.allocate", "cp.transfer"]).order_by("pk"))
+                self.assertEqual([(e.action,e.before["branch_id"],e.after["branch_id"]) for e in events],
+                    [("cp.allocate",None,first),("cp.transfer",first,second),("cp.transfer",second,None)])
+                for event in events:
+                    self.assertEqual((event.tenant_id,event.actor_id,event.result),(tid,operator.pk,"success"))
+                    self.assertGreaterEqual(event.created_at,now)
+                    self.assertEqual(event.after,{"branch_id":event.after["branch_id"],"effective_on":day})
+                    self.assertNotIn(op_raw,repr((event.before,event.after,event.reason)))
                 self.assertEqual(MemberState.objects.get(person_id=pk, valid_to__isnull=True).state, "active")
                 self.assertEqual(list(Fund.objects.order_by("pk").values()),fund_before)
                 for model in finance_models:
@@ -10262,6 +10271,7 @@ class RegistrationTests(TransactionTestCase):
         from finance.models import FinEntry, FundTransfer, FundPeriod, FundVersion
         from finance.transfers import preview_transfer, confirm_transfer, preview_settlement, confirm_settlement
         from finance.periods import month_snapshot
+        from .models import AuditEvent
 
         owner,stranger=[self.pending("finance-transfer-"+k) for k in ("owner","other")]
         with self.runtime():
@@ -10339,6 +10349,26 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(Fund.objects.get(pk=season.pk).state,"closed")
                 self.assertEqual(Fund.objects.get(pk=zero.pk).state,"closed")
                 self.assertEqual(FundVersion.objects.filter(action="settle").count(),2)
+                moves=list(AuditEvent.objects.filter(action="finance.transfer"))
+                self.assertEqual(len(moves),1)
+                event=moves[0]
+                self.assertEqual((event.tenant_id,event.actor_id,event.object_kind,event.object_id,event.result,event.reason),
+                    (tid,owner.pk,"fund_transfer",str(transfer),"success",data["reason"]))
+                self.assertEqual(event.after,{"source_id":source.pk,"target_id":target.pk,
+                    "amount":100,"event_date":day.isoformat(),"receipt_ids":[]})
+                settlements=list(AuditEvent.objects.filter(action="finance.settle").order_by("pk"))
+                self.assertEqual([e.object_id for e in settlements],[str(season.pk),str(zero.pk)])
+                for event in settlements:
+                    version=FundVersion.objects.get(fund_id=int(event.object_id),action="settle")
+                    self.assertEqual((event.tenant_id,event.actor_id,event.object_kind,event.result,event.reason),
+                        (tid,owner.pk,"fund","success",version.reason))
+                    self.assertEqual(event.before,version.before)
+                    self.assertEqual(event.after,version.after)
+                    self.assertEqual((event.before["state"],event.after["state"]),("active","closed"))
+                for event in moves+settlements:
+                    self.assertGreaterEqual(event.created_at,now)
+                    for secret in (raw,digest,token,proof["token"]):
+                        self.assertNotIn(secret,repr((event.before,event.after,event.reason)))
                 self.assertEqual(month_snapshot(season,day.replace(day=1))["closing"],0)
                 self.assertEqual(month_snapshot(source,day.replace(day=1))["closing"],240)
                 self.assertEqual(month_snapshot(target,day.replace(day=1))["closing"],100)
