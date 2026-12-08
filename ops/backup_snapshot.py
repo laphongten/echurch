@@ -273,3 +273,108 @@ def publish_encrypted_backup(*, lock_root, output_root, key_file, capture):
             sealed.rename(final)
             os.fsync(output_fd)
             return final
+
+
+def unpack_encrypted_backup(bundle, *, key_file, destination):
+    """Verify a private copy, then extract only the fixed snapshot layout.
+
+    Destination must be a new directory in a private parent. This never
+    restores into a live database or file store. Caller must budget disk
+    for a ciphertext copy and extracted data and validate the restored DB.
+    """
+    dest = Path(destination)
+    with _private_root(dest.parent):
+        if dest.exists() or dest.is_symlink():
+            raise FileExistsError("Restore destination already exists")
+        with tempfile.TemporaryDirectory(prefix=".restore-", dir=dest.parent) as temporary:
+            work = Path(temporary)
+            sealed = work / "sealed"
+            sealed.mkdir(mode=0o700)
+            with _private_root(bundle) as source_fd:
+                for name in ("snapshot.enc", "proof.json"):
+                    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                                 dir_fd=source_fd)
+                    with os.fdopen(fd, "rb") as source:
+                        info = os.fstat(source.fileno())
+                        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                                or info.st_mode & 0o077):
+                            raise ValueError("Unsafe backup artifact")
+                        if name == "proof.json" and info.st_size > 4096:
+                            raise ValueError("Oversized proof")
+                        target_fd = os.open(sealed / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                        with os.fdopen(target_fd, "wb") as target:
+                            shutil.copyfileobj(source, target, 1024 * 1024)
+            verify_encrypted_bundle(sealed, key_file)
+            secret = _backup_key(key_file)
+            staging = work / "restored"
+            staging.mkdir(mode=0o700)
+            for name in ("private", "evidence"):
+                (staging / name).mkdir(mode=0o700)
+            seen = set()
+            actual = {}
+            read_fd, write_fd = os.pipe()
+            try:
+                os.write(write_fd, secret + b"\n")
+            finally:
+                os.close(write_fd)
+            try:
+                with subprocess.Popen(["openssl", "enc", "-d", "-aes-256-cbc", "-pbkdf2",
+                        "-iter", "200000", "-pass", f"fd:{read_fd}",
+                        "-in", str(sealed / "snapshot.enc")], pass_fds=(read_fd,),
+                        stdout=subprocess.PIPE) as decrypt:
+                    try:
+                        with tarfile.open(fileobj=decrypt.stdout, mode="r|") as archive:
+                            for member in archive:
+                                name = member.name
+                                if name in seen:
+                                    raise ValueError("Duplicate archive member")
+                                seen.add(name)
+                                if member.isdir() and name in ("private", "evidence"):
+                                    continue
+                                linked = re.fullmatch(
+                                    r"(?:private/(?:[0-9a-f]{32}\.png|receipt-[0-9a-f]{32}\.(?:png|pdf))|evidence/[0-9a-f]{32}\.png)",
+                                    name)
+                                if not member.isfile() or not (linked or name in ("db.dump", "metadata.json")):
+                                    raise ValueError("Unexpected archive member")
+                                if linked and not 0 < member.size <= 10 * 1024 * 1024:
+                                    raise ValueError("Invalid linked member size")
+                                digest = hashlib.sha256()
+                                count = 0
+                                fd = os.open(staging / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                                with os.fdopen(fd, "wb") as target, archive.extractfile(member) as source:
+                                    while chunk := source.read(65536):
+                                        count += len(chunk)
+                                        digest.update(chunk)
+                                        target.write(chunk)
+                                    target.flush()
+                                    os.fsync(target.fileno())
+                                if count != member.size:
+                                    raise ValueError("Incomplete archive member")
+                                if linked:
+                                    actual[name] = (count, digest.hexdigest())
+                        # Drain tar padding and final cipher block before wait.
+                        while decrypt.stdout.read(65536):
+                            pass
+                        if decrypt.wait() != 0:
+                            raise ValueError("Backup decryption failed")
+                    finally:
+                        if decrypt.poll() is None:
+                            decrypt.kill()
+                            decrypt.wait()
+            finally:
+                os.close(read_fd)
+            if not {"db.dump", "metadata.json", "private", "evidence"} <= seen:
+                raise ValueError("Incomplete snapshot layout")
+            with (staging / "db.dump").open("rb") as database:
+                if database.read(5) != b"PGDMP":
+                    raise ValueError("Invalid database dump")
+            metadata = json.loads((staging / "metadata.json").read_text(encoding="utf-8"))
+            if set(metadata) != {"source_commit", "snapshot_utc", "files"}:
+                raise ValueError("Invalid metadata")
+            expected = {item["path"]: (item["size"], item["sha256"]) for item in metadata["files"]}
+            if len(expected) != len(metadata["files"]) or actual != expected:
+                raise ValueError("Restored files differ from manifest")
+            if dest.exists() or dest.is_symlink():
+                raise FileExistsError("Restore destination already exists")
+            staging.rename(dest)
+            return metadata
