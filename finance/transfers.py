@@ -131,7 +131,7 @@ def confirm_transfer(raw,source_id,data,token,*,uploads=()):
         row=record_transfer(p,source,target,cleaned,proof)
         ids=store(p,row,blobs)
         AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,action="finance.transfer",
-            object_kind="fund_transfer",object_id=str(row.pk),result="success",
+            object_kind="fund_transfer",object_id=str(row.pk),result="success",reason=cleaned["reason"],
             after={"source_id":source.pk,"target_id":target.pk,"amount":row.amount,"event_date":row.event_date.isoformat(),"receipt_ids":ids})
         return row.pk
 
@@ -198,7 +198,8 @@ def confirm_settlement(raw,season_id,data,token,*,uploads=()):
         FundVersion.objects.create(tenant_id=p.tenant_id,fund=season,sequence=seq,action="settle",
             before=before,after=after,reason=cleaned["reason"],actor_id=p.account_id)
         AuditEvent.objects.create(tenant_id=p.tenant_id,actor_id=p.account_id,action="finance.settle",
-            object_kind="fund",object_id=str(season.pk),result="success",after=after)
+            object_kind="fund",object_id=str(season.pk),result="success",reason=cleaned["reason"],
+            before=before,after=after)
         return season.pk
 
 
