@@ -7,13 +7,18 @@ snapshot until pg_dump finishes. Never publish the plaintext staging tree.
 """
 from contextlib import contextmanager
 from datetime import timezone
+import fcntl
 import hashlib
+import hmac
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import stat
+import subprocess
+import tarfile
+import tempfile
 import uuid
 
 
@@ -140,3 +145,131 @@ def capture_snapshot(conn, *, private_root, evidence_root, destination,
         # Only the newly created isolated staging directory; no source mutation.
         shutil.rmtree(dest)
         raise
+
+
+@contextmanager
+def backup_job_lock(directory):
+    """One stable lock shared by capture, publication and physical retention.
+
+    All scheduled backup/retention callers must use the same private directory.
+    Never unlink the lock inode. A competing job fails immediately.
+    """
+    with _private_root(directory) as fd:
+        lock = os.open(".backup.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
+                       0o600, dir_fd=fd)
+        try:
+            info = os.fstat(lock)
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                    or stat.S_IMODE(info.st_mode) != 0o600 or info.st_nlink != 1):
+                raise ValueError("Unsafe backup lock")
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            yield
+        finally:
+            os.close(lock)
+
+
+def _backup_key(path):
+    key = Path(path)
+    with _private_root(key.parent) as directory:
+        fd = os.open(key.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        with os.fdopen(fd, "rb") as source:
+            info = os.fstat(source.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                    or stat.S_IMODE(info.st_mode) != 0o600):
+                raise ValueError("Unsafe encryption key file")
+            secret = source.read(66).removesuffix(b"\n")
+            if not re.fullmatch(rb"[0-9a-f]{64}", secret):
+                raise ValueError("Expected a 32-byte random key encoded as lowercase hex")
+            return secret
+
+
+def _ciphertext_proof(path, secret):
+    # Domain separate the authentication key from the encryption passphrase.
+    auth_key = hmac.digest(bytes.fromhex(secret.decode("ascii")), b"echurch-backup-auth-v1", "sha256")
+    checksum = hashlib.sha256()
+    mac = hmac.new(auth_key, b"echurch-backup-ciphertext-v1\0", "sha256")
+    with Path(path).open("rb") as source:
+        while chunk := source.read(1024 * 1024):
+            checksum.update(chunk)
+            mac.update(chunk)
+    return {"sha256": checksum.hexdigest(), "hmac_sha256": mac.hexdigest()}
+
+
+def verify_encrypted_bundle(bundle, key_file):
+    """Authenticate ciphertext before any decryption or extraction."""
+    bundle = Path(bundle)
+    secret = _backup_key(key_file)
+    proof = json.loads((bundle / "proof.json").read_text(encoding="utf-8"))
+    expected = _ciphertext_proof(bundle / "snapshot.enc", secret)
+    if set(proof) != set(expected) or not all(
+            isinstance(proof[k], str) and hmac.compare_digest(proof[k], v)
+            for k, v in expected.items()):
+        raise ValueError("Encrypted backup verification failed")
+    return expected
+
+
+def publish_encrypted_backup(*, lock_root, output_root, key_file, capture):
+    """Capture under a job lock and atomically expose only authenticated ciphertext.
+
+    capture(path) is the authorized, same-snapshot capture callback. A failure
+    leaves no newly published bundle. Callers must not sync hidden staging
+    directories; offsite transfer must copy only completed bundle directories.
+    This primitive does not configure timers, retention, remote or credentials.
+    """
+    root = Path(output_root)
+    with _private_root(root) as output_fd, backup_job_lock(lock_root):
+        secret = _backup_key(key_file)
+        final = root / ("snapshot-" + uuid.uuid4().hex)
+        with tempfile.TemporaryDirectory(prefix=".capture-", dir=root) as temporary:
+            work = Path(temporary)
+            staging = work / "plain"
+            capture(staging)
+            sealed = work / "sealed"
+            sealed.mkdir(mode=0o700)
+            archive = sealed / "snapshot.enc"
+            # Pass the key over a private pipe, not argv or environment.
+            read_fd, write_fd = os.pipe()
+            try:
+                os.write(write_fd, secret + b"\n")
+            finally:
+                os.close(write_fd)
+            try:
+                fd = os.open(archive, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                with os.fdopen(fd, "wb") as target:
+                    with subprocess.Popen(["openssl", "enc", "-aes-256-cbc", "-salt",
+                            "-pbkdf2", "-iter", "200000", "-pass", f"fd:{read_fd}"],
+                            pass_fds=(read_fd,), stdin=subprocess.PIPE, stdout=target) as encrypt:
+                        try:
+                            with tarfile.open(fileobj=encrypt.stdin, mode="w|") as tar:
+                                for name in ("db.dump", "metadata.json", "private", "evidence"):
+                                    tar.add(staging / name, arcname=name)
+                            encrypt.stdin.close()
+                            if encrypt.wait() != 0:
+                                raise RuntimeError("Backup encryption failed")
+                        finally:
+                            if encrypt.poll() is None:
+                                encrypt.kill()
+                                encrypt.wait()
+                    target.flush()
+                    os.fsync(target.fileno())
+            finally:
+                os.close(read_fd)
+            if archive.stat().st_size == 0:
+                raise ValueError("Empty encrypted backup")
+            proof = _ciphertext_proof(archive, secret)
+            fd = os.open(sealed / "proof.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as target:
+                json.dump(proof, target, sort_keys=True)
+                target.write("\n")
+                target.flush()
+                os.fsync(target.fileno())
+            verify_encrypted_bundle(sealed, key_file)
+            with _private_root(sealed) as sealed_fd:
+                os.fsync(sealed_fd)
+            # Unique name plus the shared lock prevents cooperating writers
+            # from replacing a previously completed backup.
+            if final.exists():
+                raise FileExistsError("Backup destination already exists")
+            sealed.rename(final)
+            os.fsync(output_fd)
+            return final
