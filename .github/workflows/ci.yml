@@ -223,8 +223,8 @@ jobs:
           test "$DJANGO_DB_HOST" = 127.0.0.1
           test -n "$PG_CONTAINER"
           openssl rand -hex 32 > "$work/key"
-          mkdir -m 700 "$work/source-files" "$work/restored-files"
-          CI_PRIVATE_FIXTURE="$work/source-files" python manage.py shell <<'PY'
+          mkdir -m 700 "$work/source-files" "$work/evidence-fixture" "$work/restored-files"
+          CI_PRIVATE_FIXTURE="$work/source-files" CI_EVIDENCE_FIXTURE="$work/evidence-fixture" python manage.py shell <<'PY'
           import hashlib
           import io
           import os
@@ -234,9 +234,10 @@ jobs:
           from PIL import Image
           from django.utils import timezone
           from accounts.models import User
-          from tenancy.models import Tenant, PrivateFile, AuditEvent
+          from tenancy.models import (Tenant, PrivateFile, AuditEvent, Registration,
+              RegistrationReview, RegistrationEvidence, RecoveryCase, RecoveryEvidence)
           from tenancy.private_files import filename
-          from finance.models import Fund, FinCategory, FinEntry, EntryReceipt
+          from finance.models import Fund, FinCategory, FinEntry, EntryReceipt, FundTransfer, TransferReceipt
           from finance.receipts import receipt_filename
           tenant = Tenant.objects.get(name="CI fixture")
           owner = User.objects.get(username="ci-owner-fixture")
@@ -266,59 +267,219 @@ jobs:
           (root / receipt_filename(receipt.storage_key, receipt.media_type)).write_bytes(data)
           AuditEvent.objects.create(tenant=tenant, actor=owner, action="fixture.restore", object_kind="entry_receipt",
               object_id=str(receipt.pk), result="success")
-          assert len(list(root.iterdir())) == 3
+          target = Fund.objects.get(tenant=tenant, kind="construction")
+          target.start_date = day
+          target.save(update_fields=["start_date"])
+          transfer = FundTransfer.objects.create(tenant=tenant, source=fund, target=target,
+              event_date=day, amount=10, reason="Synthetic transfer", actor=owner,
+              request_id=uuid.uuid4(), request_digest=hashlib.sha256(b"synthetic-transfer").hexdigest())
+          data = image_bytes("yellow")
+          transfer_receipt = TransferReceipt.objects.create(tenant=tenant, transfer=transfer,
+              storage_key=uuid.uuid4(), media_type="image/png", size=len(data),
+              digest=hashlib.sha256(data).hexdigest(), uploader=owner)
+          (root / receipt_filename(transfer_receipt.storage_key, transfer_receipt.media_type)).write_bytes(data)
+          registration = Registration.objects.get(activated_tenant=tenant)
+          reviewer = User.objects.get(username="ci-legacy-fixture")
+          review = RegistrationReview.objects.create(registration=registration, reviewer=reviewer,
+              outcome="approved", reason="Synthetic review")
+          case = RecoveryCase.objects.create(registration=registration, reviewer=reviewer, target=owner,
+              outcome="blocked", reason="Synthetic recovery")
+          evidence = Path(os.environ["CI_EVIDENCE_FIXTURE"])
+          for model, link, color in ((RegistrationEvidence, {"review":review}, "orange"),
+                  (RecoveryEvidence, {"case":case}, "purple")):
+              data = image_bytes(color)
+              row = model.objects.create(**link, kind="confirmation", reference="Synthetic evidence",
+                  independent_channel="Synthetic channel", storage_key=uuid.uuid4(),
+                  file_digest=hashlib.sha256(data).hexdigest(), file_size=len(data))
+              (evidence / filename(row.storage_key)).write_bytes(data)
+          assert len(list(root.iterdir())) == 4 and len(list(evidence.iterdir())) == 2
           PY
-          # No application writer runs during this fixture snapshot.
-          snapshot_epoch=$(date +%s)
-          mkdir -m 700 "$work/backup-copy"
-          # Only allowlisted metadata; no environment dump or credentials.
-          printf 'source_commit=%s\nsnapshot_epoch=%s\n' "$(git rev-parse HEAD)" "$snapshot_epoch" > "$work/metadata"
-          tar -C "$work/source-files" -cf - . |
-            openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass file:"$work/key" -out "$work/files.enc"
-          test "$(stat -c %a "$work/files.enc")" = 600
-          (cd "$work" && sha256sum files.enc > files.sha256 && sha256sum -c files.sha256)
-          docker exec "$PG_CONTAINER" pg_dump -U echurch_ci -d echurch_ci -Fc |
-            openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass file:"$work/key" -out "$work/db.enc"
-          test -s "$work/db.enc"
-          test "$(stat -c %a "$work/db.enc")" = 600
-          test "$(stat -c %a "$work/key")" = 600
-          (cd "$work" && sha256sum db.enc > db.sha256 && sha256sum -c db.sha256)
-          openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass file:"$work/key" -in "$work/metadata" -out "$work/metadata.enc"
-          # A second local copy simulates retrieval, not real offsite storage.
-          cp "$work/db.enc" "$work/files.enc" "$work/metadata.enc" "$work/backup-copy/"
-          (cd "$work" && sha256sum db.enc files.enc metadata.enc > manifest.sha256)
-          cp "$work/manifest.sha256" "$work/backup-copy/"
-          for name in db.enc files.enc metadata.enc manifest.sha256; do
+          # Verify D-103 capture across all five linked-file tables.
+          CI_SNAPSHOT_WORK="$work" python <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import psycopg
+          from ops.backup_snapshot import (capture_snapshot, backup_job_lock,
+              publish_encrypted_backup, verify_encrypted_bundle, unpack_encrypted_backup)
+
+          work = Path(os.environ["CI_SNAPSHOT_WORK"])
+          source = work / "source-files"
+          evidence = work / "evidence-fixture"
+          commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          env = os.environ
+          with psycopg.connect(dbname="echurch_ci", host="127.0.0.1", port=5432,
+                  user="echurch_ci", password=env["DJANGO_DB_PASSWORD"], autocommit=True) as conn:
+              def dump(snapshot, path):
+                  with path.open("xb") as output:
+                      subprocess.run(["docker", "exec", env["PG_CONTAINER"], "pg_dump",
+                          "-U", "echurch_ci", "-d", "echurch_ci", "-Fc", "--snapshot="+snapshot],
+                          stdout=output, check=True)
+              def capture(name):
+                  return capture_snapshot(conn, private_root=source, evidence_root=evidence,
+                      destination=work/name, source_commit=commit, dump_database=dump)
+              assert capture("snapshot-capture") == 6
+              captured = work/"snapshot-capture"
+              metadata = json.loads((captured/"metadata.json").read_text())
+              assert metadata["source_commit"] == commit
+              assert len(metadata["files"]) == 6
+              assert sum(item["path"].startswith("private/") for item in metadata["files"]) == 4
+              assert sum(item["path"].startswith("evidence/") for item in metadata["files"]) == 2
+              for item in metadata["files"]:
+                  path = captured/item["path"]
+                  original_root = source if item["path"].startswith("private/") else evidence
+                  assert path.read_bytes() == (original_root/path.name).read_bytes()
+                  assert hashlib.sha256(path.read_bytes()).hexdigest() == item["sha256"]
+                  assert path.stat().st_mode & 0o777 == 0o600
+              # Reject corrupt, missing and symlinked bytes without a partial tree.
+              path = next(source.iterdir())
+              original = path.read_bytes()
+              try:
+                  path.write_bytes(b"x"*len(original))
+                  try:
+                      capture("snapshot-invalid")
+                  except ValueError:
+                      assert not (work/"snapshot-invalid").exists()
+                  else:
+                      raise AssertionError("Changed linked bytes accepted")
+              finally:
+                  path.write_bytes(original)
+              path.unlink()
+              try:
+                  try:
+                      capture("snapshot-missing")
+                  except FileNotFoundError:
+                      assert not (work/"snapshot-missing").exists()
+                  else:
+                      raise AssertionError("Missing linked bytes accepted")
+                  path.symlink_to(captured/"private"/path.name)
+                  try:
+                      capture("snapshot-symlink")
+                  except OSError:
+                      assert not (work/"snapshot-symlink").exists()
+                  else:
+                      raise AssertionError("Symlink accepted")
+              finally:
+                  if path.is_symlink():
+                      path.unlink()
+                  path.write_bytes(original)
+                  path.chmod(0o600)
+              # Test real OS lock contention and atomic encrypted publication.
+              import tarfile
+              import shutil
+              out = work/"completed"
+              lock = work/"locks"
+              out.mkdir(mode=0o700)
+              lock.mkdir(mode=0o700)
+              def capture_for_publish(path):
+                  assert capture_snapshot(conn, private_root=source, evidence_root=evidence,
+                      destination=path, source_commit=commit, dump_database=dump) == 6
+              def publish(callback=capture_for_publish):
+                  return publish_encrypted_backup(lock_root=lock, output_root=out,
+                      key_file=work/"key", capture=callback)
+              def must_not_capture(path):
+                  raise AssertionError("Concurrent backup entered capture")
+              with backup_job_lock(lock):
+                  try:
+                      publish(must_not_capture)
+                  except BlockingIOError:
+                      pass
+                  else:
+                      raise AssertionError("Overlapping backup permitted")
+              assert not list(out.iterdir())
+              def failed_capture(path):
+                  path.mkdir(mode=0o700)
+                  (path/"partial").write_bytes(b"synthetic partial")
+                  raise RuntimeError("Synthetic capture failure")
+              try:
+                  publish(failed_capture)
+              except RuntimeError:
+                  assert not list(out.iterdir())
+              else:
+                  raise AssertionError("Failed backup published")
+              bundle = publish()
+              assert list(out.iterdir()) == [bundle]
+              assert set(p.name for p in bundle.iterdir()) == {"snapshot.enc", "proof.json"}
+              assert bundle.stat().st_mode & 0o777 == 0o700
+              assert all(p.stat().st_mode & 0o777 == 0o600 for p in bundle.iterdir())
+              verify_encrypted_bundle(bundle, work/"key")
+              # Authentication gate must reject a changed ciphertext even when
+              # an attacker recomputes the unkeyed checksum.
+              tampered = work/"tampered-bundle"
+              shutil.copytree(bundle, tampered)
+              with (tampered/"snapshot.enc").open("ab") as stream:
+                  stream.write(b"x")
+              proof = json.loads((tampered/"proof.json").read_text())
+              proof["sha256"] = hashlib.sha256((tampered/"snapshot.enc").read_bytes()).hexdigest()
+              (tampered/"proof.json").write_text(json.dumps(proof))
+              try:
+                  verify_encrypted_bundle(tampered, work/"key")
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError("Forged checksum accepted")
+              wrong_key = work/"wrong-key"
+              wrong_key.write_text(("0" if (work/"key").read_text()[0] != "0" else "1") + "0"*63 + "\n")
+              wrong_key.chmod(0o600)
+              try:
+                  verify_encrypted_bundle(bundle, wrong_key)
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError("Wrong key accepted")
+              # Reject invalid bundles before creating any restored output.
+              for candidate, key in ((tampered, work/"key"), (bundle, wrong_key)):
+                  denied = work/"denied-restore"
+                  try:
+                      unpack_encrypted_backup(candidate, key_file=key, destination=denied)
+                  except ValueError:
+                      assert not denied.exists()
+                  else:
+                      raise AssertionError("Invalid backup unpacked")
+              # Local retrieval simulation uses only published ciphertext.
+              shutil.copytree(bundle, work/"backup-copy")
+              print("Encrypted publication: lock, failure cleanup, tamper and wrong-key denial PASS")
+          print("Consistent snapshot capture: 6 linked files across five tables; digest/missing/symlink rejection PASS")
+          PY
+          for name in snapshot.enc proof.json; do
             test "$(stat -c %a "$work/backup-copy/$name")" = 600
             if sudo -u nobody test -r "$work/backup-copy/$name"; then
               echo "Unexpected unauthorized backup read" >&2
               exit 1
             fi
           done
+          test "$(stat -c %a "$work/key")" = 600
           if sudo -u nobody test -r "$work/key"; then
             echo "Unexpected unauthorized key read" >&2
             exit 1
           fi
-          # Ensure checksum gate actually refuses a changed ciphertext before restore.
-          mkdir -m 700 "$work/tamper-fixture"
-          cp "$work/backup-copy/"* "$work/tamper-fixture/"
-          printf x >> "$work/tamper-fixture/db.enc"
-          if (cd "$work/tamper-fixture" && sha256sum -c manifest.sha256 >/dev/null 2>&1); then
-            echo "Tampered backup passed verification" >&2
-            exit 1
-          fi
-          echo "Backup fixture access denial and corrupted-copy checksum rejection verified"
-          # Simulated incident detection and retrieval start, source stays intact for comparison.
+          # Restore only from the retrieved authenticated bundle, not from
+          # the original plaintext staging tree or a parallel encryption path.
           incident_epoch=$(date +%s)
           restore_started=$SECONDS
-          (cd "$work/backup-copy" && sha256sum -c manifest.sha256)
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:"$work/key" -in "$work/backup-copy/metadata.enc" -out "$work/restored-metadata"
-          cmp "$work/metadata" "$work/restored-metadata"
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:"$work/key" -in "$work/backup-copy/files.enc" |
-            tar -C "$work/restored-files" -xf -
+          CI_SNAPSHOT_WORK="$work" python <<'PY'
+          import os
+          from pathlib import Path
+          from ops.backup_snapshot import unpack_encrypted_backup
+          work = Path(os.environ["CI_SNAPSHOT_WORK"])
+          meta = unpack_encrypted_backup(work/"backup-copy", key_file=work/"key",
+              destination=work/"unpacked")
+          assert len(meta["files"]) == 6
+          try:
+              unpack_encrypted_backup(work/"backup-copy", key_file=work/"key",
+                  destination=work/"unpacked")
+          except FileExistsError:
+              pass
+          else:
+              raise AssertionError("Existing restore destination overwritten")
+          print("Authenticated bundle unpacked: all six linked files and database dump")
+          PY
+          snapshot_epoch=$(python -c 'import json,sys,datetime; print(int(datetime.datetime.fromisoformat(json.load(open(sys.argv[1]))["snapshot_utc"]).timestamp()))' "$work/unpacked/metadata.json")
+          mv "$work/unpacked/private" "$work/unpacked/evidence" "$work/restored-files/"
           docker exec "$PG_CONTAINER" createdb -U echurch_ci echurch_ci_restore
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:"$work/key" -in "$work/backup-copy/db.enc" |
-            docker exec -i "$PG_CONTAINER" pg_restore -U echurch_ci -d echurch_ci_restore --exit-on-error
+          docker exec -i "$PG_CONTAINER" pg_restore -U echurch_ci -d echurch_ci_restore --exit-on-error < "$work/unpacked/db.dump"
           python <<'PY'
           import os
           import psycopg
@@ -342,14 +503,14 @@ jobs:
           assert source[0]['tenancy_accessgrant'][0] >= 1
           print('Isolated database restore verified:', len(source[0]), 'tables, row counts and fingerprints, RLS flags')
           PY
-          CI_RESTORED_FILES="$work/restored-files" DJANGO_DB_NAME=echurch_ci_restore python manage.py shell <<'PY'
+          CI_RESTORED_FILES="$work/restored-files/private" CI_RESTORED_EVIDENCE="$work/restored-files/evidence" DJANGO_DB_NAME=echurch_ci_restore python manage.py shell <<'PY'
           import hashlib
           import os
           import stat
           from pathlib import Path
-          from tenancy.models import PrivateFile, AuditEvent
+          from tenancy.models import PrivateFile, AuditEvent, RegistrationEvidence, RecoveryEvidence
           from tenancy.private_files import filename
-          from finance.models import EntryReceipt
+          from finance.models import EntryReceipt, TransferReceipt
           from finance.receipts import receipt_filename
           root = Path(os.environ["CI_RESTORED_FILES"])
           assert stat.S_IMODE(root.stat().st_mode) == 0o700
@@ -363,6 +524,10 @@ jobs:
               object_id=str(receipts[0].pk), result="success").exists()
           expected = {filename(r.storage_key): r for r in images}
           expected.update({receipt_filename(r.storage_key, r.media_type): r for r in receipts})
+          transfer_receipts = list(TransferReceipt.objects.filter(tenant__name="CI fixture"))
+          assert len(transfer_receipts) == 1 and transfer_receipts[0].transfer.amount == 10
+          assert transfer_receipts[0].transfer.tenant_id == transfer_receipts[0].tenant_id
+          expected.update({receipt_filename(r.storage_key, r.media_type): r for r in transfer_receipts})
           assert set(p.name for p in root.iterdir()) == set(expected)
           for name, row in expected.items():
               path = root / name
@@ -370,12 +535,23 @@ jobs:
               assert stat.S_ISREG(st.st_mode) and stat.S_IMODE(st.st_mode) == 0o600
               data = path.read_bytes()
               assert len(data) == row.size and hashlib.sha256(data).hexdigest() == row.digest
-          print("Restored private files verified against database: current and retired image, linked receipt and audit")
+          evidence_root = Path(os.environ["CI_RESTORED_EVIDENCE"])
+          assert stat.S_IMODE(evidence_root.stat().st_mode) == 0o700
+          rows = [RegistrationEvidence.objects.get(review__registration__activated_tenant__name="CI fixture"),
+                  RecoveryEvidence.objects.get(case__registration__activated_tenant__name="CI fixture")]
+          assert set(p.name for p in evidence_root.iterdir()) == {filename(row.storage_key) for row in rows}
+          for row in rows:
+              path = evidence_root / filename(row.storage_key)
+              st = path.lstat()
+              assert stat.S_ISREG(st.st_mode) and stat.S_IMODE(st.st_mode) == 0o600
+              data = path.read_bytes()
+              assert len(data) == row.file_size and hashlib.sha256(data).hexdigest() == row.file_digest
+          print("Restored private files verified against database: 6 files, five linked tables and audit")
           PY
           # Verify the restored schema against the checked-out application.
           DJANGO_DB_NAME=echurch_ci_restore python manage.py check
           DJANGO_DB_NAME=echurch_ci_restore python manage.py migrate --check
-          CI_RESTORED_FILES="$work/restored-files" DJANGO_DB_NAME=echurch_ci_restore python manage.py shell <<'PY'
+          CI_RESTORED_FILES="$work/restored-files/private" DJANGO_DB_NAME=echurch_ci_restore python manage.py shell <<'PY'
           from django.db import connection, transaction, DatabaseError
           from tenancy.context import tenant_transaction
           from tenancy.models import Tenant, AccessGrant, PrivateFile, AuditEvent
