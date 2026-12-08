@@ -303,7 +303,7 @@ jobs:
           import subprocess
           import psycopg
           from ops.backup_snapshot import (capture_snapshot, backup_job_lock,
-              publish_encrypted_backup, verify_encrypted_bundle)
+              publish_encrypted_backup, verify_encrypted_bundle, unpack_encrypted_backup)
 
           work = Path(os.environ["CI_SNAPSHOT_WORK"])
           source = work / "source-files"
@@ -429,88 +429,57 @@ jobs:
                   pass
               else:
                   raise AssertionError("Wrong key accepted")
-              # Only authenticated ciphertext is decrypted. The actual archive
-              # must contain the DB and both file stores with matching bytes.
-              with subprocess.Popen(["openssl","enc","-d","-aes-256-cbc","-pbkdf2",
-                      "-iter","200000","-pass","file:"+str(work/"key"),
-                      "-in",str(bundle/"snapshot.enc")], stdout=subprocess.PIPE) as decrypt:
+              # Reject invalid bundles before creating any restored output.
+              for candidate, key in ((tampered, work/"key"), (bundle, wrong_key)):
+                  denied = work/"denied-restore"
                   try:
-                      with tarfile.open(fileobj=decrypt.stdout, mode="r|") as tar:
-                          actual = {}
-                          manifest = None
-                          for member in tar:
-                              if member.isdir():
-                                  assert member.name in ("private", "evidence")
-                                  continue
-                              assert member.isfile()
-                              data = tar.extractfile(member).read()
-                              if member.name == "db.dump":
-                                  assert data.startswith(b"PGDMP")
-                              elif member.name == "metadata.json":
-                                  manifest = json.loads(data)
-                              else:
-                                  actual[member.name] = (len(data), hashlib.sha256(data).hexdigest())
-                          assert manifest is not None and len(actual) == 6
-                          assert actual == {item["path"]:(item["size"],item["sha256"]) for item in manifest["files"]}
-                      assert decrypt.wait() == 0
-                  finally:
-                      if decrypt.poll() is None:
-                          decrypt.kill()
-                          decrypt.wait()
-              print("Encrypted backup publication: overlap denial, failure cleanup, authenticated archive and tamper/wrong-key denial PASS")
+                      unpack_encrypted_backup(candidate, key_file=key, destination=denied)
+                  except ValueError:
+                      assert not denied.exists()
+                  else:
+                      raise AssertionError("Invalid backup unpacked")
+              # Local retrieval simulation uses only published ciphertext.
+              shutil.copytree(bundle, work/"backup-copy")
+              print("Encrypted publication: lock, failure cleanup, tamper and wrong-key denial PASS")
           print("Consistent snapshot capture: 6 linked files across five tables; digest/missing/symlink rejection PASS")
           PY
-          # No application writer runs during this fixture snapshot.
-          snapshot_epoch=$(python -c 'import json,sys,datetime; print(int(datetime.datetime.fromisoformat(json.load(open(sys.argv[1]))["snapshot_utc"]).timestamp()))' "$work/snapshot-capture/metadata.json")
-          mkdir -m 700 "$work/backup-copy"
-          # Only allowlisted metadata; no environment dump or credentials.
-          cp "$work/snapshot-capture/metadata.json" "$work/metadata"
-          tar -C "$work/snapshot-capture" -cf - private evidence |
-            openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass file:"$work/key" -out "$work/files.enc"
-          test "$(stat -c %a "$work/files.enc")" = 600
-          (cd "$work" && sha256sum files.enc > files.sha256 && sha256sum -c files.sha256)
-          cat "$work/snapshot-capture/db.dump" |
-            openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass file:"$work/key" -out "$work/db.enc"
-          test -s "$work/db.enc"
-          test "$(stat -c %a "$work/db.enc")" = 600
-          test "$(stat -c %a "$work/key")" = 600
-          (cd "$work" && sha256sum db.enc > db.sha256 && sha256sum -c db.sha256)
-          openssl enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -pass file:"$work/key" -in "$work/metadata" -out "$work/metadata.enc"
-          # A second local copy simulates retrieval, not real offsite storage.
-          cp "$work/db.enc" "$work/files.enc" "$work/metadata.enc" "$work/backup-copy/"
-          (cd "$work" && sha256sum db.enc files.enc metadata.enc > manifest.sha256)
-          cp "$work/manifest.sha256" "$work/backup-copy/"
-          for name in db.enc files.enc metadata.enc manifest.sha256; do
+          for name in snapshot.enc proof.json; do
             test "$(stat -c %a "$work/backup-copy/$name")" = 600
             if sudo -u nobody test -r "$work/backup-copy/$name"; then
               echo "Unexpected unauthorized backup read" >&2
               exit 1
             fi
           done
+          test "$(stat -c %a "$work/key")" = 600
           if sudo -u nobody test -r "$work/key"; then
             echo "Unexpected unauthorized key read" >&2
             exit 1
           fi
-          # Ensure checksum gate actually refuses a changed ciphertext before restore.
-          mkdir -m 700 "$work/tamper-fixture"
-          cp "$work/backup-copy/"* "$work/tamper-fixture/"
-          printf x >> "$work/tamper-fixture/db.enc"
-          if (cd "$work/tamper-fixture" && sha256sum -c manifest.sha256 >/dev/null 2>&1); then
-            echo "Tampered backup passed verification" >&2
-            exit 1
-          fi
-          echo "Backup fixture access denial and corrupted-copy checksum rejection verified"
-          # Simulated incident detection and retrieval start, source stays intact for comparison.
+          # Restore only from the retrieved authenticated bundle, not from
+          # the original plaintext staging tree or a parallel encryption path.
           incident_epoch=$(date +%s)
           restore_started=$SECONDS
-          (cd "$work/backup-copy" && sha256sum -c manifest.sha256)
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:"$work/key" -in "$work/backup-copy/metadata.enc" -out "$work/restored-metadata"
-          cmp "$work/metadata" "$work/restored-metadata"
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:"$work/key" -in "$work/backup-copy/files.enc" |
-            tar -C "$work/restored-files" -xf -
+          CI_SNAPSHOT_WORK="$work" python <<'PY'
+          import os
+          from pathlib import Path
+          from ops.backup_snapshot import unpack_encrypted_backup
+          work = Path(os.environ["CI_SNAPSHOT_WORK"])
+          meta = unpack_encrypted_backup(work/"backup-copy", key_file=work/"key",
+              destination=work/"unpacked")
+          assert len(meta["files"]) == 6
+          try:
+              unpack_encrypted_backup(work/"backup-copy", key_file=work/"key",
+                  destination=work/"unpacked")
+          except FileExistsError:
+              pass
+          else:
+              raise AssertionError("Existing restore destination overwritten")
+          print("Authenticated bundle unpacked: all six linked files and database dump")
+          PY
+          snapshot_epoch=$(python -c 'import json,sys,datetime; print(int(datetime.datetime.fromisoformat(json.load(open(sys.argv[1]))["snapshot_utc"]).timestamp()))' "$work/unpacked/metadata.json")
+          mv "$work/unpacked/private" "$work/unpacked/evidence" "$work/restored-files/"
           docker exec "$PG_CONTAINER" createdb -U echurch_ci echurch_ci_restore
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass file:"$work/key" -in "$work/backup-copy/db.enc" |
-            docker exec -i "$PG_CONTAINER" pg_restore -U echurch_ci -d echurch_ci_restore --exit-on-error
+          docker exec -i "$PG_CONTAINER" pg_restore -U echurch_ci -d echurch_ci_restore --exit-on-error < "$work/unpacked/db.dump"
           python <<'PY'
           import os
           import psycopg
