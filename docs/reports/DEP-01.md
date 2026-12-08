@@ -1,0 +1,22 @@
+# DEP-01 — Deployment MVP
+
+**IN_PROGRESS — 08/12/2026, D-118 APPROVED.** Chỉ triển khai có kiểm soát, chưa public; giữ nguyên tiêu chí vận hành D-102–104. Không mở rộng nghiệp vụ hoặc chi phí.
+
+## Kết quả kế thừa
+
+- TA-01 COMPLETED trong phạm vi kiểm thử đã nghiệm thu: 479/479 baseline, CI main 47967805814 (131 tests), tải VPS D-117, backup/restore giả lập offsite. Không lặp lại kiểm thử còn hiệu lực.
+- Release ứng viên: `46af0a3e6fb3de80658112ba4050c569ab15682a` (CI xanh); các commit sau là tài liệu. Không chọn nhánh HEAD động.
+- VPS hiện hữu có legacy dev/prod và TA cô lập; chưa có bằng chứng xác nhận dữ liệu legacy là giả lập, không tự di chuyển/xóa. D-103 full daily snapshot phụ thuộc schema mới. Giữ backup cũ và remote đã xác minh.
+
+## Trình tự triển khai và điều kiện hoàn thành
+
+1. Xác minh VPS, phiên bản, tài nguyên, dịch vụ/backup hiện hành; tải checkout detached đúng SHA vào thư mục release riêng, cài dependencies trong venv riêng. Không sửa dịch vụ, DB, proxy hoặc DNS trong bước này.
+2. Xác minh quyền sở hữu/phân loại dữ liệu và mục tiêu DB, backup trước migration có kiểm chứng, rollback app nếu schema tương thích; chỉ cập nhật DB đích đã được xác định, giữ dữ liệu legacy. Chạy code mới trên listener loopback, kiểm readiness và quyền/RLS.
+3. Tích hợp `ops/backup_snapshot.py` vào lịch backup đích mới, lock chung với retention; khóa bundle và thông tin khôi phục Rclone lưu độc lập ngoài VPS/Git; không gửi bí mật qua chat. Xác minh bản backup mã hóa hoàn chỉnh đầu tiên, offsite, quyền truy cập, khả năng restore trong môi trường tách, RPO/RTO theo D-103. Giữ legacy backup đến khi chuyển đổi an toàn.
+4. Xác minh capacity quy mô mở thực tế, health/monitoring, email, chính sách dữ liệu thật D-104 và HTTPS public trước mở public. Không tự thay đổi quota hoặc mua tài nguyên. Mở public chỉ sau đủ điều kiện và phạm vi được duyệt; không dùng production làm nơi thử nghiệm.
+
+## Checkpoint hiện hành
+
+- 08/12/2026 — D-118 APPROVED: owner explicitly accepted proposed sequencing and instructed execution. TA-01 COMPLETED in technical testing/acceptance scope, 479/479 baseline, main code 46af0a3 CI 47967805814 PASS, D-117 and synthetic authenticated restore evidence retained. D-103 real scheduled backup and other pre-public operational gates transferred to DEP-01, not waived or declared PASS. DEP-01 IN_PROGRESS; deploy pinned candidate on existing VPS without public opening, preserve legacy data/services and backups until safe cutover. No direct authenticated eChurch VPS tool; owner-assisted staging required. No actual deployment yet.
+
+Blocker: phiên chat không có công cụ SSH xác thực đúng eChurch VPS. Bước owner-assisted tối thiểu: chạy staging release từ terminal bằng tài khoản echurchadmin, trả metadata không chứa secret. Chưa chạy migration, đổi service, bật backup mới hay public.
