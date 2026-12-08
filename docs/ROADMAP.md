@@ -324,3 +324,5 @@ DEV-01–05 là task lớn theo đầu ra tích hợp; thực thi liên tục th
 - 08/12/2026 — D-117 VPS short/full HTTP performance PASS (9000/9000 in 1799.94s, 0 errors, 900 writes reconciled). TA-01 remains IN_PROGRESS 474 PASS/5 PARTIAL, #219 integration and remaining operational/security evidence required. DEP-01 NOT_STARTED. [TA-01](reports/TA-01.md).
 
 - 08/12/2026 — D-103 isolated synthetic VPS/offsite restore PASS; SEC-01r baseline PASS. TA-01 IN_PROGRESS 475 PASS/4 PARTIAL; scheduled backup scope/access and other operational evidence still required. DEP-01 NOT_STARTED. [TA-01](reports/TA-01.md).
+
+- 08/12/2026 — SEC-01q non-public backup access verified via complete offsite metadata traversal and earlier VPS encryption/access evidence; SEC-01q PASS. TA-01 IN_PROGRESS 476 PASS/3 PARTIAL (a,j,s); remaining scheduled backup scope/key custody and other operational gates. DEP-01 NOT_STARTED. [TA-01](reports/TA-01.md).
