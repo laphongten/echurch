@@ -152,6 +152,45 @@ jobs:
       - name: Check dependencies
         run: python -m pip check
 
+      - name: Verify SMTP configuration without sending mail
+        run: |
+          python <<'PY'
+          import os
+          import subprocess
+          import sys
+
+          base = {key: value for key, value in os.environ.items()
+                  if not key.startswith("ECHURCH_SMTP_")}
+          base.pop("ECHURCH_EMAIL_BACKEND", None)
+          base.pop("ECHURCH_FROM_EMAIL", None)
+
+          def run(options, assertion="", expected_error=None):
+              env = dict(base, **options)
+              code = "from config import settings as s\n" + assertion
+              result = subprocess.run([sys.executable, "-c", code], env=env,
+                                      text=True, capture_output=True)
+              if expected_error:
+                  assert result.returncode != 0 and expected_error in result.stderr
+              else:
+                  assert result.returncode == 0, "SMTP configuration assertion failed"
+
+          run({}, "assert (s.EMAIL_HOST,s.EMAIL_PORT,s.EMAIL_USE_TLS,s.EMAIL_USE_SSL)==('localhost',25,False,False)")
+          auth = {"ECHURCH_SMTP_HOST":"smtp.example.com",
+                  "ECHURCH_SMTP_USER":"fixture@example.com",
+                  "ECHURCH_SMTP_PASSWORD":"synthetic-fixture",
+                  "ECHURCH_FROM_EMAIL":"fixture@example.com"}
+          run(dict(auth, ECHURCH_SMTP_PORT="587", ECHURCH_SMTP_SECURITY="starttls"),
+              "assert s.EMAIL_USE_TLS and not s.EMAIL_USE_SSL and s.EMAIL_PORT==587 and s.EMAIL_TIMEOUT==15 and s.EMAIL_HOST_USER==s.DEFAULT_FROM_EMAIL")
+          run(dict(auth, ECHURCH_SMTP_PORT="465", ECHURCH_SMTP_SECURITY="ssl"),
+              "assert s.EMAIL_USE_SSL and not s.EMAIL_USE_TLS and s.EMAIL_PORT==465")
+          run(auth, expected_error="Remote or authenticated SMTP requires TLS")
+          run({"ECHURCH_SMTP_HOST":"smtp.example.com"}, expected_error="Remote or authenticated SMTP requires TLS")
+          run({"ECHURCH_SMTP_USER":"fixture@example.com"}, expected_error="Incomplete SMTP configuration")
+          run({"ECHURCH_SMTP_SECURITY":"invalid"}, expected_error="Invalid ECHURCH_SMTP_SECURITY")
+          run({"ECHURCH_SMTP_PORT":"0"}, expected_error="Invalid SMTP port or timeout")
+          run({"ECHURCH_SMTP_TIMEOUT":"31"}, expected_error="Invalid SMTP port or timeout")
+          print("SMTP configuration PASS; no external email sent")
+          PY
       - name: Django system check
         run: python manage.py check
 
