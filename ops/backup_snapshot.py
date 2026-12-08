@@ -23,21 +23,23 @@ import uuid
 
 
 @contextmanager
-def _private_root(path):
+def _private_root(path, *, owner_uid=None):
+    expected_uid = os.geteuid() if owner_uid is None else owner_uid
     root = Path(path)
     if not root.is_absolute() or root.resolve() != root:
         raise ValueError("Unsafe source root")
     fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         info = os.fstat(fd)
-        if info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        if info.st_uid != expected_uid or info.st_mode & 0o077:
             raise ValueError("Source root is not private")
         yield fd
     finally:
         os.close(fd)
 
 
-def _copy_linked(directory, name, size, digest, dest):
+def _copy_linked(directory, name, size, digest, dest, *, owner_uid=None):
+    expected_uid = os.geteuid() if owner_uid is None else owner_uid
     if not isinstance(size, int) or not 0 < size <= 10 * 1024 * 1024:
         raise ValueError("Invalid linked file size")
     if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
@@ -45,7 +47,7 @@ def _copy_linked(directory, name, size, digest, dest):
     fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
     with os.fdopen(fd, "rb") as source:
         info = os.fstat(source.fileno())
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != expected_uid
                 or info.st_mode & 0o077 or info.st_size != size):
             raise ValueError("Unsafe linked file")
         calculated = hashlib.sha256()
@@ -76,17 +78,23 @@ _QUERIES = (
 
 
 def capture_snapshot(conn, *, private_root, evidence_root, destination,
-                     source_commit, dump_database):
+                     source_commit, dump_database, source_owner_uid=None):
     """Capture an unpublished private staging tree, or fail without a tree.
 
     conn: fresh autocommit psycopg connection with authorized full backup reads.
     dump_database(snapshot_id, path): trusted caller runs pg_dump -Fc
     --snapshot=<snapshot_id> on the SAME database, raises on any error.
+    source_owner_uid: optional trusted deployment UID of both source roots and
+    linked files. Defaults to the backup process UID. A separate backup service
+    needs its own authorized read access; no source mode/ownership is changed.
+    Output, lock and key ownership checks remain tied to the backup process.
     Physical file retention must not delete referenced bytes during capture.
     Caller owns encryption, atomic publication, job lock and offsite transfer.
     """
     if not conn.autocommit or not re.fullmatch(r"[0-9a-f]{40}", source_commit):
         raise ValueError("Invalid snapshot configuration")
+    if source_owner_uid is not None and (type(source_owner_uid) is not int or source_owner_uid < 0):
+        raise ValueError("Invalid source owner UID")
     dest = Path(destination)
     if not dest.is_absolute() or dest.parent.resolve() != dest.parent:
         raise ValueError("Unsafe staging destination")
@@ -103,7 +111,8 @@ def capture_snapshot(conn, *, private_root, evidence_root, destination,
         for kind in ("private", "evidence"):
             (dest / kind).mkdir(mode=0o700)
         entries = []
-        with _private_root(private_root) as private_fd, _private_root(evidence_root) as evidence_fd:
+        with (_private_root(private_root, owner_uid=source_owner_uid) as private_fd,
+              _private_root(evidence_root, owner_uid=source_owner_uid) as evidence_fd):
             with conn.transaction():
                 conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
                 # Fail rather than silently dump a subset when the backup role
@@ -122,7 +131,7 @@ def capture_snapshot(conn, *, private_root, evidence_root, destination,
                             name = ("receipt-" if receipt else "") + uuid.UUID(str(key)).hex + suffix
                             path = dest / kind / name
                             _copy_linked(private_fd if kind == "private" else evidence_fd,
-                                         name, size, digest, path)
+                                         name, size, digest, path, owner_uid=source_owner_uid)
                             entries.append({"path": kind + "/" + name, "size": size, "sha256": digest})
                 dump_database(snapshot_id, dest / "db.dump")
                 with (dest / "db.dump").open("rb") as archive:

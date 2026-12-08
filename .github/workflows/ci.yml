@@ -321,6 +321,19 @@ jobs:
                   return capture_snapshot(conn, private_root=source, evidence_root=evidence,
                       destination=work/name, source_commit=commit, dump_database=dump)
               assert capture("snapshot-capture") == 6
+              # Source owner is explicit, never inferred from an untrusted path.
+              for wrong_owner in (os.geteuid()+1, -1, True):
+                  try:
+                      capture_snapshot(conn, private_root=source, evidence_root=evidence,
+                          destination=work/"denied-owner", source_commit=commit,
+                          dump_database=dump, source_owner_uid=wrong_owner)
+                  except ValueError:
+                      assert not (work/"denied-owner").exists()
+                  else:
+                      raise AssertionError("Invalid or unexpected source owner accepted")
+              assert capture_snapshot(conn, private_root=source, evidence_root=evidence,
+                  destination=work/"explicit-owner", source_commit=commit,
+                  dump_database=dump, source_owner_uid=os.geteuid()) == 6
               captured = work/"snapshot-capture"
               metadata = json.loads((captured/"metadata.json").read_text())
               assert metadata["source_commit"] == commit
@@ -442,6 +455,36 @@ jobs:
               shutil.copytree(bundle, work/"backup-copy")
               print("Encrypted publication: lock, failure cleanup, tamper and wrong-key denial PASS")
           print("Consistent snapshot capture: 6 linked files across five tables; digest/missing/symlink rejection PASS")
+          PY
+          # Separate-UID source read: root is used only inside the synthetic CI
+          # fixture; deployment uses a restricted backup service with read access.
+          sudo env PYTHONPATH="$GITHUB_WORKSPACE" "$(command -v python)" - "$work/source-files" <<'PY'
+          import hashlib
+          import os
+          import sys
+          import tempfile
+          from pathlib import Path
+          from ops.backup_snapshot import _private_root, _copy_linked
+          source = Path(sys.argv[1])
+          uid = source.stat().st_uid
+          assert uid != os.geteuid()
+          try:
+              with _private_root(source):
+                  raise AssertionError("Implicit foreign ownership accepted")
+          except ValueError:
+              pass
+          with _private_root(source, owner_uid=uid) as fd, tempfile.TemporaryDirectory() as tmp:
+              item = next(source.iterdir())
+              data = item.read_bytes()
+              target = Path(tmp)/"copied"
+              try:
+                  _copy_linked(fd, item.name, len(data), hashlib.sha256(data).hexdigest(), target)
+              except ValueError:
+                  assert not target.exists()
+              else:
+                  raise AssertionError("Implicit foreign file ownership accepted")
+              _copy_linked(fd, item.name, len(data), hashlib.sha256(data).hexdigest(), target, owner_uid=uid)
+              assert target.read_bytes() == data and target.stat().st_uid == os.geteuid()
           PY
           for name in snapshot.enc proof.json; do
             test "$(stat -c %a "$work/backup-copy/$name")" = 600
