@@ -302,7 +302,8 @@ jobs:
           from pathlib import Path
           import subprocess
           import psycopg
-          from ops.backup_snapshot import capture_snapshot
+          from ops.backup_snapshot import (capture_snapshot, backup_job_lock,
+              publish_encrypted_backup, verify_encrypted_bundle)
 
           work = Path(os.environ["CI_SNAPSHOT_WORK"])
           source = work / "source-files"
@@ -365,6 +366,98 @@ jobs:
                       path.unlink()
                   path.write_bytes(original)
                   path.chmod(0o600)
+              # Test real OS lock contention and atomic encrypted publication.
+              import tarfile
+              import shutil
+              out = work/"completed"
+              lock = work/"locks"
+              out.mkdir(mode=0o700)
+              lock.mkdir(mode=0o700)
+              def capture_for_publish(path):
+                  assert capture_snapshot(conn, private_root=source, evidence_root=evidence,
+                      destination=path, source_commit=commit, dump_database=dump) == 6
+              def publish(callback=capture_for_publish):
+                  return publish_encrypted_backup(lock_root=lock, output_root=out,
+                      key_file=work/"key", capture=callback)
+              def must_not_capture(path):
+                  raise AssertionError("Concurrent backup entered capture")
+              with backup_job_lock(lock):
+                  try:
+                      publish(must_not_capture)
+                  except BlockingIOError:
+                      pass
+                  else:
+                      raise AssertionError("Overlapping backup permitted")
+              assert not list(out.iterdir())
+              def failed_capture(path):
+                  path.mkdir(mode=0o700)
+                  (path/"partial").write_bytes(b"synthetic partial")
+                  raise RuntimeError("Synthetic capture failure")
+              try:
+                  publish(failed_capture)
+              except RuntimeError:
+                  assert not list(out.iterdir())
+              else:
+                  raise AssertionError("Failed backup published")
+              bundle = publish()
+              assert list(out.iterdir()) == [bundle]
+              assert set(p.name for p in bundle.iterdir()) == {"snapshot.enc", "proof.json"}
+              assert bundle.stat().st_mode & 0o777 == 0o700
+              assert all(p.stat().st_mode & 0o777 == 0o600 for p in bundle.iterdir())
+              verify_encrypted_bundle(bundle, work/"key")
+              # Authentication gate must reject a changed ciphertext even when
+              # an attacker recomputes the unkeyed checksum.
+              tampered = work/"tampered-bundle"
+              shutil.copytree(bundle, tampered)
+              with (tampered/"snapshot.enc").open("ab") as stream:
+                  stream.write(b"x")
+              proof = json.loads((tampered/"proof.json").read_text())
+              proof["sha256"] = hashlib.sha256((tampered/"snapshot.enc").read_bytes()).hexdigest()
+              (tampered/"proof.json").write_text(json.dumps(proof))
+              try:
+                  verify_encrypted_bundle(tampered, work/"key")
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError("Forged checksum accepted")
+              wrong_key = work/"wrong-key"
+              wrong_key.write_text(("0" if (work/"key").read_text()[0] != "0" else "1") + "0"*63 + "\n")
+              wrong_key.chmod(0o600)
+              try:
+                  verify_encrypted_bundle(bundle, wrong_key)
+              except ValueError:
+                  pass
+              else:
+                  raise AssertionError("Wrong key accepted")
+              # Only authenticated ciphertext is decrypted. The actual archive
+              # must contain the DB and both file stores with matching bytes.
+              with subprocess.Popen(["openssl","enc","-d","-aes-256-cbc","-pbkdf2",
+                      "-iter","200000","-pass","file:"+str(work/"key"),
+                      "-in",str(bundle/"snapshot.enc")], stdout=subprocess.PIPE) as decrypt:
+                  try:
+                      with tarfile.open(fileobj=decrypt.stdout, mode="r|") as tar:
+                          actual = {}
+                          manifest = None
+                          for member in tar:
+                              if member.isdir():
+                                  assert member.name in ("private", "evidence")
+                                  continue
+                              assert member.isfile()
+                              data = tar.extractfile(member).read()
+                              if member.name == "db.dump":
+                                  assert data.startswith(b"PGDMP")
+                              elif member.name == "metadata.json":
+                                  manifest = json.loads(data)
+                              else:
+                                  actual[member.name] = (len(data), hashlib.sha256(data).hexdigest())
+                          assert manifest is not None and len(actual) == 6
+                          assert actual == {item["path"]:(item["size"],item["sha256"]) for item in manifest["files"]}
+                      assert decrypt.wait() == 0
+                  finally:
+                      if decrypt.poll() is None:
+                          decrypt.kill()
+                          decrypt.wait()
+              print("Encrypted backup publication: overlap denial, failure cleanup, authenticated archive and tamper/wrong-key denial PASS")
           print("Consistent snapshot capture: 6 linked files across five tables; digest/missing/symlink rejection PASS")
           PY
           # No application writer runs during this fixture snapshot.
