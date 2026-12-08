@@ -394,6 +394,12 @@ class FinanceTransferHTTPTests(TransactionTestCase):
             url = reverse("finance_transfer_change",args=[source.pk,"transfer"])
             self.assertContains(client.get(url,secure=True),"Chứng từ tùy chọn")
             post = dict(data,csrfmiddlewaretoken=client.cookies["csrftoken"].value)
+            with override_settings(ECHURCH_FINANCE_RECEIPT_UPLOAD=False):
+                self.assertNotContains(client.get(url,secure=True),'name="receipts"')
+                self.assertEqual(client.post(url,dict(post,receipts=upload()),secure=True).status_code,403)
+                self.assertContains(client.post(url,post,secure=True),"Đối chiếu trước xác nhận")
+                with tenant_transaction(tid):
+                    self.assertFalse(FundTransfer.objects.filter(request_id=data["request_id"]).exists())
             initial = client.post(url,dict(post,receipts=upload()),secure=True)
             self.assertContains(initial,"Đã kiểm tra 1 tệp chứng từ")
             token = initial.context["preview"]["token"]
@@ -407,6 +413,17 @@ class FinanceTransferHTTPTests(TransactionTestCase):
             self.assertContains(client.get(listing,secure=True),"Chứng từ "+str(first_receipt))
             self.assertEqual(client.get(file_url,secure=True).status_code,200)
             self.assertEqual(client.get(file_url,secure=True)["X-Content-Type-Options"],"nosniff")
+            with override_settings(ECHURCH_FINANCE_RECEIPT_UPLOAD=False):
+                change_url=reverse("finance_transfer_receipt_change",args=[source.pk,transfer])
+                self.assertNotContains(client.get(change_url,secure=True),'name="receipts"')
+                self.assertNotContains(client.get(listing,secure=True),"Thêm / thay thế chứng từ")
+                denied_fields={"expected_version":1,"reason":"Fixture","csrfmiddlewaretoken":client.cookies["csrftoken"].value}
+                self.assertEqual(client.post(change_url,dict(denied_fields,receipts=upload()),secure=True).status_code,403)
+                self.assertEqual(client.get(file_url,secure=True).status_code,200)
+                with self.assertRaises(PermissionDenied):
+                    preview_attach(raw,source.pk,transfer,{"expected_version":1,"reason":"Fixture"},[upload()])
+                with tenant_transaction(tid):
+                    self.assertEqual(TransferReceipt.objects.filter(transfer_id=transfer).count(),1)
             from .test_pdf_receipt import pdf_bytes
             # Use a stable PDF fixture for both preview and confirmation.
             pdf_blob=pdf_bytes()

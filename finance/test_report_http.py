@@ -317,6 +317,17 @@ class FinanceReportHTTPTests(TransactionTestCase):
                     GroupPermission.objects.get_or_create(tenant_id=tid,group=group,action_code=action,field_group=field)
             with TemporaryDirectory() as root,override_settings(ECHURCH_PRIVATE_ROOT=root):
                 from finance.receipts import MAX_BYTES
+                from django.core.exceptions import PermissionDenied
+                from finance.receipts import canonical_receipt
+                with override_settings(ECHURCH_FINANCE_RECEIPT_UPLOAD=False):
+                    self.assertNotContains(client.get(url,secure=True), 'name="receipts"')
+                    self.assertEqual(client.post(url,dict(initial,receipts=[image_upload()]),secure=True).status_code,403)
+                    self.assertEqual(client.post(url,dict(initial,receipts=[SimpleUploadedFile("fixture.pdf",b"%PDF-1.7",content_type="application/pdf")]),secure=True).status_code,403)
+                    self.assertContains(client.post(url,initial,secure=True),"Xác nhận giao dịch")
+                    with self.assertRaises(PermissionDenied):
+                        canonical_receipt(image_upload())
+                    with tenant_transaction(tid):
+                        self.assertFalse(FinEntry.objects.filter(fund=fund,amount=26).exists())
                 self.assertEqual(MAX_BYTES,999999)
                 pdf=SimpleUploadedFile("fixture.pdf",b"%PDF-1.7",content_type="application/pdf")
                 self.assertEqual(client.post(url,dict(initial,receipts=[pdf]),secure=True).status_code,400)
@@ -349,6 +360,14 @@ class FinanceReportHTTPTests(TransactionTestCase):
                 change=reverse("finance_receipt_change",args=[fund.pk,attached.pk])
                 file_url=reverse("finance_receipt_file",args=[fund.pk,attached.pk,first.pk])
                 self.assertContains(client.get(listing,secure=True),"Chứng từ giao dịch")
+                with override_settings(ECHURCH_FINANCE_RECEIPT_UPLOAD=False):
+                    self.assertNotContains(client.get(change,secure=True),'name="receipts"')
+                    self.assertNotContains(client.get(listing,secure=True),"Thêm / thay thế chứng từ")
+                    denied_fields={"expected_version":attached.version,"reason":"Fixture","csrfmiddlewaretoken":client.cookies["csrftoken"].value}
+                    self.assertEqual(client.post(change,dict(denied_fields,receipts=image_upload()),secure=True).status_code,403)
+                    self.assertEqual(client.get(file_url,secure=True).status_code,200)
+                    with tenant_transaction(tid):
+                        self.assertEqual(EntryReceipt.objects.filter(entry=attached).count(),2)
                 download=client.get(file_url+"?download=1",secure=True)
                 self.assertEqual(download.status_code,200)
                 self.assertIn("attachment",download["Content-Disposition"])

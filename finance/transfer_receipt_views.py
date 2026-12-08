@@ -1,6 +1,7 @@
 """Private transfer receipt HTTP views; explicit paired grants, no public URLs."""
 import json
 
+from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
@@ -25,7 +26,7 @@ def can_attach(p, row):
 def context_for(p, row):
     return {"church":Tenant.objects.get(pk=p.tenant_id).name, "fund_id":row.source_id,
             "transfer_id":row.pk, "can_read":can_read(p,row), "can_history":can_read(p,row,history=True),
-            "can_attach":can_attach(p,row)}
+            "can_attach":can_attach(p,row), "receipt_upload_enabled":settings.ECHURCH_FINANCE_RECEIPT_UPLOAD}
 
 
 @never_cache
@@ -83,7 +84,7 @@ def change_view(request,fund_id,transfer_id):
                 TransferReceipt.objects.filter(tenant_id=p.tenant_id,transfer=row,retired_at__isnull=True).order_by("pk")]
         initial={"expected_version":row.version}
     if request.method=="POST" and (set(request.POST)-{"csrfmiddlewaretoken","expected_version","reason","remove","preview"}
-        or set(request.FILES)-{"receipts"} or any(len(request.POST.getlist(k))!=1 for k in request.POST if k!="remove")):
+        or set(request.FILES)-({"receipts"} if settings.ECHURCH_FINANCE_RECEIPT_UPLOAD else set()) or any(len(request.POST.getlist(k))!=1 for k in request.POST if k!="remove")):
         raise PermissionDenied()
     form=ReceiptChangeForm(request.POST if request.method=="POST" else None,choices=choices,initial=initial)
     if request.method=="POST" and form.is_valid():

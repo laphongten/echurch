@@ -191,6 +191,10 @@ if EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend":
 # D-104: default off; enable only in an explicitly authorized environment.
 ECHURCH_ALLOW_TOKEN_REDACTION = os.environ.get("ECHURCH_ALLOW_TOKEN_REDACTION", "0") == "1"
 
+# DEP-01: financial evidence upload is internal-test opt-in only.
+# Historical authorized reads and retirement remain available.
+ECHURCH_FINANCE_RECEIPT_UPLOAD = os.environ.get("ECHURCH_FINANCE_RECEIPT_UPLOAD", "0") == "1"
+
 # D-102: 5,000 selected rows plus 5,000 independent duplicate confirmations,
 # with bounded multipart form overhead. Keep the default request-data byte
 # limit; the XLSX upload itself is checked separately by its service.
