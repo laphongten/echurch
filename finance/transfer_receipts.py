@@ -4,6 +4,7 @@ import os
 import stat
 import uuid
 
+from django.conf import settings
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Max
@@ -106,6 +107,8 @@ def prepare(p, fund, transfer_id, data, uploads):
 
 
 def store(p, row, blobs):
+    if blobs and not settings.ECHURCH_FINANCE_RECEIPT_UPLOAD:
+        raise PermissionDenied()
     ids = []
     if not blobs:
         return ids

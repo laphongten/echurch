@@ -39,6 +39,7 @@ jobs:
       DJANGO_DB_HOST: 127.0.0.1
       DJANGO_DB_PORT: "5432"
       DJANGO_STATIC_ROOT: /tmp/echurch-ci-static
+      ECHURCH_FINANCE_RECEIPT_UPLOAD: "1" # internal synthetic receipt tests
 
     steps:
       - name: Checkout source

@@ -1,6 +1,7 @@
 """Private receipt HTTP endpoints; no public media path or raw file metadata."""
 import json
 
+from django.conf import settings
 from django import forms
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import HttpResponse
@@ -28,6 +29,7 @@ def receipt_context(principal,fund,entry):
     scope=Scope("fund",fund.pk)
     return dict(base_context(principal,fund),entry_id=entry.pk,entry_code=entry.code,
                 can_history=history_allowed(principal,scope),
+                receipt_upload_enabled=settings.ECHURCH_FINANCE_RECEIPT_UPLOAD,
                 can_attach=entry.status=="effective" and write_allowed(principal,fund,"finance.edit")
                            and permission_tuple_exists(principal,scope,"finance.edit","receipt"))
 
@@ -103,7 +105,7 @@ def receipt_change_view(request,fund_id,entry_id):
         context["can_read"]=receipt_read_allowed(principal,scope)
         initial={"expected_version":entry.version}
     if request.method=="POST":
-        if set(request.POST)-{"csrfmiddlewaretoken","expected_version","reason","remove","preview"} or set(request.FILES)-{"receipts"} or any(
+        if set(request.POST)-{"csrfmiddlewaretoken","expected_version","reason","remove","preview"} or set(request.FILES)-({"receipts"} if settings.ECHURCH_FINANCE_RECEIPT_UPLOAD else set()) or any(
                 len(request.POST.getlist(k))!=1 for k in request.POST if k!="remove"):
             raise PermissionDenied()
     form=ReceiptChangeForm(request.POST if request.method=="POST" else None,choices=choices,initial=initial)

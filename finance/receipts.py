@@ -9,6 +9,7 @@ import os
 import stat
 import uuid
 
+from django.conf import settings
 from django import forms
 from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -56,6 +57,8 @@ def receipt_media_type(blob):
 
 
 def canonical_receipt(upload):
+    if not settings.ECHURCH_FINANCE_RECEIPT_UPLOAD:
+        raise PermissionDenied()
     if Path(upload.name).suffix.lower()==".pdf":
         return validate_pdf(upload)
     return canonical_image(upload,max_bytes=MAX_BYTES)
@@ -80,6 +83,8 @@ def prepare_initial(principal,fund,uploads):
 
 
 def store_receipts(principal,fund,entry,blobs):
+    if blobs and not settings.ECHURCH_FINANCE_RECEIPT_UPLOAD:
+        raise PermissionDenied()
     metadata=receipt_metadata(blobs)
     if blobs and quota(principal)["used"]+sum(map(len,blobs))>QUOTA_BYTES:
         raise ValidationError("Kho riêng tư đã đầy (5 GiB).")

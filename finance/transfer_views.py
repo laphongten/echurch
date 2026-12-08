@@ -1,6 +1,7 @@
 """Internal transfers and seasonal settlement: exact grants on both funds."""
 import uuid
 
+from django.conf import settings
 from django import forms
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.shortcuts import redirect, render
@@ -98,7 +99,7 @@ def transfer_change(request,fund_id,operation):
                                         business_guard=lambda f:guard(principal,f))
         choices=counterpart_choices(principal,fund,operation)
         from .transfer_receipts import initial_allowed
-        can_upload=initial_allowed(principal,fund) and any(
+        can_upload=settings.ECHURCH_FINANCE_RECEIPT_UPLOAD and initial_allowed(principal,fund) and any(
             initial_allowed(principal,other) for other in Fund.objects.filter(
                 tenant_id=principal.tenant_id,pk__in=[fid for fid,_ in choices]))
         context={"church":Tenant.objects.get(pk=principal.tenant_id).name,"fund_id":fund.pk,
@@ -162,7 +163,7 @@ def transfer_actions(principal,fund,rows):
         from .transfer_receipts import can_read
         from .transfer_receipt_views import can_attach
         item["can_read_receipts"]=can_read(principal,row)
-        item["can_attach_receipts"]=can_attach(principal,row)
+        item["can_attach_receipts"]=settings.ECHURCH_FINANCE_RECEIPT_UPLOAD and can_attach(principal,row)
         if any(item[key] for key in ("can_edit","can_cancel","can_read_receipts","can_attach_receipts")):
             item["source_id"]=row.source_id
 

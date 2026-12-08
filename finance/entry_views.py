@@ -1,6 +1,7 @@
 """Ordinary entry UI; existing ledger services remain authoritative."""
 import uuid
 
+from django.conf import settings
 from django import forms
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Q
@@ -187,7 +188,7 @@ def entry_create_view(request, fund_id, kind):
         context = dict(base_context(principal, fund), title="Ghi khoản thu" if kind=="income" else "Ghi khoản chi",
                        operation="create", can_report=any(permission_tuple_exists(principal,scope,a)
                                                           for a in ("finance.view","finance.monitor")))
-        context["can_upload_receipts"]=permission_tuple_exists(principal,scope,"finance.create","receipt")
+        context["can_upload_receipts"]=settings.ECHURCH_FINANCE_RECEIPT_UPLOAD and permission_tuple_exists(principal,scope,"finance.create","receipt")
         posted = donor_picker(request,principal,fund,context,donor)
     initial = {"request_id":uuid.uuid4(),"kind":kind,"event_date":timezone.localdate(),"method":"cash"}
     form = configure_form(EntryForm(posted,initial=initial),cats,donor=donor)
@@ -287,7 +288,7 @@ def entry_detail_view(request,fund_id,entry_id):
                        show_donor=donor_read(principal,scope),actions=entry_actions(principal,fund,row),
                        can_history=permission_tuple_exists(principal,scope,"audit.view","history"),
                        can_read_receipts=receipt_read_allowed(principal,scope),
-                       can_change_receipts=row["status"]=="effective" and write_allowed(principal,fund,"finance.edit")
+                       can_change_receipts=settings.ECHURCH_FINANCE_RECEIPT_UPLOAD and row["status"]=="effective" and write_allowed(principal,fund,"finance.edit")
                            and permission_tuple_exists(principal,scope,"finance.edit","receipt"),
                        can_report=any(permission_tuple_exists(principal,scope,a)
                                       for a in ("finance.view","finance.monitor")))
