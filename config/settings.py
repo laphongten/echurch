@@ -166,6 +166,28 @@ CSRF_COOKIE_SAMESITE = "Lax"
 EMAIL_BACKEND = os.environ.get("ECHURCH_EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend")
 DEFAULT_FROM_EMAIL = os.environ.get("ECHURCH_FROM_EMAIL", "webmaster@localhost")
 
+# SMTP credentials are supplied by the service's private EnvironmentFile.
+# Keep the unconfigured localhost default for existing development/CI.
+EMAIL_HOST = os.environ.get("ECHURCH_SMTP_HOST", "localhost").strip()
+EMAIL_PORT = int(os.environ.get("ECHURCH_SMTP_PORT", "25"))
+EMAIL_HOST_USER = os.environ.get("ECHURCH_SMTP_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("ECHURCH_SMTP_PASSWORD", "")
+EMAIL_TIMEOUT = int(os.environ.get("ECHURCH_SMTP_TIMEOUT", "15"))
+_smtp_security = os.environ.get("ECHURCH_SMTP_SECURITY", "none")
+if _smtp_security not in {"none", "starttls", "ssl"}:
+    raise ValueError("Invalid ECHURCH_SMTP_SECURITY")
+EMAIL_USE_TLS = _smtp_security == "starttls"
+EMAIL_USE_SSL = _smtp_security == "ssl"
+if not 1 <= EMAIL_PORT <= 65535 or not 1 <= EMAIL_TIMEOUT <= 30:
+    raise ValueError("Invalid SMTP port or timeout")
+if EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend":
+    if not EMAIL_HOST or bool(EMAIL_HOST_USER) != bool(EMAIL_HOST_PASSWORD):
+        raise ValueError("Incomplete SMTP configuration")
+    if not EMAIL_USE_TLS and not EMAIL_USE_SSL and (
+            EMAIL_HOST_USER or EMAIL_HOST.lower() not in {"localhost", "127.0.0.1", "::1"}):
+        raise ValueError("Remote or authenticated SMTP requires TLS")
+
+
 # D-104: default off; enable only in an explicitly authorized environment.
 ECHURCH_ALLOW_TOKEN_REDACTION = os.environ.get("ECHURCH_ALLOW_TOKEN_REDACTION", "0") == "1"
 
