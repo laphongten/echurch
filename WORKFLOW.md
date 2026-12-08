@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEP-01 — Deployment MVP (chưa public) |
 | Roadmap Task | DEP-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEP-01 — First scheduled offsite backup PASS; daily age-cycle and read-only access maintenance service manual startup PASS, persistent 00:10 ICT timer enabled. Verify D-102 one-minute availability probe and scheduled-job health/freshness; resolve D-104 and authorized rollout. No redeploy/public change. See [DEP-01](docs/reports/DEP-01.md). |
+| Resume Task | DEP-01 — Scheduled offsite backup and daily jobs activation PASS. Owner-assisted one-minute internal HTTPS probe and daily-job freshness check prepared, not executed; obtain actual probe/timer evidence, then D-104 and authorized rollout. No redeploy/public change. See [DEP-01](docs/reports/DEP-01.md). |
 | Phạm vi được giao | DEP-01 theo D-118: triển khai có kiểm soát trên VPS hiện có, chưa public; hoàn tất backup vận hành và các cổng trước mở public |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, chi phí, thao tác phá hủy/restore rủi ro, mở public trước đủ điều kiện |
 | Task kế tiếp dự kiến | Trong DEP-01: kiểm tra và kích hoạt release, backup đầy đủ, nghiệm thu vận hành trước public |
