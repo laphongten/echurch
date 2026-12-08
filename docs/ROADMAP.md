@@ -322,3 +322,5 @@ DEV-01–05 là task lớn theo đầu ra tích hợp; thực thi liên tục th
 - 08/12/2026: D-117 điều chỉnh dữ liệu kiểm định MVP 50 HT không đồng nhất/20.450 TH/102.250 giao dịch giả lập; giữ profile tải D-116 và mọi ngưỡng an toàn, p95, 479 TC. TA-01 IN_PROGRESS 474 PASS/5 PARTIAL; DEP-01 NOT_STARTED. Cập nhật harness/kiểm seed và workload rồi pilot 60s trên VPS cô lập. [D-117](DECISIONS.md), [TA-01](reports/TA-01.md).
 
 - 08/12/2026 — D-117 VPS short/full HTTP performance PASS (9000/9000 in 1799.94s, 0 errors, 900 writes reconciled). TA-01 remains IN_PROGRESS 474 PASS/5 PARTIAL, #219 integration and remaining operational/security evidence required. DEP-01 NOT_STARTED. [TA-01](reports/TA-01.md).
+
+- 08/12/2026 — D-103 isolated synthetic VPS/offsite restore PASS; SEC-01r baseline PASS. TA-01 IN_PROGRESS 475 PASS/4 PARTIAL; scheduled backup scope/access and other operational evidence still required. DEP-01 NOT_STARTED. [TA-01](reports/TA-01.md).
