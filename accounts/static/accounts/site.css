@@ -181,3 +181,8 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
  .filter-form { grid-template-columns: 1fr; }
 }
 @media print { .topbar, .sidebar, footer, .skip-link { display: none; } .workspace { display: block; } main { padding: 0; margin: 0; } }
+
+.metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr)); gap: 14px; }
+.metric-card { border: 1px solid var(--color-border-soft); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+.metric-card span { color: var(--color-muted); font-weight: 550; }
+.metric-card strong { font-size: 25px; line-height: 1.25; color: var(--color-primary); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }

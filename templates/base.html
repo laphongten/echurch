@@ -13,7 +13,7 @@
 <a class="skip-link" href="#main-content">Đến nội dung</a>
 <header class="topbar">
   <a class="brand" href="{% url 'home' %}">eChurch<span>.space</span></a>
-  {% if ui.church or church %}<span class="church-name">{{ ui.church|default:church }}</span>
+  {% if ui.church or church %}<span class="church-name">{% if ui.church %}{{ ui.church }}{% else %}{{ church }}{% endif %}</span>
   <div class="account-menu">{% if ui.church %}<a href="{% url 'profile' %}">{{ ui.account|default:"Tài khoản cá nhân" }}</a>{% endif %}
   <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="secondary">Đăng xuất</button></form></div>{% endif %}
 </header>
@@ -21,10 +21,10 @@
   {% if ui.church %}
   <aside class="sidebar">
     <nav aria-label="Menu quản lý" class="desktop-nav"><p class="nav-caption">QUẢN LÝ HỘI THÁNH</p>
-    {% for link in ui.links %}<a href="{{ link.url }}"{% if link.active %} aria-current="page"{% endif %}><span aria-hidden="true" class="nav-icon">{{ link.icon }}</span>{{ link.label }}</a>{% endfor %}
+    {% for link in ui.links %}<a href="{{ link.url }}"{% if link.active %} aria-current="location"{% endif %}><span aria-hidden="true" class="nav-icon">{{ link.icon }}</span>{{ link.label }}</a>{% endfor %}
     </nav>
     <details class="mobile-nav"><summary>☰ Menu quản lý</summary><nav aria-label="Menu quản lý trên điện thoại">
-    {% for link in ui.links %}<a href="{{ link.url }}"{% if link.active %} aria-current="page"{% endif %}><span aria-hidden="true" class="nav-icon">{{ link.icon }}</span>{{ link.label }}</a>{% endfor %}
+    {% for link in ui.links %}<a href="{{ link.url }}"{% if link.active %} aria-current="location"{% endif %}><span aria-hidden="true" class="nav-icon">{{ link.icon }}</span>{{ link.label }}</a>{% endfor %}
     </nav></details>
   </aside>
   {% endif %}

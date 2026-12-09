@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}Tổng quan Hội Thánh — eChurch.space{% endblock %}
 {% block content %}
-<div class="page-heading"><div><p class="eyebrow">TRANG QUẢN LÝ</p><h1>Tổng quan Hội Thánh</h1><p class="muted">{{ church }} · Xin chào, {{ account }}</p></div>{% if can_reports %}<a class="button-link primary" href="{% url 'reports' %}">Xem thống kê và báo cáo</a>{% endif %}</div>
+<div class="page-heading"><div><p class="eyebrow">TRANG QUẢN LÝ</p><h1>Tổng quan Hội Thánh</h1><p class="muted">{{ church }} · Xin chào, {{ account }}</p></div>{% if can_reports %}<a class="button-link primary" href="{% url 'reports' %}">Tổng quan và báo cáo</a>{% endif %}</div>
+{% if ui.metrics %}<section class="dashboard-section"><h2>Tình hình tín hữu</h2><p class="muted">Số liệu hiện tại từ báo cáo Hội Thánh.</p><div class="metric-grid">{% for metric in ui.metrics %}<div class="metric-card"><span>{{ metric.label }}</span><strong>{{ metric.value }}</strong></div>{% endfor %}</div></section>{% endif %}
 <section class="dashboard-section"><h2>Quản lý Hội Thánh</h2><p class="muted">Chọn chức năng bạn muốn làm việc.</p>
 <div class="dashboard-grid">
 {% if can_people %}<a class="module-card" href="{% url 'people_list' %}"><span class="module-icon">◎</span><strong>Tín Hữu</strong><span>Danh sách, tìm kiếm và hồ sơ tín hữu</span><b>Quản lý tín hữu →</b></a>{% endif %}

@@ -28,12 +28,12 @@ def workspace(context):
     from accounts.models import User
     from tenancy.organization import visible_units
     from tenancy.people import can_list_people
-    from tenancy.families import scope_choices
+    from tenancy.families import scope_choices, scope_has, LIST_RIGHTS
     from tenancy.ministry import can_view as can_ministry
     from tenancy.church_leadership import can_view as can_leadership
     from tenancy.grants import actor_actions
     from tenancy.departments import can_view_age_results
-    from tenancy.statistics import dashboard_choices
+    from tenancy.statistics import dashboard_choices, report_dashboard
     from finance.report_views import can_open_reports
     from finance.entry_views import can_open_entries
     from finance.views import settings_rows, season_allowed
@@ -59,11 +59,19 @@ def workspace(context):
                 people = can_list_people(p)
                 ministry = can_ministry(p)
                 leadership = can_leadership(p)
-                reports = bool(dashboard_choices(p))
+                reports = permission_tuple_exists(p, church, "report.view") or bool(dashboard_choices(p))
                 finance = can_open_reports(p)
                 entries = can_open_entries(p)
                 settings = org or bool(kinds) or "access.view" in actor_actions(p, timezone.now()) or bool(settings_rows(p)) or season_allowed(p)
-            families = bool(scope_choices(p))
+            families = scope_has(p, church, LIST_RIGHTS) or bool(scope_choices(p))
+            metrics = []
+            if route == "home" and reports and permission_tuple_exists(p, church, "report.view"):
+                summary = report_dashboard(p, timezone.localdate(), group="Tín Hữu")
+                for section in summary["sections"]:
+                    if section["title"] == "Tín Hữu" and not section["partial"]:
+                        metrics = [row for row in section["rows"] if row["label"] in (
+                            "Tín Hữu chính thức", "Đang sinh hoạt", "Ngưng sinh hoạt", "Qua đời")]
+                        break
             links = []
 
             def add(label, url, icon, active=False, query=""):
@@ -91,7 +99,7 @@ def workspace(context):
                 add("Ban Chấp Sự / Ban Trị Sự", "leadership", "≡", path.startswith("/leadership/"))
             if settings:
                 add("Thiết lập", "church_profile", "⚙", path.startswith("/settings/"))
-            return {"church": name, "account": account, "links": links, "families": families,
+            return {"church": name, "account": account, "links": links, "families": families, "entries": entries, "finance": finance, "metrics": metrics,
                     "cp": org or "cp" in kinds, "bn": org or "bn" in kinds,
                     "bases": org or bool(kinds.intersection({"hn", "dn"}))}
     except PermissionDenied:
