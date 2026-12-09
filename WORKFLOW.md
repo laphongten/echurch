@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEP-01 — Deployment MVP (chưa public) |
 | Roadmap Task | DEP-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEP-01 — Owner-reported D-104 filing recorded. Draft PR #235 prepares read-only privacy/terms routes and registration/footer links; head 424a5052, CI not yet accepted. Finalize legal content/approval and explicit rollout scope before merge/publication; preserve current private release. No repeat baseline/backup or public cutover. See [DEP-01](docs/reports/DEP-01.md). |
+| Resume Task | DEP-01 — D-121 owner authorizes initial Go Live for their own church only; no additional pilot churches. PR #235 CI failed on four HTTP→HTTPS redirects in new notice tests; fixed secure requests at 4a077e6, replacement CI not yet accepted. Finalize applicable legal fields/notice, then merge verified release and owner-assisted VPS cutover. No real data before applicable conditions; no other church activation or public cutover yet. See [DEP-01](docs/reports/DEP-01.md). |
 | Phạm vi được giao | DEP-01 theo D-118: triển khai có kiểm soát trên VPS hiện có, chưa public; hoàn tất backup vận hành và các cổng trước mở public |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, chi phí, thao tác phá hủy/restore rủi ro, mở public trước đủ điều kiện |
 | Task kế tiếp dự kiến | Trong DEP-01: kiểm tra và kích hoạt release, backup đầy đủ, nghiệm thu vận hành trước public |
