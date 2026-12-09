@@ -181,7 +181,7 @@ def validate_invitation(route):
     member = TenantAccount.objects.filter(account=issuer, active=True).first()
     if not member or not issuer.can_use_account or issuer.active_tenant_id != tenant.pk:
         raise invalid()
-    if not TotpDevice.objects.filter(account=issuer, confirmed_at__isnull=False).exists():
+    if platform_admin(issuer, now) and not TotpDevice.objects.filter(account=issuer, confirmed_at__isnull=False).exists():
         raise invalid()
     grants = effective_grants(tenant.pk, member, now)
     actor = Principal(issuer.pk, tenant.pk, member.pk, grants.filter(scope_type="church", group__scope_types__contains=["church"], group__church_admin=True).exists())
@@ -295,11 +295,12 @@ def transfer_invitation(raw, session_token, *, confirmed, preview=False, preview
         grants = effective_grants(old_id, member, now)
         admin = grants.filter(scope_type="church", group__scope_types__contains=["church"],
                               group__church_admin=True).exists()
-        is_admin = admin or platform_admin(account, now)
+        platform = platform_admin(account, now)
+        is_admin = admin or platform
         enrolled = TotpDevice.objects.filter(account=account, confirmed_at__isnull=False).exists()
         if not valid_session(session, account, admin=is_admin, now=now):
             raise invalid()
-        if (is_admin and not enrolled) or ((is_admin or enrolled) and not session.second_factor_at):
+        if (platform and not enrolled) or ((platform or enrolled) and not session.second_factor_at):
             raise invalid()
         if admin and not permanent_admin_exists(old_id, now, exclude_member=member.pk):
             raise ValidationError("Cần chuyển giao quản trị Hội Thánh cũ trước khi chuyển.")
