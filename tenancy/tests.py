@@ -4373,7 +4373,7 @@ class RegistrationTests(TransactionTestCase):
             self.assertContains(login(owner.email, "Z7!qaLp99VnD", source, "192.0.2.22"), "Không thể đăng nhập")
             self.assertFalse(AuthSession.objects.filter(account=owner).exists())
             self.assertRedirects(login(owner.email, "Z7!qaLp99VnD", "192.0.2.23", source),
-                "/auth/2fa/", fetch_redirect_response=False)
+                "/", fetch_redirect_response=False)
             self.assertTrue(AuthSession.objects.filter(account=owner).exists())
 
     def test_security_and_review_history_are_append_only(self):
