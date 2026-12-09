@@ -9,7 +9,7 @@ from accounts.security import new_token, token_digest
 from django.utils import timezone
 
 from accounts.models import TotpDevice
-from .access import tenant_access, effective_grants
+from .access import tenant_access, effective_grants, platform_admin
 from .models import AccessGrant, AuditEvent, GroupChangePreview, GroupPermission, PermissionGroup, Tenant, TenantAccount, OrganizationUnit
 from finance.models import Fund
 from .registration import ADMIN_ACTIONS
@@ -53,7 +53,7 @@ def allowed_group(principal, group, now, *, scope=None, allow_inactive_scope=Fal
     ):
         raise PermissionDenied("Không đủ thẩm quyền cấp nhóm quyền này.")
     if any(action != "access.view" for action, field in tuples) and not group.church_admin:
-        raise PermissionDenied("Nhóm quản trị cần xác thực hai bước.")
+        raise PermissionDenied("Nhóm này phải được phân loại là nhóm quản trị.")
     if group.church_admin and not set(ADMIN_ACTIONS).issubset(actions):
         raise PermissionDenied("Không đủ thẩm quyền quản trị.")
     return tuples
@@ -76,7 +76,7 @@ def permanent_admin_exists(tenant_id, now, *, exclude=None, exclude_member=None)
             continue
         actions = set(GroupPermission.objects.filter(group=grant.group, field_group="")
                       .values_list("action_code", flat=True))
-        if set(ADMIN_ACTIONS).issubset(actions) and TotpDevice.objects.filter(account=account, confirmed_at__isnull=False).exists():
+        if set(ADMIN_ACTIONS).issubset(actions) and (not platform_admin(account, now) or TotpDevice.objects.filter(account=account, confirmed_at__isnull=False).exists()):
             return True
     return False
 
@@ -530,7 +530,7 @@ def _handover_target(principal, grant_id, successor_id, reason, now):
     if not account.can_use_account or account.active_tenant_id != principal.tenant_id:
         raise ValidationError("Người nhận chưa có tài khoản hoạt động trong Hội Thánh.")
     enrolled = TotpDevice.objects.filter(account=account, confirmed_at__isnull=False).exists()
-    if old.group.church_admin and not enrolled:
+    if old.group.church_admin and platform_admin(account, now) and not enrolled:
         raise ValidationError("Người nhận quản trị phải thiết lập 2FA trước.")
     replacement = effective_grants(principal.tenant_id, successor.pk, now).filter(
         group_id=old.group_id, **grant_scope_values(scope)).order_by("pk")
