@@ -186,3 +186,34 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .metric-card { border: 1px solid var(--color-border-soft); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
 .metric-card span { color: var(--color-muted); font-weight: 550; }
 .metric-card strong { font-size: 25px; line-height: 1.25; color: var(--color-primary); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+/* Shared detail and editor patterns. */
+.breadcrumb { display:flex; flex-wrap:wrap; align-items:center; gap:9px; color:var(--color-muted); margin-bottom:16px; font-size:13px; }
+.detail-layout { display:grid; grid-template-columns:minmax(0,2.2fr) minmax(220px,1fr); gap:18px; align-items:start; }
+.detail-main,.detail-actions { min-width:0; }
+.detail-actions .panel { padding:18px; }
+.record-fields { grid-template-columns:minmax(110px,1fr) minmax(0,1.6fr); gap:0; }
+.record-fields dt,.record-fields dd { padding:10px 6px; border-bottom:1px solid var(--color-border-soft); }
+.profile-information { display:flex; align-items:flex-start; flex-wrap:wrap; gap:18px; }
+.profile-information > div:last-child { flex:1; min-width:min(250px,100%); }
+.profile-information img { max-width:160px; height:auto; border-radius:8px; }
+.stack-actions { display:flex; flex-direction:column; gap:7px; }
+.stack-actions a { padding:10px 11px; border:1px solid var(--color-border-soft); border-radius:6px; text-decoration:none; font-weight:550; }
+.stack-actions a:hover { border-color:var(--color-primary); }
+.editor-panel { max-width:1000px; margin-inline:auto; }
+.editor-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:20px; row-gap:4px; }
+.editor-fields > p { min-width:0; margin-bottom:14px; }
+.editor-fields > .errorlist,.editor-fields > p:has(textarea),.editor-fields > p:has(input[type=file]) { grid-column:1/-1; }
+.editor-fields > .errorlist { margin:0; }
+.editor-fields .helptext { display:block; margin-top:4px; }
+.amount { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.metric-card strong small { font-size:12px; font-weight:500; }
+.fund-summary { margin-top:14px; }
+.auth-panel { padding:32px; }
+.auth-panel .login-submit { width:100%; margin-top:8px; }
+.panel article { border:1px solid var(--color-border-soft); border-radius:8px; padding:16px; margin:12px 0; }
+.panel details { margin:10px 0; }
+.panel details > summary { padding:7px 0; }
+.panel h2[id] { scroll-margin-top:88px; }
+@media(max-width:1100px){ .detail-layout { grid-template-columns:1fr; } }
+@media(max-width:600px){ .editor-fields { grid-template-columns:1fr; } .record-fields { grid-template-columns:1fr; } .record-fields dt { border:0; padding-bottom:2px; } .record-fields dd { padding-top:0; } .auth-panel { padding:20px; } }

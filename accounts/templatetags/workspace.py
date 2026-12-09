@@ -32,7 +32,6 @@ def workspace(context):
     from tenancy.ministry import can_view as can_ministry
     from tenancy.church_leadership import can_view as can_leadership
     from tenancy.grants import actor_actions
-    from tenancy.departments import can_view_age_results
     from tenancy.statistics import dashboard_choices, report_dashboard
     from finance.report_views import can_open_reports
     from finance.entry_views import can_open_entries
@@ -66,7 +65,10 @@ def workspace(context):
             families = scope_has(p, church, LIST_RIGHTS) or bool(scope_choices(p))
             metrics = []
             if route == "home" and reports and permission_tuple_exists(p, church, "report.view"):
-                summary = report_dashboard(p, timezone.localdate(), group="Tín Hữu")
+                try:
+                    summary = report_dashboard(p, timezone.localdate(), group="Tín Hữu")
+                except PermissionDenied:
+                    summary = {"sections": []}
                 for section in summary["sections"]:
                     if section["title"] == "Tín Hữu" and not section["partial"]:
                         metrics = [row for row in section["rows"] if row["label"] in (
