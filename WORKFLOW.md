@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEP-01 — Deployment MVP (chưa public) |
 | Roadmap Task | DEP-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEP-01 — PR #235 final head 4d75637f CI PASS, merged df566578 (tested code unchanged; main CI 48201329093 pending). D-121 one-church rollout. VPS apex currently local-only legacy route, private HTTPS config exists, backup unit identified. Stage verified release and resolve exact backup wrapper/lock and proxy settings before owner-assisted private deployment and authorized cutover; final notice fields and applicable legal conditions required before real data/publication. No repeat baseline or backup tests. See [DEP-01](docs/reports/DEP-01.md). |
+| Resume Task | DEP-01 — PR #235 and main CI 48201329093 PASS; merged release df566578 fetched on VPS, private proxy 18762 and MVP static root confirmed. Owner-assisted private release switch with backup pin/lock and rollback next, then approved notice configuration and public Caddy cutover. D-121 one-church scope; no real data before applicable legal conditions. No repeat baseline/backup tests. See [DEP-01](docs/reports/DEP-01.md). |
 | Phạm vi được giao | DEP-01 theo D-118: triển khai có kiểm soát trên VPS hiện có, chưa public; hoàn tất backup vận hành và các cổng trước mở public |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, chi phí, thao tác phá hủy/restore rủi ro, mở public trước đủ điều kiện |
 | Task kế tiếp dự kiến | Trong DEP-01: kiểm tra và kích hoạt release, backup đầy đủ, nghiệm thu vận hành trước public |
