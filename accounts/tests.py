@@ -279,13 +279,14 @@ class LegalNoticePreviewTests(SimpleTestCase):
     def test_notice_pages_are_public_read_only_and_clearly_draft(self):
         from django.urls import reverse
 
-        for route in ("privacy_policy", "terms_of_use"):
-            with self.subTest(route=route):
-                url = reverse(route)
-                response = self.client.get(url, secure=True)
-                self.assertContains(response, "Bản dự thảo")
-                self.assertContains(response, "info@echurch.space")
-                self.assertEqual(self.client.post(url, secure=True).status_code, 405)
+        with self.settings(ECHURCH_LEGAL_PUBLISHED=False):
+            for route in ("privacy_policy", "terms_of_use"):
+                with self.subTest(route=route):
+                    url = reverse(route)
+                    response = self.client.get(url, secure=True)
+                    self.assertContains(response, "Bản dự thảo")
+                    self.assertContains(response, "info@echurch.space")
+                    self.assertEqual(self.client.post(url, secure=True).status_code, 405)
 
     def test_registration_and_login_link_to_both_notices(self):
         from django.urls import reverse
@@ -295,3 +296,26 @@ class LegalNoticePreviewTests(SimpleTestCase):
                 response = self.client.get(reverse(route), secure=True)
                 for notice in ("privacy_policy", "terms_of_use"):
                     self.assertContains(response, 'href="' + reverse(notice) + '"')
+
+    def test_publication_requires_explicit_flag_and_complete_fields(self):
+        from django.urls import reverse
+
+        notice = {"operator": "Fixture operator", "contact": "Fixture contact",
+                  "mail_provider": "Fixture mail provider", "effective_date": "2026-01-01"}
+        for fields, enabled, ready in (
+                (notice, False, False),
+                ({**notice, "contact": ""}, True, False),
+                ({**notice, "effective_date": "9999-12-31"}, True, False),
+                ({**notice, "effective_date": "invalid"}, True, False),
+                (notice, True, True)):
+            with self.settings(ECHURCH_LEGAL_NOTICE=fields, ECHURCH_LEGAL_PUBLISHED=enabled):
+                for route in ("privacy_policy", "terms_of_use"):
+                    with self.subTest(route=route, enabled=enabled, ready=ready):
+                        response = self.client.get(reverse(route), secure=True)
+                        if ready:
+                            self.assertNotContains(response, "Bản dự thảo")
+                            self.assertContains(response, "Fixture operator")
+                            self.assertContains(response, "Fixture contact")
+                        else:
+                            self.assertContains(response, "Bản dự thảo")
+                            self.assertNotContains(response, "Fixture operator")
