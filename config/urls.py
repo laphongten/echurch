@@ -1,5 +1,9 @@
 """MVP routes. The legacy Django admin is not a public authentication path."""
 from django.urls import path
+from django.views.generic import TemplateView
+from django.conf import settings
+from datetime import date
+from django.utils import timezone
 
 from accounts import views
 from finance import views as finance_views
@@ -11,6 +15,26 @@ from finance import period_views
 from finance import adjustment_views
 
 from finance import transfer_views, transfer_receipt_views
+
+class LegalNoticeView(TemplateView):
+    http_method_names = ["get", "head", "options"]
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        notice = settings.ECHURCH_LEGAL_NOTICE
+        complete = all(notice.get(key, "").strip() for key in (
+            "operator", "contact", "mail_provider", "effective_date"
+        ))
+        try:
+            effective = date.fromisoformat(notice.get("effective_date", ""))
+        except ValueError:
+            effective = None
+        published = bool(settings.ECHURCH_LEGAL_PUBLISHED and complete
+                         and effective and effective <= timezone.localdate())
+        context["legal_published"] = published
+        context["legal_notice"] = notice if published else {}
+        return context
+
 
 urlpatterns = [
     path("finance/funds/<int:fund_id>/transfer/<int:transfer_id>/receipts/", transfer_receipt_views.list_view, name="finance_transfer_receipts"),
@@ -128,6 +152,8 @@ urlpatterns = [
     path("platform/registrations/<uuid:request_id>/", views.platform_registration_detail, name="platform_registration_detail"),
     path("platform/evidence/<str:kind>/<uuid:request_id>/<int:evidence_id>/", views.platform_evidence, name="platform_evidence"),
     path("platform/evidence/<str:kind>/<uuid:request_id>/<int:evidence_id>/download/", views.platform_evidence_download, name="platform_evidence_download"),
+    path("privacy/", LegalNoticeView.as_view(template_name="accounts/privacy.html"), name="privacy_policy"),
+    path("terms/", LegalNoticeView.as_view(template_name="accounts/terms.html"), name="terms_of_use"),
     path("auth/register/", views.register, name="register"),
     path("auth/verify/", views.verify, name="verify"),
     path("auth/login/", views.login, name="login"),

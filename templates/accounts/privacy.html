@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Chính sách bảo vệ dữ liệu cá nhân — eChurch.space{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Chính sách bảo vệ dữ liệu cá nhân</h1>
+  {% if legal_published %}<p>Ngày hiệu lực: {{ legal_notice.effective_date }}</p>{% else %}<p><strong>Bản dự thảo — chưa có hiệu lực.</strong> Chỉ dùng để xem trước nội bộ. Chưa tiếp nhận dữ liệu thật theo văn bản này.</p>{% endif %}
+  <h2>1. Người vận hành và liên hệ</h2>
+  <p>eChurch là công cụ quản trị Hội Thánh do cá nhân vận hành, cung cấp miễn phí. {% if legal_published %}Người chịu trách nhiệm: {{ legal_notice.operator }}. Thông tin liên hệ: {{ legal_notice.contact }}.{% else %}Danh tính và thông tin liên hệ pháp định của người chịu trách nhiệm sẽ được hoàn thiện trước khi công bố.{% endif %} Email tiếp nhận yêu cầu: <a href="mailto:info@echurch.space">info@echurch.space</a>.</p>
+  <h2>2. Dữ liệu và mục đích xử lý</h2>
+  <p>Dịch vụ hỗ trợ người được Hội Thánh ủy quyền quản lý tín hữu, gia đình, Chi Phái, Ban Ngành, cơ cấu Hội Thánh, thu chi và tài khoản. Tùy chức năng, dữ liệu gồm họ tên, ngày sinh, liên lạc, địa chỉ, quan hệ gia đình, sinh hoạt, tín ngưỡng, chức vụ, giao dịch tài chính, người dâng có định danh, tài khoản, xác thực và nhật ký vận hành. Thông tin về tín ngưỡng và đời tư gia đình có thể là dữ liệu nhạy cảm. Không bán dữ liệu hoặc sử dụng danh sách tín hữu cho quảng cáo.</p>
+  <h2>3. Vai trò, căn cứ và trẻ em</h2>
+  <p>Hội Thánh xác định mục đích và căn cứ hợp pháp, thông báo cho người có dữ liệu và lấy, lưu chứng cứ đồng ý khi luật yêu cầu. eChurch xử lý theo thỏa thuận với Hội Thánh và xử lý dữ liệu tài khoản, bảo mật, liên hệ theo căn cứ hợp pháp phù hợp. Việc quản trị viên chấp thuận điều khoản không thay thế sự đồng ý của các chủ thể khác. Với trẻ em, xác minh người đại diện theo pháp luật và điều kiện đồng ý tương ứng.</p>
+  <h2>4. Lưu trữ và chuyển dữ liệu</h2>
+  <p>Ứng dụng sử dụng VPS Spaceship tại Singapore; bản sao lưu được mã hóa trước khi lưu trên Google Drive cá nhân. Resend gửi email xác thực và thông báo từ vùng gửi Tokyo. Google và Resend có thể xử lý dữ liệu tại các khu vực khác theo điều khoản áp dụng. Dữ liệu có thể được xử lý ngoài Việt Nam. {% if legal_published %}Nhà cung cấp nhận thư liên hệ: {{ legal_notice.mail_provider }}. Việc chuyển dữ liệu được thực hiện theo căn cứ và điều kiện pháp lý áp dụng.{% else %}Nhà cung cấp nhận thư liên hệ và điều kiện chuyển dữ liệu sẽ được hoàn thiện trước công bố.{% endif %} Không gửi danh sách tín hữu hoặc sổ quỹ qua dịch vụ email tự động.</p>
+  <h2>5. Bảo mật và lưu giữ</h2>
+  <p>eChurch sử dụng HTTPS, phân quyền, cách ly Hội Thánh, xác thực bổ sung cho quản trị viên, nhật ký và backup mã hóa. Không hệ thống nào bảo đảm an toàn tuyệt đối.</p>
+  <p>Hồ sơ được lưu trong thời gian có mục đích hợp pháp, rà soát hằng năm và khi ngừng sử dụng. Lịch mục tiêu: file xuất tạm 24 giờ; dữ liệu nhập và file tạm 7 ngày sau hoàn tất hoặc hủy; metadata token hết hạn hoặc đã dùng 7 ngày; nhật ký vận hành 30 ngày, nhật ký bảo mật 12 tháng; chứng cứ xác minh 90 ngày sau đóng vụ việc. Hồ sơ lịch sử, tài chính và audit được giữ theo mục đích, nghĩa vụ pháp lý và yêu cầu bảo toàn. Mục tiêu backup là 30 bản ngày và 12 bản tháng tùy mục đích, dung lượng. Đây là lịch chính sách dự kiến, không khẳng định tất cả cơ chế xóa tự động đã được triển khai. Thời hạn bắt buộc theo luật được ưu tiên.</p>
+  <h2>6. Quyền của người có dữ liệu</h2>
+  <p>Người có dữ liệu có thể thực hiện các quyền theo pháp luật, gồm biết, truy cập, chỉnh sửa, cung cấp, xóa, hạn chế, phản đối và rút lại đồng ý. Liên hệ Hội Thánh hoặc info@echurch.space. Người vận hành phối hợp xác minh thẩm quyền, xử lý trong thời hạn áp dụng và giải thích trường hợp phải lưu giữ theo căn cứ hợp pháp. Rủi ro gồm lộ tài khoản, truy cập sai quyền, mất dữ liệu và sự cố nhà cung cấp. Không gửi hồ sơ nhạy cảm qua email thông thường.</p>
+  <h2>7. Hiệu lực</h2>
+  <p>{% if not legal_published %}Ngày hiệu lực sẽ được xác định khi bản chính thức được công bố.{% endif %} Thay đổi ảnh hưởng đến việc xử lý sẽ được thông báo; lấy lại sự đồng ý khi pháp luật yêu cầu. Văn bản không hạn chế quyền theo luật.</p>
+  <p><a href="{% url 'terms_of_use' %}">Điều khoản sử dụng</a> · <a href="{% url 'register' %}">Đăng ký Hội Thánh</a></p>
+</section>
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Điều khoản sử dụng — eChurch.space{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Điều khoản sử dụng</h1>
+  {% if legal_published %}<p>Ngày hiệu lực: {{ legal_notice.effective_date }}</p>{% else %}<p><strong>Bản dự thảo — chưa có hiệu lực.</strong> Chỉ dùng để xem trước nội bộ; không phải thỏa thuận đã ký hoặc đã chấp thuận.</p>{% endif %}
+  <h2>1. Dịch vụ</h2>
+  <p>eChurch cung cấp miễn phí công cụ quản trị Hội Thánh cho người được ủy quyền. {% if legal_published %}Người vận hành: {{ legal_notice.operator }}. Thông tin liên hệ: {{ legal_notice.contact }}.{% else %}Thông tin pháp định của cá nhân vận hành sẽ được hoàn thiện trước công bố.{% endif %} Liên hệ: <a href="mailto:info@echurch.space">info@echurch.space</a>.</p>
+  <h2>2. Tài khoản và quyền truy cập</h2>
+  <p>Đăng ký thông tin chính xác; giữ bí mật tài khoản; chỉ truy cập dữ liệu và thực hiện thao tác trong phạm vi được cấp quyền. Không mạo danh, truy cập dữ liệu Hội Thánh khác hoặc sử dụng dịch vụ trái pháp luật.</p>
+  <h2>3. Xử lý dữ liệu Hội Thánh</h2>
+  <p>Hội Thánh xác định mục đích, căn cứ hợp pháp, tính chính xác của dữ liệu và thực hiện nghĩa vụ thông báo, đồng ý khi cần. eChurch xử lý theo chỉ dẫn hợp pháp và thỏa thuận trong phạm vi MVP; không tự sử dụng dữ liệu tín hữu ngoài mục đích đã thỏa thuận. Phạm vi gồm nhập, lưu, cập nhật, tra cứu, báo cáo, xuất, sao lưu, khôi phục và xử lý yêu cầu đúng quyền.</p>
+  <p>Loại dữ liệu, mục đích, thời hạn, bên nhận và quyền của người có dữ liệu được mô tả trong <a href="{% url 'privacy_policy' %}">Chính sách bảo vệ dữ liệu cá nhân</a>. Các bên cần xác định vai trò thực tế, điều kiện sử dụng nhà cung cấp và chuyển dữ liệu hợp pháp trước khi xử lý thật.</p>
+  <h2>4. An toàn và hỗ trợ</h2>
+  <p>Hai bên phối hợp xử lý yêu cầu và sự cố, thông báo kịp thời cho bên chịu trách nhiệm, bảo toàn chứng cứ tối thiểu, giới hạn truy cập hỗ trợ và không tiết lộ dữ liệu Hội Thánh khác. Dịch vụ có thể bảo trì hoặc giới hạn truy cập để bảo vệ an toàn; thông báo khi phù hợp. Không cam kết SLA thương mại.</p>
+  <h2>5. Ngừng sử dụng và lưu giữ</h2>
+  <p>Hội Thánh có thể yêu cầu xuất dữ liệu theo quyền và ngừng sử dụng. Hai bên thống nhất việc trả và xử lý dữ liệu theo mục đích, nghĩa vụ lưu giữ và yêu cầu hợp pháp. Không tự xóa hồ sơ phải bảo toàn; backup và khôi phục phải tôn trọng yêu cầu hợp lệ. Không loại trừ trách nhiệm bắt buộc theo pháp luật.</p>
+  <h2>6. Hiệu lực và thỏa thuận</h2>
+  <p>Văn bản chính thức và thỏa thuận xử lý dữ liệu có hiệu lực khi người vận hành và đại diện Hội Thánh có thẩm quyền xác nhận bằng hình thức hợp lệ. Lưu nội dung và thời điểm chấp thuận. Không coi việc xem trang này là hợp đồng đã ký hoặc chứng cứ đồng ý của tín hữu.</p>
+  <p><a href="{% url 'privacy_policy' %}">Chính sách bảo vệ dữ liệu cá nhân</a> · <a href="{% url 'register' %}">Đăng ký Hội Thánh</a></p>
+</section>
+{% endblock %}
