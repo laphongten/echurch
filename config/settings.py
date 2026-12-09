@@ -210,3 +210,13 @@ DEFAULT_EXCEPTION_REPORTER = "accounts.error_reporting.PrivateExceptionReporter"
 
 # D-102: explicit existing service-owned directory; no public media mapping.
 ECHURCH_PRIVATE_ROOT = os.environ.get("ECHURCH_PRIVATE_ROOT", "")
+
+# D-104/D-121: public legal notice fields are configured by the operator,
+# outside the public repository. Only publication-intended contact details.
+ECHURCH_LEGAL_NOTICE = {
+    "operator": os.environ.get("ECHURCH_LEGAL_OPERATOR", "").strip(),
+    "contact": os.environ.get("ECHURCH_LEGAL_CONTACT", "").strip(),
+    "mail_provider": os.environ.get("ECHURCH_LEGAL_MAIL_PROVIDER", "").strip(),
+    "effective_date": os.environ.get("ECHURCH_LEGAL_EFFECTIVE_DATE", "").strip(),
+}
+ECHURCH_LEGAL_PUBLISHED = os.environ.get("ECHURCH_LEGAL_PUBLISHED", "0") == "1"
