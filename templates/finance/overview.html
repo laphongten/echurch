@@ -2,9 +2,8 @@
 {% block title %}Tài chính — eChurch.space{% endblock %}
 {% block content %}
 <section class="panel">
-<h1>Tài chính</h1>
-<p><a href="{% url 'home' %}">Tổng quan Hội Thánh</a></p>
-<form method="post">{% csrf_token %}{{ form.as_p }}<p>Chọn khoảng ngày hoặc kỳ tháng/quý/năm. Khi chọn kỳ theo lịch, ngày bắt đầu/kết thúc được tính tự động.</p>
+<div class="page-heading"><div><h1>Tài chính</h1><p class="muted">Tổng hợp thu–chi, số dư và tình hình các quỹ</p></div></div>
+<form method="post" class="filter-form">{% csrf_token %}{{ form.as_p }}<p>Chọn khoảng ngày hoặc kỳ tháng/quý/năm. Khi chọn kỳ theo lịch, ngày bắt đầu/kết thúc được tính tự động.</p>
 <button type="submit">Xem báo cáo</button>
 {% if can_export %}<button name="format" value="xlsx" formaction="{% url 'finance_overview_export' %}">Xuất Excel</button><button name="format" value="pdf" formaction="{% url 'finance_overview_export' %}">Xuất PDF</button><button name="format" value="print" formaction="{% url 'finance_overview_export' %}">Bản in</button>{% endif %}
 </form>

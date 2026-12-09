@@ -264,7 +264,7 @@ def visible_units(principal):
     return query.filter(active=True, pk__in=ids)
 
 
-def unit_list(raw, page_number):
+def unit_list(raw, page_number, kind=""):
     actor = None
     try:
         with resolved_session(raw) as (principal, session, _, _):
@@ -273,6 +273,11 @@ def unit_list(raw, page_number):
             query = visible_units(principal)
             if not church_view and not query.exists():
                 raise PermissionDenied()
+            # Display filter only; authorization and scope are established above.
+            if kind in ("cp", "bn", "hn", "dn"):
+                query = query.filter(kind=kind)
+            elif kind == "bases":
+                query = query.filter(kind__in=("hn", "dn"))
             page = Paginator(query.order_by("kind", "name", "pk"), 50).get_page(page_number)
             page.object_list = list(page.object_list)
             session.last_seen = timezone.now()

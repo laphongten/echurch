@@ -1208,8 +1208,11 @@ def church_profile(request):
 @require_http_methods(["GET"])
 def organization_units(request):
     from tenancy.organization import unit_list
-    page, can_create = unit_list(raw_session(request), request.GET.get("page"))
-    return render(request, "organization/units.html", {"page": page, "can_create": can_create})
+    kind = request.GET.get("kind", "")
+    if kind not in ("cp", "bn", "hn", "dn", "bases"):
+        kind = ""
+    page, can_create = unit_list(raw_session(request), request.GET.get("page"), kind)
+    return render(request, "organization/units.html", {"page": page, "can_create": can_create, "kind": kind})
 
 
 @never_cache

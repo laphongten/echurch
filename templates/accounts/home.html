@@ -1,2 +1,32 @@
 {% extends "base.html" %}
-{% block content %}<section class="panel"><h1>Tổng quan Hội Thánh</h1><p>{{ church }}</p><p>Tài khoản: {{ account }}</p><p><a href="{% url 'profile' %}">Tài khoản cá nhân</a></p>{% if can_manage or can_org or can_units or can_finance_settings %}<p><a href="{% url 'church_profile' %}">⚙ Thiết lập</a></p>{% endif %}{% if can_ministry %}<p><a href="{% url 'ministry' %}">Mục vụ</a></p>{% endif %}{% if can_leadership %}<p><a href="{% url 'leadership' %}">Ban Chấp Sự / Ban Trị Sự</a></p>{% endif %}{% if can_units %}<p><a href="{% url 'organization_units' %}">Cơ cấu tổ chức</a></p>{% endif %}{% for id,name in cp_move_units %}<p><a href="{% url 'scoped_cp_move' id %}">Phân bổ Tín Hữu — {{ name }}</a></p>{% endfor %}{% for id,name in cp_history_units %}<p><a href="{% url 'cp_history_list' id %}">Lịch sử thành viên — {{ name }}</a></p>{% endfor %}{% if can_age_history %}<p><a href="{% url 'church_age_history' %}">Tiễn–Đón: kết quả và lịch sử Hội Thánh</a></p>{% endif %}{% if can_reports %}<p><a href="{% url 'reports' %}">Tổng quan và báo cáo</a></p>{% endif %}{% if can_people %}<p><a href="{% url 'people_list' %}">Tín Hữu</a></p>{% endif %}{% if can_finance_reports %}<p><a href="{% url 'finance_overview' %}">Tài chính</a></p>{% endif %}{% if can_finance_entries %}<p><a href="{% url 'finance_entry_funds' %}">Ghi thu–chi</a></p>{% endif %}{% if can_finance_periods %}<p><a href="{% url 'finance_period_funds' %}">Khóa / mở kỳ tài chính</a></p>{% endif %}{% if can_finance_adjustments %}<p><a href="{% url 'finance_adjustment_funds' %}">Điều chỉnh số dư</a></p>{% endif %}{% if can_finance_transfers %}<p><a href="{% url 'finance_transfer_funds' %}">Chuyển quỹ / quyết toán</a></p>{% endif %}{% if can_audit %}<p><a href="{% url 'access_audit' %}">Nhật ký quản trị</a></p>{% endif %}<p>Chỉ hiển thị chức năng đã có quyền và đã triển khai.</p></section>{% endblock %}
+{% block title %}Tổng quan Hội Thánh — eChurch.space{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">TRANG QUẢN LÝ</p><h1>Tổng quan Hội Thánh</h1><p class="muted">{{ church }} · Xin chào, {{ account }}</p></div>{% if can_reports %}<a class="button-link primary" href="{% url 'reports' %}">Xem thống kê và báo cáo</a>{% endif %}</div>
+<section class="dashboard-section"><h2>Quản lý Hội Thánh</h2><p class="muted">Chọn chức năng bạn muốn làm việc.</p>
+<div class="dashboard-grid">
+{% if can_people %}<a class="module-card" href="{% url 'people_list' %}"><span class="module-icon">◎</span><strong>Tín Hữu</strong><span>Danh sách, tìm kiếm và hồ sơ tín hữu</span><b>Quản lý tín hữu →</b></a>{% endif %}
+{% if ui.families %}<a class="module-card" href="{% url 'families' %}"><span class="module-icon">◇</span><strong>Gia đình</strong><span>Hồ sơ và thành viên gia đình</span><b>Xem gia đình →</b></a>{% endif %}
+{% if ui.cp %}<a class="module-card" href="{% url 'organization_units' %}?kind=cp"><span class="module-icon">▤</span><strong>Chi Phái</strong><span>Danh sách chi phái và thành viên</span><b>Quản lý chi phái →</b></a>{% endif %}
+{% if ui.bn %}<a class="module-card" href="{% url 'organization_units' %}?kind=bn"><span class="module-icon">▦</span><strong>Ban Ngành</strong><span>Thành viên, Ban con và điều hành</span><b>Quản lý ban ngành →</b></a>{% endif %}
+{% if ui.bases %}<a class="module-card" href="{% url 'organization_units' %}?kind=bases"><span class="module-icon">⌂</span><strong>Hội Nhánh / Điểm Nhóm</strong><span>Các cơ sở trực thuộc Hội Thánh</span><b>Xem cơ sở →</b></a>{% endif %}
+{% if can_units %}<a class="module-card" href="{% url 'organization_units' %}"><span class="module-icon">▦</span><strong>Cơ cấu tổ chức</strong><span>Tất cả đơn vị trong phạm vi quản lý</span><b>Xem danh sách →</b></a>{% endif %}
+{% if can_ministry %}<a class="module-card" href="{% url 'ministry' %}"><span class="module-icon">✚</span><strong>Mục vụ</strong><span>Quản nhiệm, phụ tá và nhân sự</span><b>Xem mục vụ →</b></a>{% endif %}
+{% if can_leadership %}<a class="module-card" href="{% url 'leadership' %}"><span class="module-icon">≡</span><strong>Ban Chấp Sự / Ban Trị Sự</strong><span>Chức danh và nhiệm kỳ</span><b>Xem nhân sự →</b></a>{% endif %}
+{% if can_manage or can_org or can_units or can_finance_settings %}<a class="module-card" href="{% url 'church_profile' %}"><span class="module-icon">⚙</span><strong>Thiết lập</strong><span>Thông tin Hội Thánh và cấu hình</span><b>Mở thiết lập →</b></a>{% endif %}
+</div></section>
+{% if can_finance_reports or can_finance_entries or can_finance_periods or can_finance_adjustments or can_finance_transfers %}
+<section class="panel dashboard-section"><div class="page-heading"><div><h2>Tài chính</h2><p class="muted">Quản lý quỹ, ghi thu–chi và xem số dư.</p></div>{% if can_finance_entries %}<a class="button-link primary" href="{% url 'finance_entry_funds' %}">+ Ghi thu–chi</a>{% endif %}</div>
+<div class="action-grid">
+{% if can_finance_reports %}<a href="{% url 'finance_overview' %}">Tổng hợp thu–chi và số dư →</a>{% endif %}
+{% if can_finance_periods %}<a href="{% url 'finance_period_funds' %}">Khóa / mở kỳ tài chính →</a>{% endif %}
+{% if can_finance_adjustments %}<a href="{% url 'finance_adjustment_funds' %}">Điều chỉnh số dư →</a>{% endif %}
+{% if can_finance_transfers %}<a href="{% url 'finance_transfer_funds' %}">Chuyển quỹ / quyết toán →</a>{% endif %}
+</div></section>{% endif %}
+{% if cp_move_units or cp_history_units or can_age_history or can_audit %}<section class="panel dashboard-section"><h2>Công việc và lịch sử</h2><div class="action-grid">
+{% for id,name in cp_move_units %}<a href="{% url 'scoped_cp_move' id %}">Phân bổ Tín Hữu — {{ name }}</a>{% endfor %}
+{% for id,name in cp_history_units %}<a href="{% url 'cp_history_list' id %}">Lịch sử thành viên — {{ name }}</a>{% endfor %}
+{% if can_age_history %}<a href="{% url 'church_age_history' %}">Tiễn–Đón: kết quả và lịch sử Hội Thánh</a>{% endif %}
+{% if can_audit %}<a href="{% url 'access_audit' %}">Nhật ký quản trị</a>{% endif %}
+</div></section>{% endif %}
+<section class="dashboard-section"><a href="{% url 'profile' %}">Tài khoản cá nhân</a></section>
+{% endblock %}
