@@ -2,13 +2,13 @@
 {% block title %}Sổ tài chính — eChurch.space{% endblock %}
 {% block content %}
 <section class="panel">
-<h1>{{ fund_name }}</h1><p>Đơn vị: {{ unit_name }}</p><p><a href="{% url 'finance_overview' %}">Tổng hợp tài chính</a></p>
-{% if can_create_entry %}<p><a href="{% url 'finance_entry_create' fund_id 'income' %}">+ Thu</a> · <a href="{% url 'finance_entry_create' fund_id 'expense' %}">+ Chi</a></p>{% endif %}
+<div class="breadcrumb"><a href="{% url 'finance_overview' %}">Tổng hợp tài chính</a><span>/</span> Sổ quỹ</div><div class="page-heading"><div><h1>{{ fund_name }}</h1><p class="muted">Đơn vị: {{ unit_name }}</p></div>{% if can_create_entry %}<div class="toolbar"><a class="button-link primary" href="{% url 'finance_entry_create' fund_id 'income' %}">+ Thu</a><a class="button-link" href="{% url 'finance_entry_create' fund_id 'expense' %}">+ Chi</a></div>{% endif %}</div>
+
 {% if can_lock_period %}<p><a href="{% url 'finance_period_change' fund_id 'lock' %}">Khóa sổ tháng</a></p>{% endif %}{% if can_reopen_period %}<p><a href="{% url 'finance_period_change' fund_id 'reopen' %}">Mở lại kỳ</a></p>{% endif %}
 {% if can_adjust_balance %}<p><a href="{% url 'finance_adjustment_change' fund_id %}">Điều chỉnh số dư</a></p>{% endif %}
 {% if can_transfer %}<p><a href="{% url 'finance_transfer_change' fund_id 'transfer' %}">Chuyển quỹ nội bộ</a></p>{% endif %}{% if can_settle %}<p><a href="{% url 'finance_transfer_change' fund_id 'settle' %}">Quyết toán quỹ phát sinh</a></p>{% endif %}
 {% if can_reprocess_season %}<p><a href="{% url 'finance_season_reprocess' fund_id %}">Xử lý lại quyết toán quỹ phát sinh</a></p>{% endif %}
-<form method="post">{% csrf_token %}{{ form.as_p }}<p>Chọn khoảng ngày hoặc kỳ tháng/quý/năm; với kỳ theo lịch, ngày bắt đầu/kết thúc được tính tự động. Toàn chương trình chỉ áp dụng quỹ phát sinh.</p>
+<form method="post">{% csrf_token %}<div class="filter-form">{{ form.as_p }}</div><p>Chọn khoảng ngày hoặc kỳ tháng/quý/năm; với kỳ theo lịch, ngày bắt đầu/kết thúc được tính tự động. Toàn chương trình chỉ áp dụng quỹ phát sinh.</p>
 <button type="submit">Xem báo cáo</button>
 {% if can_export %}<button name="format" value="xlsx" formaction="{% url 'finance_fund_export' fund_id %}">Xuất Excel</button><button name="format" value="pdf" formaction="{% url 'finance_fund_export' fund_id %}">Xuất PDF</button><button name="format" value="print" formaction="{% url 'finance_fund_export' fund_id %}">Bản in</button>{% endif %}
 {% if alerts %}<h2>Cảnh báo tài chính hiện tại</h2><p>Ngày kiểm tra: {{ alerts.as_of }}. Cảnh báo chỉ để đối chiếu, không tự sửa sổ.</p>
@@ -17,15 +17,22 @@
 {% if report %}
 <p>Kỳ: {{ report.start }} – {{ report.end }} · {{ report.lock_label }} · {{ report.data_label }}</p>
 {% if mode == 'entries' %}<h2>Tổng thu–chi theo bộ lọc (không phải tồn quỹ)</h2>{% elif mode == 'settlement' %}<h2>Quyết toán: {{ report.settlement_label }}</h2>{% else %}<h2>Số liệu tài chính</h2>{% endif %}
-{% if report.amounts %}<dl>{% for item in report.amounts %}<dt>{{ item.label }}</dt><dd>{{ item.value|default_if_none:"Chưa có dữ liệu" }} VNĐ</dd>{% endfor %}</dl>{% else %}<p>Chưa có dữ liệu.</p>{% endif %}
+{% if report.amounts %}<div class="metric-grid">{% for item in report.amounts %}<div class="metric-card"><span>{{ item.label }}</span><strong>{{ item.value|default_if_none:"Chưa có dữ liệu" }} <small>VNĐ</small></strong></div>{% endfor %}</div>{% else %}<p>Chưa có dữ liệu.</p>{% endif %}
 {% if report.categories %}<h2>Danh mục thực tế</h2><ul>{% for item in report.categories %}<li>{{ item.name }} — {% if item.kind == 'income' %}Thu{% else %}Chi{% endif %}: {{ item.amount }} VNĐ</li>{% endfor %}</ul>{% endif %}
 {% if report.monthly %}<h2>So sánh tháng</h2><p>Không cộng tồn cuối các tháng.</p>{% for month in report.monthly %}<section class="panel"><h3>{{ month.month }}</h3><p>{{ month.data_label }} · {{ month.lock_label }}</p><dl>{% for item in month.amounts %}<dt>{{ item.label }}</dt><dd>{{ item.value|default_if_none:"Chưa có dữ liệu" }} VNĐ</dd>{% endfor %}</dl></section>{% endfor %}{% endif %}
 {% if mode == 'entries' or mode == 'transfer' or mode == 'adjustment' %}
 <h2>Chi tiết</h2><p>{{ report.count }} dòng · Trang {{ report.page }}/{{ report.pages }}</p>
+{% if mode == 'entries' %}
+<div class="table-wrap" tabindex="0" role="region" aria-label="Sổ giao dịch"><table><thead><tr><th>Ngày</th><th>Mã giao dịch</th><th>Loại</th><th>Danh mục</th><th class="amount">Số tiền (VNĐ)</th><th>Hình thức</th><th>Trạng thái</th>{% if show_donor %}<th>Nội dung / Người dâng nhận</th>{% endif %}</tr></thead><tbody>
+{% for item in report.rows %}<tr><td>{{ item.event_date }}</td><td>{{ item.code|default:item.id }}<p><a href="{% url 'finance_entry_detail' fund_id item.id %}">Chi tiết giao dịch</a></p></td><td>{% if item.kind == 'income' %}Thu{% else %}Chi{% endif %}</td><td>{{ item.category_name }}</td><td class="amount">{{ item.amount }} VNĐ</td><td>{% if item.method == 'cash' %}Tiền mặt{% else %}Chuyển khoản{% endif %}</td><td>Có hiệu lực</td>{% if show_donor %}<td>{{ item.content }}{% if item.donor_name %}<p>Người dâng/nhận: {{ item.donor_name }}</p>{% endif %}</td>{% endif %}</tr>{% empty %}<tr><td colspan="8">Không có giao dịch phù hợp.</td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}
 {% for item in report.rows %}<section class="panel"><p>{{ item.event_date }} · {{ item.code|default:item.id }}</p>
 {% if mode == 'entries' %}<p><a href="{% url 'finance_entry_detail' fund_id item.id %}">Chi tiết giao dịch</a></p><p>{% if item.kind == 'income' %}Thu{% else %}Chi{% endif %} · {{ item.category_name }} · {{ item.amount }} VNĐ · {% if item.method == 'cash' %}Tiền mặt{% else %}Chuyển khoản{% endif %} · Có hiệu lực</p>{% if show_donor %}<p>{{ item.content }}</p>{% if item.donor_name %}<p>Người dâng/nhận: {{ item.donor_name }}</p>{% endif %}{% endif %}
 {% else %}<p>{{ item.amount }} VNĐ {% if item.direction == 'in' %}· Chuyển vào{% elif item.direction == 'out' %}· Chuyển ra{% endif %}{% if item.counterpart %} · {{ item.counterpart.name }}{% endif %}</p>{% if item.can_read_receipts %}<p><a href="{% url 'finance_transfer_receipts' item.source_id item.id %}">Xem chứng từ chuyển quỹ</a></p>{% endif %}{% if item.can_attach_receipts %}<p><a href="{% url 'finance_transfer_receipt_change' item.source_id item.id %}">Thêm / thay thế chứng từ</a></p>{% endif %}{% if item.can_edit %}<p><a href="{% url 'finance_transfer_correct' item.source_id item.id 'edit' %}">Sửa chuyển quỹ</a></p>{% endif %}{% if item.can_cancel %}<p><a href="{% url 'finance_transfer_correct' item.source_id item.id 'cancel' %}">Hủy chuyển quỹ</a></p>{% endif %}{% endif %}
 </section>{% empty %}<p>Không có giao dịch phù hợp.</p>{% endfor %}
+
+{% endif %}
 {% if previous %}<button name="page" value="{{ previous }}">Trang trước</button>{% endif %}{% if next_page %}<button name="page" value="{{ next_page }}">Trang sau</button>{% endif %}
 {% endif %}
 {% endif %}

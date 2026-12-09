@@ -145,11 +145,24 @@ def check_browser_settings(case, pages, expected=None):
                         case.assertGreaterEqual(rendered["buttonHeight"],44)
                         tab()
                         first=script("const e=document.activeElement;return [e.className,e.matches(':focus-visible'),getComputedStyle(e).outlineColor,getComputedStyle(e).outlineWidth];")
-                        case.assertEqual(first,["brand",True,"rgb(255, 255, 255)","3px"])
+                        # The workspace starts with an accessible skip link, then the brand.
+                        case.assertEqual(first,["skip-link",True,"rgb(2, 82, 69)","3px"])
                         tab()
-                        tab()
-                        focused=script("const e=document.activeElement;return [e.textContent.trim(),e.matches(':focus-visible'),getComputedStyle(e).outlineColor,getComputedStyle(e).outlineWidth];")
-                        case.assertEqual(focused,["Hội Thánh",True,"rgb(2, 82, 69)","3px"])
+                        brand=script("const e=document.activeElement;return [e.className,e.matches(':focus-visible'),getComputedStyle(e).outlineColor,getComputedStyle(e).outlineWidth];")
+                        case.assertEqual(brand,["brand",True,"rgb(255, 255, 255)","3px"])
+                        # The account menu and responsive sidebar precede the settings tabs.
+                        # Verify actual sequential keyboard access without depending on link count.
+                        for _ in range(40):
+                            tab()
+                            focused=script("""const e=document.activeElement;return [
+                                !!e.closest('nav[aria-label="Các mục thiết lập"]'),
+                                e.textContent.trim(),e.matches(':focus-visible'),
+                                getComputedStyle(e).outlineColor,getComputedStyle(e).outlineWidth];""")
+                            if focused[0]:
+                                break
+                        else:
+                            case.fail("Settings tabs are unreachable by keyboard")
+                        case.assertEqual(focused,[True,"Hội Thánh",True,"rgb(2, 82, 69)","3px"])
                         contrast=script("""
                             const lum = c => {const rgb=c.match(/\d+/g).slice(0,3).map(Number)
                               .map(v=>v/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
@@ -4836,6 +4849,13 @@ class RegistrationTests(TransactionTestCase):
             self.assertNotContains(response, "Hội nhánh fixture")
             self.assertEqual(response.context["page"].paginator.count, 1)
             self.assertFalse(response.context["can_create"])
+            self.assertContains(response, 'aria-label="Menu quản lý"')
+            filtered = client.get("/units/", {"kind": "cp"}, secure=True)
+            self.assertContains(filtered, "Occupied CP renamed fixture")
+            self.assertEqual(filtered.context["page"].paginator.count, 1)
+            other_kind = client.get("/units/", {"kind": "bases"}, secure=True)
+            self.assertEqual(other_kind.context["page"].paginator.count, 0)
+            self.assertNotContains(other_kind, "Hội nhánh fixture")
             self.assertContains(client.get("/", secure=True), "Cơ cấu tổ chức")
             settings=client.get("/settings/church/",secure=True)
             self.assertContains(settings,"Occupied CP renamed fixture")

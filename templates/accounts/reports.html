@@ -2,9 +2,8 @@
 {% block title %}Tổng quan và báo cáo — eChurch.space{% endblock %}
 {% block content %}
 <section class="panel">
-<h1>Tổng quan và báo cáo</h1>
-<p><a href="{% url 'home' %}">Tổng quan Hội Thánh</a></p>
-<form method="get">{{ form.as_p }}<p>Chọn nhóm báo cáo trước khi lọc. Bộ lọc ngày cầu nguyện chỉ áp dụng cho nhân khẩu.</p><button type="submit">Xem báo cáo</button></form>
+<div class="page-heading"><div><h1>Tổng quan và báo cáo</h1><p class="muted">Thống kê theo nhóm và phạm vi được cấp quyền</p></div></div>
+<form method="get" class="filter-form">{{ form.as_p }}<p>Chọn nhóm báo cáo trước khi lọc. Bộ lọc ngày cầu nguyện chỉ áp dụng cho nhân khẩu.</p><button type="submit">Xem báo cáo</button></form>
 {% if can_export %}<form method="post" action="{% url 'reports_export' %}">{% csrf_token %}{% for key,value in export_fields %}<input type="hidden" name="{{ key }}" value="{{ value|default_if_none:'' }}">{% endfor %}<button type="submit">Xuất Excel nhóm đang xem</button></form>{% endif %}
 {% if dashboard.group == "Tài chính" %}<p><a href="{% url 'finance_overview' %}">Báo cáo tài chính: chọn kỳ và xuất Excel/PDF/bản in theo quyền</a></p>{% endif %}
 {% if dashboard %}<p>Phạm vi: {{ dashboard.scope_label }} · Ngày thống kê: {{ dashboard.as_of }}.</p>

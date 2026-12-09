@@ -2,9 +2,8 @@
 {% block title %}Tài chính — eChurch.space{% endblock %}
 {% block content %}
 <section class="panel">
-<h1>Tài chính</h1>
-<p><a href="{% url 'home' %}">Tổng quan Hội Thánh</a></p>
-<form method="post">{% csrf_token %}{{ form.as_p }}<p>Chọn khoảng ngày hoặc kỳ tháng/quý/năm. Khi chọn kỳ theo lịch, ngày bắt đầu/kết thúc được tính tự động.</p>
+<div class="page-heading"><div><h1>Tài chính</h1><p class="muted">Tổng hợp thu–chi, số dư và tình hình các quỹ</p></div>{% if ui.entries %}<a class="button-link primary" href="{% url 'finance_entry_funds' %}">+ Ghi thu–chi</a>{% endif %}</div>
+<form method="post" class="filter-form">{% csrf_token %}{{ form.as_p }}<p>Chọn khoảng ngày hoặc kỳ tháng/quý/năm. Khi chọn kỳ theo lịch, ngày bắt đầu/kết thúc được tính tự động.</p>
 <button type="submit">Xem báo cáo</button>
 {% if can_export %}<button name="format" value="xlsx" formaction="{% url 'finance_overview_export' %}">Xuất Excel</button><button name="format" value="pdf" formaction="{% url 'finance_overview_export' %}">Xuất PDF</button><button name="format" value="print" formaction="{% url 'finance_overview_export' %}">Bản in</button>{% endif %}
 </form>
@@ -12,7 +11,7 @@
 <p>Cảnh báo hiện tại đến {{ report.alerts_as_of }}; số liệu thu–chi theo kỳ {{ start }} đến {{ end }}. Cảnh báo không tự sửa hoặc khóa sổ.</p>
 <h2>{% if report.church.complete %}Tổng Hội Thánh{% else %}Hội Thánh — phạm vi một phần{% endif %}</h2>
 <p>Không bao gồm quỹ độc lập của các đơn vị.</p>
-{% if church_amounts %}<dl>{% for item in church_amounts %}<dt>{{ item.label }}</dt><dd>{{ item.value|default_if_none:"Chưa có dữ liệu" }} VNĐ</dd>{% endfor %}</dl>{% else %}<p>Chưa có dữ liệu được phép xem.</p>{% endif %}
+{% if church_amounts %}<div class="metric-grid">{% for item in church_amounts %}<div class="metric-card"><span>{{ item.label }}</span><strong>{{ item.value|default_if_none:"Chưa có dữ liệu" }} <small>VNĐ</small></strong></div>{% endfor %}</div>{% else %}<p>Chưa có dữ liệu được phép xem.</p>{% endif %}
 {% for row in report.church.funds %}{% include "finance/overview_row.html" %}{% empty %}<p>Không có quỹ Hội Thánh được phép xem trong kỳ.</p>{% endfor %}
 <h2>Đơn vị độc lập</h2>
 <p>Không cộng gộp các quỹ đơn vị.</p>

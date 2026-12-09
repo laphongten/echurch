@@ -5,12 +5,33 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="same-origin">
 <title>{% block title %}eChurch.space{% endblock %}</title>
-{% load static %}
+{% load static workspace %}
 <link rel="stylesheet" href="{% static 'accounts/site.css' %}">
 </head>
 <body>
-<header><a class="brand" href="{% url 'home' %}">eChurch.space</a>{% if church %}<span>{{ church }}</span><form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit">Đăng xuất</button></form>{% endif %}</header>
-<main>{% block content %}{% endblock %}</main>
-<footer><p><a href="{% url 'privacy_policy' %}">Chính sách bảo vệ dữ liệu</a> · <a href="{% url 'terms_of_use' %}">Điều khoản sử dụng</a></p></footer>
+{% workspace as ui %}
+<a class="skip-link" href="#main-content">Đến nội dung</a>
+<header class="topbar">
+  <a class="brand" href="{% url 'home' %}">eChurch<span>.space</span></a>
+  {% if ui.church or church %}<span class="church-name">{% if ui.church %}{{ ui.church }}{% else %}{{ church }}{% endif %}</span>
+  <div class="account-menu">{% if ui.church %}<a href="{% url 'profile' %}">{{ ui.account|default:"Tài khoản cá nhân" }}</a>{% endif %}
+  <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="secondary">Đăng xuất</button></form></div>{% endif %}
+</header>
+<div class="{% if ui.church %}workspace{% else %}public-workspace{% endif %}">
+  {% if ui.church %}
+  <aside class="sidebar">
+    <nav aria-label="Menu quản lý" class="desktop-nav"><p class="nav-caption">QUẢN LÝ HỘI THÁNH</p>
+    {% for link in ui.links %}<a href="{{ link.url }}"{% if link.active %} aria-current="location"{% endif %}><span aria-hidden="true" class="nav-icon">{{ link.icon }}</span>{{ link.label }}</a>{% endfor %}
+    </nav>
+    <details class="mobile-nav"><summary>☰ Menu quản lý</summary><nav aria-label="Menu quản lý trên điện thoại">
+    {% for link in ui.links %}<a href="{{ link.url }}"{% if link.active %} aria-current="location"{% endif %}><span aria-hidden="true" class="nav-icon">{{ link.icon }}</span>{{ link.label }}</a>{% endfor %}
+    </nav></details>
+  </aside>
+  {% endif %}
+  <div class="workspace-body">
+    <main id="main-content">{% block content %}{% endblock %}</main>
+    <footer><p><a href="{% url 'privacy_policy' %}">Chính sách bảo vệ dữ liệu</a> · <a href="{% url 'terms_of_use' %}">Điều khoản sử dụng</a></p></footer>
+  </div>
+</div>
 </body>
 </html>
