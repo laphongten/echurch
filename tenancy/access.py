@@ -61,20 +61,22 @@ def resolved_session(raw, *, require_factor=True):
         if not member:
             deny()
         grants = effective_grants(tenant_id, member, now)
-        admin = grants.filter(scope_type="church", group__scope_types__contains=["church"], group__church_admin=True).exists() or platform_admin(account, now)
+        platform = platform_admin(account, now)
+        admin = grants.filter(scope_type="church", group__scope_types__contains=["church"], group__church_admin=True).exists() or platform
         if not valid_session(session, account, admin=admin, now=now):
             deny()
         enrolled = TotpDevice.objects.filter(account=account, confirmed_at__isnull=False).exists()
-        if require_factor and ((admin and not enrolled) or ((admin or enrolled) and not session.second_factor_at)):
+        if require_factor and ((platform and not enrolled) or ((platform or enrolled) and not session.second_factor_at)):
             deny()
         yield Principal(account.pk, tenant_id, member.pk, admin), session, grants, enrolled
 
 
 def session_state(raw):
     with resolved_session(raw, require_factor=False) as (principal, session, _, enrolled):
-        if principal.admin and not enrolled:
+        platform = platform_admin(session.account, timezone.now())
+        if platform and not enrolled:
             return "setup"
-        if (principal.admin or enrolled) and not session.second_factor_at:
+        if (platform or enrolled) and not session.second_factor_at:
             return "otp"
         return "ready"
 
