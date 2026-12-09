@@ -282,16 +282,16 @@ class LegalNoticePreviewTests(SimpleTestCase):
         for route in ("privacy_policy", "terms_of_use"):
             with self.subTest(route=route):
                 url = reverse(route)
-                response = self.client.get(url)
+                response = self.client.get(url, secure=True)
                 self.assertContains(response, "Bản dự thảo")
                 self.assertContains(response, "info@echurch.space")
-                self.assertEqual(self.client.post(url).status_code, 405)
+                self.assertEqual(self.client.post(url, secure=True).status_code, 405)
 
     def test_registration_and_login_link_to_both_notices(self):
         from django.urls import reverse
 
         for route in ("register", "login"):
             with self.subTest(route=route):
-                response = self.client.get(reverse(route))
+                response = self.client.get(reverse(route), secure=True)
                 for notice in ("privacy_policy", "terms_of_use"):
                     self.assertContains(response, 'href="' + reverse(notice) + '"')
