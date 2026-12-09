@@ -107,7 +107,7 @@ def verify(request):
             SecurityEvent.objects.create(action="auth.verify", result="denied")
             form.add_error("token", "Yêu cầu không hợp lệ hoặc đã hết hạn.")
         else:
-            message = ("Hội Thánh đã được kích hoạt. Đăng nhập để thiết lập xác thực hai bước."
+            message = ("Hội Thánh đã được kích hoạt. Đăng nhập để vào trang quản lý."
                        if result.state == Registration.State.ACTIVATED else
                        "Yêu cầu đang chờ xác minh. Chưa có quyền truy cập Hội Thánh.")
             return render(request, "accounts/message.html", {"title": "Xác minh", "message": message})
