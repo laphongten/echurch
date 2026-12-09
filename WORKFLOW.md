@@ -11,7 +11,7 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Active Task | DEP-01 — Deployment MVP (chưa public) |
 | Roadmap Task | DEP-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEP-01 — Operational setup PASS; D-119 individual/free model, info@echurch.space receiving contact, Spaceship Singapore VPS and personal Google Drive confirmed by owner. D-104: complete provider terms/inbound mail and tracking review, cross-border impact and legal classification, then authorized rollout. No real-data onboarding or public cutover. See [DEP-01](docs/reports/DEP-01.md). |
+| Resume Task | DEP-01 — D-120 consolidates D-104 into one closeout: privacy/terms and shared impact-assessment draft prepared in DEP-01; existing technical evidence retained. Complete required legal classification and private factual/signature/contract fields once, submit applicable statutory forms on time, publish approved notice and obtain authorized rollout. No new internal audit cycles, no real-data onboarding/public cutover yet. See [DEP-01](docs/reports/DEP-01.md). |
 | Phạm vi được giao | DEP-01 theo D-118: triển khai có kiểm soát trên VPS hiện có, chưa public; hoàn tất backup vận hành và các cổng trước mở public |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, chi phí, thao tác phá hủy/restore rủi ro, mở public trước đủ điều kiện |
 | Task kế tiếp dự kiến | Trong DEP-01: kiểm tra và kích hoạt release, backup đầy đủ, nghiệm thu vận hành trước public |
