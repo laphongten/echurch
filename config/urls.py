@@ -1,5 +1,6 @@
 """MVP routes. The legacy Django admin is not a public authentication path."""
 from django.urls import path
+from django.views.generic import TemplateView
 
 from accounts import views
 from finance import views as finance_views
@@ -128,6 +129,8 @@ urlpatterns = [
     path("platform/registrations/<uuid:request_id>/", views.platform_registration_detail, name="platform_registration_detail"),
     path("platform/evidence/<str:kind>/<uuid:request_id>/<int:evidence_id>/", views.platform_evidence, name="platform_evidence"),
     path("platform/evidence/<str:kind>/<uuid:request_id>/<int:evidence_id>/download/", views.platform_evidence_download, name="platform_evidence_download"),
+    path("privacy/", TemplateView.as_view(template_name="accounts/privacy.html", http_method_names=["get", "head", "options"]), name="privacy_policy"),
+    path("terms/", TemplateView.as_view(template_name="accounts/terms.html", http_method_names=["get", "head", "options"]), name="terms_of_use"),
     path("auth/register/", views.register, name="register"),
     path("auth/verify/", views.verify, name="verify"),
     path("auth/login/", views.login, name="login"),
