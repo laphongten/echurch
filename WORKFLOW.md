@@ -8,13 +8,13 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 |---|---|
 | Nhánh nguồn chính thức | `main` |
 | Giai đoạn ROADMAP | Deployment |
-| Active Task | DEP-01 — Deployment MVP (chưa public) |
+| Active Task | DEP-01 — Deployment MVP (đã chuyển public, chờ xác nhận truy cập ngoài VPS) |
 | Roadmap Task | DEP-01 |
 | Trạng thái Roadmap Task | IN_PROGRESS |
-| Resume Task | DEP-01 — Owner console confirms private release df566578 deployed, backup pin updated by guarded script, HTTPS login/privacy/terms PASS after startup retry. D-121 one-church scope. Final local publication fields and applicable legal conditions, then guarded public Caddy cutover and external HTTPS check. Preserve legacy, timers, rollback; no repeat baseline/backup tests. Not public yet. See [DEP-01](docs/reports/DEP-01.md). |
-| Phạm vi được giao | DEP-01 theo D-118: triển khai có kiểm soát trên VPS hiện có, chưa public; hoàn tất backup vận hành và các cổng trước mở public |
+| Resume Task | DEP-01 — D-121 public cutover executed; owner console ECHURCH GO LIVE PASS (canonical HTTPS via loopback, login/privacy/terms/static 200, registration 401). Owner confirmed applicable legal conditions at local prompt; no independent legal verification. Release df566578. Await one external browser access confirmation; inbound mail provider description needs correction if different from outbound Resend. One-church rollout, preserve registration gate and disabled financial receipt upload. No repeat tests. See [DEP-01](docs/reports/DEP-01.md). |
+| Phạm vi được giao | DEP-01 theo D-118/D-121: vận hành MVP có kiểm soát trên VPS hiện có, một Hội Thánh của chủ dự án |
 | Ngoài phạm vi | Nghiệp vụ mới, BA-05/08, chi phí, thao tác phá hủy/restore rủi ro, mở public trước đủ điều kiện |
-| Task kế tiếp dự kiến | Trong DEP-01: kiểm tra và kích hoạt release, backup đầy đủ, nghiệm thu vận hành trước public |
+| Task kế tiếp dự kiến | Trong DEP-01: xác nhận truy cập ngoài VPS và kết thúc triển khai |
 | Mốc kiểm định | Theo [ROADMAP Development Planning](docs/ROADMAP.md#kế-hoạch-development-planning-và-implementation-mvp-d-107), [DP-01](docs/reports/DP-01.md) và AGENTS.md |
 
 ## 2. Phạm vi và căn cứ
