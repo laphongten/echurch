@@ -273,3 +273,25 @@ class RequestLimitBoundaryTests(TestCase):
         self.assertEqual(data["request_GET_items"], [])
         self.assertEqual(data["request_FILES_items"], [])
         self.assertIsNone(data["request"])
+
+
+class LegalNoticePreviewTests(SimpleTestCase):
+    def test_notice_pages_are_public_read_only_and_clearly_draft(self):
+        from django.urls import reverse
+
+        for route in ("privacy_policy", "terms_of_use"):
+            with self.subTest(route=route):
+                url = reverse(route)
+                response = self.client.get(url)
+                self.assertContains(response, "Bản dự thảo")
+                self.assertContains(response, "info@echurch.space")
+                self.assertEqual(self.client.post(url).status_code, 405)
+
+    def test_registration_and_login_link_to_both_notices(self):
+        from django.urls import reverse
+
+        for route in ("register", "login"):
+            with self.subTest(route=route):
+                response = self.client.get(reverse(route))
+                for notice in ("privacy_policy", "terms_of_use"):
+                    self.assertContains(response, 'href="' + reverse(notice) + '"')
