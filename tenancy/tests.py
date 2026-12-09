@@ -2184,7 +2184,7 @@ class RegistrationTests(TransactionTestCase):
             with tenant_transaction(aid):
                 self.assertEqual(AuditEvent.objects.filter(action="tenant.activate").count(), 1)
 
-    def test_admin_needs_factor_and_no_business_permissions(self):
+    def test_church_admin_optional_factor_and_no_business_permissions(self):
         from accounts.models import AuthSession, TotpDevice, SecurityEvent
         from accounts.security import new_token
         from .access import tenant_access, session_state
@@ -2199,12 +2199,14 @@ class RegistrationTests(TransactionTestCase):
             session = AuthSession.objects.create(
                 account=user, digest=digest, epoch=user.session_epoch, created_at=now, last_seen=now,
             )
-            self.assertEqual(session_state(raw), "setup")
+            self.assertEqual(session_state(raw), "ready")
+            with tenant_access(raw, "access.view") as principal:
+                self.assertEqual(principal.tenant_id, aid)
+            TotpDevice.objects.create(account=user, encrypted_secret="test-only-not-a-real-seed", confirmed_at=now)
+            self.assertEqual(session_state(raw), "otp")
             with self.assertRaises(PermissionDenied):
                 with tenant_access(raw, "access.view"):
                     pass
-            TotpDevice.objects.create(account=user, encrypted_secret="test-only-not-a-real-seed", confirmed_at=now)
-            self.assertEqual(session_state(raw), "otp")
             session.second_factor_at = now
             session.save(update_fields=["second_factor_at"])
             with tenant_access(raw, "access.view") as principal:
@@ -2327,16 +2329,16 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(Registration.objects.get().state, Registration.State.ACTIVATED)
             response = client.post("/auth/login/", {"email": data["email"], "password": data["password"],
                                   "csrfmiddlewaretoken": client.cookies["csrftoken"].value}, secure=True)
-            self.assertRedirects(response, "/auth/2fa/", fetch_redirect_response=False)
-            self.assertIsNone(User.objects.get(email_normalized=data["email"]).last_login)
+            self.assertRedirects(response, "/", fetch_redirect_response=False)
+            self.assertIsNotNone(User.objects.get(email_normalized=data["email"]).last_login)
             old = client.cookies["echurch_auth"].value
             self.assertTrue(client.cookies["echurch_auth"]["httponly"])
             self.assertTrue(client.cookies["echurch_auth"]["secure"])
-            self.assertEqual(client.get("/", secure=True).status_code, 403)
-            response = client.post("/auth/2fa/", {"action": "start", "csrfmiddlewaretoken": client.cookies["csrftoken"].value}, secure=True)
+            self.assertContains(client.get("/", secure=True), "HT giao diện")
+            response = client.post("/auth/2fa/enroll/", {"action": "start", "csrfmiddlewaretoken": client.cookies["csrftoken"].value}, secure=True)
             secret = response.context["secret"]
             self.assertTrue(secret)
-            response = client.post("/auth/2fa/", {"code": pyotp.TOTP(secret).now(),
+            response = client.post("/auth/2fa/enroll/", {"code": pyotp.TOTP(secret).now(),
                                    "csrfmiddlewaretoken": client.cookies["csrftoken"].value}, secure=True)
             self.assertEqual(response.status_code, 200)
             self.assertEqual(len(response.context["codes"]), 10)
@@ -2349,7 +2351,7 @@ class RegistrationTests(TransactionTestCase):
             self.assertEqual(client.get("/admin/", secure=True).status_code, 404)
             from accounts.models import SecurityEvent
             account = User.objects.get(email_normalized=data["email"])
-            for action in ("auth.verify", "auth.password", "auth.factor"):
+            for action in ("auth.verify", "auth.password", "auth.factor_enroll"):
                 self.assertTrue(SecurityEvent.objects.filter(account=account, action=action, result="success").exists())
             session_token = client.cookies["echurch_auth"].value
             self.assertRedirects(client.post("/auth/logout/", {"csrfmiddlewaretoken": client.cookies["csrftoken"].value},
@@ -2430,8 +2432,9 @@ class RegistrationTests(TransactionTestCase):
             session = AuthSession.objects.create(account=user, digest=digest, epoch=user.session_epoch,
                                                  created_at=now, last_seen=now)
             client.cookies["echurch_auth"] = raw
-            self.assertEqual(client.get("/auth/profile/", secure=True).status_code, 403)
+            self.assertEqual(client.get("/auth/profile/", secure=True).status_code, 200)
             TotpDevice.objects.create(account=user, encrypted_secret="fixture-only", confirmed_at=now)
+            self.assertEqual(client.get("/auth/profile/", secure=True).status_code, 403)
             session.second_factor_at = now
             session.save(update_fields=["second_factor_at"])
             self.assertEqual(client.get("/auth/profile/", secure=True).status_code, 200)
@@ -2506,7 +2509,7 @@ class RegistrationTests(TransactionTestCase):
                 self.assertIsNone(event.before["revoked_at"])
                 self.assertIsNotNone(event.after["revoked_at"])
 
-    def test_admin_transfer_needs_confirmed_successor_and_cross_tenant_denied(self):
+    def test_admin_transfer_to_active_successor_and_cross_tenant_denied(self):
         from accounts.models import AuthSession, TotpDevice
         from accounts.security import new_token
         from django.core.exceptions import ValidationError
@@ -2542,10 +2545,7 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(PermissionDenied):
                 create_grant(raw, member.pk, foreign_group.pk)
             successor_id=create_grant(raw, member.pk, group.pk,reason="Successor transfer fixture")
-            with self.assertRaises(ValidationError):
-                revoke_grant(raw, bootstrap.pk, "Successor not enrolled")
-            TotpDevice.objects.create(account=other, encrypted_secret="fixture", confirmed_at=now)
-            revoke_grant(raw, bootstrap.pk, "Successor enrolled")
+            revoke_grant(raw, bootstrap.pk, "Successor active")
             # TC-USR-03d: successful handover preserves both grant records and audit evidence.
             from .models import AuditEvent
             with tenant_transaction(tid):
@@ -2561,7 +2561,7 @@ class RegistrationTests(TransactionTestCase):
                 self.assertEqual(created.reason,"Successor transfer fixture")
                 self.assertIsNone(revoked.before["revoked_at"])
                 self.assertEqual(revoked.after["revoked_at"],previous.revoked_at.isoformat())
-                self.assertEqual(revoked.reason,"Successor enrolled")
+                self.assertEqual(revoked.reason,"Successor active")
 
     def test_invite_new_existing_replay_revocation_and_cross_tenant(self):
         from accounts.models import AuthSession, TotpDevice
@@ -3952,9 +3952,6 @@ class RegistrationTests(TransactionTestCase):
             with self.assertRaises(ValidationError):
                 preview_handover(raw, old.pk, member.pk, "Fixture")
             replacement = create_grant(raw, member.pk, old.group_id)
-            with self.assertRaises(ValidationError):
-                preview_handover(raw, old.pk, member.pk, "Fixture")
-            TotpDevice.objects.create(account=successor, encrypted_secret="fixture", confirmed_at=now)
             token, _ = preview_handover(raw, old.pk, member.pk, "Fixture")
             revoke_grant(raw, replacement, "Fixture changed")
             with self.assertRaises(ValidationError):
