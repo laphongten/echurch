@@ -319,3 +319,114 @@ class LegalNoticePreviewTests(SimpleTestCase):
                         else:
                             self.assertContains(response, "Bản dự thảo")
                             self.assertNotContains(response, "Fixture operator")
+
+
+class WorkspacePresentationTests(SimpleTestCase):
+    """Navigation and data presentation only; DB authorization is tested in tenancy/finance."""
+
+    def render_workspace(self, url, *, people=False, families=False, org=False, reports=False,
+                         finance=False, entries=False, ministry=False, leadership=False, units=(), summaries=None):
+        from contextlib import ExitStack, contextmanager
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from django.test import RequestFactory
+        from django.urls import resolve
+        from accounts.templatetags.workspace import workspace
+
+        request = RequestFactory().get(url)
+        request.resolver_match = resolve(request.path)
+        request.COOKIES["echurch_auth"] = "fixture-session"
+        principal = SimpleNamespace(tenant_id=1, account_id=1)
+
+        @contextmanager
+        def session(_):
+            yield principal, None, None, None
+
+        rows = Mock()
+        rows.values_list.return_value.distinct.return_value = units
+        predicates = {
+            "tenancy.people.can_list_people": people,
+            "tenancy.families.scope_has": families,
+            "tenancy.families.scope_choices": [],
+            "tenancy.ministry.can_view": ministry,
+            "tenancy.church_leadership.can_view": leadership,
+            "tenancy.statistics.dashboard_choices": [("all", "Fixture")] if reports else [],
+            "tenancy.grants.actor_actions": set(),
+            "finance.report_views.can_open_reports": finance,
+            "finance.entry_views.can_open_entries": entries,
+            "finance.views.settings_rows": [],
+            "finance.views.season_allowed": False,
+            "finance.period_views.period_choices": [],
+            "finance.adjustment_views.adjustment_choices": [],
+            "finance.transfer_views.transfer_choices": [],
+        }
+        def report(_p, _day, *, group):
+            from django.core.exceptions import PermissionDenied
+            if not summaries or group not in summaries:
+                raise PermissionDenied()
+            return {"sections": [summaries[group]]}
+
+        with ExitStack() as stack:
+            stack.enter_context(patch("tenancy.statistics.report_dashboard", side_effect=report))
+            stack.enter_context(patch("accounts.templatetags.workspace.resolved_session", session))
+            stack.enter_context(patch("accounts.templatetags.workspace.Tenant.objects.get", return_value=SimpleNamespace(name="Fixture church")))
+            stack.enter_context(patch("accounts.models.User.objects.get", return_value=SimpleNamespace(display_name="Fixture user")))
+            stack.enter_context(patch("tenancy.organization.visible_units", return_value=rows))
+            stack.enter_context(patch("accounts.templatetags.workspace.permission_tuple_exists",
+                                      side_effect=lambda p, scope, action, *args: {"org.view": org, "report.view": reports}.get(action, False)))
+            for target, value in predicates.items():
+                stack.enter_context(patch(target, return_value=value))
+            return workspace({"request": request, "can_people": people, "can_org": org,
+                              "can_reports": reports, "can_finance_reports": finance,
+                              "can_finance_entries": entries, "can_ministry": ministry,
+                              "can_leadership": leadership})
+
+    def test_member_tabs_and_sidebar_grouping(self):
+        ui = self.render_workspace("/people/families/", people=True, families=True, reports=True, org=True,
+                                   ministry=True, leadership=True, finance=True)
+        self.assertEqual([link["label"] for link in ui["links"]],
+                         ["Tổng quan", "Tín hữu", "Tổ chức", "Mục vụ và Điều hành", "Tài chính", "Báo cáo", "Thiết lập"])
+        self.assertEqual([tab["label"] for tab in ui["module_tabs"]], ["Thống kê", "Danh bạ"])
+        self.assertEqual([tab["label"] for tab in ui["sub_tabs"] if tab["active"]], ["Gia đình"])
+        self.assertEqual([link["label"] for link in ui["links"] if link["active"]], ["Tín hữu"])
+
+    def test_limited_permission_links_do_not_offer_other_modules(self):
+        ui = self.render_workspace("/people/families/", families=True)
+        self.assertEqual([link["label"] for link in ui["links"]], ["Tổng quan", "Tín hữu"])
+        self.assertEqual(ui["module_tabs"][0]["url"], "/people/families/")
+        self.assertEqual(ui["sub_tabs"], [])
+        self.assertFalse(ui["finance"])
+        ui = self.render_workspace("/units/", units=("cp",))
+        self.assertTrue(ui["cp"])
+        self.assertFalse(ui["bn"])
+        self.assertFalse(ui["bases"])
+
+    def test_finance_tabs_use_existing_destination_permissions(self):
+        ui = self.render_workspace("/finance/entries/", entries=True)
+        self.assertEqual([tab["label"] for tab in ui["module_tabs"]], ["Ghi thu–chi"])
+        self.assertTrue(ui["module_tabs"][0]["active"])
+        ui = self.render_workspace("/finance/funds/", finance=True, entries=True)
+        self.assertEqual([tab["label"] for tab in ui["module_tabs"]], ["Tổng hợp", "Ghi thu–chi"])
+        self.assertEqual([tab["label"] for tab in ui["module_tabs"] if tab["active"]], ["Tổng hợp"])
+
+    def test_dashboard_uses_only_authorized_complete_projections(self):
+        def section(title, rows, partial=False):
+            return {"title": title, "partial": partial, "incomplete": False,
+                    "rows": [{"label": label, "value": value} for label, value in rows]}
+        summaries = {
+            "Tín Hữu": section("Tín Hữu", [("Tín Hữu chính thức", 10), ("Đang sinh hoạt", 8),
+                                             ("Ngưng sinh hoạt", 1), ("Qua đời", 1), ("Thiếu trạng thái", 0)]),
+            "Gia đình": section("Gia đình", [("Gia đình", 3)]),
+            "Nhân khẩu và mới tin Chúa": section("Nhân khẩu và mới tin Chúa", [("Tín Hữu mới tin Chúa", 2)]),
+            "Tài chính": section("Tài chính", [("Hội Thánh — Thu (VNĐ)", 100), ("Đơn vị — Thu (VNĐ)", 200)]),
+        }
+        ui = self.render_workspace("/", people=True, families=True, reports=True, finance=True, summaries=summaries)
+        self.assertEqual([row["value"] for row in ui["metrics"]], [10, 8, 3, 2])
+        self.assertEqual(ui["finance_preview"], [{"label": "Thu", "value": 100}])
+        self.assertEqual(sum(row["value"] for row in ui["distribution"]), 10)
+        summaries["Tài chính"]["partial"] = True
+        ui = self.render_workspace("/", reports=True, finance=True, summaries=summaries)
+        self.assertEqual(ui["finance_preview"], [])
+        ui = self.render_workspace("/", summaries=summaries)
+        self.assertEqual(ui["metrics"], [])
+        self.assertEqual(ui["distribution"], [])

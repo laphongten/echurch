@@ -137,7 +137,7 @@ def check_browser_settings(case, pages, expected=None):
                         case.assertEqual(rendered["width"],width)
                         case.assertFalse(rendered["overflow"],f"{name} overflow at {width}px")
                         case.assertEqual((rendered["background"],rendered["surface"],rendered["header"]),
-                            ("rgb(255, 255, 255)","rgb(255, 255, 255)","rgb(2, 82, 69)"))
+                            ("rgb(255, 255, 255)","rgb(255, 255, 255)","rgb(255, 255, 255)"))
                         case.assertEqual(rendered["padding"],"16px" if width<600 else "24px")
                         case.assertEqual(rendered["tabs"],["Hội Thánh","Ban Ngành","Tài Chính","Phân quyền"])
                         case.assertEqual(rendered["active"],{"church":"Hội Thánh","departments":"Ban Ngành",
@@ -149,7 +149,7 @@ def check_browser_settings(case, pages, expected=None):
                         case.assertEqual(first,["skip-link",True,"rgb(2, 82, 69)","3px"])
                         tab()
                         brand=script("const e=document.activeElement;return [e.className,e.matches(':focus-visible'),getComputedStyle(e).outlineColor,getComputedStyle(e).outlineWidth];")
-                        case.assertEqual(brand,["brand",True,"rgb(255, 255, 255)","3px"])
+                        case.assertEqual(brand,["brand",True,"rgb(2, 82, 69)","3px"])
                         # The account menu and responsive sidebar precede the settings tabs.
                         # Verify actual sequential keyboard access without depending on link count.
                         for _ in range(40):
