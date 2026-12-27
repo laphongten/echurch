@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Chi tiết — eChurch.space{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>{{ detail.title }}</h1><a href="{% url 'home_work' %}">Công việc</a></div>
+<section class="panel"><p>{{ detail.description }}</p><p>{{ detail.count }} bản ghi</p>
+{% for row in detail.records %}<article class="home-v5-record"><div><strong>{{ row.name }}</strong><p>{{ row.code }} {{ row.reason }}</p>{% if row.recorded %}<p>{{ row.recorded }}</p>{% endif %}{% if row.effective %}<p>Ngày hiệu lực: {{ row.effective }}</p>{% endif %}{% if row.due %}<p>{{ row.priority }} · {{ row.due|date:"d/m/Y" }}</p>{% endif %}{% for change in row.changes %}<p>{{ change.label }}: {{ change.before|default_if_none:"—" }} → {{ change.after|default_if_none:"—" }}</p>{% endfor %}</div><div><a href="{{ row.url }}">Mở bản ghi nguồn</a>{% if row.profile_url %}<p><a href="{{ row.profile_url }}">Mở hồ sơ</a></p>{% endif %}</div></article>{% empty %}<p>Không có dữ liệu.</p>{% endfor %}
+<div class="home-v5-links">{% if detail.previous %}<a href="?page={{ detail.previous }}">Trang trước</a>{% endif %}<span>Trang {{ detail.page }} / {{ detail.pages }}</span>{% if detail.next %}<a href="?page={{ detail.next }}">Trang sau</a>{% endif %}</div>
+</section>{% endblock %}

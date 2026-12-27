@@ -18,7 +18,7 @@ def workspace(context):
         return {}
     path = request.path
     route = request.resolver_match.url_name
-    if route not in {"home", "profile", "change_password", "optional_factor"} and not path.startswith(
+    if route not in {"home", "home_work", "home_work_detail", "home_activity_detail", "home_profile", "profile", "change_password", "optional_factor"} and not path.startswith(
         ("/people/", "/units/", "/settings/", "/finance/", "/reports/", "/age/", "/ministry/", "/leadership/", "/files/images/")
     ):
         return {}
@@ -46,7 +46,7 @@ def workspace(context):
             org = permission_tuple_exists(p, church, "org.view")
             units = visible_units(p)
             kinds = set(units.values_list("kind", flat=True).distinct())
-            if route == "home":
+            if route in ("home", "home_profile"):
                 people = context.get("can_people", False)
                 ministry = context.get("can_ministry", False)
                 leadership = context.get("can_leadership", False)
@@ -76,7 +76,7 @@ def workspace(context):
                 return next((section for section in summary["sections"]
                              if section["title"] == group and not section["partial"]), None)
 
-            if route == "home" and reports and permission_tuple_exists(p, church, "report.view"):
+            if route == "home" and not context.get("home_v5") and reports and permission_tuple_exists(p, church, "report.view"):
                 population = section_for("Tín Hữu")
                 if population:
                     counts = {row["label"]: row["value"] for row in population["rows"]}
@@ -103,7 +103,7 @@ def workspace(context):
                     for label in ("Ngưng sinh hoạt", "Qua đời"):
                         if len(metrics) < 4:
                             metrics.append(dict(label=label, value=counts[label], caption="Hồ sơ chính thức"))
-            if route == "home" and finance:
+            if route == "home" and not context.get("home_v5") and finance:
                 finance_section = section_for("Tài chính")
                 if finance_section:
                     amounts = {row["label"]: row["value"] for row in finance_section["rows"]}
@@ -128,7 +128,7 @@ def workspace(context):
             # Only resolve additional finance choices on finance screens. The home
             # view has already computed these from the same permission helpers.
             periods = adjustments = transfers = False
-            if route == "home":
+            if route in ("home", "home_profile"):
                 periods, adjustments, transfers = (context.get(key, False) for key in (
                     "can_finance_periods", "can_finance_adjustments", "can_finance_transfers"))
             elif finance_page:
@@ -155,7 +155,7 @@ def workspace(context):
             def add(label, target, icon, active=False, query=""):
                 links.append(item(label, target, active, query, icons[icon]))
 
-            add("Tổng quan", "home", "home", route == "home")
+            add("Tổng quan", "home", "home", route in ("home", "home_work", "home_work_detail", "home_activity_detail", "home_profile"))
             if people or families:
                 add("Tín hữu", "people_list" if people else "families", "people", people_page)
             if cp or bn or bases:
@@ -180,8 +180,12 @@ def workspace(context):
                 if stats:
                     module_tabs.append(item("Thống kê", "reports", stats_page,
                                             "?" + urlencode({"group": "Tín Hữu"})))
-                module_tabs.append(item("Danh bạ", "people_list" if people else "families", not stats_page))
-                if not stats_page and people and families:
+                changes = route == "home_changes"
+                module_tabs.append(item("Danh bạ", "people_list" if people else "families", not stats_page and not changes))
+                if people and all(permission_tuple_exists(p, church, action, field) for action, field in (
+                        ("audit.view", "history"), ("person.view", "identity"), ("person.view", "state"))):
+                    module_tabs.append(item("Biến động", "home_changes", changes))
+                if not stats_page and not changes and people and families:
                     sub_tabs = [item("Cá nhân", "people_list", not family_page),
                                 item("Gia đình", "families", family_page)]
             elif organization_page and route != "organization_units":
