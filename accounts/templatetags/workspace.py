@@ -119,7 +119,7 @@ def workspace(context):
             bn = org or "bn" in kinds
             bases = org or bool(kinds.intersection({"hn", "dn"}))
             stats = reports and (people or families) and permission_tuple_exists(p, church, "report.view")
-            stats_page = route == "reports" and request.GET.get("group") == "Tín Hữu" and stats
+            stats_page = stats and (route == "member_statistics" or (route == "reports" and request.GET.get("group") == "Tín Hữu"))
             people_page = path.startswith("/people/") or stats_page
             family_page = path.startswith("/people/families/")
             organization_page = path.startswith("/units/")
@@ -157,7 +157,7 @@ def workspace(context):
 
             add("Tổng quan", "home", "home", route in ("home", "home_work", "home_work_detail", "home_activity_detail", "home_profile"))
             if people or families:
-                add("Tín hữu", "people_list" if people else "families", "people", people_page)
+                add("Tín hữu", "member_statistics" if stats else "people_list" if people else "families", "people", people_page)
             if cp or bn or bases:
                 add("Tổ chức", "organization_units", "org", organization_page)
             if ministry or leadership:
@@ -178,8 +178,7 @@ def workspace(context):
 
             if people_page and (people or families):
                 if stats:
-                    module_tabs.append(item("Thống kê", "reports", stats_page,
-                                            "?" + urlencode({"group": "Tín Hữu"})))
+                    module_tabs.append(item("Thống kê", "member_statistics", stats_page))
                 changes = route == "home_changes"
                 module_tabs.append(item("Danh bạ", "people_list" if people else "families", not stats_page and not changes))
                 if people and all(permission_tuple_exists(p, church, action, field) for action, field in (

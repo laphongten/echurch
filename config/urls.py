@@ -5,7 +5,7 @@ from django.conf import settings
 from datetime import date
 from django.utils import timezone
 
-from accounts import views, home_views
+from accounts import views, home_views, member_statistics
 from finance import views as finance_views
 from finance import report_views
 from finance import entry_views, receipt_views
@@ -73,6 +73,7 @@ urlpatterns = [
     path("ministry/", views.ministry_view, name="ministry"),
     path("leadership/", views.leadership_view, name="leadership"),
     path("people/", views.people_list, name="people_list"),
+    path("people/statistics/", member_statistics.member_statistics, name="member_statistics"),
     path("people/changes/", home_views.home_changes, name="home_changes"),
     path("people/families/", views.families_view, name="families"),
     path("people/families/create/", views.family_edit_view, name="family_create"),

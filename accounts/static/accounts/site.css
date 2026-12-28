@@ -327,3 +327,55 @@ dialog.home-v5-editor {width:min(560px,calc(100vw - 24px));max-height:90dvh;padd
 @media (max-width:360px) {.home-v5 > .panel{padding:12px}.home-v5-metric .home-v5-icon{display:none}.home-v5-editor-row{grid-template-columns:52px minmax(0,1fr) 44px 44px;gap:3px}.home-v5-editor-row label{font-size:12px}.home-v5-record{flex-wrap:wrap}}
 
 .home-v5-text-button[hidden]{display:none}
+
+/* Sites v37: server-backed Tín Hữu directory and statistics. */
+.directory-toolbar { display:flex; align-items:end; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
+.directory-search-box { flex:1 1 230px; min-width:0; }
+.directory-filter-drawer { margin:0 0 16px; }
+.directory-filter-drawer > summary { width:fit-content; display:inline-flex; min-height:44px; align-items:center; }
+.directory-filter-drawer[open] > summary { background:var(--color-accent-soft); }
+.directory-filter-panel { margin-top:12px; border:1px solid var(--color-border-soft); border-radius:12px; padding:16px; background:#fff; max-width:460px; margin-left:auto; }
+.directory-filter-group { min-width:0; border:0; padding:8px 0; margin:0; }
+.directory-filter-group legend { font-weight:700; color:var(--color-text); }
+.directory-filter-section { padding:8px 0; border-top:1px solid var(--color-border-soft); }
+.directory-filter-section > summary { min-height:44px; display:list-item; padding:10px 0; }
+.directory-check { display:flex; align-items:center; min-height:44px; gap:8px; font-size:14px; font-weight:500; }
+.directory-check input { flex:none; width:18px; height:18px; margin:0; }
+.directory-age { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.directory-age input { min-width:0; }
+.directory-filter-footer { border-top:1px solid var(--color-border-soft); padding-top:12px; }
+.directory-filter-footer .toolbar { justify-content:space-between; margin-top:8px; }
+@media(max-width:600px) { .directory-filter-panel { max-width:none; padding:12px; } .directory-toolbar { align-items:stretch; } }
+.member-stat-overview { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+.member-stat-period { display:flex; align-items:end; flex-wrap:wrap; gap:7px; }
+.member-stat-period label { font-size:12px; color:var(--color-muted); min-width:66px; flex:1; }
+.member-stat-period select { padding:6px; min-width:0; font-size:13px; }
+.member-stat-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; }
+.member-stat-kpi { min-width:0; padding:18px; display:grid; align-content:space-between; gap:16px; }
+.member-stat-kpi strong { font-size:29px; color:var(--color-primary); }
+.member-stat-kpi-main { background:var(--color-primary); color:white; }
+.member-stat-kpi-main strong { color:white; }
+.member-stat-section { margin:24px 0; }
+.member-stat-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.member-stat-card { margin:0; padding:18px; min-width:0; }
+.member-stat-card h3 { margin:0 0 10px; color:var(--color-primary); font-size:17px; }
+.member-stat-wide { grid-column:1/-1; }
+.member-stat-card-filter { margin-bottom:8px; }
+.member-stat-notice { padding:12px; border:1px solid var(--color-border-soft); border-radius:8px; color:var(--color-muted); }
+.member-stat-rows { grid-template-columns:minmax(0,1fr) minmax(3rem,auto); gap:0; max-height:400px; overflow:auto; }
+.member-stat-rows dt,.member-stat-rows dd { margin:0; padding:10px 4px; border-bottom:1px solid var(--color-border-soft); }
+.member-stat-rows dd { text-align:right; font-weight:700; }
+.member-stat-rows a { display:inline-flex; min-height:44px; align-items:center; }
+.member-stat-export { margin-top:12px; }
+.member-stat-link-mark { font-size:13px; }
+@media(max-width:850px) { .member-stat-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } .member-stat-grid { grid-template-columns:minmax(0,1fr); } }
+@media(max-width:390px) { .member-stat-kpi,.member-stat-card { padding:12px; } .member-stat-period button { flex:1 0 100%; } }
+.member-filter-dialog { margin:0 0 0 auto; padding:0; border:0; width:min(100%,460px); max-width:100%; height:100%; max-height:100%; overflow:auto; color:var(--color-text); }
+.member-filter-dialog::backdrop { background:rgba(15,42,36,.32); }
+.member-filter-dialog .directory-filter-panel { margin:0; border-radius:0; min-height:100%; max-width:none; }
+.member-filter-close { float:right; }
+.directory-range { display:grid; gap:5px; margin:12px 0; }
+.directory-range input { min-height:44px; padding:0; accent-color:var(--color-primary); border:0; }
+.member-age-bar { display:flex; gap:8px; align-items:center; min-width:80px; }
+.member-age-bar meter { width:100%; min-width:35px; height:14px; accent-color:var(--color-secondary); }
+.member-age-bar strong { min-width:1.5em; text-align:right; }
