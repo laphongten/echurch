@@ -235,7 +235,10 @@ def promotion_meta(raw,person_id):
 def prepare_promotion(principal,person_id,data):
     person=require_promotion(principal,person_id)
     returning=bool(person.member_code)
-    spiritual=("marital","belief_date","baptism_date","baptism_place","new_believer")
+    from .people import CIRCUMSTANCES
+    if set(data) & {"family_mode", "family_id", "relationship", "own_branch"}:
+        raise ValidationError("Liên kết gia đình sau khi tiếp nhận.")
+    spiritual=("marital","belief_date","baptism_date","baptism_place",*CIRCUMSTANCES,"new_believer")
     if returning and any(data.get(k) for k in spiritual):
         raise PermissionDenied("Tái tiếp nhận giữ thông tin thuộc linh; chỉnh sửa bằng nghiệp vụ riêng.")
     d=clean_intake(principal,data)
@@ -281,7 +284,8 @@ def confirm_promotion(raw,person_id,data,token,different=False):
         if candidates and not different:
             raise ValidationError("Cần xác minh hồ sơ nghi trùng.")
         effective=d["effective_on"]
-        keys=("full_name","gender","birth_date","address","phone","email","marital","belief_date","baptism_date","baptism_place")
+        from .people import CIRCUMSTANCES
+        keys=("full_name","gender","birth_date","address","phone","email","marital","belief_date","baptism_date","baptism_place",*CIRCUMSTANCES)
         before={key:encode(getattr(person,key)) for key in keys}
         before["capacity"]="Hồ sơ bổ sung"
         values={key:d[key] for key in keys}

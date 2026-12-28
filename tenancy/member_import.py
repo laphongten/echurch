@@ -18,7 +18,7 @@ from .member_xlsx import member_workbook, NS, REL
 from .models import AuditEvent
 from .organization import authorized
 from .people import (allowed, clean_intake, duplicates, digest_data, intake_branches,
-                     persist_intake, phone_key)
+                     persist_intake, phone_key, CIRCUMSTANCES)
 
 MAX_BYTES = 10 * 1024 * 1024
 MAX_XML = 64 * 1024 * 1024
@@ -33,6 +33,8 @@ COLUMNS = (
     ("state", "Trạng thái"), ("reason", "Nguyên nhân ngưng"),
     ("note", "Ghi chú ngưng"), ("new_believer", "Mới tin Chúa"), ("branch", "Chi Phái"),
 )
+LEGACY_COLUMNS = COLUMNS
+COLUMNS = (*COLUMNS, *CIRCUMSTANCES.items())
 DATES = {"birth_date", "belief_date", "baptism_date"}
 
 
@@ -54,7 +56,8 @@ def import_template(raw):
             ("Bắt buộc", "Họ tên, Giới tính (Nam/Nữ), Địa chỉ. Trạng thái trống mặc định Đang sinh hoạt."),
             ("Ngày", "YYYY-MM-DD hoặc ô ngày Excel; điện thoại nhập dạng Text để giữ số 0."),
             ("Trạng thái", "Đang sinh hoạt / Ngưng sinh hoạt / Qua đời. Ngưng cần nguyên nhân."),
-            ("Mới tin Chúa", "Có / Không; Có cần Ngày tin Chúa."),
+            ("Mới tin Chúa", "Có / Không; Ngày tin Chúa và ngày Báp-tem có thể để trống."),
+            ("Hoàn cảnh đặc biệt", "Mỗi cột Có / Không; có thể chọn nhiều tiêu chí."),
             ("Chi Phái", "Tên chính xác CP đang hoạt động, trống là Ngoài Chi Phái."),
             ("Giới hạn", "5.000 dòng, 10 MiB; không công thức, macro, liên kết ngoài."),
             ("Xác nhận", "Tải lại đúng file đã xem trước; chỉ chọn dòng đã kiểm tra."),
@@ -181,13 +184,16 @@ def parse_xlsx(data):
                     errors.append("Nhập ô dạng văn bản; điện thoại cần giữ số 0.")
             if typ == "d" and key in DATES:
                 value = value.split("T")[0]
-            elif typ == "b" and key == "new_believer" and value in ("0","1"):
+            elif typ == "b" and key in ("new_believer", *CIRCUMSTANCES) and value in ("0","1"):
                 value = "Có" if value == "1" else "Không"
             elif typ in ("d","b"):
                 errors.append("Kiểu dữ liệu không đúng cột.")
             values[col] = value.strip()
         if number == 1:
-            if errors or [values.get(chr(65+i),"") for i in range(len(COLUMNS))] != [label for _,label in COLUMNS]:
+            labels = [values.get(chr(65+i), "") for i in range(len(COLUMNS))]
+            valid_headers = ([label for _, label in COLUMNS],
+                             [label for _, label in LEGACY_COLUMNS] + [""] * len(CIRCUMSTANCES))
+            if errors or labels not in valid_headers:
                 raise ValidationError("Tiêu đề không đúng mẫu.")
             output.append((number, {}, []))
         elif values or errors:
@@ -227,6 +233,11 @@ def prepare(principal, data):
         if believer not in ("","có","không","yes","no","true","false"):
             errors.append("Mới tin Chúa phải là Có hoặc Không.")
         row["new_believer"] = believer in ("có","yes","true")
+        for key in CIRCUMSTANCES:
+            value = row[key].casefold()
+            if value not in ("", "có", "không", "yes", "no", "true", "false"):
+                errors.append("Hoàn cảnh đặc biệt phải là Có hoặc Không.")
+            row[key] = value in ("có", "yes", "true")
         row["effective_on"] = timezone.localdate().isoformat()
         if not name or not row["gender"] or not row["address"] or not row["state"]:
             errors.append("Thiếu hoặc sai họ tên, giới tính, địa chỉ, trạng thái.")
