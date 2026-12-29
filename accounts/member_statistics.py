@@ -143,6 +143,13 @@ def member_statistics(request):
             for key, name, group in blocks:
                 period = overrides.get(key, global_period)
                 dash, rows, links = card_data(key, group, period)
+                from .member_catalog_statistics import card as catalog_card, SUPPORTED
+                extra=catalog_card(principal,key,period)
+                if extra is not None:
+                    rows,note=extra
+                    links=[]
+                else:
+                    note=None
                 section = dash["sections"][0] if dash else {}
                 other_fields = [(k, v) for k, v in request.GET.items() if not k.startswith(key + "_")]
                 # Always retain the global period when overriding a single block.
@@ -151,16 +158,20 @@ def member_statistics(request):
                         other_fields.append((field, getattr(global_period, field)))
                 cards.append({"key": key, "name": name, "controls": period_controls(period, today, key + "_"),
                               "fields": other_fields, "rows": rows, "links": links, "partial": section.get("partial"),
-                              "incomplete": section.get("incomplete"), "note": section.get("note"),
-                              "supported": bool(group), "export": bool(dash and rows and dashboard_export_allowed(principal, dash)),
+                              "incomplete": section.get("incomplete"), "note": note or section.get("note"),
+                              "supported": bool(group or key in SUPPORTED), "export": bool(extra is None and dash and rows and dashboard_export_allowed(principal, dash)),
                               "age_gender": section.get("age_gender") if key == "age" else None,
                               "age_scale": max((v for row in (section.get("age_gender") or {}).values() for v in row.values()), default=1) or 1,
                               "export_fields": {"scope": "all", "day": period.end.isoformat(), "group": group,
                                   "prayer_start": period.start.isoformat() if key == "new" and dash and dash["filters"]["prayer_start"] else "",
                                   "prayer_end": period.end.isoformat() if key == "new" and dash and dash["filters"]["prayer_end"] else ""}})
             groups.append({"title": title, "cards": cards})
+        growth_metrics=catalog_card(principal,"growth",global_period)
+        growth_values=_int_rows(growth_metrics[0]) if growth_metrics else {}
+        before,after=growth_values.get("Đầu kỳ"),growth_values.get("Cuối kỳ")
+        growth=after-before if isinstance(after,int) and isinstance(before,int) else "—"
         context.update(controls=period_controls(global_period,today), groups=groups,
             metrics=[("Tín hữu đang sinh hoạt", pop.get("Đang sinh hoạt", "—")),
-                     ("Tăng trưởng tín hữu", "—"), ("Mới tin Chúa hiện tại", demo.get("Tín Hữu mới tin Chúa", "—")),
+                     ("Tăng trưởng tín hữu", growth), ("Mới tin Chúa hiện tại", demo.get("Tín Hữu mới tin Chúa", "—")),
                      ("Có ngày Báp-têm", (global_demography["sections"][0].get("baptism_record") or {}).get("Có ngày Báp-têm", "—") if global_demography else "—")])
     return render(request, "people/statistics.html", context)

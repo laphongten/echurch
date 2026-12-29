@@ -1,0 +1,37 @@
+{% extends "base.html" %}{% load static %}
+{% block title %}{{ title }} — eChurch.space{% endblock %}
+{% block content %}
+<section class="panel editor-panel"><div class="page-heading"><h1>{{ title }}</h1><a class="button-link" href="{% url 'home_changes' %}">Quay lại</a></div>
+<form method="post" class="movement-record">{% csrf_token %}{{ form.non_field_errors }}
+{% if event == "baby" %}
+<div class="editor-fields">
+<p>{{ form.name.errors }}{{ form.name.label_tag }}{{ form.name }}</p><p>{{ form.birth.errors }}{{ form.birth.label_tag }}{{ form.birth }}</p><p>{{ form.gender.errors }}{{ form.gender.label_tag }}{{ form.gender }}</p>
+{{ form.head.errors }}{{ form.head }}
+<div data-member-lookup data-target="id_head" data-url="{% url 'movement_lookup' event %}">
+<label for="baby-head">Chủ hộ</label><input type="search" id="baby-head" placeholder="Nhập tên chủ hộ" autocomplete="off" value="{% if selected %}{{ selected.name }} · {{ selected.code }}{% endif %}" {% if proof %}readonly{% endif %}><div data-results aria-live="polite"></div><p data-inherited class="muted">{% if proof %}{{ inherited_address }} · {{ inherited_branch }}{% endif %}</p></div>
+<p>{{ form.relation.errors }}{{ form.relation.label_tag }}{{ form.relation }}</p><p>{{ form.occurred_on.errors }}{{ form.occurred_on.label_tag }}{{ form.occurred_on }}</p><p>{{ form.note.errors }}{{ form.note.label_tag }}{{ form.note }}</p>
+{% if proof %}<input type="hidden" name="proof" value="{{ proof }}">{% if suspected %}<p role="status">Cần đối chiếu hồ sơ trùng trước khi tạo mới.</p><p>{{ form.different_person }} {{ form.different_person.label_tag }}</p>{% endif %}<button>Xác nhận thêm con trẻ vào gia đình</button>{% else %}<button>Xem trước thông tin con trẻ</button>{% endif %}
+</div>
+{% elif event == "prayer" %}
+<div class="editor-fields">{% for field in form.visible_fields %}<p>{{ field.errors }}{{ field.label_tag }}{{ field }}</p>{% endfor %}</div>
+<h2>Danh sách người tin Chúa</h2>
+{{ roster.management_form }}{{ roster.non_form_errors }}
+<div id="prayer-roster">
+{% for entry in roster %}<fieldset class="panel prayer-card"><legend>Người {{ forloop.counter }}</legend>{{ entry.non_field_errors }}
+{% for field in entry.visible_fields %}<p>{{ field.errors }}{{ field.label_tag }}{{ field }}</p>{% endfor %}
+{{ entry.relative_id.errors }}{{ entry.relative_id }}
+<div data-member-lookup data-target="{{ entry.relative_id.auto_id }}" data-url="{% url 'movement_lookup' event %}"><label for="{{ entry.relative_id.auto_id }}-search">Tên người thân trong Hội Thánh</label><input type="search" id="{{ entry.relative_id.auto_id }}-search" autocomplete="off" placeholder="Gõ tên người thân"><div data-results aria-live="polite"></div></div>
+</fieldset>{% endfor %}</div>
+<template id="prayer-empty"><fieldset class="panel prayer-card"><legend>Người mới</legend>{% for field in roster.empty_form.visible_fields %}<p>{{ field.label_tag }}{{ field }}</p>{% endfor %}{{ roster.empty_form.relative_id }}<div data-member-lookup data-target="{{ roster.empty_form.relative_id.auto_id }}" data-url="{% url 'movement_lookup' event %}"><label for="{{ roster.empty_form.relative_id.auto_id }}-search">Tên người thân trong Hội Thánh</label><input type="search" id="{{ roster.empty_form.relative_id.auto_id }}-search" autocomplete="off" placeholder="Gõ tên người thân"><div data-results aria-live="polite"></div></div><button type="button" class="secondary" data-remove-prayer>Xóa người cuối</button></fieldset></template>
+<button type="button" class="secondary" id="prayer-add">+ Thêm người tin Chúa</button>
+<p class="muted">Lưu nháp để kiểm tra trước khi nhập hồ sơ chính thức. Không thay đổi danh bạ hoặc số liệu chính thức.</p><button>Lưu ghi nhận nháp</button>
+{% else %}
+{{ form.person.errors }}{{ form.person }}
+<div data-member-lookup data-target="id_person" data-url="{% url 'movement_lookup' event %}"><label for="movement-person">Tên tín hữu</label><input id="movement-person" type="search" autocomplete="off" placeholder="Nhập tên tín hữu" value="{% if selected %}{{ selected.name }} · {{ selected.code }}{% endif %}"><div data-results aria-live="polite"></div></div>
+{% if event == "marriage" %}{{ form.partner_id.errors }}{{ form.partner_id }}<div data-member-lookup data-target="id_partner_id" data-url="{% url 'movement_lookup' event %}"><label for="movement-partner">Vợ / chồng (nếu có hồ sơ)</label><input id="movement-partner" type="search" autocomplete="off" placeholder="Nhập tên"><div data-results aria-live="polite"></div></div>{% endif %}
+<div class="editor-fields">{% for field in form.visible_fields %}<p>{{ field.errors }}{{ field.label_tag }}{{ field }}</p>{% endfor %}</div>
+<p class="muted">Ghi nhận nháp, không tự thay đổi hôn nhân, tư cách hoặc tình trạng sinh hoạt của tín hữu.</p><button>Lưu ghi nhận nháp</button>
+{% endif %}
+</form></section>
+<script src="{% static 'accounts/member-ui.js' %}" defer></script>
+{% endblock %}

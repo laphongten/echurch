@@ -18,7 +18,7 @@ from .people import (allowed,official_query,current_cp_id,current_bn_ids,base_sc
 
 RELATIONS={"representative":"Người đại diện gia đình","wife":"Vợ","husband":"Chồng",
            "child":"Con","grandchild":"Cháu","grandfather":"Ông","grandmother":"Bà",
-           "father":"Cha","mother":"Mẹ","other":"Khác"}
+           "father":"Cha","mother":"Mẹ","sibling":"Em","other":"Khác"}
 DECLARATIONS={"unknown":"Chưa khai báo","no":"Không","yes":"Có"}
 
 

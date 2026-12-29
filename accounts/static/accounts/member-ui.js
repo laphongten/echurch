@@ -98,3 +98,66 @@ document.addEventListener("change", function(event) {
     },250);
   });
 })();
+
+// Progressive multi-person roster and permission-scoped name lookup.
+function initializeMemberLookup(root=document){
+  for(const box of root.querySelectorAll("[data-member-lookup]")){
+    if(box.dataset.ready) continue;
+    box.dataset.ready="true";
+    const input=box.querySelector("input"), selected=document.getElementById(box.dataset.target), results=box.querySelector("[data-results]"), inherited=box.querySelector("[data-inherited]");
+    if(!input||!selected||input.readOnly) continue;
+    let timer, request, serial=0;
+    input.addEventListener("input",()=>{
+      selected.value=""; results.replaceChildren(); if(inherited) inherited.textContent="";
+      clearTimeout(timer); if(request)request.abort(); const seq=++serial, query=input.value.trim();
+      if(query.length<2)return;
+      timer=setTimeout(async()=>{
+        request=new AbortController();
+        try{
+          const response=await fetch(box.dataset.url+"?"+new URLSearchParams({q:query}),{signal:request.signal,headers:{"Accept":"application/json"}});
+          if(!response.ok)throw Error("lookup");
+          const data=await response.json(); if(seq!==serial)return;
+          for(const person of data.people){
+            const btn=document.createElement("button");btn.type="button";btn.className="secondary";
+            btn.textContent=person.name+" · "+person.code;
+            btn.addEventListener("click",()=>{selected.value=person.id;input.value=btn.textContent;results.replaceChildren();
+              if(inherited)inherited.textContent=[person.family,person.address,person.branch].filter(Boolean).join(" · ");});
+            results.append(btn);
+          }
+          if(!data.people.length)results.textContent="Không tìm thấy hồ sơ phù hợp.";
+        }catch(error){if(error.name!=="AbortError"&&seq===serial)results.textContent="Không thể tìm kiếm. Vui lòng thử lại.";}
+      },250);
+    });
+  }
+}
+initializeMemberLookup();
+const prayerAdd=document.getElementById("prayer-add");
+if(prayerAdd){
+  const total=document.getElementById("id_people-TOTAL_FORMS"), list=document.getElementById("prayer-roster"), template=document.getElementById("prayer-empty");
+  prayerAdd.addEventListener("click",()=>{
+    const n=Number(total.value);if(n>=30)return;
+    const wrapper=document.createElement("template");wrapper.innerHTML=template.innerHTML.replaceAll("__prefix__",String(n));
+    list.append(wrapper.content);total.value=n+1;initializeMemberLookup(list);
+  });
+  list.addEventListener("click",event=>{
+    const button=event.target.closest("[data-remove-prayer]");if(!button)return;
+    const card=button.closest(".prayer-card");
+    if(card===list.lastElementChild&&Number(total.value)>1){card.remove();total.value=Number(total.value)-1;}
+  });
+}
+
+// Display preferences are presentation only; the backend independently checks columns and export permissions.
+(function(){
+  const table=document.getElementById("directory-table"), options=document.getElementById("column-options");
+  if(!table||!options||!table.dataset.prefKey)return;
+  const key=table.dataset.prefKey+":columns";
+  let hidden=[];try{const saved=JSON.parse(localStorage.getItem(key)||"[]");if(Array.isArray(saved))hidden=saved;}catch{}
+  for(const [index,head] of Array.from(table.tHead.rows[0].cells).entries()){
+    const col=head.dataset.column;if(!col)continue;
+    const label=document.createElement("label"),cb=document.createElement("input");
+    cb.type="checkbox";cb.checked=!hidden.includes(col);
+    function apply(){for(const row of table.rows){if(row.cells.length===table.tHead.rows[0].cells.length)row.cells[index].hidden=!cb.checked;}}
+    cb.addEventListener("change",()=>{hidden=hidden.filter(v=>v!==col);if(!cb.checked)hidden.push(col);try{localStorage.setItem(key,JSON.stringify(hidden));}catch{}apply();});
+    label.append(cb,document.createTextNode(" "+head.textContent));options.append(label);apply();
+  }
+})();

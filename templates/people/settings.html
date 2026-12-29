@@ -10,7 +10,7 @@
 {% for catalog in catalogs %}
 <details class="catalog-detail" id="catalog-{{ catalog.key }}">
 <summary><strong>{{ catalog.title }}</strong><span class="muted">{{ catalog.count }} đang bật</span></summary>
-{% if catalog.link == "event" %}<p class="muted">Đã nối nguồn lịch sử tin Chúa, Báp-têm, ngưng sinh hoạt và qua đời; các loại còn lại chưa có nguồn sự việc riêng.</p>{% endif %}{% if not catalog.link %}<p class="muted">Danh mục đã lưu; chưa kết nối quy trình nghiệp vụ tương ứng.</p>{% endif %}
+{% if catalog.link == "event" %}<p class="muted">Tùy chọn loại sự việc dùng cho menu ghi nhận; nháp được phân biệt với hồ sơ chính thức.</p>{% endif %}
 {% if catalog.link == "state" or catalog.link == "mapped" or catalog.link == "event" %}<p class="muted">Tùy chọn bổ sung dùng ý nghĩa nghiệp vụ hiện có; không tạo trạng thái cơ sở dữ liệu mới.</p>{% endif %}
 {% for option in catalog.items %}
 <div class="catalog-option">
@@ -28,7 +28,7 @@
 <input type="hidden" name="catalog" value="{{ catalog.key }}"><input type="hidden" name="action" value="add">
 <label for="add-{{ catalog.key }}">Tên tùy chọn mới</label><input id="add-{{ catalog.key }}" name="label" maxlength="100" required>
 {% if catalog.link == "state" or catalog.link == "mapped" or catalog.link == "event" %}<label for="value-{{ catalog.key }}">Ý nghĩa nghiệp vụ</label><select id="value-{{ catalog.key }}" name="value" required>{% for value,label in catalog.bases %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
-{% elif catalog.link == "range" %}<label for="value-{{ catalog.key }}">Khoảng tuổi (VD: 18:29 hoặc 70:)</label><input id="value-{{ catalog.key }}" name="value" required maxlength="10">{% endif %}
+{% elif catalog.link == "period" %}<label for="value-{{ catalog.key }}">Khoảng ngày (YYYY-MM-DD:YYYY-MM-DD)</label><input id="value-{{ catalog.key }}" name="value" required maxlength="21">{% elif catalog.link == "range" %}<label for="value-{{ catalog.key }}">Khoảng tuổi (VD: 18:29 hoặc 70:)</label><input id="value-{{ catalog.key }}" name="value" required maxlength="10">{% endif %}
 <button type="submit">+ Thêm tùy chọn</button></form>
 </details>
 {% endfor %}</section>

@@ -19,7 +19,7 @@ class HomeDashboardTests(TransactionTestCase):
         self.addCleanup(self.drop_role)
         with connection.cursor() as cursor:
             cursor.execute(f"GRANT USAGE ON SCHEMA public TO {self.role}")
-            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, finance_fundversion, finance_fincategory, finance_finentry, finance_finentryrevision, finance_fundperiod, finance_fundadjustment, finance_entryreceipt, finance_fundtransfer, finance_transferreceipt, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink, tenancy_ministrywarning, tenancy_leadershipterm, tenancy_deaconmembership, tenancy_btsassignment, tenancy_btsrole, tenancy_deaconwarning, tenancy_unitofficerole, tenancy_unitofficeassignment, tenancy_unitofficewarning, tenancy_agecycle, tenancy_agecandidate, tenancy_agemove TO {self.role}")
+            cursor.execute(f"GRANT SELECT, INSERT, UPDATE, DELETE ON accounts_user, tenancy_tenant, tenancy_tenantaccount, tenancy_registration, tenancy_permissiongroup, tenancy_grouppermission, tenancy_accessgrant, tenancy_auditevent, finance_fund, finance_fundversion, finance_fincategory, finance_finentry, finance_finentryrevision, finance_fundperiod, finance_fundadjustment, finance_entryreceipt, finance_fundtransfer, finance_transferreceipt, accounts_authsession, accounts_platformgrant, accounts_totpdevice, accounts_securityevent, accounts_authchallenge, accounts_ratebucket, accounts_recoverycode, tenancy_invitationroute, tenancy_invitation, tenancy_groupchangepreview, tenancy_registrationreview, tenancy_registrationevidence, tenancy_organizationunit, tenancy_churchstructure, tenancy_recoverycase, tenancy_recoveryevidence, tenancy_recoveryenrollment, tenancy_evidenceaction, tenancy_subgroup, tenancy_ageruleversion, tenancy_agerule, tenancy_person, tenancy_personcapacity, tenancy_memberstate, tenancy_personversion, tenancy_newbelieverperiod, tenancy_bnmembership, tenancy_subgroupmembership, tenancy_cpmembership, tenancy_baseattendance, tenancy_family, tenancy_familymember, tenancy_familyrepresentative, tenancy_familyversion, tenancy_privatefile, tenancy_personmerge, tenancy_ministryassignment, tenancy_accountpersonlink, tenancy_ministrywarning, tenancy_leadershipterm, tenancy_deaconmembership, tenancy_btsassignment, tenancy_btsrole, tenancy_deaconwarning, tenancy_unitofficerole, tenancy_unitofficeassignment, tenancy_unitofficewarning, tenancy_agecycle, tenancy_agecandidate, tenancy_agemove, tenancy_membermovement TO {self.role}")
             cursor.execute(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {self.role}")
 
     def drop_role(self):
@@ -106,3 +106,61 @@ class HomeDashboardTests(TransactionTestCase):
                 grant.save(update_fields=["revoked_at"])
             self.assertEqual(client.get(f"/home/activity/{event}/",secure=True).status_code,404)
             self.assertEqual(client.get("/home/work/missing-birth/",secure=True).status_code,404)
+
+    def test_member_catalog_drafts_and_dedication_are_tenant_scoped(self):
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from django.test import Client
+        from .models import MemberMovement, Person, FamilyMember
+        from .people import preview_intake, confirm_intake
+        owner, outsider=[self.pending("member-v69-"+s) for s in ("owner","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Member fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(outsider.pk,"Other fixture","Fixture").request_id,outsider.pk).tenant_id
+            owner.refresh_from_db()
+            now,day=timezone.now(),timezone.localdate()
+            raw,digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(tid):
+                member=TenantAccount.objects.get(account=owner)
+                group=PermissionGroup.objects.create(tenant_id=tid,name="Member fixture rights")
+                rights=[("org.view",""),("org.update",""),("person.create",""),("person.search","identity"),
+                        ("person.search","spiritual"),("person.search","contact"),("person.edit_contact","contact"),
+                        ("person.edit_spiritual","spiritual"),("family.view","family"),("family.manage","family"),("audit.view","history")]
+                rights += [("person.view",f) for f in ("identity","state","spiritual","contact","family")]
+                for action,field in rights:
+                    GroupPermission.objects.create(tenant_id=tid,group=group,action_code=action,field_group=field)
+                AccessGrant.objects.create(tenant_id=tid,member=member,group=group,issuer=owner,starts_at=now)
+            client=Client()
+            client.cookies["echurch_auth"]=raw
+            settings=client.get("/people/settings/",secure=True)
+            self.assertContains(settings,"Tình trạng hôn nhân")
+            self.assertEqual(client.post("/people/settings/",{"catalog":"marital","action":"toggle","id":"Độc thân"},secure=True).status_code,302)
+            self.assertNotContains(client.get("/people/create/",secure=True),'value="Độc thân"')
+            intake={"full_name":"Head fixture","gender":"male","address":"Family fixture address",
+                    "state":"active","effective_on":day.isoformat(),"family_mode":"new"}
+            head=confirm_intake(raw,intake,preview_intake(raw,intake)["token"])
+            lookup=client.get("/people/changes/lookup/baby/?q=Head",secure=True)
+            self.assertEqual(lookup.json()["people"][0]["id"],head)
+            draft={"person":head,"occurred_on":day.isoformat(),"partner_name":"Partner fixture","venue":"home","note":"Review"}
+            self.assertEqual(client.post("/people/changes/record/marriage/",draft,secure=True).status_code,302)
+            with tenant_transaction(tid):
+                record=MemberMovement.objects.get(event="marriage")
+                self.assertEqual(record.status,"draft")
+                self.assertEqual(Person.objects.get(pk=head).marital,"")
+            child={"name":"Child fixture","birth":day.isoformat(),"gender":"female","head":head,"relation":"child","occurred_on":day.isoformat(),"note":""}
+            preview=client.post("/people/changes/record/baby/",child,secure=True)
+            self.assertEqual(preview.status_code,200)
+            proof=preview.context["proof"]
+            self.assertEqual(client.post("/people/changes/record/baby/",{**child,"proof":proof},secure=True).status_code,302)
+            with tenant_transaction(tid):
+                baby=MemberMovement.objects.get(event="baby")
+                self.assertEqual(baby.status,"recorded")
+                self.assertEqual(baby.person.address,"Family fixture address")
+                self.assertEqual(FamilyMember.objects.get(person=baby.person,valid_to__isnull=True).relationship,"child")
+                self.assertEqual(FamilyMember.objects.get(person=baby.person).family_id,FamilyMember.objects.get(person_id=head).family_id)
+            with tenant_transaction(other):
+                self.assertFalse(MemberMovement.objects.filter(pk=record.pk).exists())
+                foreign=MemberMovement.objects.create(tenant_id=other,actor=outsider,event="prayer",occurred_on=day,payload={"participants":[]})
+            self.assertEqual(client.get(f"/people/changes/detail/{foreign.pk}/",secure=True).status_code,403)

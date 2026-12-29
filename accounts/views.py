@@ -1402,7 +1402,7 @@ def directory_selection(data, key, default=""):
 
 
 def people_filters(request):
-    return {key: directory_selection(request.GET, key) for key in ("gender", "age_min", "age_max", "department", "new_believer", "circumstance")}
+    return {key: directory_selection(request.GET, key) for key in ("gender", "age_min", "age_max", "department", "new_believer", "circumstance", "marital", "structure", "faith", "family", "occupation", "relation", "contact", "roles", "missing", "quick")}
 
 
 @never_cache
@@ -1410,7 +1410,7 @@ def people_filters(request):
 @sensitive_post_parameters()
 def people_export(request):
     from tenancy.people import list_people
-    filters = {key: directory_selection(request.POST, key) for key in ("gender", "age_min", "age_max", "department", "new_believer", "circumstance")}
+    filters = {key: directory_selection(request.POST, key) for key in ("gender", "age_min", "age_max", "department", "new_believer", "circumstance", "marital", "structure", "faith", "family", "occupation", "relation", "contact", "roles", "missing", "quick")}
     try:
         data = list_people(raw_session(request), request.POST.get("q",""), directory_selection(request.POST, "state", "active"),
                            None, directory_selection(request.POST, "branch"), _export=True, **filters)

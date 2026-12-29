@@ -394,3 +394,9 @@ dialog.home-v5-editor {width:min(560px,calc(100vw - 24px));max-height:90dvh;padd
 .catalog-toggle[aria-checked="true"] {background:#e2f3ee;color:#025245}
 .catalog-add {display:grid;gap:.5rem;margin-top:1rem;max-width:480px}
 @media(max-width:520px){.catalog-option{flex-wrap:wrap}.catalog-edit{flex-basis:100%}.catalog-detail summary{gap:.45rem}}
+.movement-menu {margin:1rem 0}.movement-menu .toolbar {flex-wrap:wrap;padding:1rem 0}
+.movement-record [data-results] {display:grid;gap:.4rem;margin:.4rem 0}
+.movement-record [data-results] button {text-align:left}
+.prayer-card {margin:1rem 0;min-width:0}
+.directory-columns #column-options {display:flex;gap:1rem;flex-wrap:wrap;padding:.75rem 0}
+#directory-table [hidden] {display:none!important}

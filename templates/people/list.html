@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}Tín Hữu — eChurch.space<script src="{% static 'accounts/member-ui.js' %}" defer></script>
-{% endblock %}
+{% block title %}Tín Hữu — eChurch.space{% endblock %}
 {% block content %}
 <section class="panel">
 <div class="page-heading"><div><h1>Danh bạ Tín hữu</h1><p class="muted">Tìm kiếm và quản lý hồ sơ tín hữu</p></div>{% if can_create and not filter_error %}<a class="button-link primary" href="{% url 'person_create' %}">+ Thêm Tín Hữu</a>{% endif %}</div>
@@ -32,7 +31,7 @@
 {% if can_org %}<fieldset class="directory-filter-group"><legend>Chi Phái</legend>{% if can_outside %}<label class="directory-check"><input type="checkbox" name="branch" value="outside" {% if 'outside' in selected_filters.branch %}checked{% endif %}>Ngoài Chi Phái</label>{% endif %}{% for id,name in branches %}<label class="directory-check"><input type="checkbox" name="branch" value="{{ id }}" {% if id|stringformat:'s' in selected_filters.branch %}checked{% endif %}>{{ name }}</label>{% endfor %}</fieldset>{% endif %}
 {% if departments %}<fieldset class="directory-filter-group"><legend>Ban Ngành</legend>{% for id,name in departments %}<label class="directory-check"><input type="checkbox" name="department" value="{{ id }}" {% if id|stringformat:'s' in selected_filters.department %}checked{% endif %}>{{ name }}</label>{% endfor %}</fieldset>{% endif %}
 </details>{% endif %}
-<details class="directory-filter-section"><summary>Tiêu chí chưa kết nối</summary><p class="muted">Hội Nhánh / Điểm Nhóm, chức vụ, chủ hộ, ngày đặc biệt, khu vực địa lý và dữ liệu cần nguồn nghiệp vụ và quyền tương ứng; không dùng nguồn demo để lọc danh bạ thật.</p></details>
+{% for group in catalog_filters %}<fieldset class="directory-filter-group"><legend>{{ group.title }}</legend>{% for value,label in group.options %}<label class="directory-check"><input type="checkbox" name="{{ group.key }}" value="{{ value }}" {% if value in group.selected %}checked{% endif %}>{{ label }}</label>{% endfor %}</fieldset>{% endfor %}
 <div class="directory-filter-footer"><strong>{{ page.paginator.count }} kết quả hiện tại</strong><div class="toolbar"><a href="{% url 'people_list' %}" class="button-link">Đặt lại</a><button type="submit">Xem kết quả</button></div></div>
 </div></details>
 </form>
@@ -40,11 +39,13 @@
 {% for key,value in filters.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
 <button>Xuất Excel theo bộ lọc và quyền</button></form>{% endif %}
 <p class="muted"><strong>{{ page.paginator.count }}</strong> Tín Hữu trong phạm vi bộ lọc và quyền.</p>
-<div class="table-wrap" tabindex="0" role="region" aria-label="Danh sách Tín Hữu"><table><thead><tr><th>Mã Tín Hữu</th><th>Họ tên</th><th>Giới tính</th><th>Tuổi</th><th>Trạng thái</th><th>Chi Phái</th><th>Ban Ngành</th>{% if show_contact %}<th>Địa chỉ</th><th>Điện thoại</th>{% endif %}{% if show_spiritual %}<th>Mới tin Chúa</th><th>Hoàn cảnh đặc biệt</th>{% endif %}</tr></thead>
+<details class="directory-columns"><summary class="button-link">Cột hiển thị</summary><div id="column-options"></div></details>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Danh sách Tín Hữu"><table id="directory-table" data-pref-key="{{ pref_key }}"><thead><tr><th>Mã Tín Hữu</th><th>Họ tên</th><th data-column="gender">Giới tính</th><th data-column="age">Tuổi</th><th data-column="state">Trạng thái</th><th data-column="branch">Chi Phái</th><th data-column="department">Ban Ngành</th>{% if show_contact %}<th data-column="address">Địa chỉ</th><th data-column="phone">Điện thoại</th>{% endif %}{% if show_spiritual %}<th data-column="new">Mới tin Chúa</th><th data-column="special">Hoàn cảnh đặc biệt</th>{% endif %}</tr></thead>
 <tbody>{% for p in page.object_list %}<tr><td>{{ p.member_code }}</td><td><a href="{% url 'person_detail' p.pk %}">{{ p.full_name }}</a></td><td>{{ p.gender }}</td><td>{{ p.age|default_if_none:"Chưa khai báo" }}</td><td>{{ p.state }}</td><td>{{ p.branch_name|default_if_none:"—" }}</td><td>{{ p.departments|default_if_none:"—" }}</td>{% if show_contact %}<td>{{ p.address|default:"Ngoài phạm vi" }}</td><td>{{ p.phone|default:"Ngoài phạm vi" }}</td>{% endif %}{% if show_spiritual %}<td>{{ p.new_believer|default:"Ngoài phạm vi" }}</td><td>{{ p.circumstance|default:"Ngoài phạm vi" }}</td>{% endif %}</tr>{% empty %}<tr><td colspan="11">Không có Tín Hữu phù hợp.</td></tr>{% endfor %}</tbody></table></div>
 <p>Thông tin Ban Ngành chỉ gồm các Ban được phép xem.</p>
 {% if page.has_previous %}<a href="?{{ filter_query }}&amp;page={{ page.previous_page_number }}">Trang trước</a>{% endif %} Trang {{ page.number }} / {{ page.paginator.num_pages }} {% if page.has_next %}<a href="?{{ filter_query }}&amp;page={{ page.next_page_number }}">Trang sau</a>{% endif %}
 {% endif %}
 <p><a href="{% url 'home' %}">Tổng quan</a></p>
 </section>
+<script src="{% static 'accounts/member-ui.js' %}" defer></script>
 {% endblock %}

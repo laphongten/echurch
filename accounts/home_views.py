@@ -140,6 +140,9 @@ def home_changes(request):
     from tenancy import member_catalogs as catalogs
     from django.db.models import F, Q
     from django.utils.dateparse import parse_date
+    from .member_movements import enabled_events, may_record, EVENTS
+    from tenancy.models import MemberMovement
+    from datetime import date
     event_sources = {
         "prayer": ("belief_date", Q(after__has_key="belief_date") & ~Q(after__belief_date=None) & ~Q(after__belief_date="")),
         "baptism": ("baptism_date", Q(after__has_key="baptism_date") & ~Q(after__baptism_date=None) & ~Q(after__baptism_date="")),
@@ -152,15 +155,19 @@ def home_changes(request):
             raise PermissionDenied()
         config = catalogs.load(p)
         keys = activity_keys(p)
-        available = [(value,label) for value,label in catalogs.choices(config,"event")
-                     if value in event_sources and event_sources[value][0] in keys]
+        record_options=enabled_events(p,config)
+        visible_kinds={code for code in EVENTS if may_record(p,code)}
+        available=[(value,label) for value,label in catalogs.choices(config,"event")
+                   if value in visible_kinds or (value in event_sources and event_sources[value][0] in keys)]
+        records=MemberMovement.objects.filter(tenant_id=p.tenant_id,event__in=visible_kinds).select_related("person").order_by("-occurred_on","-pk")
         predicates = {value: pred & (~Q(before__has_key=field) | ~Q(**{"before__"+field:F("after__"+field)}))
                       for value,(field,pred) in event_sources.items() if field in keys}
         event = request.GET.get("event","")
         if event and event not in dict(available):
             return HttpResponse("Loại biến động không khả dụng.", status=400)
         if event:
-            rows = rows.filter(predicates[event])
+            rows = rows.filter(predicates[event]) if event in predicates else rows.none()
+            records=records.filter(event=event)
         try:
             start = parse_date(request.GET["start"]) if request.GET.get("start") else None
             end = parse_date(request.GET["end"]) if request.GET.get("end") else None
@@ -168,10 +175,24 @@ def home_changes(request):
                 raise ValueError
         except ValueError:
             return HttpResponse("Khoảng ngày không hợp lệ.", status=400)
+        periods=catalogs.choices(config,"period")
+        period=request.GET.get("period","")
+        if period:
+            if period not in dict(periods): return HttpResponse("Khoảng thời gian không khả dụng.",status=400)
+            today=timezone.localdate()
+            if period=="year": start,end=date(today.year,1,1),today
+            elif period=="month": start,end=today.replace(day=1),today
+            elif period=="previous": start,end=date(today.year-1,1,1),date(today.year-1,12,31)
+            elif period=="all": start=end=None
+            elif ":" in period:
+                try: start,end=map(date.fromisoformat,period.split(":"))
+                except ValueError: return HttpResponse("Khoảng ngày không hợp lệ.",status=400)
         if start:
             rows=rows.filter(effective_on__gte=start)
+            records=records.filter(occurred_on__gte=start)
         if end:
             rows=rows.filter(effective_on__lte=end)
+            records=records.filter(occurred_on__lte=end)
         name = request.GET.get("q","").strip()
         if name:
             from tenancy.people import allowed
@@ -180,17 +201,23 @@ def home_changes(request):
                 raise PermissionDenied()
             if len(name)>250:
                 return HttpResponse("Tên tìm kiếm quá dài.",status=400)
-            rows=rows.filter(Q(person__normalized_name__contains=normalize_identity(name)) | Q(person__member_code__icontains=name))
+            match=Q(person__normalized_name__contains=normalize_identity(name)) | Q(person__member_code__icontains=name)
+            rows=rows.filter(match)
+            records=records.filter(match)
         from tenancy.people import allowed, can_edit_group
         can_search=allowed(p,"person.search","identity")
         can_baptism=can_search and can_edit_group(p,"spiritual")
+        record_page=Paginator(records,25).get_page(request.GET.get("record_page"))
+        record_items=[{"id":r.pk,"label":dict(catalogs.choices(config,"event",retain=r.event)).get(r.event,r.event),
+                       "name":r.person.full_name if r.person else f"{len(r.payload.get('participants',[]))} người",
+                       "date":r.occurred_on,"status":r.status} for r in record_page]
         page=Paginator(rows,25).get_page(request.GET.get("page"))
         activities=[activity_item(row) for row in page]
         from urllib.parse import urlencode
-        filter_query=urlencode({"event":event,"start":start or "","end":end or "","q":name})
+        filter_query=urlencode({"event":event,"start":start or "","end":end or "","q":name,"period":period})
     return render(request,"accounts/home_changes.html",{"activities":activities,"page":page,"event":event,
         "events":available,"start":start,"end":end,"q":name,"can_search":can_search,
-        "can_baptism":can_baptism,"filter_query":filter_query})
+        "can_baptism":can_baptism,"filter_query":filter_query,"record_options":record_options,"record_items":record_items,"record_page":record_page,"periods":periods,"period":period})
 
 
 @never_cache

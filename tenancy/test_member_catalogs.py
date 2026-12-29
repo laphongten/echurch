@@ -30,3 +30,24 @@ class MemberCatalogTests(SimpleTestCase):
         config, _, _=change({},{"catalog":"marital","action":"toggle","id":"Độc thân"})
         self.assertNotIn("Độc thân",dict(PersonForm(catalog_config=config).fields["marital"].widget.choices))
         self.assertIn("Độc thân",dict(PersonForm(catalog_config=config,initial={"marital":"Độc thân"}).fields["marital"].widget.choices))
+
+    def test_baptism_classification_not_inferred_from_blank_date(self):
+        from django.utils import timezone
+        data={"full_name":"Fixture","gender":"male","address":"Fixture","state":"active","effective_on":timezone.localdate()}
+        blank=PersonForm(data,catalog_config={})
+        self.assertTrue(blank.is_valid(),blank.errors)
+        self.assertEqual(blank.cleaned_data["baptism_status"],"")
+        declared=PersonForm({**data,"baptism_status":"no"},catalog_config={})
+        self.assertTrue(declared.is_valid(),declared.errors)
+        self.assertEqual(declared.cleaned_data["baptism_status"],"no")
+        self.assertFalse(PersonForm({**data,"baptism_status":"no","baptism_date":timezone.localdate()},catalog_config={}).is_valid())
+
+    def test_movement_date_and_catalogue_period(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from accounts.member_movements import BabyForm
+        today=timezone.localdate()
+        data={"name":"Child fixture","gender":"female","head":"1","relation":"child","birth":today,"occurred_on":today-timedelta(days=1)}
+        self.assertFalse(BabyForm(data,config={}).is_valid())
+        config,_,_=change({},{"catalog":"period","action":"add","label":"Quý thử nghiệm","value":"2026-01-01:2026-03-31"})
+        self.assertIn(("2026-01-01:2026-03-31","Quý thử nghiệm"),choices(config,"period"))
