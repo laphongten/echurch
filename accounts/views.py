@@ -1402,7 +1402,7 @@ def directory_selection(data, key, default=""):
 
 
 def people_filters(request):
-    return {key: directory_selection(request.GET, key) for key in ("gender", "age_min", "age_max", "department", "new_believer")}
+    return {key: directory_selection(request.GET, key) for key in ("gender", "age_min", "age_max", "department", "new_believer", "circumstance")}
 
 
 @never_cache
@@ -1410,7 +1410,7 @@ def people_filters(request):
 @sensitive_post_parameters()
 def people_export(request):
     from tenancy.people import list_people
-    filters = {key: directory_selection(request.POST, key) for key in ("gender", "age_min", "age_max", "department", "new_believer")}
+    filters = {key: directory_selection(request.POST, key) for key in ("gender", "age_min", "age_max", "department", "new_believer", "circumstance")}
     try:
         data = list_people(raw_session(request), request.POST.get("q",""), directory_selection(request.POST, "state", "active"),
                            None, directory_selection(request.POST, "branch"), _export=True, **filters)
@@ -1433,17 +1433,21 @@ def person_detail_view(request, person_id):
 @require_http_methods(["GET","POST"])
 @sensitive_post_parameters()
 def person_create(request):
-    from tenancy.people import PersonForm, preview_intake, confirm_intake, allowed, intake_branches
+    from tenancy.people import PersonForm, IntakeForm, preview_intake, confirm_intake, allowed, intake_branches, intake_families
     from tenancy.organization import authorized
     raw = raw_session(request)
     with authorized(raw,["person.create"]) as (principal,_):
         if not allowed(principal,"person.view","identity"):
             raise PermissionDenied()
         branches = intake_branches(principal)
+        family_choices = intake_families(principal)
+        from tenancy.member_catalogs import load
+        catalog_config = load(principal)
     data = {k:v for k,v in request.POST.items() if k not in {"csrfmiddlewaretoken","preview","different_person"}}
     if data.get("branch") and branches is None:
         raise PermissionDenied()
-    form = PersonForm(data if request.method=="POST" else None, branches=branches)
+    form = (IntakeForm(data if request.method=="POST" else None, branches=branches, family_choices=family_choices, catalog_config=catalog_config)
+            if family_choices is not None else PersonForm(data if request.method=="POST" else None, branches=branches, catalog_config=catalog_config))
     preview = None
     if request.method=="POST" and form.is_valid():
         try:
@@ -1464,7 +1468,11 @@ def person_edit(request,person_id,group):
     raw=raw_session(request)
     initial=edit_form_initial(raw,person_id,group)
     data={k:v for k,v in request.POST.items() if k not in {"csrfmiddlewaretoken","preview","different_person"}}
-    form=PersonEditForm(data if request.method=="POST" else None,group=group,initial=initial)
+    from tenancy.organization import authorized
+    from tenancy.member_catalogs import load
+    with authorized(raw, []) as (principal,_):
+        catalog_config=load(principal)
+    form=PersonEditForm(data if request.method=="POST" else None,group=group,initial=initial,catalog_config=catalog_config)
     preview=None
     if request.method=="POST" and form.is_valid():
         try:

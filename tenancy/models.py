@@ -14,6 +14,7 @@ class Tenant(models.Model):
 
     name = models.TextField()
     address = models.TextField()
+    member_catalogs = models.JSONField(default=dict, blank=True)
     short_name = models.TextField(blank=True, default="")
     denomination = models.TextField(blank=True, default="")
     phone = models.TextField(blank=True, default="")
@@ -155,6 +156,10 @@ class Person(models.Model):
     normalized_phone = models.CharField(max_length=50, blank=True, default="")
     email = models.EmailField(blank=True, default="")
     marital = models.CharField(max_length=100, blank=True, default="")
+    elderly_alone = models.BooleanField(default=False)
+    hardship = models.BooleanField(default=False)
+    chronic_illness = models.BooleanField(default=False)
+    inherit_family_address = models.BooleanField(default=False)
     belief_date = models.DateField(null=True, blank=True)
     baptism_date = models.DateField(null=True, blank=True)
     baptism_place = models.CharField(max_length=250, blank=True, default="")

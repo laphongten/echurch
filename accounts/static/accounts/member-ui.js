@@ -60,3 +60,41 @@ for (const control of document.querySelectorAll('.member-stat-period')) {
         if (Number(quarter.value) && Number(month.value) && Math.ceil(Number(month.value) / 3) !== Number(quarter.value)) quarter.value = '0';
     });
 }
+
+// Catalogue age presets write the existing numeric filter fields.
+document.addEventListener("change", function(event) {
+  if(event.target.id !== "age_preset") return;
+  const bounds = event.target.value.split(":");
+  document.getElementById("age_min").value = bounds[0] || "";
+  document.getElementById("age_max").value = bounds[1] || "";
+});
+
+// Real, permission-scoped name lookup for the baptism workflow.
+(function(){
+  const search=document.getElementById("member-search"), matches=document.getElementById("member-matches"), selected=document.getElementById("id_person");
+  if(!search || !matches || !selected || search.readOnly) return;
+  let timer, request;
+  search.addEventListener("input",function(){
+    selected.value=""; matches.replaceChildren(); clearTimeout(timer);
+    if(request) request.abort();
+    if(search.value.trim().length<2) return;
+    timer=setTimeout(async function(){
+      request=new AbortController();
+      const query=search.value.trim();
+      try{
+        const response=await fetch(search.dataset.lookup+"?"+new URLSearchParams({q:query}),{signal:request.signal,headers:{"Accept":"application/json"}});
+        if(!response.ok) throw new Error("lookup");
+        const result=await response.json();
+        if(search.value.trim()!==query) return;
+        matches.replaceChildren();
+        for(const person of result.people){
+          const button=document.createElement("button");
+          button.type="button"; button.className="secondary"; button.textContent=person.name+" · "+person.code;
+          button.addEventListener("click",()=>{selected.value=person.id; search.value=button.textContent; matches.replaceChildren();});
+          matches.append(button);
+        }
+        if(!result.people.length) matches.textContent="Không tìm thấy tín hữu.";
+      } catch(error){if(error.name!=="AbortError") matches.textContent="Không thể tìm kiếm. Vui lòng thử lại.";}
+    },250);
+  });
+})();

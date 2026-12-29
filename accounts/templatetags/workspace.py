@@ -179,12 +179,17 @@ def workspace(context):
             if people_page and (people or families):
                 if stats:
                     module_tabs.append(item("Thống kê", "member_statistics", stats_page))
-                changes = route == "home_changes"
-                module_tabs.append(item("Danh bạ", "people_list" if people else "families", not stats_page and not changes))
+                changes = route in ("home_changes", "member_baptism")
+                catalog_page = route == "member_settings"
+                from tenancy.member_catalogs import can_manage
+                catalog_access = can_manage(p)
+                module_tabs.append(item("Danh bạ", "people_list" if people else "families", not stats_page and not changes and not catalog_page))
                 if people and all(permission_tuple_exists(p, church, action, field) for action, field in (
                         ("audit.view", "history"), ("person.view", "identity"), ("person.view", "state"))):
                     module_tabs.append(item("Biến động", "home_changes", changes))
-                if not stats_page and not changes and people and families:
+                if catalog_access:
+                    module_tabs.append(item("Thiết lập", "member_settings", catalog_page))
+                if not stats_page and not changes and not catalog_page and people and families:
                     sub_tabs = [item("Cá nhân", "people_list", not family_page),
                                 item("Gia đình", "families", family_page)]
             elif organization_page and route != "organization_units":

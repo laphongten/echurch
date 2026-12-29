@@ -136,14 +136,61 @@ def home_work_detail(request, key):
 @never_cache
 @require_http_methods(["GET"])
 def home_changes(request):
-    from .home_dashboard import activity_rows, activity_item
+    from .home_dashboard import activity_rows, activity_item, activity_keys
+    from tenancy import member_catalogs as catalogs
+    from django.db.models import F, Q
+    from django.utils.dateparse import parse_date
+    event_sources = {
+        "prayer": ("belief_date", Q(after__has_key="belief_date") & ~Q(after__belief_date=None) & ~Q(after__belief_date="")),
+        "baptism": ("baptism_date", Q(after__has_key="baptism_date") & ~Q(after__baptism_date=None) & ~Q(after__baptism_date="")),
+        "pause": ("state", Q(after__state="inactive")),
+        "deceased": ("state", Q(after__state="deceased")),
+    }
     with account_access(raw_session(request)) as p:
         rows = activity_rows(p)
         if rows is None:
             raise PermissionDenied()
-        page = Paginator(rows, 25).get_page(request.GET.get("page"))
-        activities = [activity_item(row) for row in page]
-    return render(request, "accounts/home_changes.html", {"activities": activities, "page": page})
+        config = catalogs.load(p)
+        keys = activity_keys(p)
+        available = [(value,label) for value,label in catalogs.choices(config,"event")
+                     if value in event_sources and event_sources[value][0] in keys]
+        predicates = {value: pred & (~Q(before__has_key=field) | ~Q(**{"before__"+field:F("after__"+field)}))
+                      for value,(field,pred) in event_sources.items() if field in keys}
+        event = request.GET.get("event","")
+        if event and event not in dict(available):
+            return HttpResponse("Loại biến động không khả dụng.", status=400)
+        if event:
+            rows = rows.filter(predicates[event])
+        try:
+            start = parse_date(request.GET["start"]) if request.GET.get("start") else None
+            end = parse_date(request.GET["end"]) if request.GET.get("end") else None
+            if (request.GET.get("start") and start is None) or (request.GET.get("end") and end is None) or (start and end and start>end):
+                raise ValueError
+        except ValueError:
+            return HttpResponse("Khoảng ngày không hợp lệ.", status=400)
+        if start:
+            rows=rows.filter(effective_on__gte=start)
+        if end:
+            rows=rows.filter(effective_on__lte=end)
+        name = request.GET.get("q","").strip()
+        if name:
+            from tenancy.people import allowed
+            from accounts.security import normalize_identity
+            if not allowed(p,"person.search","identity"):
+                raise PermissionDenied()
+            if len(name)>250:
+                return HttpResponse("Tên tìm kiếm quá dài.",status=400)
+            rows=rows.filter(Q(person__normalized_name__contains=normalize_identity(name)) | Q(person__member_code__icontains=name))
+        from tenancy.people import allowed, can_edit_group
+        can_search=allowed(p,"person.search","identity")
+        can_baptism=can_search and can_edit_group(p,"spiritual")
+        page=Paginator(rows,25).get_page(request.GET.get("page"))
+        activities=[activity_item(row) for row in page]
+        from urllib.parse import urlencode
+        filter_query=urlencode({"event":event,"start":start or "","end":end or "","q":name})
+    return render(request,"accounts/home_changes.html",{"activities":activities,"page":page,"event":event,
+        "events":available,"start":start,"end":end,"q":name,"can_search":can_search,
+        "can_baptism":can_baptism,"filter_query":filter_query})
 
 
 @never_cache
@@ -160,7 +207,7 @@ def home_activity_detail(request, event_id):
                 raise PermissionDenied()
             item = activity_item(row)
             # Reuse the source field whitelist; don't send arbitrary before/after.
-            safe_keys = activity_keys(p) & {"state", "chi_phai", "capacity", "ban_con", "phu_nu", "new_believer"}
+            safe_keys = activity_keys(p) & {"state", "chi_phai", "capacity", "ban_con", "phu_nu", "new_believer", "belief_date", "baptism_date"}
             changes = []
             for key in sorted(safe_keys):
                 if key in row.before or key in row.after:

@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% load static %}
+{% block title %}Ghi nhận Báp-têm{% endblock %}
+{% block content %}
+<section class="panel editor-panel"><h1>Ghi nhận Báp-têm</h1>
+<form method="post">{% csrf_token %}{{ form.non_field_errors }}{{ form.person.errors }}{{ form.person }}
+<label for="member-search">Tên tín hữu</label>
+<input id="member-search" autocomplete="off" data-lookup="{% url 'member_lookup' %}" placeholder="Gõ tên tín hữu" value="{% if selected %}{{ selected.name }} · {{ selected.code }}{% endif %}" {% if preview %}readonly{% endif %}>
+<div id="member-matches" aria-live="polite"></div>
+<p>{{ form.baptism_date.errors }}{{ form.baptism_date.label_tag }}{{ form.baptism_date }}</p>
+{% if preview %}<input type="hidden" name="preview" value="{{ preview }}"><p>Ngày Báp-têm sẽ được cập nhật vào hồ sơ và lưu lịch sử.</p><button>Xác nhận ghi nhận</button>{% else %}<button>Xem trước</button>{% endif %}
+</form><a href="{% url 'home_changes' %}">Hủy / Biến động</a></section>
+<script src="{% static 'accounts/member-ui.js' %}" defer></script>
+{% endblock %}

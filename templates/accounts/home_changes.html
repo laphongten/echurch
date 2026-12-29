@@ -3,9 +3,17 @@
 {% block content %}
 <div class="page-heading"><h1>Biến động tín hữu</h1><a href="{% url 'home' %}">Tổng quan</a></div>
 <section class="panel">
+<form method="get" class="filter-form">
+{% if can_search %}<div class="field"><label for="change-q">Tìm tín hữu</label><input id="change-q" name="q" value="{{ q }}" placeholder="Tên hoặc mã tín hữu"></div>{% endif %}
+<div class="field"><label for="event">Loại biến động đã có nguồn</label><select id="event" name="event"><option value="">Tất cả lịch sử</option>{% for value,label in events %}<option value="{{ value }}" {% if event == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<div class="field"><label for="start">Ngày hiệu lực từ</label><input id="start" name="start" type="date" value="{{ start|date:'Y-m-d' }}"></div>
+<div class="field"><label for="end">Đến ngày</label><input id="end" name="end" type="date" value="{{ end|date:'Y-m-d' }}"></div>
+<button type="submit">Tra cứu</button><a class="button-link" href="{% url 'home_changes' %}">Đặt lại</a>
+</form>
+{% if can_baptism %}<a class="button-link" href="{% url 'member_baptism' %}">+ Ghi nhận Báp-têm</a>{% endif %}
 <p class="muted">Lịch sử đã ghi nhận của hồ sơ tín hữu chính thức hiện hành, theo quyền lịch sử cấp Hội Thánh. Không phải nhật ký kỹ thuật hoặc lịch sử toàn hệ thống.</p>
 <div class="home-v5-list">{% for activity in activities %}{% include "accounts/home_activity_row.html" %}{% empty %}<p class="home-v5-empty">Chưa có hoạt động.</p>{% endfor %}</div>
-<div class="home-v5-links">{% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Trang trước</a>{% endif %}<span>Trang {{ page.number }} / {{ page.paginator.num_pages }}</span>{% if page.has_next %}<a href="?page={{ page.next_page_number }}">Trang sau</a>{% endif %}</div>
+<div class="home-v5-links">{% if page.has_previous %}<a href="?{{ filter_query }}&amp;page={{ page.previous_page_number }}">Trang trước</a>{% endif %}<span>Trang {{ page.number }} / {{ page.paginator.num_pages }}</span>{% if page.has_next %}<a href="?{{ filter_query }}&amp;page={{ page.next_page_number }}">Trang sau</a>{% endif %}</div>
 </section>
 {% include "accounts/home_sidebar.html" %}<script src="{% static 'accounts/home-v5.js' %}" defer></script>
 {% endblock %}

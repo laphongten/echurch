@@ -25,16 +25,28 @@ from .organization import authorized, clean_fields, visible_units
 from .access import effective_grants
 from .models import GroupPermission, Tenant
 from .scope_policy import Scope, permission_tuple_exists
+from . import member_catalogs as catalogs
+
+CIRCUMSTANCES = {
+    "elderly_alone": "Người già neo đơn",
+    "hardship": "Hoàn cảnh khó khăn",
+    "chronic_illness": "Bệnh tật lâu ngày",
+}
+MARITAL_CHOICES = (("", "—"), ("Độc thân", "Độc thân"), ("Đã kết hôn", "Đã kết hôn"),
+                   ("Ly hôn", "Ly hôn"), ("Góa", "Góa"))
 
 FIELDS = {
     "identity": ("member_code", "full_name", "gender", "birth_date"),
     "contact": ("address", "phone", "email"),
-    "spiritual": ("marital", "belief_date", "baptism_date", "baptism_place"),
+    "spiritual": ("marital", "belief_date", "baptism_date", "baptism_place", *CIRCUMSTANCES),
 }
 LABELS = {"capacity":"Tư cách", "external_church":"Hội Thánh trực thuộc", "external_note":"Ghi chú hồ sơ bổ sung", "merged_code":"Mã hồ sơ hợp nhất", "member_code":"Mã Tín Hữu", "full_name":"Họ tên", "gender":"Giới tính", "birth_date":"Ngày sinh",
           "address":"Địa chỉ", "phone":"Điện thoại", "email":"Email", "marital":"Hôn nhân",
           "belief_date":"Ngày tin Chúa", "baptism_date":"Ngày Báp-tem", "baptism_place":"Nơi Báp-tem",
           "chi_phai":"Chi Phái", "ban_con":"Ban con", "phu_nu":"Phụ Nữ bổ sung", "state":"Trạng thái", "reason":"Nguyên nhân ngưng", "note":"Ghi chú ngưng", "new_believer":"Mới tin Chúa"}
+
+LABELS.update(CIRCUMSTANCES)
+
 
 class PersonForm(forms.Form):
     full_name = forms.CharField(label="Họ tên", max_length=250)
@@ -43,7 +55,11 @@ class PersonForm(forms.Form):
     birth_date = forms.DateField(label="Ngày sinh", required=False, widget=forms.DateInput(attrs={"type":"date"}))
     phone = forms.CharField(label="Điện thoại", max_length=50, required=False)
     email = forms.EmailField(label="Email", required=False)
-    marital = forms.CharField(label="Tình trạng hôn nhân", max_length=100, required=False)
+    marital = forms.CharField(label="Tình trạng hôn nhân", max_length=100, required=False,
+                              widget=forms.Select(choices=MARITAL_CHOICES))
+    elderly_alone = forms.BooleanField(label=CIRCUMSTANCES["elderly_alone"], required=False)
+    hardship = forms.BooleanField(label=CIRCUMSTANCES["hardship"], required=False)
+    chronic_illness = forms.BooleanField(label=CIRCUMSTANCES["chronic_illness"], required=False)
     belief_date = forms.DateField(label="Ngày tin Chúa", required=False, widget=forms.DateInput(attrs={"type":"date"}))
     baptism_date = forms.DateField(label="Ngày Báp-tem", required=False, widget=forms.DateInput(attrs={"type":"date"}))
     baptism_place = forms.CharField(label="Nơi Báp-tem", max_length=250, required=False)
@@ -54,11 +70,47 @@ class PersonForm(forms.Form):
     new_believer = forms.BooleanField(label="Tín Hữu mới tin Chúa", required=False)
     branch = forms.ChoiceField(label="Chi Phái", required=False)
 
-    def __init__(self, *args, branches=None, **kwargs):
+    def __init__(self, *args, branches=None, catalog_config=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["branch"].choices = [("", "Ngoài Chi Phái"), *((str(pk), name) for pk, name in (branches or []))]
         if branches is None:
             self.fields["branch"].widget = forms.HiddenInput()
+        self.catalog_config = catalog_config
+        if catalog_config is not None:
+            self.fields["marital"].widget.choices = [("", "—"), *catalogs.choices(catalog_config, "marital", retain=self.initial.get("marital"))]
+            self.fields["state"].choices = catalogs.choices(catalog_config, "status", retain=self.initial.get("state"))
+            for key in CIRCUMSTANCES:
+                choices = dict(catalogs.choices(catalog_config, "special", retain=key if self.initial.get(key) else None))
+                if key in choices:
+                    self.fields[key].label = choices[key]
+                else:
+                    self.fields[key].disabled = True
+                    self.fields[key].widget = forms.HiddenInput()
+            reasons = catalogs.choices(catalog_config,"pauseReason",retain=self.initial.get("reason"))
+            if reasons or "pauseReason" in catalog_config:
+                self.fields["reason"].widget = forms.Select(choices=[("","—"),*reasons])
+        # Keep legacy values editable without presenting "Chưa khai" as a status.
+        marital = self.initial.get("marital")
+        if catalog_config is None and marital and marital not in dict(MARITAL_CHOICES):
+            if "chưa khai" in marital.casefold():
+                self.initial["marital"] = ""
+            else:
+                self.fields["marital"].widget.choices = (*MARITAL_CHOICES, (marital, marital))
+
+    def clean_marital(self):
+        value = self.cleaned_data["marital"]
+        if "chưa khai" in value.casefold():
+            return ""
+        if value and self.catalog_config is not None and "marital" in self.catalog_config and value not in dict(self.fields["marital"].widget.choices):
+            raise ValidationError("Tùy chọn hôn nhân không còn khả dụng.")
+        return value
+
+    def clean_reason(self):
+        value = self.cleaned_data["reason"]
+        if value and self.catalog_config is not None and isinstance(self.fields["reason"].widget,forms.Select):
+            if value not in dict(self.fields["reason"].widget.choices):
+                raise ValidationError("Lý do ngưng sinh hoạt không còn khả dụng.")
+        return value
 
     def clean(self):
         d = super().clean()
@@ -74,9 +126,57 @@ class PersonForm(forms.Form):
             self.add_error("reason", "Cần ghi nguyên nhân ngưng sinh hoạt.")
         if d.get("state") != "inactive" and (d.get("reason") or d.get("note")):
             raise ValidationError("Nguyên nhân và ghi chú ngưng chỉ dùng khi Ngưng sinh hoạt.")
-        if d.get("new_believer") and not d.get("belief_date"):
-            self.add_error("belief_date", "Cần ghi ngày cầu nguyện tin Chúa.")
         return d
+
+
+class IntakeForm(PersonForm):
+    family_mode = forms.ChoiceField(label="Gia đình", choices=[
+        ("new", "Tạo gia đình mới (người đại diện)"),
+        ("existing", "Thêm vào gia đình hiện có"),
+        ("", "Chưa liên kết gia đình"),
+    ], required=False, initial="new")
+    family_id = forms.ChoiceField(label="Gia đình hiện có", required=False)
+    relationship = forms.ChoiceField(label="Quan hệ với người đại diện", required=False)
+    own_branch = forms.BooleanField(label="Sử dụng Chi Phái riêng (kể cả Ngoài Chi Phái)", required=False)
+
+    def __init__(self, *args, family_choices=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        from .families import RELATIONS
+        self.fields["family_id"].choices = [("", "—"), *(family_choices or [])]
+        self.fields["relationship"].choices = [("", "—"), *(catalogs.choices(self.catalog_config,"relation") if self.catalog_config is not None else ((k,v) for k,v in RELATIONS.items() if k!="representative"))]
+        self.fields["address"].required = False
+        self.fields["address"].help_text = "Để trống khi dùng địa chỉ của người đại diện gia đình."
+        self.fields["phone"].help_text = "Để trống nếu dùng điện thoại của người đại diện gia đình."
+        self.fields["branch"].help_text = "Để trống để kế thừa Chi Phái khi thêm vào gia đình."
+        if kwargs.get("branches") is None:
+            self.fields["own_branch"].widget = forms.HiddenInput()
+
+    def clean(self):
+        d = super().clean()
+        if d.get("family_mode") == "existing":
+            if not d.get("family_id") or not d.get("relationship"):
+                raise ValidationError("Chọn gia đình và quan hệ với người đại diện.")
+        else:
+            if not d.get("address"):
+                self.add_error("address", "Cần nhập địa chỉ.")
+            if d.get("family_id") or d.get("relationship") or d.get("own_branch"):
+                raise ValidationError("Thông tin gia đình không phù hợp.")
+            if d.get("family_mode") == "new" and d.get("state") == "deceased":
+                raise ValidationError("Người đại diện không được ở trạng thái Qua đời.")
+        return d
+
+
+def intake_families(principal):
+    from .families import can_manage
+    from .models import Family
+    if not can_manage(principal) or not allowed(principal, "person.view", "contact"):
+        return None
+    return [(str(pk), f"{name} — {code}") for pk, name, code in
+            Family.objects.filter(tenant_id=principal.tenant_id, closed_on__isnull=True,
+                familyrepresentative__valid_to__isnull=True,
+                familyrepresentative__member__valid_to__isnull=True)
+            .exclude(familyrepresentative__isnull=True).distinct().order_by("name", "pk")
+            .values_list("pk", "name", "code")]
 
 
 def allowed(principal, action, field=""):
@@ -151,13 +251,19 @@ def duplicates(tenant_id, d):
     address = normalize_identity(d["address"])
     phone = phone_key(d["phone"])
     rows = Person.objects.filter(tenant_id=tenant_id,pk__in=PersonCapacity.objects.filter(tenant_id=tenant_id,valid_to__isnull=True).values("person_id")).filter(Q(normalized_name=name) | (Q(normalized_phone=phone) if phone else Q(pk__in=[]))).order_by("pk")
+    family_id = d.get("family_id")
+    related = set()
+    if family_id:
+        from .models import FamilyMember
+        related = set(FamilyMember.objects.filter(tenant_id=tenant_id, family_id=family_id,
+            valid_to__isnull=True).values_list("person_id", flat=True))
     result = []
     for p in rows:
         same_name = p.normalized_name == name
         signals = []
         if same_name and d["birth_date"] and p.birth_date == d["birth_date"]:
             signals.append("name_birth")
-        if phone and p.normalized_phone == phone:
+        if phone and p.normalized_phone == phone and p.pk not in related:
             signals.append("phone")
         if same_name and address and p.normalized_address == address:
             signals.append("name_address")
@@ -185,9 +291,35 @@ def intake_branches(principal):
 
 def clean_intake(principal, data):
     branches = intake_branches(principal)
+    config = catalogs.load(principal)
     if data.get("branch") and branches is None:
         raise PermissionDenied()
-    d = clean_fields(PersonForm(data, branches=branches), data)
+    family_fields = {"family_mode", "family_id", "relationship", "own_branch"}
+    if family_fields.intersection(data):
+        choices = intake_families(principal)
+        if choices is None:
+            raise PermissionDenied()
+        d = clean_fields(IntakeForm(data, branches=branches, family_choices=choices, catalog_config=config), data)
+        if d["family_mode"] == "existing":
+            from .models import FamilyRepresentative
+            rep = FamilyRepresentative.objects.filter(tenant_id=principal.tenant_id,
+                family_id=d["family_id"], family__closed_on__isnull=True,
+                valid_to__isnull=True, member__valid_to__isnull=True).select_related("member__person").first()
+            if not rep:
+                raise ValidationError("Gia đình chưa có người đại diện hợp lệ.")
+            head = rep.member.person
+            d["family_rep"] = rep.pk
+            d["inherit_family_address"] = not bool(d["address"])
+            d["address"] = d["address"] or head.address
+            d["family_phone"] = head.phone
+            if not d["own_branch"] and not d["branch"]:
+                branch = current_cp_id(head)
+                if branch is not None:
+                    if branches is None or branch not in dict(branches):
+                        raise PermissionDenied()
+                    d["branch"] = str(branch)
+    else:
+        d = clean_fields(PersonForm(data, branches=branches, catalog_config=config), data)
     branch_id = int(d["branch"]) if d["branch"] else None
     d["branch"] = branch_id
     d["branch_name"] = dict(branches or []).get(branch_id, "Ngoài Chi Phái")
@@ -210,7 +342,9 @@ def preview_intake(raw, data):
         # Do not return candidate identities, contact data, or counts.
         token = signing.dumps({"tenant": principal.tenant_id, "actor": principal.account_id,
             "digest": digest_data(d, candidates)}, salt="person-intake")
-        return {"token": token, "suspected": bool(candidates), "branch_name": d["branch_name"]}
+        return {"token": token, "suspected": bool(candidates), "branch_name": d["branch_name"],
+                "family_mode": d.get("family_mode"), "address": d["address"],
+                "inherited_phone": d.get("family_phone") if not d["phone"] else ""}
 
 
 def age_at(birth, effective):
@@ -253,10 +387,11 @@ def persist_intake(principal, d, different_person_confirmed=False):
     """Called only inside an authorized, locked tenant transaction."""
     effective = d["effective_on"]
     data_fields = {k:d[k] for k in ("full_name", "gender", "birth_date", "address", "phone", "email",
-        "marital", "belief_date", "baptism_date", "baptism_place")}
+        "marital", "belief_date", "baptism_date", "baptism_place", *CIRCUMSTANCES)}
     person = Person.objects.create(tenant_id=principal.tenant_id,
         member_code="TH-" + uuid.uuid4().hex.upper(), normalized_name=normalize_identity(d["full_name"]),
-        normalized_address=normalize_identity(d["address"]), normalized_phone=phone_key(d["phone"]), **data_fields)
+        normalized_address=normalize_identity(d["address"]), normalized_phone=phone_key(d["phone"]),
+        inherit_family_address=d.get("inherit_family_address", False), **data_fields)
     common = {"tenant_id":principal.tenant_id, "person":person, "actor_id":principal.account_id, "valid_from":effective}
     PersonCapacity.objects.create(**common, kind="official")
     MemberState.objects.create(**common, state=d["state"], reason=d["reason"], note=d["note"])
@@ -278,7 +413,28 @@ def persist_intake(principal, d, different_person_confirmed=False):
         persist_move(principal, person, None, d["branch"], effective, 2, "cp.allocate",
                      {"old":None, "new":d["branch"], "old_name":"Ngoài Chi Phái",
                       "new_name":d["branch_name"]})
+    if d.get("family_mode") in ("new", "existing"):
+        from .families import add_intake_member
+        add_intake_member(principal, person, d)
     return person.pk
+
+
+def household_contacts(principal, ids, *, church_contact=False, contact_units=()):
+    """Return current representatives' contact only within the authorized contact scope."""
+    from .models import FamilyMember, FamilyRepresentative
+    links = dict(FamilyMember.objects.filter(tenant_id=principal.tenant_id,
+        person_id__in=ids, valid_to__isnull=True, family__closed_on__isnull=True)
+        .values_list("person_id", "family_id"))
+    reps = FamilyRepresentative.objects.filter(tenant_id=principal.tenant_id,
+        family_id__in=set(links.values()), valid_to__isnull=True, member__valid_to__isnull=True)
+    if not church_contact:
+        allowed_ids = CpMembership.objects.filter(tenant_id=principal.tenant_id,
+            valid_to__isnull=True, branch_id__in=contact_units).values("person_id")
+        reps = reps.filter(member__person_id__in=allowed_ids)
+    by_family = {fid: (pid, address, phone) for fid, pid, address, phone in
+        reps.values_list("family_id", "member__person_id", "member__person__address", "member__person__phone")}
+    return {pid: by_family[fid] for pid, fid in links.items()
+            if fid in by_family and by_family[fid][0] != pid}
 
 
 def official_query(principal):
@@ -339,7 +495,7 @@ def filter_values(value):
     return values
 
 
-def list_people(raw, query, state, page, branch="", *, gender="", age_min="", age_max="", department="", new_believer="", _export=False):
+def list_people(raw, query, state, page, branch="", *, gender="", age_min="", age_max="", department="", new_believer="", circumstance="", _export=False):
 
     with authorized(raw, []) as (principal, _):
         church_list = all(allowed(principal, "person.view", f) for f in ("identity", "state"))
@@ -356,6 +512,7 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
             # Restrict the base row set before any filters or counts.
             church_list, scoped = export_church, export_units
             initial_grants = set(effective_grants(principal.tenant_id, principal.member_id, timezone.now()).values_list("pk", flat=True))
+        config = catalogs.load(principal)
         states = filter_values(state or "active")
         labels = dict(MemberState._meta.get_field("state").choices)
         if not states or any(v not in labels for v in states):
@@ -454,6 +611,11 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
             ids = believer_rows.values("person_id")
             if len(believer_choices) == 1:
                 rows = rows.filter(pk__in=ids) if believer_choices[0] == "yes" else rows.exclude(pk__in=ids)
+        if circumstance:
+            rows = restrict(rows, spiritual_filter)
+            if circumstance not in CIRCUMSTANCES:
+                raise ValidationError("Hoàn cảnh đặc biệt không hợp lệ.")
+            rows = rows.filter(**{circumstance: True})
         # A CP organization grant alone must not disclose another unit's
         # identity. Resolve BN visibility separately from person-row access.
         department_query = visible_units(principal).filter(kind="bn")
@@ -477,7 +639,7 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
         # Project only the current page. Use batch queries, not per-person
         # lookups, and never return unprojected contact or spiritual values.
         values = rows.order_by("normalized_name", "pk").values(
-            "pk", "member_code", "full_name", "gender", "birth_date", "address", "phone")
+            "pk", "member_code", "full_name", "gender", "birth_date", "address", "phone", "inherit_family_address")
         if _export:
             raw_rows = list(values[:EXPORT_LIMIT + 1])
             if len(raw_rows) > EXPORT_LIMIT:
@@ -499,10 +661,15 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
             contact_units &= export_units & cp_scope_ids(principal, "report.export", "contact")
             spiritual_church = export_church and spiritual_church and allowed(principal, "report.export", "spiritual")
             spiritual_units &= export_units & cp_scope_ids(principal, "report.export", "spiritual")
+        contact_ids = ids if contact_church else [pk for pk in ids if branch_by_person.get(pk) in contact_units]
+        household = household_contacts(principal, contact_ids, church_contact=contact_church, contact_units=contact_units)
         # Only fetch spiritual data for page rows the actor may actually see.
         spiritual_ids = ids if spiritual_church else [
             pk for pk in ids if branch_by_person.get(pk) in spiritual_units
         ]
+        special_by_person = {row["pk"]: ", ".join(label for key, label in CIRCUMSTANCES.items() if row[key])
+                             for row in Person.objects.filter(tenant_id=principal.tenant_id, pk__in=spiritual_ids)
+                             .values("pk", *CIRCUMSTANCES)}
         believer_ids = set(believer_rows.filter(person_id__in=spiritual_ids).values_list("person_id", flat=True)) if spiritual_ids else set()
         bn_names = {}
         for pid, did in bn.filter(person_id__in=ids).order_by("kind", "department_id").values_list("person_id", "department_id"):
@@ -520,14 +687,18 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
                     "departments":", ".join(bn_names.get(pk, [])) or (
                         "Chưa phân Ban" if church_org and (not _export or export_church) else "Chưa có Ban được phép xem")}
             if contact_church or cp_id in contact_units:
-                item.update(address=row["address"] or "Chưa khai báo", phone=row["phone"] or "Chưa khai báo")
+                head = household.get(pk)
+                address = head[1] if head and row["inherit_family_address"] else row["address"]
+                phone = row["phone"] or (head[2] if head else "")
+                item.update(address=address or "Chưa khai báo", phone=phone or "Chưa khai báo")
             if spiritual_church or cp_id in spiritual_units:
                 item["new_believer"] = "Có" if pk in believer_ids else "Không"
+                item["circumstance"] = special_by_person.get(pk) or "—"
             projected.append(item)
         if result is not None:
             result.object_list = projected
         filters = {"state":state, "q":query, "branch":branch, "gender":gender, "age_min":age_min,
-                   "age_max":age_max, "department":department, "new_believer":new_believer}
+                   "age_max":age_max, "department":department, "new_believer":new_believer, "circumstance":circumstance}
         filter_query = urlencode({k:v for k,v in filters.items() if v != ""})
         if _export:
             from .member_xlsx import member_workbook
@@ -540,10 +711,10 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
             if contact_church or export_units & contact_units:
                 columns.extend((("address", "Địa chỉ"), ("phone", "Điện thoại")))
             if spiritual_church or export_units & spiritual_units:
-                columns.append(("new_believer", "Mới tin Chúa"))
+                columns.extend((("new_believer", "Mới tin Chúa"), ("circumstance", "Hoàn cảnh đặc biệt")))
             full_scope = (export_church and (not query or church_search)
                           and (not (gender or age_min or age_max) or identity_filter[0])
-                          and (not new_believer or spiritual_filter[0]))
+                          and (not (new_believer or circumstance) or spiritual_filter[0]))
             scope_label = ("Toàn Hội Thánh theo bộ lọc" if full_scope
                            else "Phạm vi Chi Phái được cấp quyền (một phần)")
             branch_label = ", ".join("Ngoài Chi Phái" if v == "outside" else dict(branches)[int(v)]
@@ -580,11 +751,12 @@ def list_people(raw, query, state, page, branch="", *, gender="", age_min="", ag
                 "filters":filters, "filter_query":filter_query, "departments":departments, "can_export":can_export,
                 "selected_filters": {"state": states, "branch": selected_branches, "gender": genders,
                                      "department": selected_departments, "new_believer": believer_choices},
-                "state_options": list(labels.items()),
+                "state_options": catalogs.choices(config,"status"),
+                "age_presets": catalogs.choices(config,"age"),
                 "gender_options": [("male", "Nam"), ("female", "Nữ")],
                 "believer_options": [("yes", "Tín Hữu mới tin Chúa"), ("no", "Không thuộc nhóm mới tin Chúa")],
                 "can_filter_identity":bool(identity_filter[0] or identity_filter[1]),
-                "can_filter_spiritual":bool(spiritual_filter[0] or spiritual_filter[1]),
+                "can_filter_spiritual":bool(spiritual_filter[0] or spiritual_filter[1]), "circumstances":catalogs.choices(config,"special"),
                 "show_contact":bool(contact_church or scoped & contact_units),
                 "show_spiritual":bool(spiritual_church or scoped & spiritual_units),
                 "active_branches":[(pk, name) for pk, name, active in branch_rows if active],
@@ -599,7 +771,19 @@ def person_detail(raw, person_id):
         result = []
         for group, fields in FIELDS.items():
             if person_allowed(principal,p,"person.view",group):
-                result.extend((LABELS[k], ("Nam" if p.gender=="male" else "Nữ") if k=="gender" else getattr(p,k)) for k in fields)
+                if group == "contact":
+                    head = household_contacts(principal, [p.pk],
+                        church_contact=allowed(principal, "person.view", "contact"),
+                        contact_units=cp_scope_ids(principal, "person.view", "contact")).get(p.pk)
+                    contact = {"address": head[1] if head and p.inherit_family_address else p.address,
+                               "phone": p.phone or (head[2] if head else ""), "email": p.email}
+                    result.extend((LABELS[k], contact[k]) for k in fields)
+                elif group == "spiritual":
+                    result.extend((LABELS[k], dict(catalogs.choices(catalogs.load(principal),"marital",retain=p.marital)).get(p.marital,p.marital) if k=="marital" else getattr(p,k)) for k in fields if k not in CIRCUMSTANCES)
+                    result.append(("Hoàn cảnh đặc biệt", ", ".join(label for key, label in CIRCUMSTANCES.items()
+                        if getattr(p, key)) or "Không có khai báo"))
+                else:
+                    result.extend((LABELS[k], ("Nam" if p.gender=="male" else "Nữ") if k=="gender" else getattr(p,k)) for k in fields)
         if person_allowed(principal,p,"person.view","spiritual"):
             result.append((LABELS["new_believer"],"Có" if NewBelieverPeriod.objects.filter(person=p,valid_to__isnull=True).exists() else "Không"))
         if person_allowed(principal,p,"person.view","state"):
@@ -720,7 +904,13 @@ def edit_values(person, group):
 def edit_form_initial(raw, person_id, group):
     with authorized(raw, []) as (principal,_):
         person = edit_target(principal,person_id,group)
-        return edit_values(person,group)
+        initial = edit_values(person,group)
+        if group == "contact" and person.inherit_family_address:
+            head = household_contacts(principal, [person.pk], church_contact=allowed(principal,"person.view","contact"),
+                contact_units=cp_scope_ids(principal,"person.view","contact")).get(person.pk)
+            if head:
+                initial["address"] = head[1]
+        return initial
 
 
 def next_position(person, effective):
@@ -797,10 +987,15 @@ def allocation_office_impact(principal,person,plan,day,sequence):
 
 
 def prepare_edit(principal, person, group, data):
-    d=clean_fields(PersonEditForm(data,group=group),data)
+    d=clean_fields(PersonEditForm(data,group=group,initial=edit_values(person,group),catalog_config=catalogs.load(principal)),data)
     effective=d["effective_on"]
     seq,last=next_position(person,effective)
     before=edit_values(person,group)
+    if group == "contact" and person.inherit_family_address:
+        head = household_contacts(principal,[person.pk],church_contact=allowed(principal,"person.view","contact"),
+            contact_units=cp_scope_ids(principal,"person.view","contact")).get(person.pk)
+        if head:
+            before["address"] = head[1]
     after={k:d[k] for k in EDIT_FIELDS[group]}
     if before==after:
         raise ValidationError("Không có thay đổi.")
@@ -824,6 +1019,9 @@ def prepare_edit(principal, person, group, data):
     if group in ("identity","contact"):
         identity={k:getattr(person,k) for k in ("full_name","birth_date","address","phone")}
         identity.update({k:v for k,v in after.items() if k in identity})
+        from .models import FamilyMember
+        identity["family_id"] = FamilyMember.objects.filter(tenant_id=principal.tenant_id,
+            person=person, valid_to__isnull=True).values_list("family_id", flat=True).first()
         candidates=[c for c in duplicates(principal.tenant_id,identity) if c[0]!=person.pk]
         if candidates and group=="contact" and not can_edit_group(principal, "contact"):
             raise ValidationError("Cần người có thẩm quyền cấp Hội Thánh kiểm tra trước khi lưu.")
@@ -891,6 +1089,8 @@ def confirm_edit(raw,person_id,group,data,token,verified_distinct=False):
             if "full_name" in changes:
                 changes["normalized_name"]=normalize_identity(changes["full_name"])
             if "address" in changes:
+                if changes["address"] != before["address"]:
+                    changes["inherit_family_address"] = False
                 changes["normalized_address"]=normalize_identity(changes["address"])
             if "phone" in changes:
                 changes["normalized_phone"]=phone_key(changes["phone"])

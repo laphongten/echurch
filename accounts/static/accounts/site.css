@@ -379,3 +379,18 @@ dialog.home-v5-editor {width:min(560px,calc(100vw - 24px));max-height:90dvh;padd
 .member-age-bar { display:flex; gap:8px; align-items:center; min-width:80px; }
 .member-age-bar meter { width:100%; min-width:35px; height:14px; accent-color:var(--color-secondary); }
 .member-age-bar strong { min-width:1.5em; text-align:right; }
+
+/* Member catalogues */
+.member-catalogs {display:grid;gap:1rem;max-width:960px}
+.catalog-panel h2 {margin-bottom:1rem}
+.catalog-detail {border-top:1px solid var(--border,#dce5e1);padding:.75rem 0}
+.catalog-detail summary {display:flex;align-items:center;justify-content:space-between;gap:1rem;cursor:pointer}
+.catalog-detail summary::before {content:"▸";color:#025245}
+.catalog-detail[open] summary::before {content:"▾"}
+.catalog-detail summary strong {flex:1}
+.catalog-option {display:flex;gap:.5rem;align-items:center;margin:.5rem 0}
+.catalog-edit {display:flex;gap:.5rem;align-items:center;flex:1;min-width:0}
+.catalog-edit input {min-width:0;flex:1}
+.catalog-toggle[aria-checked="true"] {background:#e2f3ee;color:#025245}
+.catalog-add {display:grid;gap:.5rem;margin-top:1rem;max-width:480px}
+@media(max-width:520px){.catalog-option{flex-wrap:wrap}.catalog-edit{flex-basis:100%}.catalog-detail summary{gap:.45rem}}

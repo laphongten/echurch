@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Thiết lập — Tín hữu{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>Thiết lập</h1></div>
+<p class="muted">Quản lý danh mục tùy chọn của Tín hữu, Danh bạ và Biến động. Tắt tùy chọn không xóa lịch sử.</p>
+{% if error %}<p role="alert" class="error">{{ error }}</p>{% endif %}
+<div class="member-catalogs">
+{% for group,catalogs in catalog_groups.items %}
+<section class="panel catalog-panel"><h2>{{ group }}</h2>
+{% for catalog in catalogs %}
+<details class="catalog-detail" id="catalog-{{ catalog.key }}">
+<summary><strong>{{ catalog.title }}</strong><span class="muted">{{ catalog.count }} đang bật</span></summary>
+{% if catalog.link == "event" %}<p class="muted">Đã nối nguồn lịch sử tin Chúa, Báp-têm, ngưng sinh hoạt và qua đời; các loại còn lại chưa có nguồn sự việc riêng.</p>{% endif %}{% if not catalog.link %}<p class="muted">Danh mục đã lưu; chưa kết nối quy trình nghiệp vụ tương ứng.</p>{% endif %}
+{% if catalog.link == "state" or catalog.link == "mapped" or catalog.link == "event" %}<p class="muted">Tùy chọn bổ sung dùng ý nghĩa nghiệp vụ hiện có; không tạo trạng thái cơ sở dữ liệu mới.</p>{% endif %}
+{% for option in catalog.items %}
+<div class="catalog-option">
+<form method="post" class="catalog-edit">{% csrf_token %}
+<input type="hidden" name="catalog" value="{{ catalog.key }}"><input type="hidden" name="action" value="edit"><input type="hidden" name="id" value="{{ option.id }}">
+<label class="sr-only" for="catalog-{{ catalog.key }}-{{ forloop.counter }}">Tên tùy chọn</label>
+<input id="catalog-{{ catalog.key }}-{{ forloop.counter }}" name="label" value="{{ option.label }}" required maxlength="100"><button class="secondary">Lưu</button>
+</form>
+<form method="post">{% csrf_token %}
+<input type="hidden" name="catalog" value="{{ catalog.key }}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="{{ option.id }}">
+<button class="secondary catalog-toggle" role="switch" aria-checked="{{ option.enabled|yesno:'true,false' }}" aria-label="{{ option.label }}: {{ option.enabled|yesno:'Đang bật,Đang tắt' }}">{{ option.enabled|yesno:"Đang bật,Đang tắt" }}</button>
+</form></div>
+{% endfor %}
+<form method="post" class="catalog-add">{% csrf_token %}
+<input type="hidden" name="catalog" value="{{ catalog.key }}"><input type="hidden" name="action" value="add">
+<label for="add-{{ catalog.key }}">Tên tùy chọn mới</label><input id="add-{{ catalog.key }}" name="label" maxlength="100" required>
+{% if catalog.link == "state" or catalog.link == "mapped" or catalog.link == "event" %}<label for="value-{{ catalog.key }}">Ý nghĩa nghiệp vụ</label><select id="value-{{ catalog.key }}" name="value" required>{% for value,label in catalog.bases %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
+{% elif catalog.link == "range" %}<label for="value-{{ catalog.key }}">Khoảng tuổi (VD: 18:29 hoặc 70:)</label><input id="value-{{ catalog.key }}" name="value" required maxlength="10">{% endif %}
+<button type="submit">+ Thêm tùy chọn</button></form>
+</details>
+{% endfor %}</section>
+{% endfor %}</div>
+{% endblock %}
