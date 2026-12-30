@@ -52,6 +52,9 @@ class PersonForm(forms.Form):
     reason = forms.CharField(label="Nguyên nhân ngưng sinh hoạt", max_length=500, required=False)
     note = forms.CharField(label="Ghi chú ngưng sinh hoạt", max_length=1000, required=False, widget=forms.Textarea)
     new_believer = forms.BooleanField(label="Tín Hữu mới tin Chúa", required=False)
+    intake_source = forms.ChoiceField(label="Nguồn tiếp nhận (nếu xác định)", required=False,
+        choices=[("", "Không ghi nhận nguồn chuyển đến"), ("arrival", "Mới chuyển đến từ Hội Thánh khác")],
+        help_text="Nếu mới chuyển đến, ngày hiệu lực phải là ngày tiếp nhận chuyển đến.")
     branch = forms.ChoiceField(label="Chi Phái", required=False)
 
     def __init__(self, *args, branches=None, **kwargs):
@@ -266,7 +269,8 @@ def persist_intake(principal, d, different_person_confirmed=False):
     PersonVersion.objects.create(tenant_id=principal.tenant_id, person=person, actor_id=principal.account_id,
         action="intake", effective_on=effective, sequence=1, before={},
         after={**{k:encode(v) for k,v in data_fields.items()}, "state":d["state"], "reason":d["reason"],
-               "note":d["note"], "new_believer":d["new_believer"], "allocation_warning":warning})
+               "note":d["note"], "new_believer":d["new_believer"], "allocation_warning":warning,
+               **({"intake_source":"arrival"} if d.get("intake_source")=="arrival" else {})})
     AuditEvent.objects.create(tenant_id=principal.tenant_id, actor_id=principal.account_id,
         action="person.create", object_kind="person", object_id=str(person.pk), result="success",
         before={}, after={"member_code":person.member_code, "allocation_warning":warning,

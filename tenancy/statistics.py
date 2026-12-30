@@ -17,6 +17,40 @@ def effective_rows(model, tenant_id, day):
         Q(valid_to__isnull=True) | Q(valid_to__gt=day))
 
 
+def care_affiliations(p, day, model, unit_field, unit_ids):
+    """Find the unit at the instant immediately before the current pause."""
+    tid = p.tenant_id
+    states = effective_rows(MemberState, tid, day)
+    ambiguous = states.values("person_id").annotate(n=Count("pk")).filter(n__gt=1)
+    caps = effective_rows(PersonCapacity, tid, day)
+    cap_conflicts = caps.values("person_id").annotate(n=Count("pk")).filter(n__gt=1)
+    pauses = {person: (start, seq) for person, start, seq in states.filter(state="inactive",
+        person_id__in=caps.filter(kind="official").exclude(person_id__in=cap_conflicts.values("person_id")).values("person_id"))
+        .exclude(person_id__in=ambiguous.values("person_id")).values_list("person_id","valid_from","from_sequence")}
+    result = {unit: set() for unit in unit_ids}
+    if not pauses or not result:
+        return result
+    rows = model.objects.filter(tenant_id=tid, person_id__in=pauses, **{unit_field+"__in":unit_ids})
+    for person, unit, start, seq, end, end_seq in rows.values_list(
+            "person_id", unit_field, "valid_from","from_sequence","valid_to","to_sequence"):
+        pause = pauses[person]
+        if (start,seq) < pause and (end is None or (end,end_seq) >= pause):
+            result[unit].add(person)
+    return result
+
+
+def new_intake_counts(p, people, day, authority, start=None, end=None):
+    """Two independent confirmed sources; never infer a transfer from intake alone."""
+    start, end = start or day.replace(month=1, day=1), end or day
+    prayer = None
+    if permission_tuple_exists(p, authority, "person.view", "spiritual"):
+        values = _field_values(p, people, day, "belief_date")
+        prayer = sum(start <= value <= end for value in (_date_value(v) for v in values.values()) if value)
+    arrivals = PersonVersion.objects.filter(tenant_id=p.tenant_id, person_id__in=people.values("pk"),
+        action="intake", after__intake_source="arrival", effective_on__range=(start,end)).values("person_id").distinct().count()
+    return {"prayer":prayer,"arrival":arrivals,"start":start.isoformat(),"end":end.isoformat()}
+
+
 def _population(p, day, branch):
     church = Scope("church", p.tenant_id)
     full = permission_tuple_exists(p, church, "report.view")
@@ -206,7 +240,8 @@ def _demographic_summary(p, day=None, *, branch="church", state="active", prayer
            "selected_total": selected.count(),
            "filters": {"gender": gender, "age_min": age_min, "age_max": age_max, "new_believer": new_believer},
            "missing_state": people.count() - valid_states.values("person_id").distinct().count(),
-           "gender": None, "ages": None, "new_believers": None, "prayer": None}
+           "gender": None, "ages": None, "new_believers": None, "prayer": None,
+           "new_intake": new_intake_counts(p, active, day, authority, prayer_start, prayer_end)}
     if permission_tuple_exists(p, authority, "person.view", "identity"):
         ids = set(selected.values_list("pk", flat=True))
         genders = _field_values(p, selected, day, "gender")
@@ -306,9 +341,19 @@ def _cp_overview(p, day=None):
         person_id__in=conflicts(cp))
     counts = dict(rows.values("branch_id").annotate(n=Count("person_id", distinct=True))
                   .values_list("branch_id", "n"))
+    care = care_affiliations(p,day,CpMembership,"branch_id",ids)
+    source_counts = {}
+    for unit in permitted:
+        if unit.pk not in ids:
+            continue
+        authority = church if full else Scope("unit",unit.pk)
+        unit_people = Person.objects.filter(tenant_id=p.tenant_id,pk__in=rows.filter(branch_id=unit.pk).values("person_id"))
+        source_counts[unit.pk] = new_intake_counts(p,unit_people,day,authority)
     output = {"as_of": day.isoformat(), "partial_scope": not full,
               "branches": [{"id": unit.pk, "current_name": unit.name,
-                            "active_count": counts.get(unit.pk, 0) if unit.pk in ids else None}
+                            "active_count": counts.get(unit.pk, 0) if unit.pk in ids else None,
+                            "inactive_care_count": len(care[unit.pk]) if unit.pk in ids and permission_tuple_exists(p,church if full else Scope("unit",unit.pk),"audit.view","history") else None,
+                            "new_intake": source_counts.get(unit.pk)}
                            for unit in permitted if unit.pk in ids or unit.pk in history_unknown],
               "church_active": None, "outside_active": None, "difference": None,
               "reconciled": None, "complete": None, "warnings": []}
@@ -421,6 +466,7 @@ def _bn_overview(p, day=None, *, state="active", gender="", age_min=None, age_ma
         by_kind[key] = by_kind.get(key, 0) + 1
     ambiguous = {key for key, n in by_kind.items() if n > 1}
     rows = []
+    care = care_affiliations(p,day,BnMembership,"department_id",known)
     counted_primary, counted_supplement = set(), set()
     incomplete = bool(unknown)
     for unit in permitted:
@@ -480,6 +526,7 @@ def _bn_overview(p, day=None, *, state="active", gender="", age_min=None, age_ma
         incomplete |= not complete
         rows.append({"id": unit.pk, "current_name": unit.name, "members": len(people),
             "primary": len(primary), "supplement": len(supplement),
+            "inactive_care_count": len(care[unit.pk]) if permission_tuple_exists(p,church if full else Scope("unit",unit.pk),"audit.view","history") else None,
             "groups": [{"id": g.pk, "current_name": g.name,
                         "members": counts.get(g.pk) if g.pk in group_known else None}
                        for g in groups if g.pk in group_known or g.pk in group_unknown],
@@ -1215,7 +1262,7 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
         if (unit and unit_history) or (unit is None and church_history):
             d = permitted(lambda:_population_summary(p,day,branch=branch))
             if d is not None:
-                rows = metrics(d,[("total","Tín Hữu chính thức"),("missing_state","Thiếu trạng thái")])
+                rows = metrics(d,[("total","Tổng hồ sơ Tín Hữu (lưu trữ)"),("missing_state","Thiếu trạng thái")])
                 rows += metrics(d["states"],[("active","Đang sinh hoạt"),("inactive","Ngưng sinh hoạt"),("deceased","Qua đời")])
                 add("Tín Hữu",d,rows)
                 if group in ("all","Tín Hữu") and population_detail_allowed(p,selection,day):
@@ -1233,15 +1280,22 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
                     rows += metrics(d["new_believers"],[("count","Tín Hữu mới tin Chúa"),("unknown_history","Thiếu lịch sử phân loại")])
                 if d["prayer"] is not None:
                     rows += metrics(d["prayer"],[("count","Cầu nguyện tin Chúa trong kỳ"),("unknown_history","Thiếu lịch sử ngày cầu nguyện")])
-                add("Nhân khẩu và mới tin Chúa",d,rows)
+                new = d["new_intake"]
+                rows += metrics(new,[("prayer","Mới cầu nguyện tin Chúa — đang sinh hoạt"),("arrival","Mới chuyển đến — đã ghi nhận nguồn, đang sinh hoạt")])
+                add("Nhân khẩu và mới tin Chúa",d,rows,note="Kỳ tín hữu mới: "+new["start"]+" – "+new["end"]+".")
     if not outside and unit is None and group in ("all","Chi Phái"):
         # A church viewer needs the separate history grant for old totals.
         d = permitted(lambda:_cp_overview(p,day)) if church_history else None
         if d is not None:
-            rows = [metric(row["current_name"],row["active_count"]) for row in d["branches"]]
+            rows = []
+            for row in d["branches"]:
+                label=row["current_name"]
+                rows += [metric(label+" — Đang sinh hoạt",row["active_count"]),metric(label+" — Ngưng sinh hoạt (chăm sóc)",row["inactive_care_count"])]
+                if row["new_intake"] is not None:
+                    rows += [metric(label+" — "+title,row["new_intake"][key]) for key,title in (("prayer","Mới cầu nguyện tin Chúa"),("arrival","Mới chuyển đến (đã ghi nhận nguồn)"))]
             if not d["partial_scope"]:
                 rows += metrics(d,[("church_active","Đang sinh hoạt HT"),("outside_active","Ngoài Chi Phái"),("difference","Chênh lệch đối chiếu")])
-            add("Chi Phái",d,rows,note="Đang sinh hoạt; tên đơn vị hiện tại.")
+            add("Chi Phái",d,rows,note="Danh bạ chỉ đang sinh hoạt. Tín hữu mới từ đầu năm tới ngày thống kê; số ngưng sinh hoạt dùng lịch sử riêng.")
             links=[membership_link("cp",row["id"],row["current_name"],row["active_count"]) for row in d["branches"]]
             if not d["partial_scope"]:
                 links.append(membership_link("cp","outside","Ngoài Chi Phái",d["outside_active"]))
@@ -1253,7 +1307,7 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
             for row in d["departments"]:
                 label=row["current_name"]
                 rows += [metric(label+" — "+title,row.get(key)) for key,title in (
-                    ("members","Ban viên"),("primary","Ban chính"),("supplement","Bổ sung"),("unassigned","Chưa phân Ban con"),("unknown_group","Thiếu lịch sử Ban con"))]
+                    ("members","Ban viên theo bộ lọc"),("primary","Ban chính"),("supplement","Bổ sung"),("unassigned","Chưa phân Ban con"),("unknown_group","Thiếu lịch sử Ban con"),("inactive_care_count","Ngưng sinh hoạt (chăm sóc)"))]
                 rows += [metric(label+" / "+g["current_name"],g["members"]) for g in row["groups"]]
             if not d["partial_scope"]:
                 rows += metrics(d,[("church_total","Tín Hữu HT đang sinh hoạt"),("primary_total","Ban chính theo tuổi"),("supplement_total","Phụ Nữ bổ sung"),("unclassified","Chưa phân Ban chính")])

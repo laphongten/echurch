@@ -800,3 +800,12 @@ Ngày 04/12/2026 — D-094/D-095/D-096 đã được chủ dự án phê duyệt
 **Bàn giao thiết kế D-099–D-104 (04/12/2026):** OPEN-SRS-01 nguyên tắc D-095 đã có chính sách thiết kế D-100; OPEN-SRS-04/05 đã có baseline thông số/chính sách D-099–D-104 tại [ARCHITECTURE](ARCHITECTURE.md#asd-017--chính-sách-và-thông-số-đã-duyệt-theo-d-095d-096). Các ghi chú đề xuất/chưa duyệt phía trên là lịch sử trước quyết định. Giữ cổng xác minh năng lực môi trường, nghĩa vụ pháp lý và tiêu chí kiểm chứng trước triển khai tương ứng/production; không coi đã chạy kiểm thử hoặc đạt SLA. Không thay 72 FR/NFR hoặc 479 mã TC đã nghiệm thu D-097.
 
 **Điều chỉnh mốc kiểm chứng D-105:** bỏ khảo sát E-ASD-01/E-ASD-02 khỏi điều kiện chặn thiết kế/phát triển; không đổi FR/NFR, TC hoặc nghiệp vụ thu chi nội bộ. Baseline D-099–D-104 giữ nguyên; kiểm chứng vận hành ở mốc phù hợp trước hành động phụ thuộc có rủi ro/production. Không yêu cầu xác nhận thêm thông tin khảo sát đã bỏ.
+
+## Bổ sung yêu cầu theo D-123
+
+Áp dụng các FR-TH/CP/BN liên quan danh bạ, lịch sử và thống kê hiện có, không thay đổi mã baseline.
+
+- Với người Đang sinh hoạt A, Ngưng sinh hoạt B và Qua đời C cùng đơn vị, tổng/danh bạ hiện hành = 1 (A), không phải 3; B có thể tra cứu qua thống kê Ngưng sinh hoạt riêng, C qua kho lịch sử; gia đình hiện hành có ít nhất một tín hữu đang sinh hoạt, tính mã gia đình duy nhất.
+- B duy trì liên kết lịch sử với tổ chức tại thời điểm ngưng; nếu đã rời Ban X trước khi ngưng, không tính B tại X; nếu cùng lúc thuộc Ban Y và Z, tính một lần mỗi ban nhưng chỉ một lần cấp HT. Khi B sinh hoạt trở lại, không còn trong thống kê ngưng; tránh đếm trùng, giữ đầy đủ lịch sử.
+- Danh sách tín hữu mới của Chi Phái dùng nguồn ngày cầu nguyện tin Chúa và ngày chuyển đến được ghi nhận rõ từ Hội Thánh; lọc trạng thái đang sinh hoạt và quan hệ Chi Phái tại mốc, đếm ID duy nhất theo nguồn trong kỳ. Hồ sơ mới nhập không có bằng chứng nguồn chuyển đến không được tính là mới chuyển đến. Giao diện hiển thị hai ô độc lập, ghi kỳ; click chỉ số truy xuất danh sách tương ứng theo quyền. Tách khỏi phân loại mới tin Chúa đang theo dõi D-038.
+- Kiểm chứng tính nhất quán giữa card, bảng, bộ lọc, xuất dữ liệu và nguồn backend; không lộ hồ sơ hay số liệu ngoài phạm vi tenant/quyền, không sửa quyền truy cập hoặc xóa hồ sơ khi thay đổi trạng thái.
