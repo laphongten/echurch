@@ -2,7 +2,7 @@
 {% block title %}Tín Hữu — eChurch.space{% endblock %}
 {% block content %}
 <section class="panel">
-<div class="page-heading"><div><h1>Tín Hữu</h1><p class="muted">Danh sách và hồ sơ tín hữu của Hội Thánh</p></div>{% if can_create and not filter_error %}<a class="button-link primary" href="{% url 'person_create' %}">+ Thêm Tín Hữu</a>{% endif %}</div>
+<div class="page-heading"><div><h1>{% if state == 'active' %}Danh bạ Tín Hữu{% else %}Kho hồ sơ Tín Hữu{% endif %}</h1><p class="muted">{% if state == 'active' %}Chỉ tính tín hữu đang sinh hoạt.{% else %}Tra cứu riêng hồ sơ lịch sử, không tính vào danh bạ hiện hành.{% endif %}</p></div>{% if can_create and not filter_error %}<a class="button-link primary" href="{% url 'person_create' %}">+ Thêm Tín Hữu</a>{% endif %}</div>
 {% if filter_error %}<p role="alert">{{ filter_error }}</p><p><a href="{% url 'people_list' %}">Đặt lại bộ lọc</a></p>{% else %}
 {% if partial_scope %}<p>Danh sách trong phạm vi Chi Phái được cấp quyền.</p>{% endif %}
 <div class="toolbar">{% if can_bulk_cp %}<a class="button-link" href="{% url 'people_chi_phai_bulk' %}?{{ filter_query }}&amp;page={{ page.number }}">Phân bổ Chi Phái hàng loạt</a>{% endif %}
@@ -24,7 +24,7 @@
 {% if can_export %}<form method="post" action="{% url 'people_export' %}">{% csrf_token %}
 {% for key,value in filters.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
 <button>Xuất Excel theo bộ lọc và quyền</button></form>{% endif %}
-<p class="muted"><strong>{{ page.paginator.count }}</strong> Tín Hữu trong phạm vi bộ lọc và quyền.</p>
+<p class="muted"><strong>{{ page.paginator.count }}</strong> {% if state == 'active' %}Tín hữu đang sinh hoạt{% else %}hồ sơ lưu trữ{% endif %} trong phạm vi bộ lọc và quyền.</p>
 <div class="table-wrap" tabindex="0" role="region" aria-label="Danh sách Tín Hữu"><table><thead><tr><th>Mã Tín Hữu</th><th>Họ tên</th><th>Giới tính</th><th>Tuổi</th><th>Trạng thái</th><th>Chi Phái</th><th>Ban Ngành</th>{% if show_contact %}<th>Địa chỉ</th><th>Điện thoại</th>{% endif %}{% if show_spiritual %}<th>Mới tin Chúa</th>{% endif %}</tr></thead>
 <tbody>{% for p in page.object_list %}<tr><td>{{ p.member_code }}</td><td><a href="{% url 'person_detail' p.pk %}">{{ p.full_name }}</a></td><td>{{ p.gender }}</td><td>{{ p.age|default_if_none:"Chưa khai báo" }}</td><td>{{ p.state }}</td><td>{{ p.branch_name|default_if_none:"—" }}</td><td>{{ p.departments|default_if_none:"—" }}</td>{% if show_contact %}<td>{{ p.address|default:"Ngoài phạm vi" }}</td><td>{{ p.phone|default:"Ngoài phạm vi" }}</td>{% endif %}{% if show_spiritual %}<td>{{ p.new_believer|default:"Ngoài phạm vi" }}</td>{% endif %}</tr>{% empty %}<tr><td colspan="10">Không có Tín Hữu phù hợp.</td></tr>{% endfor %}</tbody></table></div>
 <p>Thông tin Ban Ngành chỉ gồm các Ban được phép xem.</p>
