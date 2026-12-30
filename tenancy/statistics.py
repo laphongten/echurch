@@ -1085,23 +1085,7 @@ def membership_detail(p, day, *, kind, selection, state="active", metric="member
     if not membership_detail_allowed(p,day,kind,selection,new_believer=new_believer):
         raise PermissionDenied()
     filters=dict(gender=gender,age_min=age_min,age_max=age_max,new_believer=new_believer)
-    if metric=="care":
-        if kind not in ("cp","bn") or selection=="outside" or state!="inactive" or subgroup is not None or gender or age_min is not None or age_max is not None or new_believer:
-            raise ValidationError("Danh sách chăm sóc chỉ gồm hồ sơ ngưng sinh hoạt.")
-        from .models import BnMembership
-        unit_id=int(selection)
-        church=Scope("church",p.tenant_id)
-        full=all(permission_tuple_exists(p,church,a) for a in ("report.view","org.view"))
-        authority=church if full else Scope("unit",unit_id)
-        if not permission_tuple_exists(p,authority,"audit.view","history"):
-            raise PermissionDenied()
-        unit=OrganizationUnit.objects.get(pk=unit_id,tenant_id=p.tenant_id,kind=kind)
-        model,field=(CpMembership,"branch_id") if kind=="cp" else (BnMembership,"department_id")
-        ids=care_affiliations(p,day,model,field,{unit_id})[unit_id]
-        people=Person.objects.filter(tenant_id=p.tenant_id,pk__in=ids)
-        count=len(ids)
-        label=unit.name+" — Ngưng sinh hoạt (chăm sóc)"
-    elif kind=="cp":
+    if kind=="cp":
         if metric!="members" or subgroup is not None or state!="active" or gender or age_min is not None or age_max is not None or new_believer:
             raise ValidationError("Chi tiết Chi Phái dùng số đang sinh hoạt.")
         data=_cp_overview(p,day)
@@ -1313,7 +1297,6 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
                 rows += metrics(d,[("church_active","Đang sinh hoạt HT"),("outside_active","Ngoài Chi Phái"),("difference","Chênh lệch đối chiếu")])
             add("Chi Phái",d,rows,note="Danh bạ chỉ đang sinh hoạt. Tín hữu mới từ đầu năm tới ngày thống kê; số ngưng sinh hoạt dùng lịch sử riêng.")
             links=[membership_link("cp",row["id"],row["current_name"],row["active_count"]) for row in d["branches"]]
-            links += [membership_link("cp",row["id"],row["current_name"]+" — Ngưng sinh hoạt (chăm sóc)",row.get("inactive_care_count"),metric="care",state="inactive") for row in d["branches"]]
             if not d["partial_scope"]:
                 links.append(membership_link("cp","outside","Ngoài Chi Phái",d["outside_active"]))
             sections[-1]["membership_links"]=[link for link in links if link]
@@ -1331,7 +1314,6 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
             add("Ban Ngành và Ban con",d,rows)
             links=[]
             for row in d["departments"]:
-                links.append(membership_link("bn",row["id"],row["current_name"]+" — Ngưng sinh hoạt (chăm sóc)",row.get("inactive_care_count"),metric="care",state="inactive"))
                 for key,title in (("members","Ban viên"),("primary","Ban chính"),("supplement","Bổ sung"),("unassigned","Chưa phân Ban con")):
                     if key=="unassigned" and historical:
                         continue
