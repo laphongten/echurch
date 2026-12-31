@@ -1,33 +1,79 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Tổng quan Hội Thánh — eChurch.space{% endblock %}
 {% block content %}
-<div class="page-heading"><div><p class="eyebrow">TRANG QUẢN LÝ</p><h1>Tổng quan Hội Thánh</h1><p class="muted">{{ church }} · Xin chào, {{ account }}</p></div>{% if can_reports %}<a class="button-link primary" href="{% url 'reports' %}">Tổng quan và báo cáo</a>{% endif %}</div>
-{% if ui.metrics %}<section class="dashboard-section"><h2>Tình hình tín hữu</h2><p class="muted">Số liệu hiện tại từ báo cáo Hội Thánh.</p><div class="metric-grid">{% for metric in ui.metrics %}<div class="metric-card"><span>{{ metric.label }}</span><strong>{{ metric.value }}</strong></div>{% endfor %}</div></section>{% endif %}
-<section class="dashboard-section"><h2>Quản lý Hội Thánh</h2><p class="muted">Chọn chức năng bạn muốn làm việc.</p>
-<div class="dashboard-grid">
-{% if can_people %}<a class="module-card" href="{% url 'people_list' %}"><span class="module-icon">◎</span><strong>Tín Hữu</strong><span>Danh sách, tìm kiếm và hồ sơ tín hữu</span><b>Quản lý tín hữu →</b></a>{% endif %}
-{% if ui.families %}<a class="module-card" href="{% url 'families' %}"><span class="module-icon">◇</span><strong>Gia đình</strong><span>Hồ sơ và thành viên gia đình</span><b>Xem gia đình →</b></a>{% endif %}
-{% if ui.cp %}<a class="module-card" href="{% url 'organization_units' %}?kind=cp"><span class="module-icon">▤</span><strong>Chi Phái</strong><span>Danh sách chi phái và thành viên</span><b>Quản lý chi phái →</b></a>{% endif %}
-{% if ui.bn %}<a class="module-card" href="{% url 'organization_units' %}?kind=bn"><span class="module-icon">▦</span><strong>Ban Ngành</strong><span>Thành viên, Ban con và điều hành</span><b>Quản lý ban ngành →</b></a>{% endif %}
-{% if ui.bases %}<a class="module-card" href="{% url 'organization_units' %}?kind=bases"><span class="module-icon">⌂</span><strong>Hội Nhánh / Điểm Nhóm</strong><span>Các cơ sở trực thuộc Hội Thánh</span><b>Xem cơ sở →</b></a>{% endif %}
-{% if can_units %}<a class="module-card" href="{% url 'organization_units' %}"><span class="module-icon">▦</span><strong>Cơ cấu tổ chức</strong><span>Tất cả đơn vị trong phạm vi quản lý</span><b>Xem danh sách →</b></a>{% endif %}
-{% if can_ministry %}<a class="module-card" href="{% url 'ministry' %}"><span class="module-icon">✚</span><strong>Mục vụ</strong><span>Quản nhiệm, phụ tá và nhân sự</span><b>Xem mục vụ →</b></a>{% endif %}
-{% if can_leadership %}<a class="module-card" href="{% url 'leadership' %}"><span class="module-icon">≡</span><strong>Ban Chấp Sự / Ban Trị Sự</strong><span>Chức danh và nhiệm kỳ</span><b>Xem nhân sự →</b></a>{% endif %}
-{% if can_manage or can_org or can_units or can_finance_settings %}<a class="module-card" href="{% url 'church_profile' %}"><span class="module-icon">⚙</span><strong>Thiết lập</strong><span>Thông tin Hội Thánh và cấu hình</span><b>Mở thiết lập →</b></a>{% endif %}
-</div></section>
-{% if can_finance_reports or can_finance_entries or can_finance_periods or can_finance_adjustments or can_finance_transfers %}
-<section class="panel dashboard-section"><div class="page-heading"><div><h2>Tài chính</h2><p class="muted">Quản lý quỹ, ghi thu–chi và xem số dư.</p></div>{% if can_finance_entries %}<a class="button-link primary" href="{% url 'finance_entry_funds' %}">+ Ghi thu–chi</a>{% endif %}</div>
-<div class="action-grid">
-{% if can_finance_reports %}<a href="{% url 'finance_overview' %}">Tổng hợp thu–chi và số dư →</a>{% endif %}
-{% if can_finance_periods %}<a href="{% url 'finance_period_funds' %}">Khóa / mở kỳ tài chính →</a>{% endif %}
-{% if can_finance_adjustments %}<a href="{% url 'finance_adjustment_funds' %}">Điều chỉnh số dư →</a>{% endif %}
-{% if can_finance_transfers %}<a href="{% url 'finance_transfer_funds' %}">Chuyển quỹ / quyết toán →</a>{% endif %}
-</div></section>{% endif %}
-{% if cp_move_units or cp_history_units or can_age_history or can_audit %}<section class="panel dashboard-section"><h2>Công việc và lịch sử</h2><div class="action-grid">
-{% for id,name in cp_move_units %}<a href="{% url 'scoped_cp_move' id %}">Phân bổ Tín Hữu — {{ name }}</a>{% endfor %}
-{% for id,name in cp_history_units %}<a href="{% url 'cp_history_list' id %}">Lịch sử thành viên — {{ name }}</a>{% endfor %}
-{% if can_age_history %}<a href="{% url 'church_age_history' %}">Tiễn–Đón: kết quả và lịch sử Hội Thánh</a>{% endif %}
-{% if can_audit %}<a href="{% url 'access_audit' %}">Nhật ký quản trị</a>{% endif %}
-</div></section>{% endif %}
-<section class="dashboard-section"><a href="{% url 'profile' %}">Tài khoản cá nhân</a></section>
+<div class="page-heading home-heading"><h1>Tổng quan</h1><span class="dashboard-date">Dữ liệu đến {{ home_v5.as_of|date:"d/m/Y" }}</span></div>
+<div class="home-v5" data-home-preferences="{{ home_v5.preference_key }}">
+  <section class="panel home-v5-shortcuts" aria-labelledby="home-shortcut-title">
+    <div class="home-v5-head"><h2 id="home-shortcut-title">Truy cập nhanh</h2><button type="button" class="secondary home-v5-text-button" id="home-edit-shortcuts" hidden>Tùy chỉnh</button></div>
+    <nav class="home-v5-shortcut-grid" aria-label="Truy cập nhanh" id="home-shortcuts">
+      {% for item in home_v5.slots %}{% if item %}
+      <a href="{{ item.url }}" data-shortcut-key="{{ item.key }}" title="{{ item.title }}" class="home-v5-shortcut">
+        <span class="home-v5-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ item.icon }}"/></svg></span><span>{{ item.label }}</span>
+      </a>{% else %}<span class="home-v5-vacant" aria-hidden="true"></span>{% endif %}{% endfor %}
+    </nav>
+    <p class="muted home-v5-note" id="home-shortcut-status" role="status" aria-live="polite"></p>
+  </section>
+  <section class="panel home-v5-summary" aria-labelledby="home-summary-title">
+    <div class="home-v5-head"><h2 id="home-summary-title">Tổng quan Hội Thánh</h2></div>
+    <div class="home-v5-metrics">
+      {% for metric in home_v5.metrics %}<a class="home-v5-metric" href="{{ metric.url }}"><div><span>{{ metric.label }}</span><strong>{{ metric.value }}</strong>{% if metric.scope %}<small>{{ metric.scope }}</small>{% endif %}</div><span class="home-v5-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ metric.icon }}"/></svg></span></a>{% empty %}<p class="muted">Chưa có chỉ số trong phạm vi được phép xem.</p>{% endfor %}
+    </div>
+    {% if can_units or can_reports %}<div class="home-v5-links">{% if can_units %}<a href="{% url 'organization_units' %}">Cơ cấu tổ chức</a>{% endif %}{% if can_reports %}<a href="{% url 'reports' %}">Tổng quan và báo cáo</a>{% endif %}</div>{% endif %}
+  </section>
+  <section class="panel home-v5-profile" aria-labelledby="home-profile-title">
+    <div class="home-v5-head"><h2 id="home-profile-title">Thông tin Hội Thánh</h2></div>
+    <dl class="home-v5-fields">
+      <div><dt>Tên Hội Thánh</dt><dd>{{ church }}</dd></div>
+      {% if home_v5.profile %}
+      <div><dt>Địa chỉ</dt><dd>{{ home_v5.profile.address|default:"Chưa cập nhật" }}</dd></div>
+      {% if can_ministry %}<div><dt>Mục sư quản nhiệm</dt><dd>{{ home_v5.profile.pastor|default:"Chưa cập nhật" }}</dd></div>{% endif %}
+      <div><dt>Số điện thoại liên hệ</dt><dd>{{ home_v5.profile.phone|default:"Chưa cập nhật" }}</dd></div>
+      {% if home_v5.profile.email %}<div><dt>Email liên hệ</dt><dd>{{ home_v5.profile.email }}</dd></div>{% endif %}
+      {% if home_v5.profile.website %}<div><dt>Website</dt><dd>{{ home_v5.profile.website }}</dd></div>{% endif %}
+      {% endif %}
+    </dl>
+    {% if home_v5.form %}
+    <details class="home-v5-edit-profile"{% if home_v5.form.errors %} open{% endif %}><summary>Chỉnh sửa thông tin</summary>
+      <form method="post" action="{% url 'home_profile' %}">{% csrf_token %}{{ home_v5.form.as_p }}<button type="submit">Lưu thông tin</button></form>
+    </details>
+    {% elif home_v5.profile %}<a href="{% url 'church_profile' %}">Xem hồ sơ Hội Thánh</a>{% endif %}
+  </section>
+  <section class="panel home-v5-work" aria-labelledby="home-work-title">
+    <div class="home-v5-head"><h2 id="home-work-title">Công việc cần xử lý</h2><a href="{% url 'home_work' %}">Xem tất cả</a></div>
+    <div class="home-v5-list">
+      {% for group in home_v5.work %}{% include "accounts/home_work_row.html" %}{% empty %}
+      <p class="home-v5-empty">{% if home_v5.has_work_sources %}Không có công việc cần xử lý trong các nguồn đã kết nối.{% else %}Chưa có nguồn công việc trong phạm vi được phép xem.{% endif %}</p>
+      {% endfor %}
+    </div>
+    {% if cp_move_units or cp_history_units or can_age_history or can_audit or can_finance_periods or can_finance_adjustments or can_finance_transfers %}
+    <details class="home-v5-tools"><summary>Công cụ nghiệp vụ</summary>
+      <div class="home-v5-links">
+      {% for id,name in cp_move_units %}<a href="{% url 'scoped_cp_move' id %}">Phân bổ Tín Hữu — {{ name }}</a>{% endfor %}
+      {% for id,name in cp_history_units %}<a href="{% url 'cp_history_list' id %}">Lịch sử thành viên — {{ name }}</a>{% endfor %}
+      {% if can_age_history %}<a href="{% url 'church_age_history' %}">Tiễn–Đón: kết quả và lịch sử Hội Thánh</a>{% endif %}
+      {% if can_audit %}<a href="{% url 'access_audit' %}">Nhật ký quản trị</a>{% endif %}
+      {% if can_finance_periods %}<a href="{% url 'finance_period_funds' %}">Khóa / mở kỳ tài chính</a>{% endif %}
+      {% if can_finance_adjustments %}<a href="{% url 'finance_adjustment_funds' %}">Điều chỉnh số dư</a>{% endif %}
+      {% if can_finance_transfers %}<a href="{% url 'finance_transfer_funds' %}">Chuyển quỹ / quyết toán</a>{% endif %}
+      </div>
+    </details>{% endif %}
+  </section>
+  <section class="panel home-v5-events" id="home-events" aria-labelledby="home-events-title" tabindex="-1">
+    <div class="home-v5-head"><h2 id="home-events-title">Sự kiện sắp tới</h2></div>
+    <p class="home-v5-empty">Chưa kết nối nguồn Lịch Hội Thánh.</p>
+  </section>
+  <section class="panel home-v5-recent" aria-labelledby="home-recent-title">
+    <div class="home-v5-head"><h2 id="home-recent-title">Hoạt động gần đây</h2>{% if home_v5.activity_available %}<a href="{% url 'home_changes' %}">Xem biến động</a>{% endif %}</div>
+    <div class="home-v5-list">{% for activity in home_v5.activities %}{% include "accounts/home_activity_row.html" %}{% empty %}<p class="home-v5-empty">{% if home_v5.activity_available %}Chưa có hoạt động tín hữu trong nguồn được phép xem.{% else %}Chưa có nguồn nhật ký nghiệp vụ trong phạm vi được phép xem.{% endif %}</p>{% endfor %}</div>
+  </section>
+</div>
+<dialog class="home-v5-editor" id="home-shortcut-editor" aria-labelledby="home-shortcut-editor-title">
+  <div class="home-v5-head"><h2 id="home-shortcut-editor-title">Tùy chỉnh truy cập nhanh</h2><button type="button" data-shortcut-cancel aria-label="Đóng tùy chỉnh">×</button></div>
+  <p class="muted">Tối đa 10 chức năng. Cấu hình được lưu riêng theo tài khoản và Hội Thánh trên trình duyệt này.</p>
+  <div id="home-shortcut-editor-rows"></div>
+  <div class="home-v5-dialog-actions"><button type="button" class="secondary" data-shortcut-default>Khôi phục mặc định</button><button type="button" class="secondary" data-shortcut-cancel>Hủy</button><button type="button" data-shortcut-save>Lưu</button></div>
+</dialog>
+{% include "accounts/home_sidebar.html" %}
+<script src="{% static 'accounts/home-v5.js' %}" defer></script>
 {% endblock %}

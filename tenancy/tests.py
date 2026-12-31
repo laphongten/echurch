@@ -30,6 +30,14 @@ def check_browser_settings(case, pages, expected=None):
 
     if os.environ.get("GITHUB_ACTIONS") != "true" and os.environ.get("ECHURCH_BROWSER_CHECK") != "1":
         return
+    # The v4 workspace has a white header; registration and platform pages
+    # retain the green header. Expectations come from the tested page, not
+    # from whichever shell the response happens to render.
+    workspace_headers = {
+        "U01-error": False, "U02": False,
+        "U03": True, "U04": True, "U05": True, "U06-preview": True,
+        "U07": True, "U08": True, "U09-preview": True, "U10": True,
+    }
     driver = shutil.which("chromedriver")
     if not driver and os.environ.get("CHROMEWEBDRIVER"):
         driver = str(Path(os.environ["CHROMEWEBDRIVER"]) / "chromedriver")
@@ -88,12 +96,13 @@ def check_browser_settings(case, pages, expected=None):
                             rendered = script("""
                                 const root=document.documentElement, body=document.body;
                                 const main=document.querySelector('main');
-                                const header=document.querySelector('header');
+                                const header=document.querySelector('header.topbar');
                                 return {width:innerWidth, overflow:root.scrollWidth>innerWidth,
                                   lang:root.lang, heading:!!document.querySelector('h1'),
                                   main:!!main, text:body.innerText.replace(/\s+/g,' '),
                                   background:getComputedStyle(body).backgroundColor,
                                   header:header?getComputedStyle(header).backgroundColor:null,
+                                  workspaceHeader:!!header && header.classList.contains('workspace-topbar'),
                                   error:!!document.querySelector('#id_address_error'),
                                   smallButtons:[...document.querySelectorAll('button')].filter(e=>
                                     e.getBoundingClientRect().width>0 && e.getBoundingClientRect().height>0 &&
@@ -105,8 +114,11 @@ def check_browser_settings(case, pages, expected=None):
                                 case.assertEqual(rendered["lang"],"vi")
                                 case.assertTrue(rendered["heading"] and rendered["main"])
                                 case.assertEqual(rendered["background"],"rgb(255, 255, 255)")
-                                if rendered["header"] is not None:
-                                    case.assertEqual(rendered["header"],"rgb(2, 82, 69)")
+                                case.assertIn(name,workspace_headers,"Missing header expectation")
+                                workspace_header=workspace_headers[name]
+                                case.assertEqual(rendered["workspaceHeader"],workspace_header)
+                                case.assertEqual(rendered["header"],
+                                    "rgb(255, 255, 255)" if workspace_header else "rgb(2, 82, 69)")
                                 case.assertEqual(rendered["smallButtons"],0)
                                 if name=="U01-error":
                                     case.assertTrue(rendered["error"])
@@ -121,6 +133,17 @@ def check_browser_settings(case, pages, expected=None):
                                 case.assertTrue(focus[0] and focus[1],f"{name} keyboard focus")
                                 case.assertGreaterEqual(focus[2],3)
                                 case.assertIn(focus[3],["rgb(2, 82, 69)","rgb(255, 255, 255)"])
+                                # Verify the next keyboard target on the header itself,
+                                # with an outline and brand text contrasting its surface.
+                                tab()
+                                brand=script("""const e=document.activeElement;
+                                  const style=getComputedStyle(e);
+                                  return [e.matches('header.topbar .brand'),e.matches(':focus-visible'),
+                                    parseFloat(style.outlineWidth),style.outlineColor,style.color];""")
+                                header_foreground="rgb(2, 82, 69)" if workspace_header else "rgb(255, 255, 255)"
+                                case.assertTrue(brand[0] and brand[1],f"{name} header keyboard focus")
+                                case.assertGreaterEqual(brand[2],3)
+                                case.assertEqual(brand[3:], [header_foreground,header_foreground])
                             continue
                         rendered = script("""
                             const rgb = e => getComputedStyle(e).backgroundColor;
@@ -137,7 +160,7 @@ def check_browser_settings(case, pages, expected=None):
                         case.assertEqual(rendered["width"],width)
                         case.assertFalse(rendered["overflow"],f"{name} overflow at {width}px")
                         case.assertEqual((rendered["background"],rendered["surface"],rendered["header"]),
-                            ("rgb(255, 255, 255)","rgb(255, 255, 255)","rgb(2, 82, 69)"))
+                            ("rgb(255, 255, 255)","rgb(255, 255, 255)","rgb(255, 255, 255)"))
                         case.assertEqual(rendered["padding"],"16px" if width<600 else "24px")
                         case.assertEqual(rendered["tabs"],["Hội Thánh","Ban Ngành","Tài Chính","Phân quyền"])
                         case.assertEqual(rendered["active"],{"church":"Hội Thánh","departments":"Ban Ngành",
@@ -149,7 +172,7 @@ def check_browser_settings(case, pages, expected=None):
                         case.assertEqual(first,["skip-link",True,"rgb(2, 82, 69)","3px"])
                         tab()
                         brand=script("const e=document.activeElement;return [e.className,e.matches(':focus-visible'),getComputedStyle(e).outlineColor,getComputedStyle(e).outlineWidth];")
-                        case.assertEqual(brand,["brand",True,"rgb(255, 255, 255)","3px"])
+                        case.assertEqual(brand,["brand",True,"rgb(2, 82, 69)","3px"])
                         # The account menu and responsive sidebar precede the settings tabs.
                         # Verify actual sequential keyboard access without depending on link count.
                         for _ in range(40):
