@@ -8,7 +8,7 @@ Quyết định 31/12/2026. Bổ sung và ưu tiên áp dụng nếu quy định
 - Ban Thiếu niên: ngoài Chấp sự đặc trách và Ban Điều hành, bổ sung chức danh **Anh / Chị hướng dẫn** trong form Nhân sự điều hành. Chọn người hướng dẫn từ danh sách Hội Thánh; không giới hạn số lượng người giữ chức danh này, kể cả trong cùng nhiệm kỳ và qua nhiều lần ghi nhận.
 - Không tạo hai phân công trùng người và chức danh hướng dẫn có nhiệm kỳ chồng lấn. Có thể kết thúc nhiệm kỳ của từng người độc lập; không thay đổi quy định số lượng các chức danh điều hành khác.
 - Phân công nhân sự phục vụ không tự thêm người phục vụ vào danh sách thành viên theo độ tuổi, không đổi Ban ngành chính hoặc tình trạng sinh hoạt của người đó. Vẫn hiển thị nhân sự ngoài danh sách thành viên trong Nhân sự điều hành, lịch sử nhiệm kỳ và lựa chọn phân công chương trình.
-- Thiếu nhi, Thiếu niên: không hiển thị block thống kê hôn nhân (bao gồm độc thân). Khôi phục block Báp-têm bên cạnh Tân tín hữu; Thiếu nhi chỉ hiện “Các em chưa đến tuổi Báp-têm”, không có số liệu; Thiếu niên hiện số liệu mặc định theo thiết lập. Dữ liệu gốc cấp Hội Thánh giữ nguyên. Cao niên không thống kê hôn nhân.
+- Thiếu nhi, Thiếu niên: không hiển thị block thống kê hôn nhân (bao gồm độc thân). Khôi phục block Báp-têm bên cạnh Tân tín hữu; Thiếu nhi chỉ hiện “Các em chưa đến tuổi Báp-têm”, không có số liệu; Thiếu niên luôn hiển thị số liệu theo nghiệp vụ mặc định. Dữ liệu gốc cấp Hội Thánh giữ nguyên. Cao niên không thống kê hôn nhân.
 - Nhóm thống kê thành viên giữ Danh sách, Thực tế, Chưa sinh hoạt, Tỷ lệ = Thực tế / Danh sách, Giới tính và Sinh nhật tháng/quý. Độc thân thuộc nhóm Hôn nhân, không phải block riêng.
 
 ## Tiêu chí nghiệm thu
