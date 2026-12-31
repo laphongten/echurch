@@ -800,3 +800,22 @@ Ngày 04/12/2026 — D-094/D-095/D-096 đã được chủ dự án phê duyệt
 **Bàn giao thiết kế D-099–D-104 (04/12/2026):** OPEN-SRS-01 nguyên tắc D-095 đã có chính sách thiết kế D-100; OPEN-SRS-04/05 đã có baseline thông số/chính sách D-099–D-104 tại [ARCHITECTURE](ARCHITECTURE.md#asd-017--chính-sách-và-thông-số-đã-duyệt-theo-d-095d-096). Các ghi chú đề xuất/chưa duyệt phía trên là lịch sử trước quyết định. Giữ cổng xác minh năng lực môi trường, nghĩa vụ pháp lý và tiêu chí kiểm chứng trước triển khai tương ứng/production; không coi đã chạy kiểm thử hoặc đạt SLA. Không thay 72 FR/NFR hoặc 479 mã TC đã nghiệm thu D-097.
 
 **Điều chỉnh mốc kiểm chứng D-105:** bỏ khảo sát E-ASD-01/E-ASD-02 khỏi điều kiện chặn thiết kế/phát triển; không đổi FR/NFR, TC hoặc nghiệp vụ thu chi nội bộ. Baseline D-099–D-104 giữ nguyên; kiểm chứng vận hành ở mốc phù hợp trước hành động phụ thuộc có rủi ro/production. Không yêu cầu xác nhận thêm thông tin khảo sát đã bỏ.
+
+## Bổ sung brief Tín Hữu 15/12/2026 (D-123/D-124)
+
+Đặc tả ứng viên cho yêu cầu bổ sung [BA-02](BRD.md#bổ-sung-brief-tín-hữu-ngày-15122026-d-123d-124). Không tính vào 72 mã/479 TC baseline đã nghiệm thu; chưa cấp mã FR/TC chính thức, chưa thay đổi tiêu chí đã duyệt. Các trường hợp OPEN không được triển khai tự động trước khi chốt.
+
+| Nhóm / FR liên quan | Tiêu chí kiểm chứng bổ sung dự kiến |
+|---|---|
+| Danh bạ và Dashboard / FR-TH-01/05/14/15, FR-STAT-02/08/09 | Ba nội dung Tín Hữu, số liệu đúng phạm vi, không đếm trùng, không lịch phân công; giữ báo cáo khác, không mở quyền hồ sơ hoặc hiển thị công khai. |
+| Nhập gia đình / FR-TH-01/04/06/07/11/12/15, FR-CP-03 | Tạo/chọn đại diện, thêm nhiều người kèm quan hệ, kết thúc và nhập tiếp; chặn hai đại diện/hai liên kết hiện hành, kiểm tra trùng/tenant; không tạo người chưa tin Chúa; mặc định địa chỉ/CP từ đại diện khi xác nhận, ngoại lệ địa chỉ/CP và tuổi OPEN; giữ nhập cá nhân/Excel, tự phân Ban theo ngày sinh, cảnh báo khi thiếu. |
+| Phân loại và hoàn cảnh / FR-TH-01/13, FR-USR-04, FR-STAT-02 | Có danh mục nhận diện đúng brief sau khi chốt mô hình; Hoàn cảnh đặc biệt tùy chọn, HT bổ sung danh mục, không lộ qua danh sách/tìm kiếm/xuất ngoài quyền. OPEN số nhãn, quyền, điều kiện phân loại và thống kê. |
+| Trạng thái / FR-TH-02/05/14, FR-TH-15, FR-BCS-03 | Chỉ ba trạng thái; trường hợp chuyển đi không sinh hoạt sáu tháng xử lý theo mốc/căn cứ/cơ chế xác nhận còn OPEN; không coi thiếu điểm danh là ngưng; lưu ngày, lý do, lịch sử, cảnh báo chức vụ. |
+| Báp-têm / FR-TH-01/13/14, FR-STAT-02 | Chọn nhiều hồ sơ cùng HT theo ngày lễ, ghi nhận ngày Báp-têm một lần, kiểm tra trùng và lịch sử; tác động phân loại “chính thức” và Mới tin Chúa OPEN, không đổi tư cách tự động. |
+| Dâng Con / FR-TH-01/14 | Tạo mới trẻ có tùy chọn Dâng Con hoặc chọn trẻ có sẵn theo ngày; không tạo hồ sơ trùng, không tự suy trạng thái/tư cách. |
+| Hôn Phối / FR-TH-01/12/14/15 | Chọn hai người hoặc tiếp nhận người mới đủ điều kiện, xác nhận gia đình/đại diện/quan hệ, cập nhật tình trạng hôn nhân và lịch sử, không tự chuyển CP/BN; ngoại lệ người ngoài/không lập hồ sơ OPEN. |
+| Về với Chúa / FR-TH-02/05/14/15, FR-BCS-03 | Chọn người/ngày mất, chuyển Qua đời, bảo toàn hồ sơ và lịch sử, loại khỏi danh sách đang sinh hoạt, cảnh báo đại diện/chức vụ. |
+| Đề xuất Ban viên / FR-USR-04, FR-TH-06/11/12, FR-BN-02/07/09 | Ban gửi đề xuất có ghi chú; trước duyệt không có hồ sơ chính thức/số đếm/quyền; cấp HT có quyền xác minh và duyệt, chống trùng, phân Ban theo tuổi; chặn quyền/tenant sai. OPEN trường, quyền, vòng đời và giao diện; không thay quyền Ban con/Phụ Nữ. |
+| Thiết lập / FR-HT-03/06, FR-USR-02/04, FR-BN-04/06, FR-FIN-04/05 | Một nguồn cấu hình, kiểm quyền server; danh mục hoàn cảnh tại Tín Hữu. OPEN điều hướng theo phân hệ hay U11 tập trung. |
+
+Phụ thuộc D-124: chốt nghĩa tư cách/phân loại, ngày sinh/tuổi và ngoại lệ mặc định gia đình, dữ liệu sự kiện, sáu tháng, quyền thông tin đặc biệt/đề xuất, điều hướng/hiển thị. Sau đó mới cập nhật FR/TC chi tiết, ma trận quyền, kiến trúc/schema, UX và kế hoạch kiểm thử hồi quy; không sửa lịch sử nghiệm thu hoặc coi ứng viên là chức năng đã chạy.
