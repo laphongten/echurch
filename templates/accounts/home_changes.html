@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% load static %}
+{% block title %}Biến động tín hữu — eChurch.space{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>Biến động tín hữu</h1><a href="{% url 'home' %}">Tổng quan</a></div>
+<section class="panel">
+<p class="muted">Lịch sử đã ghi nhận của hồ sơ tín hữu chính thức hiện hành, theo quyền lịch sử cấp Hội Thánh. Không phải nhật ký kỹ thuật hoặc lịch sử toàn hệ thống.</p>
+<div class="home-v5-list">{% for activity in activities %}{% include "accounts/home_activity_row.html" %}{% empty %}<p class="home-v5-empty">Chưa có hoạt động.</p>{% endfor %}</div>
+<div class="home-v5-links">{% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">Trang trước</a>{% endif %}<span>Trang {{ page.number }} / {{ page.paginator.num_pages }}</span>{% if page.has_next %}<a href="?page={{ page.next_page_number }}">Trang sau</a>{% endif %}</div>
+</section>
+{% include "accounts/home_sidebar.html" %}<script src="{% static 'accounts/home-v5.js' %}" defer></script>
+{% endblock %}

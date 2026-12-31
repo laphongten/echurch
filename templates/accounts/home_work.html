@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% load static %}
+{% block title %}Công việc — eChurch.space{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>Công việc cần xử lý</h1><a href="{% url 'home' %}">Tổng quan</a></div>
+<section class="panel home-v5-work-page">
+  <form method="get" class="home-v5-filter"><label for="work-module">Module</label><select name="module" id="work-module"><option value="">Tất cả</option>{% for value,label in modules %}<option value="{{ value }}"{% if value == selected %} selected{% endif %}>{{ label }}</option>{% endfor %}</select><label for="work-timing">Thời hạn</label><select name="timing" id="work-timing"><option value="">Tất cả</option><option value="timed"{% if timing == "timed" %} selected{% endif %}>Có thời hạn nguồn</option><option value="untimed"{% if timing == "untimed" %} selected{% endif %}>Không có thời hạn nguồn</option></select><button>Áp dụng</button></form>
+  <p class="muted">Công việc từ các nguồn nghiệp vụ đã kết nối và trong quyền truy cập. Chỉ nhiệm kỳ có thời hạn theo nguồn; không tự suy ra quá hạn.</p>
+  <div class="home-v5-list">{% for group in groups %}<p class="home-v5-module">{{ group.module_label }}</p>{% include "accounts/home_work_row.html" %}{% empty %}<p class="home-v5-empty">{% if has_groups %}Không có nhóm phù hợp bộ lọc.{% else %}Không có công việc trong các nguồn được phép xem.{% endif %}</p>{% endfor %}</div>
+</section>
+{% include "accounts/home_sidebar.html" %}<script src="{% static 'accounts/home-v5.js' %}" defer></script>
+{% endblock %}

@@ -1,25 +1,40 @@
 {% extends "base.html" %}
-{% block title %}Tín Hữu — eChurch.space{% endblock %}
+{% load static %}
+{% block title %}Tín Hữu — eChurch.space<script src="{% static 'accounts/member-ui.js' %}" defer></script>
+{% endblock %}
 {% block content %}
 <section class="panel">
-<div class="page-heading"><div><h1>Tín Hữu</h1><p class="muted">Danh sách và hồ sơ tín hữu của Hội Thánh</p></div>{% if can_create and not filter_error %}<a class="button-link primary" href="{% url 'person_create' %}">+ Thêm Tín Hữu</a>{% endif %}</div>
+<div class="page-heading"><div><h1>Danh bạ Tín hữu</h1><p class="muted">Tìm kiếm và quản lý hồ sơ tín hữu</p></div>{% if can_create and not filter_error %}<a class="button-link primary" href="{% url 'person_create' %}">+ Thêm Tín Hữu</a>{% endif %}</div>
 {% if filter_error %}<p role="alert">{{ filter_error }}</p><p><a href="{% url 'people_list' %}">Đặt lại bộ lọc</a></p>{% else %}
 {% if partial_scope %}<p>Danh sách trong phạm vi Chi Phái được cấp quyền.</p>{% endif %}
 <div class="toolbar">{% if can_bulk_cp %}<a class="button-link" href="{% url 'people_chi_phai_bulk' %}?{{ filter_query }}&amp;page={{ page.number }}">Phân bổ Chi Phái hàng loạt</a>{% endif %}
 {% if can_external %}<a class="button-link" href="{% url 'external_people' %}">Hồ sơ bổ sung</a>{% endif %}
 {% if can_import %}<a class="button-link" href="{% url 'people_import' %}">Nhập Excel</a>{% endif %}</div>
-<form method="get" class="filter-form">
-{% if can_search %}<div class="field"><label for="q">Tên hoặc mã</label><input id="q" name="q" value="{{ query }}"></div>{% endif %}
-<div class="field"><label for="state">Trạng thái</label><select name="state" id="state"><option value="active" {% if state == "active" %}selected{% endif %}>Đang sinh hoạt</option><option value="inactive" {% if state == "inactive" %}selected{% endif %}>Ngưng sinh hoạt</option><option value="deceased" {% if state == "deceased" %}selected{% endif %}>Qua đời</option></select></div>
-{% if can_org %}<div class="field"><label for="branch">Chi Phái</label><select name="branch" id="branch"><option value="">Tất cả</option>{% if can_outside %}<option value="outside" {% if branch == "outside" %}selected{% endif %}>Ngoài Chi Phái</option>{% endif %}{% for id,name in branches %}<option value="{{ id }}" {% if branch == id|stringformat:"s" %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>{% endif %}
-{% if can_filter_identity %}
-<div class="field"><label for="gender">Giới tính</label><select id="gender" name="gender"><option value="">Tất cả</option><option value="male" {% if filters.gender == "male" %}selected{% endif %}>Nam</option><option value="female" {% if filters.gender == "female" %}selected{% endif %}>Nữ</option></select></div>
-<div class="field"><label for="age_min">Tuổi từ</label><input type="number" id="age_min" name="age_min" min="0" max="9999" value="{{ filters.age_min }}"></div>
-<div class="field"><label for="age_max">Tuổi đến</label><input type="number" id="age_max" name="age_max" min="0" max="9999" value="{{ filters.age_max }}"></div>
-{% endif %}
-{% if departments %}<div class="field"><label for="department">Ban Ngành</label><select id="department" name="department"><option value="">Tất cả</option>{% for id,name in departments %}<option value="{{ id }}" {% if filters.department == id|stringformat:"s" %}selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>{% endif %}
-{% if can_filter_spiritual %}<div class="field"><label for="new_believer">Mới tin Chúa</label><select id="new_believer" name="new_believer"><option value="">Tất cả</option><option value="yes" {% if filters.new_believer == "yes" %}selected{% endif %}>Có</option><option value="no" {% if filters.new_believer == "no" %}selected{% endif %}>Không</option></select></div>{% endif %}
-<div class="filter-actions"><button>Lọc</button> <a href="{% url 'people_list' %}">Đặt lại</a></div>
+<form method="get" class="directory-search" id="directory-filter-form">
+<div class="directory-toolbar">
+{% if can_search %}<div class="field directory-search-box"><label for="q">Tìm kiếm</label><input id="q" name="q" placeholder="Tìm tên hoặc mã tín hữu" value="{{ query }}"></div>{% endif %}
+<button type="submit" class="secondary">Tìm kiếm</button>
+<a class="button-link" href="{% url 'people_list' %}">Đặt lại</a>
+</div>
+<details class="directory-filter-drawer">
+<summary class="button-link">☷ Bộ lọc nâng cao</summary>
+<div class="directory-filter-panel">
+<h2>Bộ lọc nâng cao</h2><p class="muted">Chọn nhiều tiêu chí trong cùng nhóm; kết hợp giữa các nhóm.</p>
+<fieldset class="directory-filter-group"><legend>Tình trạng sinh hoạt</legend>
+{% for value,label in state_options %}<label class="directory-check"><input type="checkbox" name="state" value="{{ value }}" {% if value in selected_filters.state %}checked{% endif %}>{{ label }}</label>{% endfor %}
+<p class="muted">Mặc định: Đang sinh hoạt.</p></fieldset>
+{% if can_filter_identity %}<details class="directory-filter-section" open><summary>Thông tin cá nhân</summary>
+<fieldset class="directory-filter-group"><legend>Giới tính</legend>{% for value,label in gender_options %}<label class="directory-check"><input type="checkbox" name="gender" value="{{ value }}" {% if value in selected_filters.gender %}checked{% endif %}>{{ label }}</label>{% endfor %}</fieldset>
+<fieldset class="directory-filter-group"><legend>Độ tuổi</legend><div class="directory-age"><div><label for="age_min">Từ tuổi</label><input type="number" id="age_min" name="age_min" min="0" max="9999" value="{{ filters.age_min }}" placeholder="Không giới hạn"></div><div><label for="age_max">Đến tuổi</label><input type="number" id="age_max" name="age_max" min="0" max="9999" value="{{ filters.age_max }}" placeholder="Không giới hạn"></div></div></fieldset>
+</details>{% endif %}
+{% if can_filter_spiritual %}<details class="directory-filter-section" open><summary>Đời sống thuộc linh</summary><fieldset class="directory-filter-group"><legend>Tình trạng mới tin Chúa</legend>{% for value,label in believer_options %}<label class="directory-check"><input type="checkbox" name="new_believer" value="{{ value }}" {% if value in selected_filters.new_believer %}checked{% endif %}>{{ label }}</label>{% endfor %}</fieldset></details>{% endif %}
+{% if can_org or departments %}<details class="directory-filter-section" open><summary>Sinh hoạt Hội Thánh</summary>
+{% if can_org %}<fieldset class="directory-filter-group"><legend>Chi Phái</legend>{% if can_outside %}<label class="directory-check"><input type="checkbox" name="branch" value="outside" {% if 'outside' in selected_filters.branch %}checked{% endif %}>Ngoài Chi Phái</label>{% endif %}{% for id,name in branches %}<label class="directory-check"><input type="checkbox" name="branch" value="{{ id }}" {% if id|stringformat:'s' in selected_filters.branch %}checked{% endif %}>{{ name }}</label>{% endfor %}</fieldset>{% endif %}
+{% if departments %}<fieldset class="directory-filter-group"><legend>Ban Ngành</legend>{% for id,name in departments %}<label class="directory-check"><input type="checkbox" name="department" value="{{ id }}" {% if id|stringformat:'s' in selected_filters.department %}checked{% endif %}>{{ name }}</label>{% endfor %}</fieldset>{% endif %}
+</details>{% endif %}
+<details class="directory-filter-section"><summary>Tiêu chí chưa kết nối</summary><p class="muted">Hội Nhánh / Điểm Nhóm, chức vụ, chủ hộ, hoàn cảnh đặc biệt, ngày đặc biệt, khu vực địa lý và dữ liệu cần nguồn nghiệp vụ và quyền tương ứng; không dùng nguồn demo để lọc danh bạ thật.</p></details>
+<div class="directory-filter-footer"><strong>{{ page.paginator.count }} kết quả hiện tại</strong><div class="toolbar"><a href="{% url 'people_list' %}" class="button-link">Đặt lại</a><button type="submit">Xem kết quả</button></div></div>
+</div></details>
 </form>
 {% if can_export %}<form method="post" action="{% url 'people_export' %}">{% csrf_token %}
 {% for key,value in filters.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}

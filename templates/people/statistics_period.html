@@ -1,0 +1,6 @@
+<div class="member-stat-period">
+<label for="{{ controls.prefix }}year">Năm<select id="{{ controls.prefix }}year" name="{{ controls.prefix }}year">{% for y in controls.years %}<option value="{{ y }}" {% if y == controls.period.year %}selected{% endif %}>{{ y }}</option>{% endfor %}</select></label>
+<label for="{{ controls.prefix }}quarter">Quý<select id="{{ controls.prefix }}quarter" name="{{ controls.prefix }}quarter"><option value="0">Quý</option>{% for q in controls.quarters %}<option value="{{ q }}" {% if q == controls.period.quarter %}selected{% endif %}>Quý {{ q }}</option>{% endfor %}</select></label>
+<label for="{{ controls.prefix }}month">Tháng<select id="{{ controls.prefix }}month" name="{{ controls.prefix }}month"><option value="0">Tháng</option>{% for m in controls.months %}<option value="{{ m }}" {% if m == controls.period.month %}selected{% endif %}>Tháng {{ m }}</option>{% endfor %}</select></label>
+<button type="submit" class="secondary">Xem</button>
+</div>

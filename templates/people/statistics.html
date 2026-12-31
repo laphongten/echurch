@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Thống kê tín hữu — eChurch.space{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Thống kê tín hữu</h1><p class="muted">Tổng hợp trong một trang · theo dữ liệu và quyền được cấp</p></div></div>
+{% if period_error %}<section class="panel"><p role="alert">{{ period_error }}</p><a href="{% url 'member_statistics' %}">Đặt lại kỳ thống kê</a></section>{% else %}
+<section class="panel member-stat-overview"><div><strong>Phạm vi được phép</strong><p class="muted">Dữ liệu đến {{ today|date:"d/m/Y" }}</p></div><form method="get">{% include "people/statistics_period.html" %}</form></section>
+<div class="member-stat-kpis">{% for label,value in metrics %}<div class="panel member-stat-kpi{% if forloop.first %} member-stat-kpi-main{% endif %}"><span>{{ label }}</span><strong>{{ value }}</strong></div>{% endfor %}</div>
+{% for group in groups %}<section class="member-stat-section" aria-labelledby="member-group-{{ forloop.counter }}"><h2 id="member-group-{{ forloop.counter }}">{{ group.title }}</h2><div class="member-stat-grid">
+{% for card in group.cards %}<section class="panel member-stat-card{% if card.key == 'age' or card.key == 'new' %} member-stat-wide{% endif %}" id="stat-{{ card.key }}"><h3>{{ card.name }}</h3>
+<form method="get" action="{% url 'member_statistics' %}#stat-{{ card.key }}" class="member-stat-card-filter">{% for key,value in card.fields %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}{% include "people/statistics_period.html" with controls=card.controls %}</form>
+<p class="muted">{{ card.controls.period.start|date:"d/m/Y" }} – {{ card.controls.period.end|date:"d/m/Y" }}</p>
+{% if card.partial %}<p role="status" class="member-stat-notice">Chỉ một phần phạm vi, không phải toàn Hội Thánh.</p>{% endif %}{% if card.incomplete %}<p role="status" class="member-stat-notice">Có dữ liệu chưa đủ để đối chiếu.</p>{% endif %}
+{% if card.age_gender %}<div class="table-wrap" role="region" tabindex="0" aria-label="Cơ cấu theo độ tuổi và giới tính"><table><thead><tr><th>Độ tuổi</th><th>Nam</th><th>Nữ</th><th>Chưa khai</th></tr></thead><tbody>{% for age,counts in card.age_gender.items %}<tr><th>{{ age }}</th>{% for gender,count in counts.items %}<td><div class="member-age-bar"><meter min="0" max="{{ card.age_scale }}" value="{{ count }}" aria-label="{{ age }} · {{ gender }}: {{ count }}">{{ count }}</meter><strong>{{ count }}</strong></div></td>{% endfor %}</tr>{% endfor %}</tbody></table></div>{% endif %}
+{% if card.rows %}<dl class="member-stat-rows">{% for row in card.rows %}<dt>{{ row.label }}</dt><dd>{% if row.url %}<a href="{{ row.url }}">{{ row.value }}<span class="member-stat-link-mark" aria-hidden="true"> ↗</span></a>{% else %}{{ row.value }}{% endif %}</dd>{% endfor %}</dl>{% elif card.supported %}<p class="member-stat-notice">Chưa có dữ liệu được phép xem trong kỳ này.</p>{% else %}<p class="member-stat-notice">Chưa tích hợp nguồn dữ liệu và quy tắc nghiệp vụ cho chỉ tiêu này. Không sử dụng dữ liệu demo.</p>{% endif %}
+{% if card.note %}<p class="muted">{{ card.note }}</p>{% endif %}
+{% if card.links %}<details><summary>Chi tiết theo quyền</summary><ul>{% for link in card.links %}<li><a href="{{ link.url }}">{{ link.title }}{% if link.value != None %} · {{ link.value }}{% endif %}</a></li>{% endfor %}</ul></details>{% endif %}
+{% if card.export %}<form method="post" action="{% url 'reports_export' %}" class="member-stat-export">{% csrf_token %}{% for name,value in card.export_fields.items %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}<button type="submit" class="secondary">Xuất Excel nhóm {{ card.export_fields.group }}</button></form>{% endif %}
+</section>{% endfor %}</div></section>{% endfor %}
+<p class="muted">Hiện trạng tính đến cuối kỳ; sự kiện tính trong kỳ. Số liệu thiếu lịch sử không đồng nghĩa bằng 0. Chỉ hiển thị chi tiết hoặc xuất Excel khi có quyền tương ứng.</p>
+{% endif %}
+<script src="{% static 'accounts/member-ui.js' %}" defer></script>
+{% endblock %}
