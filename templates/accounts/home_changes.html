@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% load static %}
+{% block title %}Biến động tín hữu — eChurch.space{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>Biến động tín hữu</h1><a href="{% url 'home' %}">Tổng quan</a></div>
+<section class="panel">
+<form method="get" class="filter-form">
+{% if can_search %}<div class="field"><label for="change-q">Tìm tín hữu</label><input id="change-q" name="q" value="{{ q }}" placeholder="Tên hoặc mã tín hữu"></div>{% endif %}
+<div class="field"><label for="event">Loại biến động</label><select id="event" name="event"><option value="">Tất cả lịch sử</option>{% for value,label in events %}<option value="{{ value }}" {% if event == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<div class="field"><label for="period">Khoảng thời gian</label><select name="period" id="period"><option value="">Tùy chọn ngày</option>{% for value,label in periods %}<option value="{{ value }}" {% if period == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<div class="field"><label for="start">Ngày hiệu lực từ</label><input id="start" name="start" type="date" value="{{ start|date:'Y-m-d' }}"></div>
+<div class="field"><label for="end">Đến ngày</label><input id="end" name="end" type="date" value="{{ end|date:'Y-m-d' }}"></div>
+<button type="submit">Tra cứu</button><a class="button-link" href="{% url 'home_changes' %}">Đặt lại</a>
+</form>
+{% if record_options %}<details class="movement-menu"><summary class="button-link">+ Ghi nhận thay đổi</summary><div class="toolbar">{% for value,label in record_options %}<a class="button-link" href="{% url 'movement_form' value %}">{{ label }}</a>{% endfor %}</div></details>{% endif %}
+<h2>Sự việc đã lưu</h2><div class="table-wrap"><table><thead><tr><th>Ngày sự việc</th><th>Loại biến động</th><th>Tín hữu</th><th>Trạng thái</th></tr></thead><tbody>{% for row in record_items %}<tr><td>{{ row.date|date:"d/m/Y" }}</td><td><a href="{% url 'movement_detail' row.id %}">{{ row.label }}</a></td><td>{{ row.name }}</td><td>{% if row.status == "draft" %}Nháp{% else %}Đã ghi nhận{% endif %}</td></tr>{% empty %}<tr><td colspan="4">Chưa có sự việc.</td></tr>{% endfor %}</tbody></table></div>
+<div class="home-v5-links">{% if record_page.has_previous %}<a href="?{{ filter_query }}&amp;record_page={{ record_page.previous_page_number }}">Trang trước</a>{% endif %}<span>{{ record_page.number }} / {{ record_page.paginator.num_pages }}</span>{% if record_page.has_next %}<a href="?{{ filter_query }}&amp;record_page={{ record_page.next_page_number }}">Trang sau</a>{% endif %}</div>
+<h2>Lịch sử hồ sơ</h2>
+<p class="muted">Lịch sử đã ghi nhận của hồ sơ tín hữu chính thức hiện hành, theo quyền lịch sử cấp Hội Thánh. Không phải nhật ký kỹ thuật hoặc lịch sử toàn hệ thống.</p>
+<div class="home-v5-list">{% for activity in activities %}{% include "accounts/home_activity_row.html" %}{% empty %}<p class="home-v5-empty">Chưa có hoạt động.</p>{% endfor %}</div>
+<div class="home-v5-links">{% if page.has_previous %}<a href="?{{ filter_query }}&amp;page={{ page.previous_page_number }}">Trang trước</a>{% endif %}<span>Trang {{ page.number }} / {{ page.paginator.num_pages }}</span>{% if page.has_next %}<a href="?{{ filter_query }}&amp;page={{ page.next_page_number }}">Trang sau</a>{% endif %}</div>
+</section>
+{% include "accounts/home_sidebar.html" %}<script src="{% static 'accounts/home-v5.js' %}" defer></script>
+{% endblock %}

@@ -34,11 +34,11 @@
 <input type="hidden" name="preview" value="{{ preview.token }}"><button name="stage" value="confirm">Xác nhận lưu</button> <a href="{% url 'leadership' %}">Hủy</a></form>
 {% endif %}
 {% if not history %}
-{% if vacant %}<p>Vị trí cố định còn trống: {{ vacant|join:", " }}</p>{% endif %}
+{% if vacant %}<p id="home-vacancies">Vị trí cố định còn trống: {{ vacant|join:", " }}</p>{% endif %}
 {% if can_review %}
 <h2>Cảnh báo cần rà soát</h2>
 <p>Nhiệm kỳ đến thời điểm nhắc/hạn dự kiến: {{ due_count }}. Xem danh sách nhiệm kỳ bên dưới; không tự kết thúc.</p>
-{% for warning in warnings %}<article><p>{{ warning.name }} — {{ warning.kind }} · {{ warning.day|date:"d/m/Y" }} · {% if warning.ended %}Đã kết thúc BCS{% else %}Còn hiệu lực{% endif %}</p>
+{% for warning in warnings %}<article id="home-warning-{{ warning.id }}"><p>{{ warning.name }} — {{ warning.kind }} · {{ warning.day|date:"d/m/Y" }} · {% if warning.ended %}Đã kết thúc BCS{% else %}Còn hiệu lực{% endif %}</p>
 <p>BTS tại thời điểm cảnh báo: {{ warning.office_labels|join:", "|default:"Không có" }}</p>
 <form method="post">{% csrf_token %}<input type="hidden" name="operation" value="warning"><input type="hidden" name="target_id" value="{{ warning.id }}"><label>Quyết định rà soát <textarea name="resolution" maxlength="500" required>{% if retry.operation == "warning" and retry.target == warning.id|stringformat:"s" %}{{ retry.resolution }}{% endif %}</textarea></label><button name="stage" value="preview">Xem trước xử lý</button></form></article>{% empty %}<p>Không có cảnh báo trạng thái chưa xử lý.</p>{% endfor %}
 <p>{% if warning_nav.previous %}<a href="?warning_page={{ warning_nav.previous }}">Trang trước</a>{% endif %} Trang {{ warning_nav.number }} {% if warning_nav.next %}<a href="?warning_page={{ warning_nav.next }}">Trang sau</a>{% endif %}</p>
@@ -122,7 +122,7 @@
 </article>{% empty %}<p>Chưa có bản ghi.</p>{% endfor %}
 <p>{% if office_nav.previous %}<a href="?office_page={{ office_nav.previous }}&amp;page={{ member_nav.number }}{% if history %}&amp;history=1{% endif %}">Trang trước</a>{% endif %} Trang {{ office_nav.number }} {% if office_nav.next %}<a href="?office_page={{ office_nav.next }}&amp;page={{ member_nav.number }}{% if history %}&amp;history=1{% endif %}">Trang sau</a>{% endif %}</p>
 <h2>Nhiệm kỳ</h2>
-{% for term in terms %}<article><h3>{{ term.name }}</h3><p>Bắt đầu {{ term.starts_on }}{% if term.expected_end %} · Hạn dự kiến {{ term.expected_end }}{% endif %}{% if term.notice_on %} · Nhắc từ {{ term.notice_on }}{% endif %}</p>{% if term.due %}<p role="status">Đã đến thời điểm nhắc hoặc hết hạn dự kiến; chức vụ giữ theo hiệu lực thực tế.</p>{% endif %}<p>{{ term.note }}</p></article>{% empty %}<p>Chưa thiết lập nhiệm kỳ.</p>{% endfor %}
+{% for term in terms %}<article id="home-term-{{ term.id }}"><h3>{{ term.name }}</h3><p>Bắt đầu {{ term.starts_on }}{% if term.expected_end %} · Hạn dự kiến {{ term.expected_end }}{% endif %}{% if term.notice_on %} · Nhắc từ {{ term.notice_on }}{% endif %}</p>{% if term.due %}<p role="status">Đã đến thời điểm nhắc hoặc hết hạn dự kiến; chức vụ giữ theo hiệu lực thực tế.</p>{% endif %}<p>{{ term.note }}</p></article>{% empty %}<p>Chưa thiết lập nhiệm kỳ.</p>{% endfor %}
 <p>{% if term_nav.previous %}<a href="?term_page={{ term_nav.previous }}{% if history %}&amp;history=1{% endif %}">Trang trước</a>{% endif %} Trang {{ term_nav.number }} {% if term_nav.next %}<a href="?term_page={{ term_nav.next }}{% if history %}&amp;history=1{% endif %}">Trang sau</a>{% endif %}</p>
 {% if can_assign and not history %}<details{% if retry.operation == "term" %} open{% endif %}><summary>Thêm nhiệm kỳ</summary><form method="post">{% csrf_token %}<input type="hidden" name="operation" value="term"><label>Tên <input name="name" value="{% if retry.operation == "term" %}{{ retry.name }}{% endif %}" maxlength="250" required></label><label>Bắt đầu <input type="date" name="starts_on" value="{% if retry.operation == "term" %}{{ retry.starts_on }}{% else %}{{ today }}{% endif %}" required></label><label>Hạn dự kiến <input type="date" name="expected_end" value="{% if retry.operation == "term" %}{{ retry.expected_end }}{% endif %}"></label><label>Nhắc từ <input type="date" name="notice_on" value="{% if retry.operation == "term" %}{{ retry.notice_on }}{% endif %}"></label><label>Ghi chú <textarea name="note">{% if retry.operation == "term" %}{{ retry.note }}{% endif %}</textarea></label><button name="stage" value="preview">Xem trước</button></form></details>{% endif %}
 <h2>Chức danh bổ sung</h2>

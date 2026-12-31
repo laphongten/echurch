@@ -222,6 +222,8 @@ Thông tin sinh hoạt và chức vụ lấy từ nghiệp vụ quản lý tươ
 
 **Hiệu lực D-092 (04/12/2026):** thay thuật ngữ cũ “Chủ hộ” bằng **Người đại diện gia đình**; đây là người tin Chúa có hồ sơ Tín Hữu chính thức cùng Hội Thánh, được chọn làm người đại diện trong công tác quản lý gia đình Tín Hữu. Không phải chủ hộ thực tế, chủ hộ pháp lý/hộ khẩu; không bắt buộc là chồng, người lớn tuổi nhất hoặc người đứng tên hộ. Mỗi gia đình có đúng một người đại diện tại một thời điểm, là thành viên liên kết của gia đình, ngoại lệ tạm chờ chọn người đại diện theo D-094. Quan hệ của các thành viên xác định theo người đại diện. Không lập hồ sơ người chưa tin Chúa để làm đại diện; nếu người đứng đầu thực tế chưa tin Chúa thì chọn Tín Hữu trong gia đình. Giữ các phần còn lại của D-091.
 
+**D-123 (28/12/2026) — Quy tắc nhập liệu bổ sung:** khi tạo gia đình mới từ biểu mẫu Tín Hữu, người đầu tiên là đại diện; thành viên nhập sau mặc định địa chỉ và Chi Phái của đại diện, điện thoại lấy số đại diện nếu không có số riêng. Được nhập khác mặc định; thay đổi quan hệ Chi Phái hiện có vẫn dùng nghiệp vụ CP, không tự mở rộng quyền. Ngày tin Chúa/Báp-tem tùy chọn, không có lựa chọn hôn nhân “Chưa khai”; hoàn cảnh đặc biệt gồm Người già neo đơn, Hoàn cảnh khó khăn, Bệnh tật lâu ngày, chọn nhiều. Dữ liệu nhạy cảm chỉ hiển thị/lọc theo quyền. Giữ D-094 cho Excel: không tự suy đoán hộ.
+
 **APPROVED — bổ sung BA-02 trong MVP theo D-091/D-092, không tạo phân hệ độc lập.** Mỗi gia đình dùng chung một hồ sơ trong phạm vi Hội Thánh, có mã ổn định, tên, địa chỉ, một người đại diện gia đình tại một thời điểm (ngoại lệ tạm theo D-094) và danh sách thành viên liên kết hồ sơ Tín Hữu hiện có; không giới hạn số thành viên. Khai báo gia đình không bắt buộc. Quan hệ mỗi thành viên với người đại diện gia đình: Người đại diện gia đình, Vợ, Chồng, Con, Cháu, Ông, Bà, Cha, Mẹ, Khác. Từ bất kỳ Tín Hữu nào đã liên kết, truy xuất ngược gia đình, người đại diện gia đình, quan hệ và những hồ sơ liên quan theo quyền, không phải tìm người đại diện gia đình trước. Không nhân bản hồ sơ cá nhân hoặc tự tạo tư cách Tín Hữu, tài khoản, chức vụ hay quan hệ sinh hoạt.
 
 - Chỉ liên kết thành viên là Tín Hữu chính thức cùng Hội Thánh; không lập hồ sơ, tên, tuổi, giới tính hay thông tin cá nhân của người chưa tin Chúa chỉ vì quan hệ gia đình. Không thay đổi nghiệp vụ người sinh hoạt bên ngoài D-035. Không truy cập chéo Hội Thánh.
@@ -331,7 +333,7 @@ Không xóa hồ sơ chỉ vì kết thúc sinh hoạt. Người phụ trách c�
 | Ngày sinh | Cần bổ sung đầy đủ; cho phép tạm thiếu, cảnh báo xử lý theo D-033 |
 | Trạng thái sinh hoạt | Bắt buộc; mặc định Đang sinh hoạt khi tiếp nhận mới, không ghi đè trạng thái đã biết |
 | Hình ảnh, số điện thoại, email, tình trạng hôn nhân | Không bắt buộc |
-| Ngày tin Chúa, ngày Báp-tem, nơi Báp-tem | Không bắt buộc thông thường; ngày cầu nguyện tin Chúa cần ghi nhận đối với Tín Hữu mới tin Chúa |
+| Ngày tin Chúa, ngày Báp-tem, nơi Báp-tem | Không bắt buộc, kể cả Tín Hữu mới tin Chúa (D-123) |
 
 Khi người bên ngoài được tiếp nhận làm Tín Hữu chính thức, bổ sung trường bắt buộc theo bảng. Địa chỉ bắt buộc đối với hồ sơ Tín Hữu, bao gồm Tín Hữu mới tin Chúa; không tự mở rộng yêu cầu này sang hồ sơ người sinh hoạt bên ngoài theo D-035 hoặc hồ sơ phục vụ Mục vụ ngoài danh sách Tín Hữu theo D-027.
 

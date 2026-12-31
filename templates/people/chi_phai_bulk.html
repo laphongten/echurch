@@ -11,17 +11,8 @@
     {% if not preview %}
       <form method="get">
         {% if can_search %}<label for="q">Tên hoặc mã</label><input id="q" name="q" value="{{ query }}">{% endif %}
-        <label for="state">Trạng thái</label>
-        <select id="state" name="state">
-          <option value="active" {% if state == "active" %}selected{% endif %}>Đang sinh hoạt</option>
-          <option value="inactive" {% if state == "inactive" %}selected{% endif %}>Ngưng sinh hoạt</option>
-          <option value="deceased" {% if state == "deceased" %}selected{% endif %}>Qua đời</option>
-        </select>
-        <label for="source-branch">Chi Phái hiện tại</label>
-        <select id="source-branch" name="branch"><option value="">Tất cả</option>
-          <option value="outside" {% if branch == "outside" %}selected{% endif %}>Ngoài Chi Phái</option>
-          {% for id,name in branches %}<option value="{{ id }}" {% if branch == id|stringformat:"s" %}selected{% endif %}>{{ name }}</option>{% endfor %}
-        </select>
+        <fieldset><legend>Trạng thái</legend>{% for value,label in state_options %}<label><input type="checkbox" name="state" value="{{ value }}" {% if value in selected_filters.state %}checked{% endif %}>{{ label }}</label>{% endfor %}</fieldset>
+        <fieldset><legend>Chi Phái hiện tại</legend>{% if can_outside %}<label><input type="checkbox" name="branch" value="outside" {% if 'outside' in selected_filters.branch %}checked{% endif %}>Ngoài Chi Phái</label>{% endif %}{% for id,name in branches %}<label><input type="checkbox" name="branch" value="{{ id }}" {% if id|stringformat:'s' in selected_filters.branch %}checked{% endif %}>{{ name }}</label>{% endfor %}</fieldset>
         {% for name,value in filters.items %}{% if name != "state" and name != "q" and name != "branch" and value %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endif %}{% endfor %}
         <button>Lọc</button>
       </form>

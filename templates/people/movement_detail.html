@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} — eChurch.space{% endblock %}
+{% block content %}
+<section class="panel"><div class="page-heading"><h1>{{ title }}</h1><a class="button-link" href="{% url 'home_changes' %}">Biến động</a></div>
+<p>{{ record.occurred_on|date:"d/m/Y" }} · {% if record.status == "draft" %}Nháp{% else %}Đã ghi nhận{% endif %}</p>
+{% if record.person %}<p><a href="{% url 'person_detail' record.person_id %}">{{ record.person.full_name }}</a></p>{% endif %}
+<dl>{% for label,value in fields %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+{% for participant in participants %}<section class="panel"><h2>Người {{ forloop.counter }}</h2><dl>{% for label,value in participant %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl></section>{% endfor %}
+{% if record.status == "draft" and record.person %}{% if record.event == "pause" or record.event == "deceased" or record.event == "transfer" or record.event == "in" %}<a class="button-link" href="{% url 'person_edit' record.person_id 'state' %}">Xử lý trạng thái hồ sơ</a>{% elif record.event == "marriage" %}<a class="button-link" href="{% url 'person_edit' record.person_id 'spiritual' %}">Cập nhật hôn nhân hồ sơ</a>{% endif %}{% endif %}
+{% if can_edit %}<a class="button-link" href="{% url 'movement_edit' record.event record.pk %}">Sửa ghi nhận nháp</a>{% endif %}
+</section>
+{% endblock %}

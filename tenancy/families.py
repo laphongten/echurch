@@ -18,7 +18,7 @@ from .people import (allowed,official_query,current_cp_id,current_bn_ids,base_sc
 
 RELATIONS={"representative":"Người đại diện gia đình","wife":"Vợ","husband":"Chồng",
            "child":"Con","grandchild":"Cháu","grandfather":"Ông","grandmother":"Bà",
-           "father":"Cha","mother":"Mẹ","other":"Khác"}
+           "father":"Cha","mother":"Mẹ","sibling":"Em","other":"Khác"}
 DECLARATIONS={"unknown":"Chưa khai báo","no":"Không","yes":"Có"}
 
 
@@ -243,6 +243,37 @@ def confirm(raw,family_id,data,token):
                 before={"family_link":bool(row)},after={"family_link":pid in desired})
         write_history(p,family,before,"family.manage",day)
         return family.pk
+
+
+
+def add_intake_member(p, person, data):
+    """Link a newly created official person inside the locked intake transaction."""
+    if not can_manage(p) or not allowed(p, "person.view", "contact"):
+        raise PermissionDenied()
+    day = timezone.localdate()
+    if data["family_mode"] == "new":
+        family = Family.objects.create(tenant_id=p.tenant_id, code="GD-"+uuid.uuid4().hex.upper(),
+            name=("Gia đình "+person.full_name)[:250], address=person.address)
+        before = {}
+        relationship = "representative"
+    else:
+        family = target(p, data["family_id"])
+        rep = FamilyRepresentative.objects.filter(tenant_id=p.tenant_id, family=family,
+            pk=data["family_rep"], valid_to__isnull=True, member__valid_to__isnull=True).first()
+        if not rep:
+            raise ValidationError("Người đại diện đã thay đổi; cần xem trước lại.")
+        before = snapshot(family)
+        relationship = data["relationship"]
+    seq, _ = next_position(person, day)
+    common = {"tenant_id": p.tenant_id, "family": family, "valid_from": day,
+              "from_sequence": seq, "actor_id": p.account_id}
+    member = FamilyMember.objects.create(**common, person=person, relationship=relationship)
+    if relationship == "representative":
+        FamilyRepresentative.objects.create(**common, member=member)
+    PersonVersion.objects.create(tenant_id=p.tenant_id, person=person, actor_id=p.account_id,
+        action="family.change", effective_on=day, sequence=seq, before={"family_link": False},
+        after={"family_link": True})
+    write_history(p, family, before, "family.manage", day)
 
 
 def end_eligibility(p,person,day,seq,*,lost_capacity):

@@ -21,7 +21,7 @@
 {% if warnings %}
 <h2>Cảnh báo chức vụ chưa xử lý</h2>
 {% for warning in warnings %}
-<article><p>{{ warning.name }} — {{ warning.role }} — {{ warning.kind }} ({{ warning.day|date:"d/m/Y" }})</p>
+<article id="home-warning-{{ warning.id }}"><p>{{ warning.name }} — {{ warning.role }} — {{ warning.kind }} ({{ warning.day|date:"d/m/Y" }})</p>
 <p>{% if warning.ended %}Chức vụ đã kết thúc{% else %}Chức vụ còn hiệu lực{% endif %}</p>
 <form method="post">{% csrf_token %}
 <input type="hidden" name="warning_id" value="{{ warning.id }}">

@@ -11,25 +11,30 @@
 <body>
 {% workspace as ui %}
 <a class="skip-link" href="#main-content">Đến nội dung</a>
-<header class="topbar">
-  <a class="brand" href="{% url 'home' %}">eChurch<span>.space</span></a>
-  {% if ui.church or church %}<span class="church-name">{% if ui.church %}{{ ui.church }}{% else %}{{ church }}{% endif %}</span>
-  <div class="account-menu">{% if ui.church %}<a href="{% url 'profile' %}">{{ ui.account|default:"Tài khoản cá nhân" }}</a>{% endif %}
+<header class="topbar{% if ui.church %} workspace-topbar{% endif %}">
+  <a class="brand" href="{% url 'home' %}"><svg class="brand-mark" width="34" height="34" viewBox="0 0 34 33" aria-hidden="true"><path fill="#34c4ac" d="M1 13 17 1 33 13v19H1z"/><path fill="#025245" d="M1 13 17 1v31H1z"/><path fill="#fff" d="M15 7h4v6h6v4h-6v9h-4v-9H9v-4h6z"/></svg><span class="brand-word">eChurch<span>.space</span></span></a>
+  {% if ui.church or church %}<div class="church-context"><span class="church-name">{% if ui.church %}{{ ui.church }}{% else %}{{ church }}{% endif %}</span>{% if ui.active_label %}<small>{{ ui.active_label }}</small>{% endif %}</div>
+  <div class="account-menu">{% if ui.church %}<a class="account-profile" href="{% url 'profile' %}" title="Tài khoản cá nhân" aria-label="Tài khoản cá nhân — {{ ui.account }}"><span class="account-avatar" aria-hidden="true">{{ ui.account_initial }}</span><span>{{ ui.account|default:"Tài khoản cá nhân" }}</span></a>{% endif %}
   <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="secondary">Đăng xuất</button></form></div>{% endif %}
 </header>
 <div class="{% if ui.church %}workspace{% else %}public-workspace{% endif %}">
   {% if ui.church %}
   <aside class="sidebar">
     <nav aria-label="Menu quản lý" class="desktop-nav"><p class="nav-caption">QUẢN LÝ HỘI THÁNH</p>
-    {% for link in ui.links %}<a href="{{ link.url }}"{% if link.active %} aria-current="location"{% endif %}><span aria-hidden="true" class="nav-icon">{{ link.icon }}</span>{{ link.label }}</a>{% endfor %}
+    {% for link in ui.links %}<a href="{{ link.url }}"{% if link.active %} aria-current="location"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ link.icon }}"/></svg>{{ link.label }}</a>{% endfor %}
     </nav>
+    <div class="sidebar-bottom"><span class="church-mark" aria-hidden="true">HT</span><strong>{{ ui.church }}</strong></div>
     <details class="mobile-nav"><summary>☰ Menu quản lý</summary><nav aria-label="Menu quản lý trên điện thoại">
-    {% for link in ui.links %}<a href="{{ link.url }}"{% if link.active %} aria-current="location"{% endif %}><span aria-hidden="true" class="nav-icon">{{ link.icon }}</span>{{ link.label }}</a>{% endfor %}
+    {% for link in ui.links %}<a href="{{ link.url }}"{% if link.active %} aria-current="location"{% endif %}><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ link.icon }}"/></svg>{{ link.label }}</a>{% endfor %}
     </nav></details>
   </aside>
   {% endif %}
   <div class="workspace-body">
-    <main id="main-content">{% block content %}{% endblock %}</main>
+    <main id="main-content">
+      {% if ui.module_tabs %}<nav class="tabs module-tabs" aria-label="Các mục phân hệ">{% for tab in ui.module_tabs %}<a href="{{ tab.url }}"{% if tab.active %} aria-current="page"{% endif %}>{{ tab.label }}</a>{% endfor %}</nav>{% endif %}
+      {% if ui.sub_tabs %}<nav class="subtabs" aria-label="Chế độ danh bạ">{% for tab in ui.sub_tabs %}<a href="{{ tab.url }}"{% if tab.active %} aria-current="location"{% endif %}>{{ tab.label }}</a>{% endfor %}</nav>{% endif %}
+      {% block content %}{% endblock %}
+    </main>
     <footer><p><a href="{% url 'privacy_policy' %}">Chính sách bảo vệ dữ liệu</a> · <a href="{% url 'terms_of_use' %}">Điều khoản sử dụng</a></p></footer>
   </div>
 </div>

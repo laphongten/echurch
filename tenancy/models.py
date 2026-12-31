@@ -14,6 +14,7 @@ class Tenant(models.Model):
 
     name = models.TextField()
     address = models.TextField()
+    member_catalogs = models.JSONField(default=dict, blank=True)
     short_name = models.TextField(blank=True, default="")
     denomination = models.TextField(blank=True, default="")
     phone = models.TextField(blank=True, default="")
@@ -155,6 +156,13 @@ class Person(models.Model):
     normalized_phone = models.CharField(max_length=50, blank=True, default="")
     email = models.EmailField(blank=True, default="")
     marital = models.CharField(max_length=100, blank=True, default="")
+    occupation = models.CharField(max_length=100, blank=True, default="")
+    family_condition = models.CharField(max_length=100, blank=True, default="")
+    baptism_status = models.CharField(max_length=8, blank=True, default="")
+    elderly_alone = models.BooleanField(default=False)
+    hardship = models.BooleanField(default=False)
+    chronic_illness = models.BooleanField(default=False)
+    inherit_family_address = models.BooleanField(default=False)
     belief_date = models.DateField(null=True, blank=True)
     baptism_date = models.DateField(null=True, blank=True)
     baptism_place = models.CharField(max_length=250, blank=True, default="")
@@ -166,6 +174,7 @@ class Person(models.Model):
             models.UniqueConstraint(fields=["tenant","id"], name="person_tenant_id"),
             models.UniqueConstraint(fields=["tenant","member_code"], name="person_member_code_unique"),
             models.CheckConstraint(condition=~models.Q(full_name="") & models.Q(gender__in=["", "male", "female"]), name="person_identity_valid"),
+            models.CheckConstraint(condition=models.Q(baptism_status__in=["","yes","no","unknown"]) & (~models.Q(baptism_status="no") | models.Q(baptism_date__isnull=True)),name="person_baptism_status_valid"),
             models.CheckConstraint(condition=models.Q(member_code__isnull=True) | (~models.Q(member_code="") & ~models.Q(address="") & models.Q(gender__in=["male", "female"])), name="person_official_fields"),
         ]
 
@@ -447,7 +456,7 @@ class FamilyMember(models.Model):
             models.UniqueConstraint(fields=["tenant","family","id"],name="family_member_tenant_family_id"),
             models.UniqueConstraint(fields=["person"],condition=models.Q(valid_to__isnull=True),name="family_member_current"),
             models.UniqueConstraint(fields=["person","valid_from","from_sequence"],name="family_member_start"),
-            models.CheckConstraint(condition=models.Q(relationship__in=["representative","wife","husband","child","grandchild","grandfather","grandmother","father","mother","other"]),name="family_member_relationship"),
+            models.CheckConstraint(condition=models.Q(relationship__in=["representative","wife","husband","child","grandchild","grandfather","grandmother","father","mother","sibling","other"]),name="family_member_relationship"),
             models.CheckConstraint(condition=(models.Q(valid_to__isnull=True,to_sequence__isnull=True) | (models.Q(valid_to__isnull=False,to_sequence__isnull=False) & (models.Q(valid_to__gt=models.F("valid_from")) | models.Q(valid_to=models.F("valid_from"),to_sequence__gt=models.F("from_sequence"))))),name="family_member_interval"),
         ]
 
@@ -991,4 +1000,23 @@ class UnitOfficeWarning(models.Model):
             models.UniqueConstraint(fields=["assignment","cause_event","kind"],name="unit_warning_event_unique"),
             models.CheckConstraint(condition=models.Q(kind__in=["inactive","deceased","capacity","cp_move","bn_move","service_end"]),name="unit_warning_kind"),
             models.CheckConstraint(condition=(models.Q(resolved_by__isnull=True,resolved_at__isnull=True,resolution="") | (models.Q(resolved_by__isnull=False,resolved_at__isnull=False) & ~models.Q(resolution=""))),name="unit_warning_resolution"),
+        ]
+
+
+class MemberMovement(models.Model):
+    """Explicit record/draft, independent of generic person update history."""
+    tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT)
+    person = models.ForeignKey(Person, on_delete=models.PROTECT, null=True, blank=True)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    event = models.CharField(max_length=16)
+    occurred_on = models.DateField()
+    status = models.CharField(max_length=10, default="draft")
+    payload = models.JSONField(default=dict)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["tenant", "event", "occurred_on"], name="member_move_tenant_event")]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(event__in=["prayer","baptism","baby","marriage","in","pause","transfer","deceased"]), name="member_move_event_valid"),
+            models.CheckConstraint(condition=models.Q(status="draft") | models.Q(status="recorded", person__isnull=False), name="member_move_status_valid"),
         ]

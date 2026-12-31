@@ -206,13 +206,17 @@ def _demographic_summary(p, day=None, *, branch="church", state="active", prayer
            "selected_total": selected.count(),
            "filters": {"gender": gender, "age_min": age_min, "age_max": age_max, "new_believer": new_believer},
            "missing_state": people.count() - valid_states.values("person_id").distinct().count(),
-           "gender": None, "ages": None, "new_believers": None, "prayer": None}
+           "gender": None, "ages": None, "age_gender": None, "baptism_record": None,
+           "marital_record": None, "single_age": None, "new_believers": None, "prayer": None}
     if permission_tuple_exists(p, authority, "person.view", "identity"):
         ids = set(selected.values_list("pk", flat=True))
         genders = _field_values(p, selected, day, "gender")
         births = _field_values(p, selected, day, "birth_date")
         gender = {"male": 0, "female": 0, "missing": 0, "unknown_history": 0}
         ages = {"distribution": {}, "missing": 0, "unknown_history": 0}
+        bands = (("Dưới 6",0,5),("6–11",6,11),("12–17",12,17),("18–29",18,29),
+                 ("30–39",30,39),("40–49",40,49),("50–59",50,59),("60–69",60,69),("Từ 70",70,9999))
+        age_gender = {label: {"Nam": 0, "Nữ": 0, "Chưa khai": 0} for label, _, _ in bands}
         for pk in ids:
             if pk not in genders:
                 gender["unknown_history"] += 1
@@ -227,8 +231,45 @@ def _demographic_summary(p, day=None, *, branch="church", state="active", prayer
                     ages["missing"] += 1
                 else:
                     ages["distribution"][age] = ages["distribution"].get(age, 0) + 1
-        out.update(gender=gender, ages=ages)
+                    for label, low, high in bands:
+                        if low <= age <= high:
+                            age_gender[label][{"male": "Nam", "female": "Nữ"}.get(genders.get(pk), "Chưa khai")] += 1
+                            break
+        out.update(gender=gender, ages=ages, age_gender=age_gender)
     if permission_tuple_exists(p, authority, "person.view", "spiritual"):
+        # Date evidence is not an exhaustive baptism classification. In
+        # particular, a blank date does not establish that a member is unbaptized.
+        baptism = _field_values(p, active, day, "baptism_date")
+        known = sum(v is not None and v <= day for v in map(_date_value, baptism.values()))
+        out["baptism_record"] = {"Có ngày Báp-têm": known,
+            "Chưa có ngày Báp-têm xác định": len(baptism) - known,
+            "Thiếu lịch sử Báp-têm": active.count() - len(baptism)}
+        if out["ages"] is not None:
+            active_ids = set(active.values_list("pk", flat=True))
+            active_births = _field_values(p, active, day, "birth_date")
+            marital = _field_values(p, active, day, "marital")
+            labels = {"độc thân": "Độc thân", "đã kết hôn": "Đã kết hôn", "ly hôn": "Ly hôn", "góa": "Góa bụa", "goá": "Góa bụa", "góa bụa": "Góa bụa", "goá bụa": "Góa bụa"}
+            marital_rows = {key: 0 for key in ("Độc thân", "Đã kết hôn", "Ly hôn", "Góa bụa", "Chưa khai hoặc chưa chuẩn hóa", "Thiếu lịch sử hôn nhân", "Thiếu tuổi")}
+            single = {"18–24":0,"25–29":0,"30–34":0,"35–39":0,"40–44":0,"45–49":0,"50–55":0}
+            for pk in active_ids:
+                age = age_at(_date_value(active_births.get(pk)), day)
+                if age is None:
+                    marital_rows["Thiếu tuổi"] += 1
+                    continue
+                if age < 18:
+                    continue
+                if pk not in marital:
+                    category = "Thiếu lịch sử hôn nhân"
+                else:
+                    category = labels.get(str(marital[pk] or "").strip().casefold(), "Chưa khai hoặc chưa chuẩn hóa")
+                marital_rows[category] += 1
+                if category in ("Độc thân", "Ly hôn") and age <= 55:
+                    for band in single:
+                        lo, hi = map(int, band.split("–"))
+                        if lo <= age <= hi:
+                            single[band] += 1
+                            break
+            out.update(marital_record=marital_rows, single_age=single)
         believers, negative = _believer_sets(p, active, day)
         out["new_believers"] = {"count": len(believers),
             "unknown_history": active.count() - len(believers) - len(negative)}
@@ -1234,6 +1275,10 @@ def report_dashboard(p, day, *, selection="all", group="all", state="active", ge
                 if d["prayer"] is not None:
                     rows += metrics(d["prayer"],[("count","Cầu nguyện tin Chúa trong kỳ"),("unknown_history","Thiếu lịch sử ngày cầu nguyện")])
                 add("Nhân khẩu và mới tin Chúa",d,rows)
+                # Presentation projections are sourced from the same scoped
+                # effective-date population, never from independent totals.
+                sections[-1].update(age_gender=d["age_gender"], baptism_record=d["baptism_record"],
+                                    marital_record=d["marital_record"], single_age=d["single_age"])
     if not outside and unit is None and group in ("all","Chi Phái"):
         # A church viewer needs the separate history grant for old totals.
         d = permitted(lambda:_cp_overview(p,day)) if church_history else None
@@ -1459,7 +1504,12 @@ def export_dashboard(p, dashboard):
     admit_excel_work()
     grants=set(effective_grants(p.tenant_id,p.member_id,timezone.now()).values_list("pk",flat=True))
     section=dashboard["sections"][0]
-    rows=section["rows"]
+    rows=list(section["rows"])
+    if dashboard["group"] == "Nhân khẩu và mới tin Chúa":
+        for age, counts in (section.get("age_gender") or {}).items():
+            rows += [{"label": f"Độ tuổi {age} — {gender}", "value": count} for gender, count in counts.items()]
+        for key, title in (("baptism_record", "Báp-têm"), ("marital_record", "Hôn nhân"), ("single_age", "Độc thân hoặc ly hôn 18–55")):
+            rows += [{"label": f"{title} — {label}", "value": value} for label, value in (section.get(key) or {}).items()]
     if len(rows)>20000:
         raise ValidationError("Báo cáo vượt 20.000 dòng.")
     metadata=[("Hội Thánh",Tenant.objects.get(pk=p.tenant_id).name),

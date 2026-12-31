@@ -5,7 +5,8 @@ from django.conf import settings
 from datetime import date
 from django.utils import timezone
 
-from accounts import views
+from accounts import member_settings, member_movements
+from accounts import views, home_views, member_statistics
 from finance import views as finance_views
 from finance import report_views
 from finance import entry_views, receipt_views
@@ -73,6 +74,15 @@ urlpatterns = [
     path("ministry/", views.ministry_view, name="ministry"),
     path("leadership/", views.leadership_view, name="leadership"),
     path("people/", views.people_list, name="people_list"),
+    path("people/statistics/", member_statistics.member_statistics, name="member_statistics"),
+    path("people/settings/", member_settings.member_settings, name="member_settings"),
+    path("people/changes/baptism/", member_movements.member_baptism, name="member_baptism"),
+    path("people/changes/detail/<int:record_id>/", member_movements.movement_detail, name="movement_detail"),
+    path("people/changes/record/<str:event>/<int:record_id>/", member_movements.movement_form, name="movement_edit"),
+    path("people/changes/record/<str:event>/", member_movements.movement_form, name="movement_form"),
+    path("people/changes/lookup/<str:event>/", member_movements.movement_lookup, name="movement_lookup"),
+    path("people/lookup/", member_movements.member_lookup, name="member_lookup"),
+    path("people/changes/", home_views.home_changes, name="home_changes"),
     path("people/families/", views.families_view, name="families"),
     path("people/families/create/", views.family_edit_view, name="family_create"),
     path("people/families/<int:family_id>/", views.family_detail_view, name="family_detail"),
@@ -123,7 +133,11 @@ urlpatterns = [
     path("reports/family/", views.reports_family_detail_view, name="reports_family_detail"),
     path("reports/population/", views.reports_population_detail_view, name="reports_population_detail"),
     path("reports/base/", views.reports_base_detail_view, name="reports_base_detail"),
-    path("", views.home, name="home"),
+    path("", home_views.home, name="home"),
+    path("home/profile/", home_views.home_profile, name="home_profile"),
+    path("home/work/", home_views.home_work, name="home_work"),
+    path("home/work/<slug:key>/", home_views.home_work_detail, name="home_work_detail"),
+    path("home/activity/<int:event_id>/", home_views.home_activity_detail, name="home_activity_detail"),
     path("settings/church/", views.church_profile, name="church_profile"),
     path("files/images/<uuid:key>/", views.private_image_download, name="private_image_download"),
     path("files/images/edit/<str:kind>/", views.private_image_edit, name="private_image_edit"),
