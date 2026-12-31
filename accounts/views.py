@@ -1397,7 +1397,7 @@ def people_list(request):
 
 
 def people_filters(request):
-    return {key: request.GET.get(key, "") for key in ("gender", "age_min", "age_max", "department", "new_believer")}
+    return {key: request.GET.get(key, "") for key in ("gender", "age_min", "age_max", "department", "new_believer", "circumstance")}
 
 
 @never_cache
@@ -1405,7 +1405,7 @@ def people_filters(request):
 @sensitive_post_parameters()
 def people_export(request):
     from tenancy.people import list_people
-    filters = {key: request.POST.get(key, "") for key in ("gender", "age_min", "age_max", "department", "new_believer")}
+    filters = {key: request.POST.get(key, "") for key in ("gender", "age_min", "age_max", "department", "new_believer", "circumstance")}
     try:
         data = list_people(raw_session(request), request.POST.get("q",""), request.POST.get("state","active"),
                            None, request.POST.get("branch",""), _export=True, **filters)
@@ -1428,17 +1428,19 @@ def person_detail_view(request, person_id):
 @require_http_methods(["GET","POST"])
 @sensitive_post_parameters()
 def person_create(request):
-    from tenancy.people import PersonForm, preview_intake, confirm_intake, allowed, intake_branches
+    from tenancy.people import PersonForm, IntakeForm, preview_intake, confirm_intake, allowed, intake_branches, intake_families
     from tenancy.organization import authorized
     raw = raw_session(request)
     with authorized(raw,["person.create"]) as (principal,_):
         if not allowed(principal,"person.view","identity"):
             raise PermissionDenied()
         branches = intake_branches(principal)
+        family_choices = intake_families(principal)
     data = {k:v for k,v in request.POST.items() if k not in {"csrfmiddlewaretoken","preview","different_person"}}
     if data.get("branch") and branches is None:
         raise PermissionDenied()
-    form = PersonForm(data if request.method=="POST" else None, branches=branches)
+    form = (IntakeForm(data if request.method=="POST" else None, branches=branches, family_choices=family_choices)
+            if family_choices is not None else PersonForm(data if request.method=="POST" else None, branches=branches))
     preview = None
     if request.method=="POST" and form.is_valid():
         try:

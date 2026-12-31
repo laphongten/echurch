@@ -5530,8 +5530,7 @@ class RegistrationTests(TransactionTestCase):
                 preview_intake(raw,data)
             with self.assertRaises(ValidationError):
                 preview_intake(op_raw,{**data,"address":""})
-            with self.assertRaises(ValidationError):
-                preview_intake(op_raw,{**data,"belief_date":""})
+            self.assertFalse(preview_intake(op_raw,{**data,"belief_date":""})["suspected"])
             with self.assertRaises(ValidationError):
                 preview_intake(op_raw,{**data,"occupation":"Forbidden occupation fixture"})
             preview=preview_intake(op_raw,data)
@@ -7439,6 +7438,85 @@ class RegistrationTests(TransactionTestCase):
             self.assertIn("declaration_history_missing",historic["warnings"])
             with tenant_transaction(other):
                 self.assertFalse(Family.objects.exists())
+
+    def test_member_intake_household_defaults_and_circumstances(self):
+        from django.core.exceptions import ValidationError
+        from django.test import Client
+        from accounts.models import AuthSession, TotpDevice
+        from accounts.security import new_token
+        from .grants import create_business_group, create_grant, revoke_grant
+        from .people import preview_intake, confirm_intake, person_detail, list_people, preview_edit, confirm_edit
+        from .models import Person, Family, FamilyMember, FamilyRepresentative, OrganizationUnit, CpMembership
+        owner, operator, other_owner = [self.pending("household-intake-fixture-"+x) for x in ("owner","operator","other")]
+        with self.runtime():
+            tid=activate_registration(begin_registration(owner.pk,"Household fixture","Fixture").request_id,owner.pk).tenant_id
+            other=activate_registration(begin_registration(other_owner.pk,"Other household fixture","Fixture").request_id,other_owner.pk).tenant_id
+            owner.refresh_from_db()
+            now=timezone.now()
+            day=timezone.localdate().isoformat()
+            raw,digest=new_token()
+            op_raw,op_digest=new_token()
+            TotpDevice.objects.create(account=owner,encrypted_secret="fixture",confirmed_at=now)
+            AuthSession.objects.create(account=owner,digest=digest,epoch=owner.session_epoch,created_at=now,last_seen=now,second_factor_at=now)
+            with tenant_transaction(tid):
+                operator.active_tenant_id=tid
+                operator.account_state=User.State.ACTIVE
+                operator.is_active=True
+                operator.save(update_fields=["active_tenant","account_state","is_active"])
+                member=TenantAccount.objects.create(tenant_id=tid,account=operator,active=True)
+                cp=OrganizationUnit.objects.create(tenant_id=tid,kind="cp",name="Household CP fixture")
+            with tenant_transaction(other):
+                foreign=Family.objects.create(tenant_id=other,code="GD-FOREIGN",name="Foreign household fixture")
+            AuthSession.objects.create(account=operator,digest=op_digest,epoch=operator.session_epoch,created_at=now,last_seen=now)
+            gid=create_business_group(raw,"Household intake rights","church",[
+                ("person.create",""),("person.view","identity"),("person.view","state"),("person.search","identity"),
+                ("person.view","contact"),("person.edit_contact","contact"),("org.view",""),("cp.allocate",""),
+                ("family.view","family"),("person.view","family"),("family.manage","family"),
+                ("person.edit_spiritual","spiritual"),("person.view","spiritual"),("person.search","spiritual")])
+            grant=create_grant(raw,member.pk,gid)
+            base={"full_name":"Representative fixture","gender":"female","address":"Fixture shared address",
+                  "state":"active","effective_on":day,"phone":"0900000000","branch":str(cp.pk),
+                  "family_mode":"new","new_believer":True}
+            client=Client()
+            client.cookies["echurch_auth"]=op_raw
+            self.assertContains(client.get("/people/create/",secure=True),"Tạo gia đình mới")
+            rep=confirm_intake(op_raw,base,preview_intake(op_raw,base)["token"])
+            with tenant_transaction(tid):
+                family=Family.objects.get()
+                self.assertEqual(FamilyRepresentative.objects.get(family=family).member.person_id,rep)
+                self.assertIsNone(Person.objects.get(pk=rep).belief_date)
+            child={**base,"full_name":"Child fixture","gender":"male","address":"","phone":"","branch":"",
+                   "family_mode":"existing","family_id":str(family.pk),"relationship":"child",
+                   "new_believer":False,"elderly_alone":True,"hardship":True}
+            with self.assertRaises(ValidationError):
+                preview_intake(op_raw,{**child,"family_id":str(foreign.pk)})
+            preview=preview_intake(op_raw,child)
+            self.assertEqual(preview["inherited_phone"],"0900000000")
+            self.assertFalse(preview["suspected"])
+            pk=confirm_intake(op_raw,child,preview["token"])
+            with tenant_transaction(tid):
+                obj=Person.objects.get(pk=pk)
+                self.assertEqual(obj.phone,"")
+                self.assertEqual(obj.address,"Fixture shared address")
+                self.assertTrue(obj.inherit_family_address)
+                self.assertTrue(obj.elderly_alone and obj.hardship)
+                self.assertEqual(CpMembership.objects.get(person=obj).branch_id,cp.pk)
+                self.assertEqual(FamilyMember.objects.get(person=obj).relationship,"child")
+            fields=dict(person_detail(op_raw,pk)["fields"])
+            self.assertEqual(fields["Điện thoại"],"0900000000")
+            self.assertIn("Hoàn cảnh khó khăn",fields["Hoàn cảnh đặc biệt"])
+            edit={"address":"New fixture address","phone":"0900000001","effective_on":day}
+            confirm_edit(op_raw,rep,"contact",edit,preview_edit(op_raw,rep,"contact",edit)["token"])
+            fields=dict(person_detail(op_raw,pk)["fields"])
+            self.assertEqual(fields["Địa chỉ"],"New fixture address")
+            self.assertEqual(fields["Điện thoại"],"0900000001")
+            listing=list_people(op_raw,"","active",1,circumstance="hardship")
+            self.assertEqual(listing["page"].paginator.count,1)
+            self.assertEqual(listing["page"].object_list[0]["pk"],pk)
+            revoke_grant(raw,grant,"household fixture permission revoked")
+            with self.assertRaises(PermissionDenied):
+                preview_intake(op_raw,child)
+
 
     def test_family_roster_reverse_lookup_and_representative_lifecycle(self):
         from django.core.exceptions import ValidationError
