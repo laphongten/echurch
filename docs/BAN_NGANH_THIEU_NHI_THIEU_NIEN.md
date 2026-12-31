@@ -22,3 +22,6 @@ Quyết định 31/12/2026. Bổ sung và ưu tiên áp dụng nếu quy định
 ## Phạm vi triển khai
 
 ChatGPT Sites là bản giao diện dữ liệu demo, lưu cục bộ trên trình duyệt; quy định này cần được áp dụng tương ứng trong backend Django, phân quyền theo Hội Thánh và kiểm thử CSDL khi triển khai hệ thống thật.
+
+## Thiết lập Ban ngành (D-126)
+Bổ sung Tab Thiết lập theo BRD/SRS. Giữ nguồn nhân sự Thiếu nhi và Anh/Chị hướng dẫn Thiếu niên; hướng dẫn không giới hạn và không tính vào tổng ban. Thống kê hôn nhân/Báp-têm bị khóa không áp dụng ở hai ban, Đức tin trong gia đình và Hoàn cảnh đặc biệt mặc định bật. Giới hạn các chức danh khác cấu hình theo quy tắc chung D-126, không thay đổi tự động chức vụ đương nhiệm.
