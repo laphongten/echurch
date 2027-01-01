@@ -354,3 +354,9 @@ Chuẩn UI chính thức: Site v145, commit 02a3bf23e293f2d41c42fddd9ca0fa006622
 | — | Deploy | NOT_AUTHORIZED — không đụng VPS/production |
 
 Các nhóm audit A01–G08 được truy vết tại [SRS](SRS.md); lịch sử MVP không ghi đè, task code tiếp theo chỉ triển khai khi được chủ dự án giao.
+
+## Cập nhật nghiệp vụ Tài chính cấp Hội Thánh — D-133 (02/01/2027)
+
+- Phạm vi hiện tại: đồng bộ DECISIONS, BRD, SRS, ARCHITECTURE và báo cáo BA-07/SRS-08; giữ nguyên trạng thái nghiệm thu lịch sử và task DEP-01.
+- Đã chốt nguyên tắc tài sản chung/phân bổ quỹ, thu chi đa tài sản, bán/điều chuyển/kết sổ, sổ tiết kiệm, đối chiếu/Excel. Bố cục 6 tab là đề xuất được ghi tại BRD. Bốn OPEN xử lý theo từng phạm vi trước triển khai tương ứng.
+- Tiếp theo khi được giao: thiết kế UI chi tiết trên Site; rà mã nguồn/migration, đặc tả và kiểm thử FIN133-01–12; CI đúng head, tenant/quyền/ledger và hồi quy. Không tự triển khai Django, migration hoặc VPS.
