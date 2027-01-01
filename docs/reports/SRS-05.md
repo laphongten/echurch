@@ -5,3 +5,10 @@ Ngày 04/12/2026. COMPLETED phần độc lập đã duyệt theo D-093; SRS-04 
 ## Cập nhật sau phê duyệt D-094–D-096
 
 D-094 đã giải quyết ngoại lệ gia đình; phần CP không thay nghiệp vụ. Tra cứu gia đình theo quan hệ nguồn hợp lệ, kể cả chờ đại diện nếu còn thành viên hợp lệ, đúng quyền. Giữ 3 mã và 21 ca dự kiến, COMPLETED cấp đặc tả.
+
+## Bổ sung truy vết nghiệp vụ Site v145 — 01/01/2027
+**Phạm vi: tài liệu, chưa triển khai/kiểm thử Django.** Báo cáo và số liệu nghiệm thu phía trên là baseline lịch sử; phần quy tắc mâu thuẫn được thay theo D-125/D-128 tại [DECISIONS](../DECISIONS.md), [BRD](../BRD.md), [SRS](../SRS.md) và [ARCHITECTURE](../ARCHITECTURE.md).
+
+- Thay đổi: Đặc trách nguồn nhiệm kỳ BCS, BĐH CP nhiệm kỳ riêng, chuyển CP và care/drilldown.
+- Kiểm chứng bổ sung: V145-05 tại [SRS](../SRS.md#đặc-tả-bổ-sung-site-v145--d-125d-132-01012027); chưa chạy, không ghi PASS; cần kiểm nguồn/model/service/UI, quyền và regression trước triển khai.
+- Không thay trạng thái nghiệm thu baseline, không tự mở lại task hoặc cấp quyền deploy.

@@ -17,6 +17,13 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 | Task kế tiếp dự kiến | Trong DEP-01: xác nhận truy cập ngoài VPS và kết thúc triển khai |
 | Mốc kiểm định | Theo [ROADMAP Development Planning](docs/ROADMAP.md#kế-hoạch-development-planning-và-implementation-mvp-d-107), [DP-01](docs/reports/DP-01.md) và AGENTS.md |
 
+### Yêu cầu độc lập hiện hành — đồng bộ tài liệu Site v145 (01/01/2027)
+
+- Chủ dự án yêu cầu lấy UI eChurch hiện tại làm chuẩn, chuẩn hóa toàn bộ nguồn nghiệp vụ theo báo cáo audit 65 mục; **không sửa Django**. Nhánh docs/site-v145-business-sync, base 7f84acfbdeed9def3251a73679f3d107b10e7e57; Site v145 02a3bf23e293f2d41c42fddd9ca0fa006622029a.
+- Phạm vi quyết định D-125–D-132 (D-123/D-124 nhận từ #238, D-123 xung đột #240/#242 → D-127, #243 → D-128); chỉ docs, không merge code của PR cũ. Nguồn [DECISIONS](docs/DECISIONS.md), [BRD](docs/BRD.md), [SRS](docs/SRS.md), [ARCHITECTURE](docs/ARCHITECTURE.md) và báo cáo liên quan.
+- Kiểm chứng tài liệu: tham chiếu, ID không trùng, diff chỉ Markdown, mapping A01–G08 → V145-01–08; chưa chạy Django, chưa nghiệm thu tính năng. Trạng thái tích hợp: nhánh/PR chờ kiểm chứng remote và CI theo quy định; không tuyên bố main đã merge.
+- Bước tiếp theo sau khi tài liệu tích hợp: xử lý OPEN và lập kế hoạch port Django khi được giao. Không thay Resume Task DEP-01, không chạy migration, không triển khai Sites/VPS, không thay dữ liệu.
+
 ## 2. Phạm vi và căn cứ
 
 - Chủ dự án 04/12/2026 phê duyệt nghiệm thu BA MVP, kế hoạch SRS-01–11, giao thực thi liên tục trong phạm vi đã duyệt theo Auto-Approval. Lưu D-093 vì D-091/D-092 đã dùng cho gia đình; không ghi đè.

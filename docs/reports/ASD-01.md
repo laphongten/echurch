@@ -35,3 +35,10 @@ Ngày 04/12/2026. COMPLETED — nghiệm thu cấp tài liệu D-106. Snapshot t
 | Nghiệm thu ASD | COMPLETED — D-106 APPROVED |
 
 D-106: chủ dự án phê duyệt nghiệm thu Architecture & System Design MVP cấp tài liệu, giữ baseline nghiệp vụ/bảo mật, giao UX/UI Design; xem [UX-01](UX-01.md). Không nghiệm thu phần mềm hay cấp quyền production. Nguồn: [ARCHITECTURE](../ARCHITECTURE.md), [DECISIONS](../DECISIONS.md), [SRS](../SRS.md), [ROADMAP](../ROADMAP.md), [WORKFLOW](../../WORKFLOW.md).
+
+## Bổ sung truy vết nghiệp vụ Site v145 — 01/01/2027
+**Phạm vi: tài liệu, chưa triển khai/kiểm thử Django.** Báo cáo và số liệu nghiệm thu phía trên là baseline lịch sử; phần quy tắc mâu thuẫn được thay theo D-125–D-132 tại [DECISIONS](../DECISIONS.md), [BRD](../BRD.md), [SRS](../SRS.md) và [ARCHITECTURE](../ARCHITECTURE.md).
+
+- Thay đổi: Thiết kế bổ sung tại ARCHITECTURE: Event/participants, hộ phụ, địa lý, nhiệm kỳ nguồn, roster BN, meeting/tasks/PDF, đa quỹ và migration; không coi schema thiết kế cũ đủ cho v145.
+- Kiểm chứng bổ sung: V145-01–08 tại [SRS](../SRS.md#đặc-tả-bổ-sung-site-v145--d-125d-132-01012027); chưa chạy, không ghi PASS; cần kiểm nguồn/model/service/UI, quyền và regression trước triển khai.
+- Không thay trạng thái nghiệm thu baseline, không tự mở lại task hoặc cấp quyền deploy.

@@ -54,3 +54,10 @@ D-096 là phê duyệt thời điểm xác định/chốt thông số, không ph
 ## 6. Nghiệm thu D-097 và xác minh tiếp quản
 
 Nguồn tiếp quản: 70e1c4f42ac9208f3526eddf809e99d6c4188d69; so sánh snapshot tái kiểm 8abaa1bb1e53028f54cc7edf28454c59ef3a8495 với main: 11 commit chỉ thay ROADMAP, WORKFLOW và báo cáo SRS; không thay AGENTS, BRD, SRS, DECISIONS, ARCHITECTURE. Tái đếm tại main: 72 mục chi tiết duy nhất, 72 mã ma trận chủ trì duy nhất và khớp tập mã chi tiết, 479 TC duy nhất, 96 quyết định liên tục trước D-097, toàn bộ mã D tham chiếu trực tiếp SRS có nguồn. Đối chiếu D-094 với FR-TH-15/FR-STAT-09 và TC gia đình: một liên kết hiện hành, chờ đại diện, giữ lịch sử, không tự tạo/gộp khi nhập, không cộng số chưa tin khi hợp nhất, thống kê theo thành viên hợp lệ. Kế thừa kiểm định link và các kiểm tra đã ghi ở mục 2 trên nguồn chuyên môn không đổi; không tuyên bố chạy lại toàn bộ 316 link hay 479 test. Chủ dự án phê duyệt D-097 và giao thiết kế MVP. Kết luận: COMPLETED cấp tài liệu; không còn blocker nghiệm thu SRS. D-095/D-096 tiếp tục là cổng thiết kế, không tự duyệt chính sách hoặc triển khai. Mục 5 là lịch sử trình nghiệm thu trước quyết định này.
+
+## Bổ sung truy vết nghiệp vụ Site v145 — 01/01/2027
+**Phạm vi: tài liệu, chưa triển khai/kiểm thử Django.** Báo cáo và số liệu nghiệm thu phía trên là baseline lịch sử; phần quy tắc mâu thuẫn được thay theo D-125–D-132 tại [DECISIONS](../DECISIONS.md), [BRD](../BRD.md), [SRS](../SRS.md) và [ARCHITECTURE](../ARCHITECTURE.md).
+
+- Thay đổi: Kiểm chứng bổ sung chưa chạy, OPEN theo SRS; không đổi nghiệm thu MVP.
+- Kiểm chứng bổ sung: V145-01–08 tại [SRS](../SRS.md#đặc-tả-bổ-sung-site-v145--d-125d-132-01012027); chưa chạy, không ghi PASS; cần kiểm nguồn/model/service/UI, quyền và regression trước triển khai.
+- Không thay trạng thái nghiệm thu baseline, không tự mở lại task hoặc cấp quyền deploy.
