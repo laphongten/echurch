@@ -628,6 +628,8 @@ Nguồn [BA-06](BRD.md#ba-06--điều-hành), D-003/D-016/D-019/D-021/D-027/D-04
 
 ## SRS-08 — Đặc tả tài chính
 
+**Hiệu lực D-133:** xem [đặc tả bổ sung tài chính cấp Hội Thánh](#đặc-tả-bổ-sung-tài-chính-cấp-hội-thánh-d-133); quy tắc cũ mâu thuẫn về số quỹ cố định, dấu số, nguồn tiền và quyết toán chỉ là baseline lịch sử đối với HT. Đơn vị trực thuộc không đổi.
+
 Phạm vi: FR-FIN-01–11; nguồn BRD BA-07, D-004/D-015/D-019/D-020/D-034/D-044/D-054/D-061/D-062/D-064–D-071/D-078–D-080. Dùng cùng chức năng cho các đơn vị có quỹ, không xây dựng kế toán kép, công nợ, đồng bộ ngân hàng, chuyển tiền thật hoặc quy trình duyệt giao dịch. Các thao tác ghi kiểm tra quyền ở server, đúng tenant/quỹ, trạng thái quỹ/kỳ, đồng thời kiểm tra lại dữ liệu hiện hành trước xác nhận. Thông số kỹ thuật file, lưu giữ và hiệu năng thuộc SRS-10/ARCHITECTURE.
 
 ### FR-FIN-01 — Sổ thu chi theo đơn vị
@@ -817,3 +819,25 @@ Các yêu cầu dưới đây bổ sung/sửa tiêu chí của FR nguồn tươn
 | V145-08 | NFR-ISO-01/NFR-SEC-01, FR-USR | Mọi API, file, danh mục, tìm kiếm, báo cáo và lịch sử kiểm tenant + quyền server; ngăn chéo HT với ID trực tiếp; giữ audit, backup/restore, lock kỳ, CSRF và lưu riêng hồ sơ nguồn, không seed demo. Layout được kiểm desktop/tablet/mobile, bàn phím và không mất dữ liệu cũ. |
 
 **OPEN trước code:** phần tự động cập nhật hôn phối/hộ ngoài trường hợp đã xác minh; chính sách thay đại diện khi không có người hợp lệ (giữ D-094); chi tiết xử lý danh tính người thân và quyền trường theo D-104/D-076; quy trình đề xuất Ban viên của D-124 và tự động ngưng chỉ vì 6 tháng (không tự động); mapping file PDF 25 MB từ Site vào quota/kho file server và chính sách lưu; dữ liệu lịch sử chưa đủ để tái lập một số kỳ. Không suy diễn thành quy tắc mới. Thiết kế migration/test dữ liệu cũ và CI chính xác SHA là điều kiện triển khai sau, không thuộc task tài liệu.
+
+## Đặc tả bổ sung tài chính cấp Hội Thánh (D-133)
+
+Nguồn [BRD BA-07](BRD.md#tài-chính-cấp-hội-thánh--tài-sản-chung-và-phân-bổ-quỹ-d-133), [DECISIONS](DECISIONS.md). D-133 (02/01/2027) — chỉ tài chính cấp Hội Thánh; không áp dụng cho CP/BN/HN/DN. Giữ lịch sử, tenant, quyền D-019/D-078, khóa kỳ D-067 và các quy tắc không mâu thuẫn. TC-FIN-04/06/07/08/10/11 và TC-STAT-07 lịch sử chỉ áp dụng theo phạm vi đã điều chỉnh; các ca cấm âm cố định/đòi đủ nguồn quỹ HT phải thay kỳ vọng, không xóa kết quả baseline. Không ghi PASS khi chưa chạy phần mềm.
+
+| Mã bổ sung | Truy vết | Điều kiện/kiểm chứng dự kiến |
+|---|---|---|
+| FIN133-01 | FR-FIN-01/02/03/04 | Tạo HT mặc định Tự trị/Xây dựng, thêm cố định/tạm, không giới hạn số lượng theo nghiệp vụ; quỹ từng đợt; xóa chưa lịch sử, không xóa còn tồn/lịch sử. CP/BN/HN/DN không thay đổi; Quản nhiệm kể cả admin không được ghi tài chính HT, quyền xem không mặc nhiên. |
+| FIN133-02 | FR-FIN-04/07/10, FR-STAT-07 | Khởi tạo 300 triệu Tự trị, 700 triệu Xây dựng; 100 triệu mặt, 900 triệu gốc tiết kiệm. Hai phía 1 tỷ, không gắn gốc theo quỹ; khai tồn không thu. Từ chối/cảnh báo khởi tạo không cân đối theo từng nguyên đơn vị, không tự cân. |
+| FIN133-03 | FR-FIN-06/07 | Dâng VNĐ, chỉ vàng thập phân, từng nguyên tệ, số dương; cập nhật cùng quỹ và tồn chung; tên realtime hoặc người ngoài/ẩn danh, Lạc hiến chỉ Tự trị, ngày giờ phát sinh khác metadata, VNĐ bằng chữ. Không tạo TH, không lưu tỷ giá khi dâng; giữ quyền người dâng, danh mục và chứng từ hiện hữu cho đến quyết định mới. |
+| FIN133-04 | FR-FIN-04/06/07 | Quỹ cố định 10 triệu chi 20 triệu nếu đủ tiền thực tế → âm 10 triệu; quỹ tạm cũng cho âm. Từ chối giá trị nhập ≤0, hoặc chi vượt tiền thực tế dù quỹ dư. Không làm âm tồn vật chất tại bất kỳ kỳ bị ảnh hưởng; không áp ngoại lệ sang đơn vị. |
+| FIN133-05 | FR-FIN-06/07/10 | Quỹ có 10 chỉ bán 3 chỉ đơn giá giả lập 15 triệu → còn 7 chỉ, VNĐ quỹ và tiền mặt tăng 45 triệu, thu dâng không tăng. USD/AUD tương tự theo từng mã, từ chối quá tồn quỹ/tổng/loại hoặc đơn giá ≤0. Sửa/hủy kiểm lịch sử, đồng thời tất cả leg; không có giá định kỳ. |
+| FIN133-06 | FR-FIN-08/10/11 | Điều chuyển 20 triệu giữa hai quỹ HT bất kỳ đang hoạt động, cùng ngày/kỳ, số dương; nguồn giảm/đích tăng, tổng quỹ/tiền mặt/tiết kiệm không đổi; có thể âm nguồn. Từ chối cùng quỹ, sai scope, thiếu quyền hoặc kỳ khóa; rollback/không ghi một phía. |
+| FIN133-07 | FR-FIN-04/08 | Quỹ tạm dư 8 triệu hoặc thiếu 5 triệu hoặc bằng 0, chọn bất kỳ quỹ cố định đang hoạt động, kể cả mới tạo, chuyển/bù trừ đúng số; chuyển nguyên vàng/ngoại tệ tồn; mọi tồn quỹ tạm bằng 0, trạng thái đóng và lịch sử chỉ đọc; không tạo thu/chi ngoài, không tự đóng ngày dự kiến; HN/DN âm không gộp theo D-130. |
+| FIN133-08 | FR-FIN-04/06/07/10 | Nhiều sổ không quỹ nguồn: mở 50 triệu từ tiền mặt, rút gốc, tái tục, tất toán → không đổi quỹ/tổng tiền; kiểm đủ nguồn tiền và tồn từng sổ; lãi dự kiến không vào sổ, lãi thực chọn quỹ tăng VNĐ đúng một lần (mặt hoặc gốc). Lãi thực, kỳ hạn, đáo hạn, lịch sử và nhắc theo nghiệp vụ. |
+| FIN133-09 | FR-FIN-07/10/11, FR-STAT-07 | Rà soát cân đối VNĐ/vàng/ngoại tệ, cảnh báo trùng, thiếu leg, quỹ đóng còn số, sổ tất toán còn gốc; kiểm kê nhập thực tế báo chênh lệch không tự điều chỉnh. Sửa/hủy có lý do/trước sau, giữ khóa kỳ và kiểm lại tồn lịch sử trước khi lưu. |
+| FIN133-10 | FR-FIN-10/11, FR-STAT-07 | Theo kỳ/thời điểm cuối kỳ, tổng VNĐ chỉ tiền mặt + gốc, từng loại vàng/ngoại tệ không quy đổi; đầu + thu - chi + điều chuyển ròng + điều chỉnh = cuối. Tách thu dâng, bán tài sản, lãi; loại chuyển/kết sổ/gửi/rút gốc khỏi tổng thu chi ngoài; Excel cùng phạm vi và quyền, không lộ người dâng/chứng từ. |
+| FIN133-11 | D-132, FR-FIN-01–11 | Bố cục đề xuất theo BRD: 6 tab, thẻ quỹ, KPI không có tiền mặt/tiết kiệm riêng quỹ, sidebar thu/chi/bán/chuyển/kết sổ, sổ tiết kiệm và báo cáo, filter/Excel/rà soát, ngày giờ, số thành chữ, responsive desktop/tablet/mobile, click ngoài/Back/Ghi nhận; kiểm UI sau phê duyệt chi tiết. |
+| FIN133-12 | NFR-ISO-01/NFR-SEC-01, FR-USR | Server kiểm cả hai phạm vi, tài sản chung và quỹ, quyền ghi/sửa/hủy/khóa/mở/xuất/tài liệu; cấm chéo tenant, không cấp từ chức vụ, giữ giới hạn Quản nhiệm; cạnh tranh, replay, lỗi giữa lần ghi không phá cân đối. |
+
+OPEN: tài khoản ngân hàng thanh toán thường (giữ lịch sử/khả năng chuyển khoản cũ, chưa thiết kế phân loại nơi giữ), chi trực tiếp vàng/ngoại tệ, thay đổi danh mục chi, chính sách khóa định kỳ HT. Không nới quyền, chưa chạy test hoặc thay số lượng TC lịch sử; chưa sửa Django.
+
