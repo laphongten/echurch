@@ -9,3 +9,10 @@ Bàn giao: OPEN-SRS-03 ma trận logic đã có, trường/luồng chi tiết th
 ## Cập nhật sau phê duyệt D-094–D-096
 
 D-095 chốt khôi phục quản trị đặc biệt sau xác minh thẩm quyền và lưu căn cứ, lý do, kết quả; không cấp quyền khi chưa đủ căn cứ/tranh chấp. Thêm một ca dự kiến (51 ca tổng cộng). Ma trận logic và D-094 về gia đình đồng bộ; OPEN-SRS-03 resolved, các thông số/chính sách còn lại chuyển thiết kế theo D-096. COMPLETED cấp đặc tả, không coi đã kiểm thử bảo mật.
+
+## Bổ sung truy vết nghiệp vụ Site v145 — 01/01/2027
+**Phạm vi: tài liệu, chưa triển khai/kiểm thử Django.** Báo cáo và số liệu nghiệm thu phía trên là baseline lịch sử; phần quy tắc mâu thuẫn được thay theo D-129–D-132 tại [DECISIONS](../DECISIONS.md), [BRD](../BRD.md), [SRS](../SRS.md) và [ARCHITECTURE](../ARCHITECTURE.md).
+
+- Thay đổi: Bổ sung kiểm thử quyền người thân, cuộc họp/PDF, task, quỹ và scope nguồn; không mở quyền mới mặc nhiên.
+- Kiểm chứng bổ sung: V145-08 tại [SRS](../SRS.md#đặc-tả-bổ-sung-site-v145--d-125d-132-01012027); chưa chạy, không ghi PASS; cần kiểm nguồn/model/service/UI, quyền và regression trước triển khai.
+- Không thay trạng thái nghiệm thu baseline, không tự mở lại task hoặc cấp quyền deploy.

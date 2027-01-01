@@ -9,3 +9,10 @@ Căn cứ D-074–080/D-089, AGENTS và ARCHITECTURE; [SRS.md](../SRS.md#srs-10-
 ## Cập nhật sau phê duyệt D-094–D-096
 
 D-095/D-096 đã phê duyệt nguyên tắc và mốc bàn giao; 2/2 NFR, 28 ca dự kiến giữ nguyên. OPEN-SRS-04/05 DEFERRED sang ARCHITECTURE theo D-096, phải chốt thông số/chính sách và tiêu chí đo kiểm trước triển khai tương ứng, đầy đủ trước production. Không duyệt các giá trị dự thảo, SLA, chi phí/công nghệ, không thay đổi hạ tầng. OPEN-SRS-01 resolved nguyên tắc xác minh D-095; hình thức chứng cứ/tiêu chí phát hiện cụ thể bàn giao thiết kế. COMPLETED cấp đặc tả theo điều kiện được duyệt; chưa kiểm thử phần mềm.
+
+## Bổ sung truy vết nghiệp vụ Site v145 — 01/01/2027
+**Phạm vi: tài liệu, chưa triển khai/kiểm thử Django.** Báo cáo và số liệu nghiệm thu phía trên là baseline lịch sử; phần quy tắc mâu thuẫn được thay theo D-129–D-132 tại [DECISIONS](../DECISIONS.md), [BRD](../BRD.md), [SRS](../SRS.md) và [ARCHITECTURE](../ARCHITECTURE.md).
+
+- Thay đổi: Quyền/tenant/audit/file private, quota hiện hành không tự đổi; bảo vệ dữ liệu nhập batch, transaction/backup.
+- Kiểm chứng bổ sung: V145-08 tại [SRS](../SRS.md#đặc-tả-bổ-sung-site-v145--d-125d-132-01012027); chưa chạy, không ghi PASS; cần kiểm nguồn/model/service/UI, quyền và regression trước triển khai.
+- Không thay trạng thái nghiệm thu baseline, không tự mở lại task hoặc cấp quyền deploy.

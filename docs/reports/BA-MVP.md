@@ -62,3 +62,10 @@ Kiểm tra liên kết nội bộ trước lưu: 437/437 hợp lệ trong 17 tà
 ## 8. Nghiệm thu giai đoạn BA MVP — D-093
 
 Chủ dự án phê duyệt nghiệm thu toàn bộ BA MVP, kế hoạch SRS và giao thực hiện liên tục toàn bộ các tác vụ đặc tả trong nghiệp vụ đã duyệt theo Auto-Approval ngày 04/12/2026. D-091 và D-092 đã được dùng cho gia đình, nên ghi mã kế tiếp D-093, không ghi đè quyết định. BA MVP COMPLETED; SRS IN_PROGRESS, xem [ROADMAP](../ROADMAP.md#kế-hoạch-srs-đã-duyệt-d-093), [SRS](../SRS.md). Giữ mọi bằng chứng cũ, các điểm OPEN cần quyết định ở SRS, BA-05/08 sau MVP. Không nghiệm thu SRS, thiết kế hoặc phần mềm.
+
+## Bổ sung truy vết nghiệp vụ Site v145 — 01/01/2027
+**Phạm vi: tài liệu, chưa triển khai/kiểm thử Django.** Báo cáo và số liệu nghiệm thu phía trên là baseline lịch sử; phần quy tắc mâu thuẫn được thay theo D-125–D-132 tại [DECISIONS](../DECISIONS.md), [BRD](../BRD.md), [SRS](../SRS.md) và [ARCHITECTURE](../ARCHITECTURE.md).
+
+- Thay đổi: Nghiệm thu BA MVP lịch sử giữ nguyên; BRD/SRS cập nhật chuẩn v145, không tuyên bố nghiệm thu mới hoặc triển khai code.
+- Kiểm chứng bổ sung: V145-01–08 tại [SRS](../SRS.md#đặc-tả-bổ-sung-site-v145--d-125d-132-01012027); chưa chạy, không ghi PASS; cần kiểm nguồn/model/service/UI, quyền và regression trước triển khai.
+- Không thay trạng thái nghiệm thu baseline, không tự mở lại task hoặc cấp quyền deploy.

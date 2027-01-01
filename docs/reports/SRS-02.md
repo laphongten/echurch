@@ -9,3 +9,10 @@ Quyết định thực thi trong phạm vi SRS: đối chiếu tối thiểu tê
 ## Cập nhật sau phê duyệt D-094–D-096
 
 D-095 đã phê duyệt nguyên tắc xác minh ngoại lệ, lưu căn cứ/kết quả; chưa đủ căn cứ hoặc tranh chấp không kích hoạt/cấp quyền HT cũ. Bổ sung một ca dự kiến (33 ca tổng cộng). Tiêu chí phát hiện và hình thức chứng cứ cụ thể thuộc thiết kế theo D-095/D-096; không thay quyền hoặc quy trình kích hoạt bình thường. COMPLETED cấp đặc tả.
+
+## Bổ sung truy vết nghiệp vụ Site v145 — 01/01/2027
+**Phạm vi: tài liệu, chưa triển khai/kiểm thử Django.** Báo cáo và số liệu nghiệm thu phía trên là baseline lịch sử; phần quy tắc mâu thuẫn được thay theo D-129/D-130/D-132 tại [DECISIONS](../DECISIONS.md), [BRD](../BRD.md), [SRS](../SRS.md) và [ARCHITECTURE](../ARCHITECTURE.md).
+
+- Thay đổi: Khung Home/Tổ chức, HN/DN và quỹ khởi tạo theo loại đơn vị, Quản nhiệm từ nguồn.
+- Kiểm chứng bổ sung: V145-01/07 tại [SRS](../SRS.md#đặc-tả-bổ-sung-site-v145--d-125d-132-01012027); chưa chạy, không ghi PASS; cần kiểm nguồn/model/service/UI, quyền và regression trước triển khai.
+- Không thay trạng thái nghiệm thu baseline, không tự mở lại task hoặc cấp quyền deploy.

@@ -15,3 +15,10 @@ SRS-02 bắt đầu trong phạm vi D-093, không xin duyệt lại. Các nhóm 
 ## Cập nhật sau phê duyệt D-094–D-096
 
 D-094/D-095/D-096 được duyệt ngày 04/12/2026. 72 mã và ma trận giữ nguyên danh mục, cập nhật truy vết nguồn quyết định; OPEN-SRS-01/02/03 đã resolved cấp đặc tả, OPEN-SRS-04/05 deferred có điều kiện sang thiết kế theo D-096. Kết quả chi tiết tại báo cáo SRS-11.
+
+## Bổ sung truy vết nghiệp vụ Site v145 — 01/01/2027
+**Phạm vi: tài liệu, chưa triển khai/kiểm thử Django.** Báo cáo và số liệu nghiệm thu phía trên là baseline lịch sử; phần quy tắc mâu thuẫn được thay theo D-125–D-132 tại [DECISIONS](../DECISIONS.md), [BRD](../BRD.md), [SRS](../SRS.md) và [ARCHITECTURE](../ARCHITECTURE.md).
+
+- Thay đổi: Truy vết 65 mục A01–G08 vào 8 nhóm kiểm chứng bổ sung; không tăng số đếm đã nghiệm thu lịch sử.
+- Kiểm chứng bổ sung: V145-01–08 tại [SRS](../SRS.md#đặc-tả-bổ-sung-site-v145--d-125d-132-01012027); chưa chạy, không ghi PASS; cần kiểm nguồn/model/service/UI, quyền và regression trước triển khai.
+- Không thay trạng thái nghiệm thu baseline, không tự mở lại task hoặc cấp quyền deploy.
