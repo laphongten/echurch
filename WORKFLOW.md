@@ -24,6 +24,11 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - Kiểm chứng tài liệu: tham chiếu, ID không trùng, diff chỉ Markdown, mapping A01–G08 → V145-01–08; chưa chạy Django, chưa nghiệm thu tính năng. Trạng thái tích hợp: nhánh/PR chờ kiểm chứng remote và CI theo quy định; không tuyên bố main đã merge.
 - Bước tiếp theo sau khi tài liệu tích hợp: xử lý OPEN và lập kế hoạch port Django khi được giao. Không thay Resume Task DEP-01, không chạy migration, không triển khai Sites/VPS, không thay dữ liệu.
 
+### Yêu cầu độc lập hiện hành — nghiệp vụ Tài chính cấp Hội Thánh (02/01/2027)
+
+- D-133: chủ dự án chốt tài sản HT giữ chung, quỹ chỉ phân bổ; bổ sung thu/chi, bán vàng/ngoại tệ, điều chuyển, kết sổ, nhiều sổ tiết kiệm, rà soát/Excel và bố cục đề xuất theo [BRD](docs/BRD.md), [SRS](docs/SRS.md), [DECISIONS](docs/DECISIONS.md), [ARCHITECTURE](docs/ARCHITECTURE.md). PR #246 đã có merge commit 8572333da212c60f264ed4e8b450dc717d56ac84 trên main trước task này.
+- Nhánh docs/church-finance-business, chỉ tài liệu. Không sửa Django/Site, không đổi quỹ đơn vị, quyền, DEP-01 hoặc nghiệm thu cũ. OPEN tài khoản thanh toán thường, chi trực tiếp vàng/ngoại tệ, danh mục chi và khóa định kỳ; giữ baseline chưa bị thay. Kiểm chứng tài liệu và truy vết FIN133-01–12; chưa kiểm thử ứng dụng.
+
 ## 2. Phạm vi và căn cứ
 
 - Chủ dự án 04/12/2026 phê duyệt nghiệm thu BA MVP, kế hoạch SRS-01–11, giao thực thi liên tục trong phạm vi đã duyệt theo Auto-Approval. Lưu D-093 vì D-091/D-092 đã dùng cho gia đình; không ghi đè.
