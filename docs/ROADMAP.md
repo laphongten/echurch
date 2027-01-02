@@ -354,3 +354,22 @@ Chuẩn UI chính thức: Site v145, commit 02a3bf23e293f2d41c42fddd9ca0fa006622
 | — | Deploy | NOT_AUTHORIZED — không đụng VPS/production |
 
 Các nhóm audit A01–G08 được truy vết tại [SRS](SRS.md); lịch sử MVP không ghi đè, task code tiếp theo chỉ triển khai khi được chủ dự án giao.
+
+## Cập nhật nghiệp vụ Tài chính cấp Hội Thánh — D-133 (02/01/2027)
+
+- Phạm vi hiện tại: đồng bộ DECISIONS, BRD, SRS, ARCHITECTURE và báo cáo BA-07/SRS-08; giữ nguyên trạng thái nghiệm thu lịch sử và task DEP-01.
+- Đã chốt nguyên tắc tài sản chung/phân bổ quỹ, thu chi đa tài sản, bán/điều chuyển/kết sổ, sổ tiết kiệm, đối chiếu/Excel. Bố cục được cập nhật theo D-135/v156 tại BRD. Các OPEN xử lý trước triển khai tương ứng.
+- Tiếp theo khi được giao: rà nguồn UI v156 và mã nguồn/migration, đặc tả và kiểm thử FIN133-01–12; CI đúng head, tenant/quyền/ledger và hồi quy. Không tự triển khai Django, migration hoặc VPS.
+
+## Dự án & Công việc — D-134 (02/01/2027)
+
+- Tài liệu nghiệp vụ bổ sung D-134, FIN134-01–07 và thiết kế; cùng PR #247 (D-133), chờ CI/review.
+- Site demo v153 triển khai từ v152; source f7ba9a37dc9f1409b20f221b0d340523b35c9023, kiểm thử ledger hiện có, project receipt/expense/close và money input đạt. Chưa nghiệm thu browser đầy đủ hoặc backend.
+- Django/migration/tenant/lock/permission chưa thực hiện, NOT_STARTED cho FIN134-01–07. Không triển khai VPS, không thay tiến độ DEP-01 hay nghiệm thu lịch sử.
+
+
+## Đồng bộ tài chính v156 — D-135 (02/01/2027)
+
+- Phạm vi chỉ tài liệu: cùng PR #247, D-133/D-134/D-135; nguồn Site v156 8e320256579befd6691ea9480bca1409c401c114, BRD BA-07/SRS FIN133–135/ARCHITECTURE/DECISIONS và báo cáo BA-07/SRS-08. Không đổi DEP-01, baseline nghiệm thu hoặc quy tắc tài chính đơn vị.
+- Site: đã có quỹ/tài sản chung, quỹ theo mùa, thu chi/điều chuyển/bán, Công việc và KPI mới, sổ tiết kiệm, đối chiếu/lịch sử; chạy lại 3 script JS tài chính/finance_projects/money_input trên v156 đạt. Chưa nghiệm thu browser mọi kích thước hoặc chức năng server.
+- Bước sau chỉ khi được giao: giải quyết OPEN (tài khoản thanh toán, công nợ, chứng từ, danh mục, khóa, chi nguyên tài sản, báo cáo chính thức, khai tồn đầy đủ); đặc tả/port Django, kiểm FIN133-01–12, FIN134-01–07, FIN135-01–10, tenant/quyền/lock/concurrency/migration và CI. NOT_STARTED backend mới, không deploy VPS/Site.
