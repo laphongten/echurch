@@ -841,3 +841,18 @@ Nguồn [BRD BA-07](BRD.md#tài-chính-cấp-hội-thánh--tài-sản-chung-và-
 
 OPEN: tài khoản ngân hàng thanh toán thường (giữ lịch sử/khả năng chuyển khoản cũ, chưa thiết kế phân loại nơi giữ), chi trực tiếp vàng/ngoại tệ, thay đổi danh mục chi, chính sách khóa định kỳ HT. Không nới quyền, chưa chạy test hoặc thay số lượng TC lịch sử; chưa sửa Django.
 
+## Đặc tả bổ sung Dự án & Công việc (D-134)
+
+Bổ sung FR-FIN-01/02/03/04/06/07/10/11, FR-STAT-07 và NFR-ISO/SEC; kế thừa D-133. Các ca dưới đây dành cho Django sau này, không thay số đếm nghiệm thu lịch sử.
+
+| Mã | Tiêu chí chấp nhận |
+|---|---|
+| FIN134-01 | Tạo/chỉnh sửa dự án kéo dài nhiều năm từ sidebar, chọn quỹ cố định HT, ngày bắt đầu/kết thúc dự kiến, người phụ trách, ghi chú, kinh phí dự tính tùy chọn. Từ chối quỹ tạm/đơn vị/tenant khác; không tạo quỹ hoặc transaction. Không tự đóng khi tới hạn. |
+| FIN134-02 | Từ dự án ghi thu 20 triệu → đúng quỹ tiếp nhận, đúng một ID giao dịch, quỹ/tiền thực tế tăng 20 triệu và báo cáo dự án tăng 20 triệu, tổng HT không tăng 40 triệu. Từ form quỹ chọn dự án phù hợp, cho người trong/ngoài HT hoặc ẩn danh; giữ quyền tìm, không tạo TH. Vàng/ngoại tệ báo nguyên đơn vị, không tính vào VNĐ. |
+| FIN134-03 | Chi 50 triệu từ quỹ khác cho cùng dự án, nội dung/danh mục/người nhận/ghi chú, quỹ và tài sản giảm đúng một lần. Cho vượt dự tính và âm quỹ VNĐ D-133, vẫn từ chối tiền thực tế thiếu, sai quyền/kỳ. Không gắn chuyển quỹ, kết sổ, bán hoặc gửi/rút gốc làm thu/chi dự án. |
+| FIN134-04 | Kinh phí dự tính 1 đồng hoặc bỏ trống/điều chỉnh → không đổi mọi ledger, tổng chi/dâng hiến/chênh lệch, không chặn chi. Không có cấp kinh phí/giữ tiền/tiến độ/biểu đồ. |
+| FIN134-05 | Tổng hợp theo tháng/quý/năm/từ–đến/toàn bộ, chỉ giao dịch hiệu lực trong kỳ; 3 KPI gross chi, dâng VNĐ, chi−thu có thể âm; tổng theo quỹ/danh mục, người dâng đúng nguồn; drilldown/export cùng ID, loại/quỹ lọc dòng không đổi KPI; Excel đủ kỳ, in tổng kết toàn kỳ. |
+| FIN134-06 | Sửa từ quỹ hoặc dự án cùng ID, có lý do/audit và nguyên tử; không đổi quỹ tiếp nhận hoặc ngày bắt đầu làm sai lịch sử. Kết thúc chọn ngày hợp lệ không trước giao dịch cuối, ghi lịch sử, không tạo bất kỳ transaction/transfer/settlement; giữ sổ chỉ đọc. Xử lý dâng hiến theo mục đích riêng khi có căn cứ. |
+| FIN134-07 | Server áp dụng tenant/quyền quỹ/dự án/người dâng/chứng từ/kỳ cho lọc, sửa, ghi, in/export; không tự cấp quyền vì phụ trách dự án. Giữ giới hạn Quản nhiệm và gate chứng từ. Kiểm lỗi rollback/replay và đối soát D-133, không ảnh hưởng D-130. |
+
+Site v153 chỉ demo browser-local, chưa có kiểm chứng quyền/lock/đính kèm thực; form có thông tin danh mục chi và hình thức, việc chuẩn hóa danh mục cấu hình tiếp tục theo OPEN D-133. Không tự diễn giải giá trị ngoại tệ sang VNĐ, hoặc phân bổ phần dâng hiến đã dùng nếu không có cơ sở.

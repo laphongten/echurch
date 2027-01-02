@@ -360,3 +360,9 @@ Các nhóm audit A01–G08 được truy vết tại [SRS](SRS.md); lịch sử 
 - Phạm vi hiện tại: đồng bộ DECISIONS, BRD, SRS, ARCHITECTURE và báo cáo BA-07/SRS-08; giữ nguyên trạng thái nghiệm thu lịch sử và task DEP-01.
 - Đã chốt nguyên tắc tài sản chung/phân bổ quỹ, thu chi đa tài sản, bán/điều chuyển/kết sổ, sổ tiết kiệm, đối chiếu/Excel. Bố cục 6 tab là đề xuất được ghi tại BRD. Bốn OPEN xử lý theo từng phạm vi trước triển khai tương ứng.
 - Tiếp theo khi được giao: thiết kế UI chi tiết trên Site; rà mã nguồn/migration, đặc tả và kiểm thử FIN133-01–12; CI đúng head, tenant/quyền/ledger và hồi quy. Không tự triển khai Django, migration hoặc VPS.
+
+## Dự án & Công việc — D-134 (02/01/2027)
+
+- Tài liệu nghiệp vụ bổ sung D-134, FIN134-01–07 và thiết kế; cùng PR #247 (D-133), chờ CI/review.
+- Site demo v153 triển khai từ v152; source f7ba9a37dc9f1409b20f221b0d340523b35c9023, kiểm thử ledger hiện có, project receipt/expense/close và money input đạt. Chưa nghiệm thu browser đầy đủ hoặc backend.
+- Django/migration/tenant/lock/permission chưa thực hiện, NOT_STARTED cho FIN134-01–07. Không triển khai VPS, không thay tiến độ DEP-01 hay nghiệm thu lịch sử.

@@ -21,13 +21,17 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 
 - Chủ dự án yêu cầu lấy UI eChurch hiện tại làm chuẩn, chuẩn hóa toàn bộ nguồn nghiệp vụ theo báo cáo audit 65 mục; **không sửa Django**. Nhánh docs/site-v145-business-sync, base 7f84acfbdeed9def3251a73679f3d107b10e7e57; Site v145 02a3bf23e293f2d41c42fddd9ca0fa006622029a.
 - Phạm vi quyết định D-125–D-132 (D-123/D-124 nhận từ #238, D-123 xung đột #240/#242 → D-127, #243 → D-128); chỉ docs, không merge code của PR cũ. Nguồn [DECISIONS](docs/DECISIONS.md), [BRD](docs/BRD.md), [SRS](docs/SRS.md), [ARCHITECTURE](docs/ARCHITECTURE.md) và báo cáo liên quan.
-- Kiểm chứng tài liệu: tham chiếu, ID không trùng, diff chỉ Markdown, mapping A01–G08 → V145-01–08; chưa chạy Django, chưa nghiệm thu tính năng. Trạng thái tích hợp: nhánh/PR chờ kiểm chứng remote và CI theo quy định; không tuyên bố main đã merge.
+- Kiểm chứng tài liệu: tham chiếu, ID không trùng, diff chỉ Markdown, mapping A01–G08 → V145-01–08; chưa chạy Django, chưa nghiệm thu tính năng. PR #246 đã merge main tại 8572333da212c60f264ed4e8b450dc717d56ac84, CI PR 53149223086 PASS.
 - Bước tiếp theo sau khi tài liệu tích hợp: xử lý OPEN và lập kế hoạch port Django khi được giao. Không thay Resume Task DEP-01, không chạy migration, không triển khai Sites/VPS, không thay dữ liệu.
 
 ### Yêu cầu độc lập hiện hành — nghiệp vụ Tài chính cấp Hội Thánh (02/01/2027)
 
 - D-133: chủ dự án chốt tài sản HT giữ chung, quỹ chỉ phân bổ; bổ sung thu/chi, bán vàng/ngoại tệ, điều chuyển, kết sổ, nhiều sổ tiết kiệm, rà soát/Excel và bố cục đề xuất theo [BRD](docs/BRD.md), [SRS](docs/SRS.md), [DECISIONS](docs/DECISIONS.md), [ARCHITECTURE](docs/ARCHITECTURE.md). PR #246 đã có merge commit 8572333da212c60f264ed4e8b450dc717d56ac84 trên main trước task này.
 - Nhánh docs/church-finance-business, chỉ tài liệu. Không sửa Django/Site, không đổi quỹ đơn vị, quyền, DEP-01 hoặc nghiệm thu cũ. OPEN tài khoản thanh toán thường, chi trực tiếp vàng/ngoại tệ, danh mục chi và khóa định kỳ; giữ baseline chưa bị thay. Kiểm chứng tài liệu và truy vết FIN133-01–12; chưa kiểm thử ứng dụng.
+
+### Bổ sung Dự án & Công việc — 02/01/2027
+- D-134 chủ dự án chốt và yêu cầu cập nhật nghiệp vụ + Site, không sửa Django. Tiếp tục PR #247 docs/church-finance-business từ head 51ed42ef02a724c626dbf19b1a1fa2ba4f550c2c; BRD/SRS/ARCHITECTURE/DECISIONS/ROADMAP, BA-07/SRS-08.
+- Site v153 đã publish thành công, source f7ba9a37dc9f1409b20f221b0d340523b35c9023; ba script kiểm thử tài chính/project/money PASS bằng dữ liệu demo; browser chưa kiểm đầy đủ. Django FIN134-01–07 chưa chạy; CI PR mới cần xác minh, chưa merge. Không đổi DEP-01 hoặc VPS.
 
 ## 2. Phạm vi và căn cứ
 

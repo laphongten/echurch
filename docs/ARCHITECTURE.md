@@ -363,3 +363,8 @@ D-133 (02/01/2027) — chỉ tài chính cấp Hội Thánh; không áp dụng c
 - Bàn giao migration: kiểm nguồn/mẫu dữ liệu HT hiện tại, giữ ID/lịch sử/số dư quỹ và khóa kỳ, không suy diễn toàn bộ tồn cũ là tiền mặt hoặc tự phân gốc tiết kiệm; cần quy trình đối chiếu/khai tồn được chủ dự án xác nhận trước migration. Không đổi dữ liệu HN/DN/CP/BN. Xác minh rollback, concurrency và regression FIN133-01–12 trước triển khai.
 - OPEN trước code liên quan: tài khoản thanh toán thường và mapping tiền chuyển khoản cũ, chi nguyên vật, thay đổi danh mục chi, khóa định kỳ cấp HT; không bỏ baseline khi chưa quyết định. Chưa sửa model/service/template, DB hoặc Site.
 
+## Bổ sung thiết kế Dự án & Công việc (D-134)
+
+- Project có ID ổn định theo tenant HT, metadata tên/owner tham chiếu nguồn, thời gian, kinh phí dự tính nullable và receiving fixed fund FK. Không có Fund/Balance riêng, không tạo ledger entry khi tạo/chỉnh/kết thúc. Ngân sách không là input kiểm đủ tiền.
+- Giao dịch thu/chi nguồn có project FK tùy chọn, chi tiết danh mục/người nhận/người dâng hiện hữu; cả hai UI dùng cùng service transaction/idempotency và projection theo project_id. Validate tenant HT, quỹ cố định, quỹ thu đúng receiving fund, ngày và trạng thái; chặn loại giao dịch ngoài thu/chi. Không ghi hai lần hay lưu bản sao số dư; lịch sử trước/sau và thay đổi metadata, khóa kỳ, quyền quỹ/dự án, permission trường người dâng, file gate.
+- Báo cáo theo ngày hiệu lực, sum thu VNĐ và chi VNĐ, net=chi−thu; bucket từng quỹ/danh mục/party, native quantities riêng. Projection không quy đổi tài sản, không xem bán/điều chuyển là dâng mới. Query chi tiết/export thống nhất; khóa logic tại kết thúc, giữ ID và lịch sử. Chỉ thiết kế/triển khai sau khi được giao Django; không thay D-133/D-130.
