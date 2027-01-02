@@ -33,6 +33,12 @@ Quy định làm việc, quyền hạn, kiểm soát chất lượng và Definit
 - D-134 chủ dự án chốt và yêu cầu cập nhật nghiệp vụ + Site, không sửa Django. Tiếp tục PR #247 docs/church-finance-business từ head 51ed42ef02a724c626dbf19b1a1fa2ba4f550c2c; BRD/SRS/ARCHITECTURE/DECISIONS/ROADMAP, BA-07/SRS-08.
 - Site v153 đã publish thành công, source f7ba9a37dc9f1409b20f221b0d340523b35c9023; ba script kiểm thử tài chính/project/money PASS bằng dữ liệu demo; browser chưa kiểm đầy đủ. Django FIN134-01–07 chưa chạy; CI PR mới cần xác minh, chưa merge. Không đổi DEP-01 hoặc VPS.
 
+### Đồng bộ toàn bộ nghiệp vụ tài chính theo Site v156 — D-135 (02/01/2027)
+
+- Chủ dự án yêu cầu lấy giao diện v156 làm chuẩn; chỉ cập nhật tài liệu, không sửa Django/Site/DB/VPS. Tiếp tục PR #247, nhánh `docs/church-finance-business`, head trước cập nhật f9fb7e6b6438d6eb2276c0ef8c895d313592d79f, main 8572333da212c60f264ed4e8b450dc717d56ac84. Site v156 source 8e320256579befd6691ea9480bca1409c401c114.
+- D-135 và FIN135-01–10 đồng bộ BRD/SRS/ARCHITECTURE/DECISIONS/ROADMAP, BA-07/SRS-08; thay bố cục dự kiến, tên Công việc và cân đối thu−chi; giữ quyền/tenant/kỳ và scope đơn vị. OPEN theo BRD, không coi demo là nghiệm thu backend.
+- Kiểm chứng JS nguồn v156: check_church_finance, check_finance_projects, check_money_input PASS; browser chưa nghiệm thu đủ, không chạy Django/migration. Tiếp theo: CI/review PR đúng head, port Django chỉ khi được giao; không tự chuyển Resume Task DEP-01 hoặc deploy.
+
 ## 2. Phạm vi và căn cứ
 
 - Chủ dự án 04/12/2026 phê duyệt nghiệm thu BA MVP, kế hoạch SRS-01–11, giao thực thi liên tục trong phạm vi đã duyệt theo Auto-Approval. Lưu D-093 vì D-091/D-092 đã dùng cho gia đình; không ghi đè.
